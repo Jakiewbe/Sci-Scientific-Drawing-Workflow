@@ -1,4 +1,9 @@
-"""Deterministic quantitative reference figure analyzer (design grammar extraction, zero pixel copying)."""
+"""Deterministic quantitative reference figure analyzer (design grammar extraction, zero pixel copying).
+
+Composites transparent RGBA reference images over white before analysis so hidden RGB values
+under transparent pixels never distort whitespace, background, or palette extraction, and checks
+BOTH Deuteranopia and Protanopia CVD safety.
+"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -41,16 +46,20 @@ def analyze_reference_image(image_path: Path, max_colors: int = 5) -> Dict[str, 
     """Extract quantitative visual grammar from a reference scientific figure image.
 
     Produces a structured `reference_style_brief` (aspect ratio, whitespace ratio, dominant
-    chromatic palette + CVD safety assessment, panel rhythm hints) without copying content.
+    chromatic palette + dual Deuteranopia/Protanopia CVD safety assessment, panel rhythm hints)
+    without copying scientific content.
     """
     if not image_path.exists():
         raise FileNotFoundError(f"Reference image not found: {image_path}")
 
     with Image.open(image_path) as im:
         orig_w, orig_h = im.size
-        thumb = im.convert("RGB")
-        thumb.thumbnail((256, 256), Image.Resampling.LANCZOS)
-        arr = np.asarray(thumb, dtype=np.float64)  # (H, W, 3) in 0..255
+        rgba = im.convert("RGBA")
+        # Composite transparent pixels cleanly onto white paper background before discarding alpha!
+        white_bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        composited = Image.alpha_composite(white_bg, rgba).convert("RGB")
+        composited.thumbnail((256, 256), Image.Resampling.LANCZOS)
+        arr = np.asarray(composited, dtype=np.float64)
 
     h, w, _ = arr.shape
     aspect = orig_w / float(max(1, orig_h))
@@ -63,7 +72,12 @@ def analyze_reference_image(image_path: Path, max_colors: int = 5) -> Dict[str, 
 
     # Estimate background color from median of 2-pixel image perimeter
     border_px = np.concatenate(
-        [arr[0:2, :, :].reshape(-1, 3), arr[-2:, :, :].reshape(-1, 3), arr[:, 0:2, :].reshape(-1, 3), arr[:, -2:, :].reshape(-1, 3)],
+        [
+            arr[0:2, :, :].reshape(-1, 3),
+            arr[-2:, :, :].reshape(-1, 3),
+            arr[:, 0:2, :].reshape(-1, 3),
+            arr[:, -2:, :].reshape(-1, 3),
+        ],
         axis=0,
     )
     bg_rgb = np.median(border_px, axis=0)
@@ -82,7 +96,7 @@ def analyze_reference_image(image_path: Path, max_colors: int = 5) -> Dict[str, 
     est_cols = _count_bands(col_fg)
     est_rows = _count_bands(row_fg)
 
-    # Edge density (simple Sobel-like gradient magnitude on grayscale)
+    # Edge density (simple gradient magnitude on grayscale)
     gray = 0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]
     gx = np.abs(np.diff(gray, axis=1, append=gray[:, -1:]))
     gy = np.abs(np.diff(gray, axis=0, append=gray[-1:, :]))
@@ -93,7 +107,11 @@ def analyze_reference_image(image_path: Path, max_colors: int = 5) -> Dict[str, 
     palette: List[Dict[str, Any]] = []
     if len(fg_px) >= 20:
         px01 = fg_px / 255.0
-        sat = np.where(np.max(px01, axis=1) > 1e-6, (np.max(px01, axis=1) - np.min(px01, axis=1)) / np.maximum(np.max(px01, axis=1), 1e-6), 0.0)
+        sat = np.where(
+            np.max(px01, axis=1) > 1e-6,
+            (np.max(px01, axis=1) - np.min(px01, axis=1)) / np.maximum(np.max(px01, axis=1), 1e-6),
+            0.0,
+        )
         chrom_px = fg_px[sat >= 0.16]
         sample_px = chrom_px if len(chrom_px) >= 30 else fg_px
         k = min(max(1, max_colors), max(1, len(np.unique(np.round(sample_px / 8.0), axis=0))))
@@ -116,13 +134,21 @@ def analyze_reference_image(image_path: Path, max_colors: int = 5) -> Dict[str, 
                 }
             )
 
-    # Evaluate CVD safety of extracted reference palette so Agent avoids inheriting red-green traps
+    # Evaluate BOTH Deuteranopia and Protanopia CVD safety of extracted reference palette!
     min_deut_de = float("inf")
+    min_prot_de = float("inf")
     hexes = [p["hex"] for p in palette]
     for i in range(len(hexes)):
         for j in range(i + 1, len(hexes)):
-            de = delta_e_lab(simulate_cvd_hex(hexes[i], "deuteranopia"), simulate_cvd_hex(hexes[j], "deuteranopia"))
-            min_deut_de = min(min_deut_de, de)
+            de_d = delta_e_lab(simulate_cvd_hex(hexes[i], "deuteranopia"), simulate_cvd_hex(hexes[j], "deuteranopia"))
+            de_p = delta_e_lab(simulate_cvd_hex(hexes[i], "protanopia"), simulate_cvd_hex(hexes[j], "protanopia"))
+            min_deut_de = min(min_deut_de, de_d)
+            min_prot_de = min(min_prot_de, de_p)
+
+    if len(hexes) < 2:
+        cvd_safe: Any = None
+    else:
+        cvd_safe = bool(min(min_deut_de, min_prot_de) >= 9.5)
 
     return {
         "schema_version": "1.0.0",
@@ -144,7 +170,8 @@ def analyze_reference_image(image_path: Path, max_colors: int = 5) -> Dict[str, 
         "dominant_palette": palette,
         "palette_cvd_check": {
             "min_deuteranopia_delta_e": round(min_deut_de, 2) if min_deut_de != float("inf") else None,
-            "cvd_safe_recommended": bool(min_deut_de == float("inf") or min_deut_de >= 12.0),
+            "min_protanopia_delta_e": round(min_prot_de, 2) if min_prot_de != float("inf") else None,
+            "cvd_safe_recommended": cvd_safe,
         },
         "non_copying_notice": "Design grammar brief only. Reuse layout rhythm, whitespace ratio, and tone strategy; NEVER copy scientific structures, data, or wording from reference figures.",
     }

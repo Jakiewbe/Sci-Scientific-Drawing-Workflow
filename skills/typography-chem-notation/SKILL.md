@@ -1,12 +1,12 @@
 ---
 name: typography-chem-notation
-description: Enforce publication-grade typography, font floors, chemical formula sub/superscripts, crystallographic Miller indices, and SI unit spacing in Figure IR text fields.
+description: Enforce publication-grade typography, font floors, chemical formula sub/superscripts, crystallographic Miller indices, SI unit spacing, and W3C WCAG 2.2 AA contrast in Figure IR text fields.
 ---
 
 # Typography & Chemical Notation Skill (L2/L4)
 
 ## Hard Rules (Enforced by Engine)
-- **Font size floor**: Never go below `6.0 pt` (recommended `7.0 pt` for callouts/sublabels, `7.5 pt` bold for panel titles, `9.5–10.0 pt` bold for figure titles).
+- **Font size floor**: Engine hard floor is `6.0 pt` (`constraints.hard.min_font_pt >= 6.0`); recommended `7.0 pt` for callouts/sublabels, `7.5 pt` bold for panel titles, `9.5–10.0 pt` bold for figure titles. (Some journals like Nature permit down to `5.0 pt`, but `sci-fig` keeps `6.0 pt` as its stricter legibility floor.)
 - **Zero overlap**: Keep panel titles concise (<= 22 characters) so PowerPoint and SVG stay single-line with zero wrapping collisions.
 
 ## Chemical & Scientific Markup Syntax (`sci_fig/compositor/chem_text.py`)
@@ -17,6 +17,6 @@ Use explicit markup in `scientific_entities[].formula` and `layout.annotations[]
 - **Physical units & ranges**: insert a space before units (`180 °C, 12 h`, `4.027 Å`, `10 mA cm^{-2}`); use en-dash `–` for numeric ranges (`10–50 nm`).
 - **Crystallography**: space groups with minus (`Fm-3m`), planes in parentheses `(111)`, directions in brackets `[110]`, families in braces `{100}`.
 
-## Contrast & Legibility
-- Callout text on white `#FFFFFF` background must maintain WCAG contrast `>= 3.0:1` (never use pale yellow or sky-blue text without darkening the text tone).
+## Contrast & Legibility (W3C WCAG 2.2 AA)
+- 7 pt bold callout text is normal-size text (not large text >= 14 pt bold): maintain **WCAG 2.2 AA `>= 4.5:1`** contrast against white `#FFFFFF` background (contrast `< 2.0:1` is rejected as an error; `2.0–4.5:1` raises a contrast warning).
 - Verify all text shapes remain native editable text in PPTX (never rasterized).

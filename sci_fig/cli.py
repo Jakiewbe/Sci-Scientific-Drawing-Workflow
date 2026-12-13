@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -101,11 +102,35 @@ def main(argv=None) -> int:
         return 0
 
     if args.cmd == "audit":
+        if args.out is not None:
+            out_res = args.out.resolve()
+            proj_res = args.project_dir.resolve()
+            protected = {
+                (proj_res / "figure_ir.json").resolve(),
+                (proj_res / "figure_editable.svg").resolve(),
+                (proj_res / "figure_editable.pptx").resolve(),
+                (proj_res / ".locks.json").resolve(),
+            }
+            assets_res = (proj_res / "assets").resolve()
+            in_assets = False
+            try:
+                out_res.relative_to(assets_res)
+                in_assets = True
+            except ValueError:
+                in_assets = False
+            if out_res in protected or in_assets:
+                print(
+                    f"ERROR: --out '{args.out}' cannot overwrite protected project deliverable or assets/",
+                    file=sys.stderr,
+                )
+                return 2
         report = audit_figure_project(args.project_dir, journal_preset=args.journal, base_dir=args.base_dir)
         payload = json.dumps(report, indent=2, ensure_ascii=False)
         if args.out is not None:
             args.out.parent.mkdir(parents=True, exist_ok=True)
-            args.out.write_text(payload, encoding="utf-8")
+            tmp_out = args.out.with_suffix(args.out.suffix + ".tmp")
+            tmp_out.write_text(payload, encoding="utf-8")
+            os.replace(str(tmp_out), str(args.out))
         print(payload)
         if report["overall_status"] == "FAIL":
             return 1
@@ -114,11 +139,19 @@ def main(argv=None) -> int:
         return 0
 
     if args.cmd == "analyze-ref":
+        if args.out is not None and args.out.resolve() == args.image_path.resolve():
+            print(
+                f"ERROR: --out '{args.out}' cannot overwrite input reference image '{args.image_path}'",
+                file=sys.stderr,
+            )
+            return 2
         brief = analyze_reference_image(args.image_path, max_colors=args.max_colors)
         payload = json.dumps(brief, indent=2, ensure_ascii=False)
         if args.out is not None:
             args.out.parent.mkdir(parents=True, exist_ok=True)
-            args.out.write_text(payload, encoding="utf-8")
+            tmp_out = args.out.with_suffix(args.out.suffix + ".tmp")
+            tmp_out.write_text(payload, encoding="utf-8")
+            os.replace(str(tmp_out), str(args.out))
         print(payload)
         return 0
 

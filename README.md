@@ -82,6 +82,7 @@ sci-fig build examples/fe3o4_lif_multiscale.figure.json \
   --backend vector2d
 
 # 6. Audit L1-L5 scientific, CVD color, render framing & journal compliance
+#    (Run step 4 `sci-fig build` first on a fresh clone since heavy assets/*.png are gitignored)
 sci-fig audit examples/out_multiscale_3d.project --journal custom --base-dir .
 
 # 7. Extract quantitative design grammar from a reference figure image

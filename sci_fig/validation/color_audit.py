@@ -1,4 +1,4 @@
-"""Deterministic scientific color semantics, WCAG contrast, and CVD (Machado 2009) safety auditor."""
+"""Deterministic scientific color semantics, WCAG 2.2 contrast, and CVD (Machado 2009) safety auditor."""
 from __future__ import annotations
 
 import math
@@ -57,7 +57,8 @@ def srgb01_to_hex(rgb: np.ndarray) -> str:
     return f"#{clipped[0]:02X}{clipped[1]:02X}{clipped[2]:02X}"
 
 
-def _srgb_to_linear(c: np.ndarray) -> np.ndarray:
+def srgb_to_linear(c: np.ndarray) -> np.ndarray:
+    """IEC 61966-2-1 sRGB to linear-light RGB conversion."""
     return np.where(c <= 0.04045, c / 12.92, np.power((c + 0.055) / 1.055, 2.4))
 
 
@@ -67,7 +68,7 @@ def _linear_to_srgb(c: np.ndarray) -> np.ndarray:
 
 
 def srgb_to_lab(hex_color: str) -> Tuple[float, float, float]:
-    lin = _srgb_to_linear(hex_to_srgb01(hex_color))
+    lin = srgb_to_linear(hex_to_srgb01(hex_color))
     xyz = (_SRGB_TO_XYZ @ lin) / _D65_WHITE
 
     def _f(t: float) -> float:
@@ -86,13 +87,13 @@ def delta_e_lab(hex_a: str, hex_b: str) -> float:
 def simulate_cvd_hex(hex_color: str, deficiency: str = "deuteranopia") -> str:
     if deficiency not in _CVD_MATRICES:
         raise ValueError(f"Unknown CVD deficiency '{deficiency}'; choose from {sorted(_CVD_MATRICES)}")
-    lin = _srgb_to_linear(hex_to_srgb01(hex_color))
+    lin = srgb_to_linear(hex_to_srgb01(hex_color))
     sim_lin = np.clip(_CVD_MATRICES[deficiency] @ lin, 0.0, 1.0)
     return srgb01_to_hex(_linear_to_srgb(sim_lin))
 
 
 def relative_luminance(hex_color: str) -> float:
-    lin = _srgb_to_linear(hex_to_srgb01(hex_color))
+    lin = srgb_to_linear(hex_to_srgb01(hex_color))
     return float(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2])
 
 
@@ -103,8 +104,8 @@ def wcag_contrast_ratio(hex_fg: str, hex_bg: str = "#FFFFFF") -> float:
 
 
 def audit_color_semantics(ir: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    """Audit semantic color palette for normal-vision separation, Deuteranopia/Protanopia safety,
-    palette budget, and callout text contrast on white background."""
+    """Audit semantic color palette for normal-vision separation, unconditional Deuteranopia &
+    Protanopia CVD safety (ΔE_cvd >= 9.5), palette budget, and WCAG 2.2 AA (4.5:1) callout contrast."""
     issues: List[Dict[str, Any]] = []
     colors: Dict[str, str] = ir.get("visual_direction", {}).get("color_semantics", {})
     keys = list(colors.keys())
@@ -121,13 +122,31 @@ def audit_color_semantics(ir: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dic
             }
         )
 
+    # Validate hex syntax cleanly so invalid colors report structured errors rather than crashing
+    valid_keys: List[str] = []
+    for k in keys:
+        try:
+            hex_to_srgb01(colors[k])
+            valid_keys.append(k)
+        except Exception:
+            issues.append(
+                {
+                    "layer": "L2_COLOR_CVD",
+                    "code": "INVALID_HEX_COLOR",
+                    "severity": "error",
+                    "target_id": k,
+                    "message": f"Semantic color '{k}' has invalid hex value '{colors[k]}'.",
+                    "suggested_patch": {"color_key": k, "hint": "Use #RRGGBB hex format"},
+                }
+            )
+
     min_normal_de = float("inf")
     min_deut_de = float("inf")
     min_prot_de = float("inf")
 
-    for i in range(len(keys)):
-        for j in range(i + 1, len(keys)):
-            ka, kb = keys[i], keys[j]
+    for i in range(len(valid_keys)):
+        for j in range(i + 1, len(valid_keys)):
+            ka, kb = valid_keys[i], valid_keys[j]
             ha, hb = colors[ka], colors[kb]
             de_norm = delta_e_lab(ha, hb)
             min_normal_de = min(min_normal_de, de_norm)
@@ -155,14 +174,14 @@ def audit_color_semantics(ir: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dic
                     }
                 )
 
-            # Check CVD collapse for pairs that are distinct under normal vision
+            # Unconditional Deuteranopia & Protanopia CVD check (no de_norm >= 15 loophole!)
             for cvd_kind in ("deuteranopia", "protanopia"):
                 de_cvd = delta_e_lab(simulate_cvd_hex(ha, cvd_kind), simulate_cvd_hex(hb, cvd_kind))
                 if cvd_kind == "deuteranopia":
                     min_deut_de = min(min_deut_de, de_cvd)
                 else:
                     min_prot_de = min(min_prot_de, de_cvd)
-                if de_norm >= 15.0 and de_cvd < 9.5:
+                if de_norm >= 6.0 and de_cvd < 9.5:
                     sev = "error" if de_cvd < 6.5 else "warning"
                     issues.append(
                         {
@@ -171,8 +190,8 @@ def audit_color_semantics(ir: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dic
                             "severity": sev,
                             "target_id": f"{ka}<->{kb}",
                             "message": (
-                                f"Colors '{ka}' ({ha}) and '{kb}' ({hb}) collapse under {cvd_kind} "
-                                f"(normal ΔE={de_norm:.1f} -> {cvd_kind} ΔE={de_cvd:.1f})."
+                                f"Colors '{ka}' ({ha}) and '{kb}' ({hb}) collide under {cvd_kind} "
+                                f"(normal ΔE={de_norm:.1f} -> {cvd_kind} ΔE={de_cvd:.1f} < 9.5)."
                             ),
                             "suggested_patch": {
                                 "color_key": kb,
@@ -181,10 +200,10 @@ def audit_color_semantics(ir: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dic
                         }
                     )
 
-    # Check callout annotation text legibility against white (#FFFFFF) canvas background
+    # Check callout annotation text legibility against white (#FFFFFF) per W3C WCAG 2.2 AA normal text (>= 4.5:1 for 7pt bold)
     for ann in ir.get("layout", {}).get("annotations", []):
         ck = ann.get("semantic_color_key")
-        if ck and ck in colors:
+        if ck and ck in valid_keys:
             ratio = wcag_contrast_ratio(colors[ck], "#FFFFFF")
             if ratio < 2.0:
                 issues.append(
@@ -193,19 +212,19 @@ def audit_color_semantics(ir: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dic
                         "code": "CALLOUT_CONTRAST_FAIL",
                         "severity": "error",
                         "target_id": ann["annotation_id"],
-                        "message": f"Callout '{ann['annotation_id']}' uses '{ck}' ({colors[ck]}) with contrast {ratio:.2f}:1 on white (< 2.0).",
-                        "suggested_patch": {"color_key": ck, "hint": "Darken callout color to achieve >= 3.0:1 contrast on white"},
+                        "message": f"Callout '{ann['annotation_id']}' uses '{ck}' ({colors[ck]}) with contrast {ratio:.2f}:1 on white (< 2.0 illegible).",
+                        "suggested_patch": {"color_key": ck, "hint": "Darken callout color to achieve >= 4.5:1 WCAG 2.2 AA contrast on white"},
                     }
                 )
-            elif ratio < 3.0:
+            elif ratio < 4.5:
                 issues.append(
                     {
                         "layer": "L2_COLOR_CVD",
                         "code": "CALLOUT_CONTRAST_LOW",
                         "severity": "warning",
                         "target_id": ann["annotation_id"],
-                        "message": f"Callout '{ann['annotation_id']}' uses '{ck}' ({colors[ck]}) with contrast {ratio:.2f}:1 on white (< 3.0 WCAG AA bold).",
-                        "suggested_patch": {"color_key": ck, "hint": "Darken text tone slightly for sharper print/screen legibility"},
+                        "message": f"Callout '{ann['annotation_id']}' uses '{ck}' ({colors[ck]}) with contrast {ratio:.2f}:1 on white (< 4.5 WCAG 2.2 AA for 7 pt text).",
+                        "suggested_patch": {"color_key": ck, "hint": "Darken text tone to achieve >= 4.5:1 contrast on white"},
                     }
                 )
 

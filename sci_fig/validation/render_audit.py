@@ -1,15 +1,67 @@
-"""Deterministic pixel-level 3D asset render auditor (framing, border clipping, exposure, alpha, oracle parity)."""
+"""Deterministic pixel-level 3D asset render auditor:
+- Strict project assets/ path confinement (blocks traversal & absolute paths)
+- Full-stream PNG chunk inspection (catches both pre-IDAT and post-IDAT tEXt/iTXt/zTXt leaks)
+- Linearized relative luminance (IEC 61966-2-1 sRGB -> linear RGB)
+- Framing/border-clipping, exposure, alpha background, and LIVE recomputed 3D->2D anchor + Oracle parity
+"""
 from __future__ import annotations
 
+import struct
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from PIL import Image
 
+from sci_fig.projection import project_anchor_to_uv
+from sci_fig.validation.color_audit import srgb_to_linear
+
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_PNG_TEXT_CHUNKS = {b"tEXt", b"iTXt", b"zTXt"}
+
+
+def resolve_project_asset_png(project_dir: Path, rel_path: str) -> Optional[Path]:
+    """Safely resolve a render_cache PNG path strictly inside `<project_dir>/assets/`."""
+    if not isinstance(rel_path, str) or not rel_path.strip():
+        return None
+    p = Path(rel_path)
+    if p.is_absolute() or ".." in p.parts:
+        return None
+    assets_root = (project_dir / "assets").resolve()
+    cand = (project_dir / p).resolve()
+    try:
+        cand.relative_to(assets_root)
+    except ValueError:
+        return None
+    return cand
+
+
+def find_png_text_chunks(png_path: Path) -> List[str]:
+    """Scan the ENTIRE PNG chunk stream (pre- and post-IDAT) for any tEXt/iTXt/zTXt metadata chunks."""
+    raw = png_path.read_bytes()
+    if len(raw) < 8 or raw[:8] != _PNG_SIGNATURE:
+        raise ValueError("Invalid PNG signature")
+    found: List[str] = []
+    pos = 8
+    n = len(raw)
+    while pos + 12 <= n:
+        length = struct.unpack(">I", raw[pos : pos + 4])[0]
+        ctype = raw[pos + 4 : pos + 8]
+        data_start = pos + 8
+        data_end = data_start + length
+        if data_end + 4 > n:
+            raise ValueError("Truncated PNG chunk")
+        if ctype in _PNG_TEXT_CHUNKS:
+            key = raw[data_start:data_end].split(b"\x00", 1)[0].decode("latin-1", errors="replace")
+            found.append(f"{ctype.decode('ascii')}:{key}")
+        pos = data_end + 4
+        if ctype == b"IEND":
+            break
+    return found
+
 
 def audit_single_render_png(png_path: Path, group_id: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    """Inspect a single rendered transparent-background 3D PNG asset for quality defects."""
+    """Inspect a single rendered transparent-background 3D PNG asset for quality & security defects."""
     issues: List[Dict[str, Any]] = []
     if not png_path.exists():
         issues.append(
@@ -24,18 +76,35 @@ def audit_single_render_png(png_path: Path, group_id: str) -> Tuple[List[Dict[st
         )
         return issues, {"exists": False}
 
-    with Image.open(png_path) as im:
-        png_info = dict(im.info or {})
-        rgba = np.asarray(im.convert("RGBA"), dtype=np.uint8)
+    try:
+        text_chunks = find_png_text_chunks(png_path)
+        with Image.open(png_path) as im:
+            im.load()  # Decode full stream so post-IDAT info chunks are also populated!
+            png_info = dict(im.info or {})
+            rgba = np.asarray(im.convert("RGBA"), dtype=np.uint8)
+    except Exception as exc:
+        issues.append(
+            {
+                "layer": "L3_RENDER",
+                "code": "RENDER_PNG_CORRUPT",
+                "severity": "error",
+                "target_id": group_id,
+                "message": f"PNG '{png_path.name}' failed to decode: {exc}",
+                "suggested_patch": {"action": "rebuild_group", "group_id": group_id},
+            }
+        )
+        return issues, {"exists": True, "corrupt": True}
 
-    if png_info:
+    # Check BOTH raw PNG stream text chunks (catches post-IDAT tEXt/iTXt/zTXt) and decoded PIL info
+    if text_chunks or png_info:
+        leaked = sorted(set(text_chunks) | {f"info:{k}" for k in png_info.keys()})
         issues.append(
             {
                 "layer": "L5_PUBLICATION",
                 "code": "PNG_METADATA_LEAK",
                 "severity": "error",
                 "target_id": group_id,
-                "message": f"PNG '{png_path.name}' retains embedded metadata keys: {sorted(png_info.keys())}",
+                "message": f"PNG '{png_path.name}' retains embedded metadata chunks: {leaked}",
                 "suggested_patch": {"action": "strip_png_metadata", "group_id": group_id},
             }
         )
@@ -68,7 +137,7 @@ def audit_single_render_png(png_path: Path, group_id: str) -> Tuple[List[Dict[st
                 "suggested_patch": {"group_id": group_id, "hint": "Check camera target/eye and geometry bounds"},
             }
         )
-        return issues, {"exists": True, "fg_ratio": 0.0}
+        return issues, {"exists": True, "resolution": [w, h], "fg_ratio": 0.0}
 
     fg_ratio = fg_count / float(h * w)
     # Border clipping check on solid subject pixels (alpha > 200) so soft Cycles shadow-catcher falloff doesn't false-positive
@@ -119,11 +188,12 @@ def audit_single_render_png(png_path: Path, group_id: str) -> Tuple[List[Dict[st
             }
         )
 
-    # Exposure & luminance check on core opaque subject pixels (exclude soft shadow catcher alpha <= 128)
+    # Exposure & LINEAR relative luminance check on solid subject pixels (IEC 61966-2-1 sRGB -> linear)
     eval_mask = core_mask if int(np.count_nonzero(core_mask)) > 0 else fg_mask
     rgb_fg = rgba[eval_mask, :3].astype(np.float64) / 255.0
-    lum = 0.2126 * rgb_fg[:, 0] + 0.7152 * rgb_fg[:, 1] + 0.0722 * rgb_fg[:, 2]
-    mean_lum = float(np.mean(lum))
+    lin_fg = srgb_to_linear(rgb_fg)
+    rel_lum = 0.2126 * lin_fg[:, 0] + 0.7152 * lin_fg[:, 1] + 0.0722 * lin_fg[:, 2]
+    mean_rel_lum = float(np.mean(rel_lum))
     clipped_white = float(np.mean((rgb_fg[:, 0] > 0.98) & (rgb_fg[:, 1] > 0.98) & (rgb_fg[:, 2] > 0.98)))
 
     if clipped_white > 0.35:
@@ -149,14 +219,15 @@ def audit_single_render_png(png_path: Path, group_id: str) -> Tuple[List[Dict[st
             }
         )
 
-    if mean_lum < 0.12:
+    # Linear luminance 0.04 corresponds to ~0.22 sRGB (very dark / crushed shadows)
+    if mean_rel_lum < 0.04:
         issues.append(
             {
                 "layer": "L3_RENDER",
                 "code": "RENDER_UNDEREXPOSED",
                 "severity": "warning",
                 "target_id": group_id,
-                "message": f"Subject in '{group_id}' is very dark (mean luminance={mean_lum:.2f} < 0.12).",
+                "message": f"Subject in '{group_id}' is very dark (mean linear relative luminance={mean_rel_lum:.3f} < 0.04).",
                 "suggested_patch": {"group_id": group_id, "hint": "Increase fill/rim light or brighten base albedo"},
             }
         )
@@ -166,14 +237,14 @@ def audit_single_render_png(png_path: Path, group_id: str) -> Tuple[List[Dict[st
         "resolution": [w, h],
         "fg_ratio": round(fg_ratio, 4),
         "max_edge_hit": round(max_edge_hit, 4),
-        "mean_luminance": round(mean_lum, 4),
+        "mean_relative_luminance": round(mean_rel_lum, 5),
         "clipped_white_ratio": round(clipped_white, 4),
     }
     return issues, stats
 
 
 def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    """Audit all rendered 3D assets and Blender Oracle anchor parity for a compiled project."""
+    """Audit all rendered 3D assets (confined to project assets/) and LIVE-recomputed anchor/Oracle parity."""
     issues: List[Dict[str, Any]] = []
     group_stats: Dict[str, Any] = {}
     modality = ir.get("visual_direction", {}).get("modality", "hybrid_3d")
@@ -182,6 +253,9 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
         return issues, {"modality": modality, "raster_groups_audited": 0}
 
     cache = ir.get("edit_state", {}).get("render_cache", {})
+    obj_map = {o["object_id"]: o for o in ir.get("geometry_nodes", [])}
+    group_map = {g["group_id"]: g for g in ir.get("scene_groups", [])}
+
     for grp in ir.get("scene_groups", []):
         gid = grp["group_id"]
         entry = cache.get(gid)
@@ -197,21 +271,69 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
                 }
             )
             continue
-        png_path = project_dir / entry["png_rel_path"]
+        png_path = resolve_project_asset_png(project_dir, entry["png_rel_path"])
+        if png_path is None:
+            issues.append(
+                {
+                    "layer": "L3_RENDER",
+                    "code": "ASSET_PATH_OUT_OF_BOUNDS",
+                    "severity": "error",
+                    "target_id": gid,
+                    "message": f"render_cache['{gid}'].png_rel_path='{entry['png_rel_path']}' escapes project assets/ directory.",
+                    "suggested_patch": {"group_id": gid, "hint": "Use a relative path confined to assets/"},
+                }
+            )
+            continue
         g_issues, g_stat = audit_single_render_png(png_path, gid)
         issues.extend(g_issues)
         group_stats[gid] = g_stat
 
-    # Verify Blender world_to_camera_view Oracle parity whenever probe_uvs exist
+    # LIVE recompute 3D->2D anchor projections from current effective IR, detect stale saved UVs & verify Oracle parity
     oracle_checked = 0
     max_oracle_err = 0.0
     for anc in ir.get("anchors", []):
-        gid, aid = anc["group_id"], anc["anchor_id"]
-        uv_calc = anc.get("projected_uv")
-        probe_uvs = cache.get(gid, {}).get("render_meta", {}).get("probe_uvs", {})
-        if uv_calc and isinstance(probe_uvs, dict) and aid in probe_uvs:
+        gid, aid, oid = anc["group_id"], anc["anchor_id"], anc["object_id"]
+        if gid not in group_map or oid not in obj_map:
+            continue
+        u_live, v_live, _, world_live = project_anchor_to_uv(
+            anc["local_3d"], obj_map[oid].get("transform"), group_map[gid]["camera"]
+        )
+        uv_saved = anc.get("projected_uv")
+        if not uv_saved or max(abs(u_live - float(uv_saved[0])), abs(v_live - float(uv_saved[1]))) >= 0.002:
+            issues.append(
+                {
+                    "layer": "L4_LAYOUT",
+                    "code": "ANCHOR_PROJECTION_STALE",
+                    "severity": "error",
+                    "target_id": aid,
+                    "message": (
+                        f"Saved projected_uv {uv_saved} for anchor '{aid}' does not match live recomputed "
+                        f"projection [{u_live}, {v_live}] from current local_3d/transform/camera."
+                    ),
+                    "suggested_patch": {"anchor_id": aid, "hint": "Recompile project to update projected_uv and leader coordinates"},
+                }
+            )
+            continue
+
+        render_meta = cache.get(gid, {}).get("render_meta", {}) if isinstance(cache.get(gid), dict) else {}
+        probe_uvs = render_meta.get("probe_uvs", {})
+        probe_world = render_meta.get("probe_world_coords", {})
+        if isinstance(probe_uvs, dict) and aid in probe_uvs:
+            saved_w = probe_world.get(aid) if isinstance(probe_world, dict) else None
+            if saved_w is not None and max(abs(float(saved_w[k]) - world_live[k]) for k in range(3)) > 1e-4:
+                issues.append(
+                    {
+                        "layer": "L4_LAYOUT",
+                        "code": "ORACLE_PROJECTION_STALE",
+                        "severity": "error",
+                        "target_id": aid,
+                        "message": f"Stored Blender probe_uvs for '{aid}' came from stale world_3d {saved_w} != live {world_live}.",
+                        "suggested_patch": {"anchor_id": aid, "hint": "Re-render group to refresh Blender Oracle probe"},
+                    }
+                )
+                continue
             uv_oracle = probe_uvs[aid]
-            err = max(abs(float(uv_calc[0]) - float(uv_oracle[0])), abs(float(uv_calc[1]) - float(uv_oracle[1])))
+            err = max(abs(u_live - float(uv_oracle[0])), abs(v_live - float(uv_oracle[1])))
             max_oracle_err = max(max_oracle_err, err)
             oracle_checked += 1
             if err >= 0.002:
@@ -221,7 +343,7 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
                         "code": "ORACLE_PROJECTION_DRIFT",
                         "severity": "error",
                         "target_id": aid,
-                        "message": f"Anchor '{aid}' projected_uv {uv_calc} drifts from Blender Oracle {uv_oracle[:2]} (err={err:.5f}).",
+                        "message": f"Anchor '{aid}' live projection [{u_live}, {v_live}] drifts from Blender Oracle {uv_oracle[:2]} (err={err:.5f}).",
                         "suggested_patch": {"anchor_id": aid, "hint": "Rebuild group to synchronize T_object & camera projection"},
                     }
                 )
