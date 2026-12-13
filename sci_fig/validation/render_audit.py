@@ -1,5 +1,5 @@
 """Deterministic pixel-level 3D asset render auditor:
-- Strict project assets/ path confinement (blocks traversal, absolute paths, and symlink/junction escapes)
+- Strict project assets/ directory & file boundary enforcement (shared with L5 publication_audit)
 - W3C PNG-3 full-stream chunk verification (CRC32 + mandatory IEND + pre/post-IDAT tEXt/iTXt/zTXt detection)
 - Linearized relative luminance (IEC 61966-2-1 sRGB -> linear RGB)
 - Framing/border-clipping, exposure, alpha background, and LIVE recomputed 3D->2D anchor + strict Oracle parity
@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import struct
 import zlib
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -20,42 +21,62 @@ from sci_fig.validation.color_audit import srgb_to_linear
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_TEXT_CHUNKS = {b"tEXt", b"iTXt", b"zTXt"}
+_UV_TOL = Decimal("0.002")
 
 
 def _is_finite_number(v: Any) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(float(v))
+    except (OverflowError, ValueError, TypeError):
+        return False
+
+
+def _uv_exceeds_tol(a: float, b: float) -> bool:
+    """Exact decimal comparison against 0.002 tolerance (avoids IEEE-754 0.0019999999999999463 drift
+    without falsely failing values like 0.0019996)."""
+    try:
+        return abs(Decimal(str(a)) - Decimal(str(b))) >= _UV_TOL
+    except (InvalidOperation, ValueError):
+        return True
+
+
+def resolve_project_assets_dir(project_dir: Path) -> Optional[Path]:
+    """Safely resolve `<project_dir>/assets` and verify it is NOT a symlink/junction escaping `<project_dir>`."""
+    try:
+        proj_root = project_dir.resolve()
+        assets_raw = project_dir / "assets"
+        if assets_raw.is_symlink():
+            return None
+        assets_root = assets_raw.resolve()
+        assets_root.relative_to(proj_root)
+        return assets_root
+    except (OSError, ValueError):
+        return None
 
 
 def resolve_project_asset_png(project_dir: Path, rel_path: str) -> Optional[Path]:
-    """Safely resolve a render_cache PNG path strictly inside `<project_dir>/assets/`.
-
-    Also rejects symlinks or NTFS directory junctions pointing `assets/` or the target file
-    outside `<project_dir>`.
-    """
-    if not isinstance(rel_path, str) or not rel_path.strip():
+    """Safely resolve a render_cache PNG path strictly inside `<project_dir>/assets/`."""
+    if not isinstance(rel_path, str) or not rel_path.strip() or "\x00" in rel_path:
         return None
-    p = Path(rel_path)
-    if p.is_absolute() or ".." in p.parts:
-        return None
-    proj_root = project_dir.resolve()
-    assets_raw = project_dir / "assets"
-    if assets_raw.is_symlink():
-        return None
-    assets_root = assets_raw.resolve()
     try:
-        assets_root.relative_to(proj_root)
-    except ValueError:
-        return None
-    cand_raw = project_dir / p
-    if cand_raw.is_symlink():
-        return None
-    cand = cand_raw.resolve()
-    try:
+        p = Path(rel_path)
+        if p.is_absolute() or ".." in p.parts:
+            return None
+        proj_root = project_dir.resolve()
+        assets_root = resolve_project_assets_dir(project_dir)
+        if assets_root is None:
+            return None
+        cand_raw = project_dir / p
+        if cand_raw.is_symlink():
+            return None
+        cand = cand_raw.resolve()
         cand.relative_to(assets_root)
         cand.relative_to(proj_root)
-    except ValueError:
+        return cand
+    except (OSError, ValueError):
         return None
-    return cand
 
 
 def find_png_text_chunks(png_path: Path) -> List[str]:
@@ -116,7 +137,7 @@ def audit_single_render_png(png_path: Path, group_id: str) -> Tuple[List[Dict[st
     try:
         text_chunks = find_png_text_chunks(png_path)
         with Image.open(png_path) as im:
-            im.load()  # Decode full stream so post-IDAT info chunks are also populated!
+            im.load()
             png_info = dict(im.info or {})
             rgba = np.asarray(im.convert("RGBA"), dtype=np.uint8)
     except Exception as exc:
@@ -286,6 +307,19 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
         return issues, {"modality": modality, "raster_groups_audited": 0}
 
     cache = ir.get("edit_state", {}).get("render_cache", {})
+    if not isinstance(cache, dict):
+        issues.append(
+            {
+                "layer": "L3_RENDER",
+                "code": "RENDER_CACHE_INVALID",
+                "severity": "error",
+                "target_id": "edit_state.render_cache",
+                "message": f"edit_state.render_cache must be an object, got {type(cache).__name__}.",
+                "suggested_patch": {"action": "rebuild_project"},
+            }
+        )
+        cache = {}
+
     obj_map = {o["object_id"]: o for o in ir.get("geometry_nodes", [])}
     group_map = {g["group_id"]: g for g in ir.get("scene_groups", [])}
 
@@ -321,8 +355,41 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
         issues.extend(g_issues)
         group_stats[gid] = g_stat
 
-    # LIVE recompute 3D->2D anchor projections from current effective IR; strictly verify saved UVs & Oracle world coords
-    oracle_checked = 0
+    # Validate render_meta / probe_uvs container types cleanly before anchor loop
+    bad_meta_groups = set()
+    for gid, entry in cache.items():
+        if not isinstance(entry, dict):
+            continue
+        if "render_meta" in entry and not isinstance(entry["render_meta"], dict):
+            bad_meta_groups.add(gid)
+            issues.append(
+                {
+                    "layer": "L4_LAYOUT",
+                    "code": "RENDER_META_INVALID",
+                    "severity": "error",
+                    "target_id": gid,
+                    "message": f"render_cache['{gid}'].render_meta must be an object, got {type(entry['render_meta']).__name__}.",
+                    "suggested_patch": {"group_id": gid, "hint": "Re-render group to regenerate render_meta"},
+                }
+            )
+            continue
+        rm = entry.get("render_meta")
+        if isinstance(rm, dict) and "probe_uvs" in rm and not isinstance(rm["probe_uvs"], dict):
+            bad_meta_groups.add(gid)
+            issues.append(
+                {
+                    "layer": "L4_LAYOUT",
+                    "code": "ORACLE_PROJECTION_UNVERIFIABLE",
+                    "severity": "error",
+                    "target_id": gid,
+                    "message": f"render_cache['{gid}'].render_meta.probe_uvs must be an object, got {type(rm['probe_uvs']).__name__}.",
+                    "suggested_patch": {"group_id": gid, "hint": "Re-render group to regenerate probe_uvs"},
+                }
+            )
+
+    # LIVE recompute 3D->2D anchor projections; guard NaN/Inf, exact Decimal 0.002 tol, and truthful max_oracle_error
+    oracle_verified = 0
+    oracle_compared = 0
     max_oracle_err = 0.0
     for anc in ir.get("anchors", []):
         gid, aid, oid = anc["group_id"], anc["anchor_id"], anc["object_id"]
@@ -332,6 +399,14 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
             u_live, v_live, _, world_live = project_anchor_to_uv(
                 anc["local_3d"], obj_map[oid].get("transform"), group_map[gid]["camera"]
             )
+            if not (
+                _is_finite_number(u_live)
+                and _is_finite_number(v_live)
+                and isinstance(world_live, list)
+                and len(world_live) == 3
+                and all(_is_finite_number(c) for c in world_live)
+            ):
+                raise ValueError(f"Non-finite projection result uv=({u_live}, {v_live}), world={world_live}")
         except Exception as exc:
             issues.append(
                 {
@@ -340,7 +415,7 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
                     "severity": "error",
                     "target_id": aid,
                     "message": f"Failed to project anchor '{aid}' with current transform/camera: {exc}",
-                    "suggested_patch": {"anchor_id": aid, "hint": "Ensure anchor lies in front of non-degenerate camera"},
+                    "suggested_patch": {"anchor_id": aid, "hint": "Ensure anchor and camera coordinates produce finite in-front projection"},
                 }
             )
             continue
@@ -351,7 +426,8 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
             or len(uv_saved) < 2
             or not _is_finite_number(uv_saved[0])
             or not _is_finite_number(uv_saved[1])
-            or round(max(abs(u_live - float(uv_saved[0])), abs(v_live - float(uv_saved[1]))), 6) >= 0.002
+            or _uv_exceeds_tol(float(u_live), float(uv_saved[0]))
+            or _uv_exceeds_tol(float(v_live), float(uv_saved[1]))
         ):
             issues.append(
                 {
@@ -368,7 +444,10 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
             )
             continue
 
-        render_meta = cache.get(gid, {}).get("render_meta", {}) if isinstance(cache.get(gid), dict) else {}
+        if gid in bad_meta_groups:
+            continue
+        entry = cache.get(gid)
+        render_meta = entry.get("render_meta", {}) if isinstance(entry, dict) and isinstance(entry.get("render_meta"), dict) else {}
         probe_uvs = render_meta.get("probe_uvs", {})
         probe_world = render_meta.get("probe_world_coords", {})
         if isinstance(probe_uvs, dict) and aid in probe_uvs:
@@ -385,7 +464,7 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
                         "severity": "error",
                         "target_id": aid,
                         "message": (
-                            f"Stored Blender probe_uvs for '{aid}' lacks valid 3D probe_world_coords ({saved_w}); "
+                            f"Stored Blender probe_uvs for '{aid}' lacks valid finite 3D probe_world_coords ({saved_w}); "
                             f"cannot verify probe freshness against live world_3d {world_live}."
                         ),
                         "suggested_patch": {"anchor_id": aid, "hint": "Re-render group to persist fresh probe_world_coords"},
@@ -393,7 +472,7 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
                 )
                 continue
 
-            if max(abs(float(saved_w[k]) - world_live[k]) for k in range(3)) > 1e-4:
+            if max(abs(float(saved_w[k]) - float(world_live[k])) for k in range(3)) > 1e-4:
                 issues.append(
                     {
                         "layer": "L4_LAYOUT",
@@ -425,8 +504,12 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
                 )
                 continue
 
-            err = max(abs(u_live - float(uv_oracle[0])), abs(v_live - float(uv_oracle[1])))
-            if round(err, 6) >= 0.002:
+            err_u = abs(float(u_live) - float(uv_oracle[0]))
+            err_v = abs(float(v_live) - float(uv_oracle[1]))
+            err = max(err_u, err_v)
+            oracle_compared += 1
+            max_oracle_err = max(max_oracle_err, err)
+            if _uv_exceeds_tol(float(u_live), float(uv_oracle[0])) or _uv_exceeds_tol(float(v_live), float(uv_oracle[1])):
                 issues.append(
                     {
                         "layer": "L4_LAYOUT",
@@ -438,13 +521,12 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
                     }
                 )
             else:
-                max_oracle_err = max(max_oracle_err, err)
-                oracle_checked += 1
+                oracle_verified += 1
 
     return issues, {
         "modality": modality,
         "raster_groups_audited": len(group_stats),
-        "oracle_anchors_verified": oracle_checked,
-        "max_oracle_error": round(max_oracle_err, 6) if oracle_checked else None,
+        "oracle_anchors_verified": oracle_verified,
+        "max_oracle_error": round(max_oracle_err, 6) if oracle_compared else None,
         "groups": group_stats,
     }

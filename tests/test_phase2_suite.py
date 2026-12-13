@@ -544,6 +544,226 @@ def test_round2_codex_blockers() -> None:
     print("PASS test_round2_codex_blockers")
 
 
+def test_round3_codex_blockers() -> None:
+    """Explicit red->green regression guards for ALL 6 Round 3 Codex gpt-6.3-astra counterexamples."""
+    from unittest.mock import patch
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+    from pptx.util import Mm, Pt
+
+    ir = json.loads(EXAMPLE_IR.read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory() as td:
+        tdir = Path(td)
+
+        # 1. Blocker #1: External assets/ junction MUST NOT be globbed by L5 publication_audit!
+        p_junc = tdir / "junc_proj"
+        compile_figure_v1(ir, p_junc, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        ext_dir = (tdir / "external_assets").resolve()
+        ext_dir.mkdir()
+        (ext_dir / "secret.tmp.txt").write_text("leaked", encoding="utf-8")
+        orig_resolve = Path.resolve
+        junc_assets = p_junc / "assets"
+
+        def _fake_junc_resolve(self, strict=False):
+            if self == junc_assets:
+                return ext_dir
+            if self.parent == junc_assets:
+                return ext_dir / self.name
+            return orig_resolve(self, strict=strict)
+
+        with patch.object(Path, "resolve", _fake_junc_resolve):
+            rep_j = audit_figure_project(p_junc, "custom", base_dir=ROOT)
+            assert any(i["code"] == "ASSET_DIR_OUT_OF_BOUNDS" for i in rep_j["issues"])
+            assert "secret.tmp.txt" not in json.dumps(rep_j), "L5 leaked external junction filenames!"
+
+        # 2. Blocker #2: Exception-free structured FAIL on ref_id=[], render_meta=[], huge int 10**400, NUL path
+        p_crash = tdir / "crash_cases"
+        compile_figure_v1(ir, p_crash, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        base_saved = json.loads((p_crash / "figure_ir.json").read_text(encoding="utf-8"))
+
+        # (a) user_overrides.node_step1.ref_id = []
+        ir_a = copy.deepcopy(base_saved)
+        ir_a["edit_state"]["user_overrides"] = {"node_step1": {"ref_id": []}}
+        (p_crash / "figure_ir.json").write_text(json.dumps(ir_a), encoding="utf-8")
+        rep_a = audit_figure_project(p_crash, "custom", base_dir=ROOT)
+        assert rep_a["overall_status"] == "FAIL" and any(i["code"] == "SCHEMA" for i in rep_a["issues"])
+
+        # (b) render_meta = []
+        ir_b = copy.deepcopy(base_saved)
+        ir_b["edit_state"]["render_cache"]["grp_step1"]["render_meta"] = []
+        (p_crash / "figure_ir.json").write_text(json.dumps(ir_b), encoding="utf-8")
+        rep_b = audit_figure_project(p_crash, "custom", base_dir=ROOT)
+        assert rep_b["overall_status"] == "FAIL" and any(i["code"] == "RENDER_META_INVALID" for i in rep_b["issues"])
+
+        # (c) huge int 10**400 in probe_world_coords (no OverflowError!)
+        ir_c = copy.deepcopy(base_saved)
+        ir_c["edit_state"]["render_cache"]["grp_step2"]["render_meta"] = {
+            "probe_uvs": {"anc_core_exposed": list(ir_c["anchors"][0]["projected_uv"])},
+            "probe_world_coords": {"anc_core_exposed": [10**400, 0, 0]},
+        }
+        (p_crash / "figure_ir.json").write_text(json.dumps(ir_c), encoding="utf-8")
+        rep_c = audit_figure_project(p_crash, "custom", base_dir=ROOT)
+        assert any(i["code"] == "ORACLE_PROJECTION_UNVERIFIABLE" for i in rep_c["issues"])
+
+        # (d) NUL byte in png_rel_path (no ValueError!)
+        ir_d = copy.deepcopy(base_saved)
+        ir_d["edit_state"]["render_cache"]["grp_step1"]["png_rel_path"] = "assets/foo\x00.png"
+        (p_crash / "figure_ir.json").write_text(json.dumps(ir_d), encoding="utf-8")
+        rep_d = audit_figure_project(p_crash, "custom", base_dir=ROOT)
+        assert any(i["code"] == "ASSET_PATH_OUT_OF_BOUNDS" for i in rep_d["issues"])
+
+        # 3. Blocker #3: NaN projection (1e308), exact Decimal boundary (0.0019996 PASS vs 0.002 FAIL),
+        #    max_oracle_error includes failing drift (0.08), and probe_uvs=[] fails!
+        # (a) eye=[1e308,0,1.5], target=[-1e308,0,0] -> NaN projection MUST fail ANCHOR_PROJECTION_ERROR!
+        ir_nan = copy.deepcopy(base_saved)
+        ir_nan["scene_groups"][1]["camera"]["eye"] = [1e308, 0.0, 1.5]
+        ir_nan["scene_groups"][1]["camera"]["target"] = [-1e308, 0.0, 0.0]
+        (p_crash / "figure_ir.json").write_text(json.dumps(ir_nan), encoding="utf-8")
+        rep_nan = audit_figure_project(p_crash, "custom", base_dir=ROOT)
+        assert any(i["code"] == "ANCHOR_PROJECTION_ERROR" for i in rep_nan["issues"])
+        assert rep_nan["metrics"]["render"]["oracle_anchors_verified"] == 0
+
+        # (b) Exact 0.0019996 diff passes (NO false positive), 0.08 drift fails AND max_oracle_error == 0.08!
+        from sci_fig.projection import project_anchor_to_uv
+        obj_map = {o["object_id"]: o for o in base_saved["geometry_nodes"]}
+        grp_map = {g["group_id"]: g for g in base_saved["scene_groups"]}
+        a0, a1 = base_saved["anchors"][0], base_saved["anchors"][1]
+        u0, v0, _, w0 = project_anchor_to_uv(a0["local_3d"], obj_map[a0["object_id"]].get("transform"), grp_map[a0["group_id"]]["camera"])
+        u1, v1, _, w1 = project_anchor_to_uv(a1["local_3d"], obj_map[a1["object_id"]].get("transform"), grp_map[a1["group_id"]]["camera"])
+        ir_tol = copy.deepcopy(base_saved)
+        ir_tol["edit_state"]["render_cache"]["grp_step2"]["render_meta"] = {
+            "probe_uvs": {
+                a0["anchor_id"]: [u0, v0 + 0.0019996],  # < 0.002 -> MUST PASS!
+                a1["anchor_id"]: [u1, v1 + 0.08],       # >= 0.002 -> MUST FAIL & appear in max_oracle_error!
+            },
+            "probe_world_coords": {a0["anchor_id"]: w0, a1["anchor_id"]: w1},
+        }
+        (p_crash / "figure_ir.json").write_text(json.dumps(ir_tol), encoding="utf-8")
+        rep_tol = audit_figure_project(p_crash, "custom", base_dir=ROOT)
+        drift_ids = {i["target_id"] for i in rep_tol["issues"] if i["code"] == "ORACLE_PROJECTION_DRIFT"}
+        assert drift_ids == {a1["anchor_id"]}, f"Expected only a1 drift (a0 0.0019996 must pass), got {drift_ids}"
+        assert abs(rep_tol["metrics"]["render"]["max_oracle_error"] - 0.08) < 1e-4
+        assert rep_tol["metrics"]["render"]["oracle_anchors_verified"] == 1
+
+        # (c) probe_uvs = [] MUST raise ORACLE_PROJECTION_UNVERIFIABLE!
+        ir_plist = copy.deepcopy(base_saved)
+        ir_plist["edit_state"]["render_cache"]["grp_step2"]["render_meta"] = {"probe_uvs": []}
+        (p_crash / "figure_ir.json").write_text(json.dumps(ir_plist), encoding="utf-8")
+        rep_pl = audit_figure_project(p_crash, "custom", base_dir=ROOT)
+        assert any(i["code"] == "ORACLE_PROJECTION_UNVERIFIABLE" for i in rep_pl["issues"])
+
+        # 4. Blocker #4: PPTX GROUP + 60 mm picture, PPTX 25%+25% crop, SVG scale(2), SVG 60x30 xMidYMid meet!
+        # (a) PPTX picture enlarged to 60 mm inside a GROUP shape -> 216.75 ppi ERROR!
+        p_grp = tdir / "pptx_grp"
+        compile_figure_v1(ir, p_grp, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        prs_g = Presentation(str(p_grp / "figure_editable.pptx"))
+        grp_sh = prs_g.slides[0].shapes.add_group_shape()
+        any_png = next((p_grp / "assets").glob("*.png"))
+        grp_sh.shapes.add_picture(str(any_png), Mm(10), Mm(10), width=Mm(60), height=Mm(60))
+        prs_g.save(str(p_grp / "figure_editable.pptx"))
+        pub_g, m_g = audit_publication_compliance(base_saved, p_grp, "custom")
+        assert any(i["code"] == "EFFECTIVE_PPI_BELOW_FLOOR" for i in pub_g) and 210.0 < m_g["min_effective_ppi"] < 225.0
+
+        # (b) PPTX 30 mm picture cropped 25% left + 25% right -> 216.75 ppi ERROR!
+        p_crop = tdir / "pptx_crop"
+        compile_figure_v1(ir, p_crop, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        prs_c = Presentation(str(p_crop / "figure_editable.pptx"))
+        pic_c = next(sh for sh in prs_c.slides[0].shapes if sh.shape_type == MSO_SHAPE_TYPE.PICTURE)
+        pic_c.crop_left = 0.25
+        pic_c.crop_right = 0.25
+        prs_c.save(str(p_crop / "figure_editable.pptx"))
+        pub_c, m_c = audit_publication_compliance(base_saved, p_crop, "custom")
+        assert any(i["code"] == "EFFECTIVE_PPI_BELOW_FLOOR" for i in pub_c) and 210.0 < m_c["min_effective_ppi"] < 225.0
+
+        # (c) SVG 30 mm image wrapped in transform="scale(2)" -> 216.75 ppi ERROR!
+        p_sc2 = tdir / "svg_scale2"
+        compile_figure_v1(ir, p_sc2, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        sp_sc2 = p_sc2 / "figure_editable.svg"
+        sp_sc2.write_text(
+            sp_sc2.read_text(encoding="utf-8").replace('id="asset_grp_step1"', 'id="asset_grp_step1" transform="scale(2)"', 1),
+            encoding="utf-8",
+        )
+        pub_sc2, m_sc2 = audit_publication_compliance(base_saved, p_sc2, "custom")
+        assert any(i["code"] == "EFFECTIVE_PPI_BELOW_FLOOR" for i in pub_sc2) and 210.0 < m_sc2["min_effective_ppi"] < 225.0
+
+        # (d) SVG image box 60x30 mm with preserveAspectRatio="xMidYMid meet" (square 512px -> 30x30 mm = 433.49 ppi, NO false positive!)
+        p_meet = tdir / "svg_meet"
+        compile_figure_v1(ir, p_meet, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        sp_m = p_meet / "figure_editable.svg"
+        sp_m.write_text(
+            sp_m.read_text(encoding="utf-8").replace('width="30.00" height="30.00"', 'width="60.00" height="30.00"', 1),
+            encoding="utf-8",
+        )
+        pub_m, m_m = audit_publication_compliance(base_saved, p_meet, "custom")
+        assert not any(i["code"] == "EFFECTIVE_PPI_BELOW_FLOOR" for i in pub_m), f"False positive on xMidYMid meet: {pub_m}"
+        assert m_m["min_effective_ppi"] > 400.0
+
+        # 5. Blocker #5: Nested tspan 0.5, scale(0.5) text, inline CSS font-size, PPTX GROUP inherited 3pt, and 2.47px == 2.47!
+        # (a) Nested <tspan><tspan font-size="0.50">tiny</tspan></tspan>
+        p_nt = tdir / "svg_nested_tspan"
+        compile_figure_v1(ir, p_nt, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        sp_nt = p_nt / "figure_editable.svg"
+        sp_nt.write_text(
+            sp_nt.read_text(encoding="utf-8").replace("<tspan>", '<tspan><tspan font-size="0.50">x</tspan>', 1),
+            encoding="utf-8",
+        )
+        assert any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in audit_publication_compliance(base_saved, p_nt, "custom")[0])
+
+        # (b) Text under transform="scale(0.5)" + inline CSS style="font-size:0.5"
+        p_css = tdir / "svg_css_scale"
+        compile_figure_v1(ir, p_css, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        sp_css = p_css / "figure_editable.svg"
+        sp_css.write_text(
+            sp_css.read_text(encoding="utf-8").replace('id="layer_labels">', 'id="layer_labels" transform="scale(0.5)">', 1),
+            encoding="utf-8",
+        )
+        assert any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in audit_publication_compliance(base_saved, p_css, "custom")[0])
+
+        p_st = tdir / "svg_inline_css"
+        compile_figure_v1(ir, p_st, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        sp_st = p_st / "figure_editable.svg"
+        sp_st.write_text(
+            sp_st.read_text(encoding="utf-8").replace("<tspan>", '<tspan style="font-size:0.50">', 1),
+            encoding="utf-8",
+        )
+        assert any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in audit_publication_compliance(base_saved, p_st, "custom")[0])
+
+        # (c) W3C SVG 2 unit equivalence: font-size="2.47px" == font-size="2.47" (~7.00 pt, NOT 1.85 pt!)
+        p_px = tdir / "svg_px_unit"
+        compile_figure_v1(ir, p_px, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        sp_px = p_px / "figure_editable.svg"
+        sp_px.write_text(sp_px.read_text(encoding="utf-8").replace('font-size="2.47"', 'font-size="2.47px"'), encoding="utf-8")
+        pub_px, m_px = audit_publication_compliance(base_saved, p_px, "custom")
+        assert not any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in pub_px)
+        assert abs(m_px["min_rendered_font_pt"] - 7.0) < 0.05
+
+        # (d) PPTX GROUP containing textbox with inherited paragraph font 3 pt -> MUST fail!
+        p_gtxt = tdir / "pptx_grp_txt"
+        compile_figure_v1(ir, p_gtxt, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        prs_gt = Presentation(str(p_gtxt / "figure_editable.pptx"))
+        grp_t = prs_gt.slides[0].shapes.add_group_shape()
+        tb_g = grp_t.shapes.add_textbox(Mm(5), Mm(5), Mm(20), Mm(5))
+        tb_g.text_frame.paragraphs[0].font.size = Pt(3.0)
+        tb_g.text_frame.paragraphs[0].add_run().text = "grouped tiny"
+        prs_gt.save(str(p_gtxt / "figure_editable.pptx"))
+        assert any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in audit_publication_compliance(base_saved, p_gtxt, "custom")[0])
+
+        # 6. Blocker #6: Empty <g/> inside all 4 layers + display="none" text -> MUST fail SVG_STRUCTURE_INCOMPLETE!
+        p_hid = tdir / "svg_hidden"
+        compile_figure_v1(ir, p_hid, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        (p_hid / "figure_editable.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="196mm" height="98mm" viewBox="0 0 196 98">'
+            '<g id="layer_panels"><g/></g><g id="layer_3d_or_2d_assets"><g/></g>'
+            '<g id="layer_badges"><g/></g>'
+            '<g id="layer_labels"><text display="none" font-size="2.47">Invisible</text></g></svg>',
+            encoding="utf-8",
+        )
+        pub_h, m_h = audit_publication_compliance(base_saved, p_hid, "custom")
+        assert m_h["svg_valid"] is False and any(i["code"] == "SVG_STRUCTURE_INCOMPLETE" for i in pub_h)
+
+    print("PASS test_round3_codex_blockers")
+
+
 if __name__ == "__main__":
     test_cvd_unconditional_and_wcag_22_aa_audit()
     test_render_pixel_audit_linear_luminance_and_post_idat_chunks()
@@ -551,4 +771,5 @@ if __name__ == "__main__":
     test_security_effective_ir_staleness_and_cli_overwrite_guards()
     test_reference_analyzer_transparency_protanopia_and_live_projects()
     test_round2_codex_blockers()
+    test_round3_codex_blockers()
     print("ALL PHASE 2 VISUAL, CVD, RENDER, PUBLICATION & REFERENCE TESTS PASSED!")

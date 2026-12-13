@@ -1,7 +1,7 @@
 """Unified L1-L5 scientific, visual, render, layout, and publication critique orchestrator.
 
-Audits the EFFECTIVE Figure IR (after read-only application of user_overrides & resolve_ssot_layout)
-and always returns a structured report cleanly even on malformed JSON roots or invalid override types.
+Validates overridden IR against schema_v1 BEFORE calling resolve_ssot_layout so malformed
+override types (e.g. ref_id=[], x_mm=null) always return a clean structured FAIL report.
 """
 from __future__ import annotations
 
@@ -20,7 +20,12 @@ from sci_fig.validation.render_audit import audit_rendered_assets
 
 
 def _is_num(v: Any) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(float(v))
+    except (OverflowError, ValueError, TypeError):
+        return False
 
 
 def _audit_layout_bounds(ir: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -148,10 +153,9 @@ def audit_figure_project(
     if has_raw_schema_err:
         return _early_fail_report(fig_id, journal_preset, issues)
 
-    # L1b: Apply user_overrides (read-only!) + resolve_ssot_layout -> validate & audit EFFECTIVE IR!
+    # L1b: Apply user_overrides (read-only!) and validate schema BEFORE calling resolve_ssot_layout!
     try:
         eff_locked, _ = validate_locks_and_apply_overrides(raw_ir, project_dir)
-        eff_ir = resolve_ssot_layout(eff_locked)
     except ValueError as lock_ex:
         issues.append(
             {
@@ -163,17 +167,39 @@ def audit_figure_project(
                 "suggested_patch": {"hint": "Restore locked object or run `sci-fig unlock` explicitly"},
             }
         )
-        eff_ir = resolve_ssot_layout(raw_ir)
+        eff_locked = copy.deepcopy(raw_ir)
 
+    pre_ssot_errs = validate_ir_v1(eff_locked, base_dir=resolve_base)
+    has_pre_schema_err = any(e.startswith("SCHEMA ") for e in pre_ssot_errs)
+    seen_l1 = {i["message"] for i in issues}
+    for err in pre_ssot_errs:
+        if err not in seen_l1:
+            seen_l1.add(err)
+            issues.append(
+                {
+                    "layer": "L1_SEMANTICS",
+                    "code": err.split(" ", 1)[0],
+                    "severity": "error",
+                    "target_id": "effective_figure_ir",
+                    "message": err,
+                    "suggested_patch": {"hint": "Fix scientific/schema violation introduced via user_overrides"},
+                }
+            )
+
+    if has_pre_schema_err:
+        return _early_fail_report(fig_id, journal_preset, issues)
+
+    # Now safe to resolve SSOT layout on schema-valid overridden IR
+    eff_ir = resolve_ssot_layout(eff_locked)
     eff_for_val = copy.deepcopy(eff_ir)
     for c in eff_for_val.get("layout", {}).get("connectors", []):
         if isinstance(c, dict):
             c.pop("_effective_evidence_type", None)
     eff_errs = validate_ir_v1(eff_for_val, base_dir=resolve_base)
     has_eff_schema_err = any(e.startswith("SCHEMA ") for e in eff_errs)
-    seen_l1 = {i["message"] for i in issues}
     for err in eff_errs:
         if err not in seen_l1:
+            seen_l1.add(err)
             issues.append(
                 {
                     "layer": "L1_SEMANTICS",
