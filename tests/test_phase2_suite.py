@@ -360,10 +360,195 @@ def test_reference_analyzer_transparency_protanopia_and_live_projects() -> None:
     print("PASS test_reference_analyzer_transparency_protanopia_and_live_projects")
 
 
+def test_round2_codex_blockers() -> None:
+    """Explicit red->green regression guards for all 8 Round 2 Codex gpt-6.3-astra blockers."""
+    from unittest.mock import patch
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+    from pptx.util import Mm, Pt
+    from sci_fig.validation.render_audit import resolve_project_asset_png
+
+    ir = json.loads(EXAMPLE_IR.read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory() as td:
+        tdir = Path(td)
+        pdir = tdir / "proj"
+        compile_figure_v1(ir, pdir, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        saved_ir = json.loads((pdir / "figure_ir.json").read_text(encoding="utf-8"))
+
+        # 1. Blocker #1: Symlink/junction assets/ pointing outside project_dir MUST be rejected!
+        orig_resolve = Path.resolve
+        ext_dir = (tdir / "external_dir").resolve()
+        ext_dir.mkdir(exist_ok=True)
+        assets_p = pdir / "assets"
+
+        def _fake_resolve(self, strict=False):
+            if self == assets_p:
+                return ext_dir
+            if self == assets_p / "test.png":
+                return ext_dir / "test.png"
+            return orig_resolve(self, strict=strict)
+
+        with patch.object(Path, "resolve", _fake_resolve):
+            assert resolve_project_asset_png(pdir, "assets/test.png") is None, (
+                "assets/ junction resolving outside project_dir MUST be rejected!"
+            )
+
+        # 2. Blocker #2: Input file named `ref.png.tmp` with `--out ref.png` MUST NOT clobber `ref.png.tmp`!
+        in_tmp_img = tdir / "ref.png.tmp"
+        out_json = tdir / "ref.png"
+        Image.new("RGB", (64, 64), (240, 240, 240)).save(in_tmp_img, format="PNG")
+        orig_bytes = in_tmp_img.read_bytes()
+        r_tmp = subprocess.run(
+            [sys.executable, "-m", "sci_fig.cli", "analyze-ref", str(in_tmp_img), "--out", str(out_json)],
+            capture_output=True,
+            text=True,
+        )
+        assert r_tmp.returncode == 0, f"analyze-ref failed: {r_tmp.stderr}"
+        assert in_tmp_img.exists() and in_tmp_img.read_bytes() == orig_bytes, "Input ref.png.tmp was clobbered!"
+        assert json.loads(out_json.read_text(encoding="utf-8"))["source_name"] == "ref.png.tmp"
+
+        # 3. Blocker #3: Malformed root `[]`, override `x_mm=null`, behind-camera anchor, `probe_world_coords=[]`
+        # (a) Root JSON is `[]`
+        p_arr = tdir / "root_list"
+        p_arr.mkdir()
+        (p_arr / "figure_ir.json").write_text("[]", encoding="utf-8")
+        rep_arr = audit_figure_project(p_arr, "custom", base_dir=ROOT)
+        assert rep_arr["overall_status"] == "FAIL" and any(i["code"] == "SCHEMA" for i in rep_arr["issues"])
+
+        # (b) Override `node_step1.x_mm = null`
+        p_null = tdir / "null_override"
+        compile_figure_v1(ir, p_null, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        ir_null = json.loads((p_null / "figure_ir.json").read_text(encoding="utf-8"))
+        ir_null["edit_state"]["user_overrides"] = {"node_step1": {"x_mm": None}}
+        (p_null / "figure_ir.json").write_text(json.dumps(ir_null), encoding="utf-8")
+        rep_null = audit_figure_project(p_null, "custom", base_dir=ROOT)
+        assert rep_null["overall_status"] == "FAIL" and any(i["code"] == "SCHEMA" for i in rep_null["issues"])
+
+        # (c) Anchor behind camera -> structured ANCHOR_PROJECTION_ERROR (no uncaught ValueError)
+        p_beh = tdir / "behind_cam"
+        compile_figure_v1(ir, p_beh, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        ir_beh = json.loads((p_beh / "figure_ir.json").read_text(encoding="utf-8"))
+        ir_beh["anchors"][0]["local_3d"] = [10.0, -10.0, 10.0]  # behind eye [2.5, -2.5, 1.5]
+        (p_beh / "figure_ir.json").write_text(json.dumps(ir_beh), encoding="utf-8")
+        rep_beh = audit_figure_project(p_beh, "custom", base_dir=ROOT)
+        assert any(i["code"] == "ANCHOR_PROJECTION_ERROR" for i in rep_beh["issues"])
+
+        # (d) Malformed `probe_world_coords[aid] = []` -> structured ORACLE_PROJECTION_UNVERIFIABLE (no IndexError)
+        p_pw = tdir / "bad_probe_w"
+        compile_figure_v1(ir, p_pw, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        ir_pw = json.loads((p_pw / "figure_ir.json").read_text(encoding="utf-8"))
+        ir_pw["edit_state"]["render_cache"]["grp_step2"]["render_meta"] = {
+            "probe_uvs": {"anc_core_exposed": list(ir_pw["anchors"][0]["projected_uv"])},
+            "probe_world_coords": {"anc_core_exposed": []},
+        }
+        (p_pw / "figure_ir.json").write_text(json.dumps(ir_pw), encoding="utf-8")
+        rep_pw = audit_figure_project(p_pw, "custom", base_dir=ROOT)
+        assert any(i["code"] == "ORACLE_PROJECTION_UNVERIFIABLE" for i in rep_pw["issues"])
+        assert rep_pw["metrics"]["render"]["oracle_anchors_verified"] == 0
+
+        # 4. Blocker #4: Missing `probe_world_coords` MUST NOT count as verified, and exact 0.002 float diff MUST fail!
+        p_missw = tdir / "missing_probe_w"
+        compile_figure_v1(ir, p_missw, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        ir_mw = json.loads((p_missw / "figure_ir.json").read_text(encoding="utf-8"))
+        ir_mw["edit_state"]["render_cache"]["grp_step2"]["render_meta"] = {
+            "probe_uvs": {"anc_core_exposed": list(ir_mw["anchors"][0]["projected_uv"])},
+        }
+        # Exact 0.002 float subtraction edge case (0.27223 -> 0.27423 gives 0.0019999999999999463)
+        ion_anc = next(a for a in ir_mw["anchors"] if a["anchor_id"] == "anc_iface_ion")
+        ion_anc["projected_uv"][1] = round(ion_anc["projected_uv"][1] + 0.002, 5)
+        (p_missw / "figure_ir.json").write_text(json.dumps(ir_mw), encoding="utf-8")
+        rep_mw = audit_figure_project(p_missw, "custom", base_dir=ROOT)
+        mw_codes = {i["code"] for i in rep_mw["issues"]}
+        assert "ORACLE_PROJECTION_UNVERIFIABLE" in mw_codes
+        assert "ANCHOR_PROJECTION_STALE" in mw_codes
+        assert rep_mw["metrics"]["render"]["oracle_anchors_verified"] == 0
+
+        # 5. Blocker #5: Corrupt PNGs (missing IEND, truncated IEND CRC, bad IDAT CRC) MUST ALL fail RENDER_PNG_CORRUPT!
+        arr = np.zeros((64, 64, 4), dtype=np.uint8)
+        arr[16:48, 16:48, :] = [120, 120, 120, 255]
+        p_base = tdir / "base.png"
+        Image.fromarray(arr, "RGBA").save(p_base, pnginfo=PngInfo())
+        raw_ok = p_base.read_bytes()
+        iend_pos = raw_ok.rfind(b"IEND") - 4
+
+        p_no_iend = tdir / "no_iend.png"
+        p_no_iend.write_bytes(raw_ok[:iend_pos])
+        assert any(i["code"] == "RENDER_PNG_CORRUPT" for i in audit_single_render_png(p_no_iend, "g")[0])
+
+        p_trunc_crc = tdir / "trunc_crc.png"
+        p_trunc_crc.write_bytes(raw_ok[:-2])
+        assert any(i["code"] == "RENDER_PNG_CORRUPT" for i in audit_single_render_png(p_trunc_crc, "g")[0])
+
+        idat_pos = raw_ok.find(b"IDAT")
+        idat_len = struct.unpack(">I", raw_ok[idat_pos - 4 : idat_pos])[0]
+        crc_offset = idat_pos + 4 + idat_len
+        bad_idat = bytearray(raw_ok)
+        bad_idat[crc_offset] ^= 0xFF
+        p_bad_crc = tdir / "bad_idat_crc.png"
+        p_bad_crc.write_bytes(bytes(bad_idat))
+        assert any(i["code"] == "RENDER_PNG_CORRUPT" for i in audit_single_render_png(p_bad_crc, "g")[0])
+
+        # 6. Blocker #6: Stretching PPTX 512px picture to 60 mm (216.75 ppi) caught DIRECTLY without render_metrics!
+        p_ppi = tdir / "pptx_ppi"
+        compile_figure_v1(ir, p_ppi, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        prs = Presentation(str(p_ppi / "figure_editable.pptx"))
+        pic = next(sh for sh in prs.slides[0].shapes if sh.shape_type == MSO_SHAPE_TYPE.PICTURE)
+        pic.width = Mm(60.0)
+        pic.height = Mm(60.0)
+        prs.save(str(p_ppi / "figure_editable.pptx"))
+        pub_ppi, m_ppi = audit_publication_compliance(saved_ir, p_ppi, "custom")  # NO render_metrics passed!
+        assert any(i["code"] == "EFFECTIVE_PPI_BELOW_FLOOR" for i in pub_ppi), f"Missed stretched PPTX PPI: {pub_ppi}"
+        assert 210.0 < m_ppi["min_effective_ppi"] < 225.0
+
+        # 7. Blocker #7: SVG normal tspan 0.50 mm, SVG halved physical size, and PPTX inherited para.font.size=3pt!
+        # (a) SVG normal tspan font-size="0.50"
+        p_tsp = tdir / "svg_tspan"
+        compile_figure_v1(ir, p_tsp, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        sp = p_tsp / "figure_editable.svg"
+        sp.write_text(sp.read_text(encoding="utf-8").replace("<tspan>", '<tspan font-size="0.50">', 1), encoding="utf-8")
+        assert any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in audit_publication_compliance(saved_ir, p_tsp, "custom")[0])
+
+        # (b) SVG physical dimensions halved (width="98.0mm" height="49.0mm" with viewBox="0 0 196.0 98.0") -> 7pt renders at 3.5pt!
+        p_scl = tdir / "svg_scaled"
+        compile_figure_v1(ir, p_scl, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        sp2 = p_scl / "figure_editable.svg"
+        sp2.write_text(
+            sp2.read_text(encoding="utf-8").replace('width="196.0mm"', 'width="98.0mm"').replace('height="98.0mm"', 'height="49.0mm"'),
+            encoding="utf-8",
+        )
+        assert any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in audit_publication_compliance(saved_ir, p_scl, "custom")[0])
+
+        # (c) PPTX inherited paragraph font size = 3 pt (run.font.size is None)
+        p_inh = tdir / "pptx_inh"
+        compile_figure_v1(ir, p_inh, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        prs_i = Presentation(str(p_inh / "figure_editable.pptx"))
+        tb = prs_i.slides[0].shapes.add_textbox(Mm(5), Mm(5), Mm(20), Mm(5))
+        tb.text_frame.paragraphs[0].font.size = Pt(3.0)
+        run_i = tb.text_frame.paragraphs[0].add_run()
+        run_i.text = "tiny inherited"
+        prs_i.save(str(p_inh / "figure_editable.pptx"))
+        assert any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in audit_publication_compliance(saved_ir, p_inh, "custom")[0])
+
+        # 8. Blocker #8: Skeleton SVG with 4 empty layer IDs + empty <text/> MUST fail SVG_STRUCTURE_INCOMPLETE!
+        p_skel = tdir / "svg_skel"
+        compile_figure_v1(ir, p_skel, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        (p_skel / "figure_editable.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="196mm" height="98mm" viewBox="0 0 196 98">'
+            '<g id="layer_panels"/><g id="layer_3d_or_2d_assets"/><g id="layer_badges"/>'
+            '<g id="layer_labels"><text/></g></svg>',
+            encoding="utf-8",
+        )
+        pub_sk, m_sk = audit_publication_compliance(saved_ir, p_skel, "custom")
+        assert m_sk["svg_valid"] is False and any(i["code"] == "SVG_STRUCTURE_INCOMPLETE" for i in pub_sk)
+
+    print("PASS test_round2_codex_blockers")
+
+
 if __name__ == "__main__":
     test_cvd_unconditional_and_wcag_22_aa_audit()
     test_render_pixel_audit_linear_luminance_and_post_idat_chunks()
     test_publication_presets_effective_ppi_and_deliverable_checks()
     test_security_effective_ir_staleness_and_cli_overwrite_guards()
     test_reference_analyzer_transparency_protanopia_and_live_projects()
+    test_round2_codex_blockers()
     print("ALL PHASE 2 VISUAL, CVD, RENDER, PUBLICATION & REFERENCE TESTS PASSED!")

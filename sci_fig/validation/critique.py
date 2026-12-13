@@ -1,12 +1,13 @@
 """Unified L1-L5 scientific, visual, render, layout, and publication critique orchestrator.
 
 Audits the EFFECTIVE Figure IR (after read-only application of user_overrides & resolve_ssot_layout)
-so overridden colors, positions, and text wording can never slip past audit undetected.
+and always returns a structured report cleanly even on malformed JSON roots or invalid override types.
 """
 from __future__ import annotations
 
 import copy
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -18,14 +19,33 @@ from sci_fig.validation.publication_audit import audit_publication_compliance
 from sci_fig.validation.render_audit import audit_rendered_assets
 
 
+def _is_num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
+
+
 def _audit_layout_bounds(ir: Dict[str, Any]) -> List[Dict[str, Any]]:
     issues: List[Dict[str, Any]] = []
     canvas = ir.get("meta", {}).get("canvas_mm", {})
-    w = float(canvas.get("width", 0.0))
-    h = float(canvas.get("height", 0.0))
+    w_raw, h_raw = canvas.get("width"), canvas.get("height")
+    if not _is_num(w_raw) or not _is_num(h_raw):
+        return issues
+    w, h = float(w_raw), float(h_raw)
     for n in ir.get("layout", {}).get("nodes", []):
-        nid = n["node_id"]
-        x, y, nw, nh = float(n["x_mm"]), float(n["y_mm"]), float(n["w_mm"]), float(n["h_mm"])
+        nid = str(n.get("node_id", "<unknown>"))
+        vals = (n.get("x_mm"), n.get("y_mm"), n.get("w_mm"), n.get("h_mm"))
+        if not all(_is_num(v) for v in vals):
+            issues.append(
+                {
+                    "layer": "L4_LAYOUT",
+                    "code": "NODE_INVALID_COORDS",
+                    "severity": "error",
+                    "target_id": nid,
+                    "message": f"Layout node '{nid}' has non-numeric box coordinates: {vals}.",
+                    "suggested_patch": {"node_id": nid, "hint": "Provide finite numeric x_mm/y_mm/w_mm/h_mm"},
+                }
+            )
+            continue
+        x, y, nw, nh = float(vals[0]), float(vals[1]), float(vals[2]), float(vals[3])
         if x < -1e-6 or y < -1e-6 or x + nw > w + 1e-6 or y + nh > h + 1e-6:
             issues.append(
                 {
@@ -38,6 +58,25 @@ def _audit_layout_bounds(ir: Dict[str, Any]) -> List[Dict[str, Any]]:
                 }
             )
     return issues
+
+
+def _early_fail_report(figure_id: Any, journal_preset: str, issues: List[Dict[str, Any]]) -> Dict[str, Any]:
+    by_layer: Dict[str, int] = {}
+    for i in issues:
+        by_layer[i["layer"]] = by_layer.get(i["layer"], 0) + 1
+    return {
+        "schema_version": "1.0.0",
+        "figure_id": figure_id,
+        "journal_preset": journal_preset,
+        "overall_status": "FAIL",
+        "summary": {
+            "errors": sum(1 for i in issues if i["severity"] == "error"),
+            "warnings": sum(1 for i in issues if i["severity"] == "warning"),
+            "by_layer": by_layer,
+        },
+        "metrics": {"color": {}, "render": {}, "publication": {}},
+        "issues": issues,
+    }
 
 
 def audit_figure_project(
@@ -53,13 +92,47 @@ def audit_figure_project(
     if not ir_path.exists():
         raise FileNotFoundError(f"figure_ir.json not found in project directory: {project_dir}")
 
-    raw_ir = json.loads(ir_path.read_text(encoding="utf-8"))
+    try:
+        raw_ir = json.loads(ir_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return _early_fail_report(
+            None,
+            journal_preset,
+            [
+                {
+                    "layer": "L1_SEMANTICS",
+                    "code": "JSON_PARSE_ERROR",
+                    "severity": "error",
+                    "target_id": "figure_ir.json",
+                    "message": f"Invalid JSON in figure_ir.json: {exc}",
+                    "suggested_patch": {"hint": "Fix JSON syntax in figure_ir.json"},
+                }
+            ],
+        )
+
+    if not isinstance(raw_ir, dict):
+        return _early_fail_report(
+            None,
+            journal_preset,
+            [
+                {
+                    "layer": "L1_SEMANTICS",
+                    "code": "SCHEMA",
+                    "severity": "error",
+                    "target_id": "figure_ir.json",
+                    "message": f"Figure IR root must be a JSON object, got {type(raw_ir).__name__}.",
+                    "suggested_patch": {"hint": "Provide a valid Figure IR v1 JSON object"},
+                }
+            ],
+        )
+
+    fig_id = raw_ir.get("meta", {}).get("figure_id") if isinstance(raw_ir.get("meta"), dict) else None
     resolve_base = base_dir or project_dir
     issues: List[Dict[str, Any]] = []
 
-    # L1a: Validate raw IR first (fail early before downstream dereferencing if schema/structure broken)
+    # L1a: Validate raw IR first (fail early on schema violations before downstream dereferencing)
     raw_errs = validate_ir_v1(raw_ir, base_dir=resolve_base)
-    has_schema_err = any(e.startswith("SCHEMA ") for e in raw_errs)
+    has_raw_schema_err = any(e.startswith("SCHEMA ") for e in raw_errs)
     for err in raw_errs:
         issues.append(
             {
@@ -72,19 +145,10 @@ def audit_figure_project(
             }
         )
 
-    if has_schema_err:
-        return {
-            "schema_version": "1.0.0",
-            "figure_id": raw_ir.get("meta", {}).get("figure_id") if isinstance(raw_ir.get("meta"), dict) else None,
-            "journal_preset": journal_preset,
-            "overall_status": "FAIL",
-            "summary": {"errors": len(issues), "warnings": 0, "by_layer": {"L1_SEMANTICS": len(issues)}},
-            "metrics": {"color": {}, "render": {}, "publication": {}},
-            "issues": issues,
-        }
+    if has_raw_schema_err:
+        return _early_fail_report(fig_id, journal_preset, issues)
 
-    # L1b: Apply user_overrides (read-only!) + resolve_ssot_layout -> audit EFFECTIVE IR!
-    eff_ir = copy.deepcopy(raw_ir)
+    # L1b: Apply user_overrides (read-only!) + resolve_ssot_layout -> validate & audit EFFECTIVE IR!
     try:
         eff_locked, _ = validate_locks_and_apply_overrides(raw_ir, project_dir)
         eff_ir = resolve_ssot_layout(eff_locked)
@@ -103,8 +167,10 @@ def audit_figure_project(
 
     eff_for_val = copy.deepcopy(eff_ir)
     for c in eff_for_val.get("layout", {}).get("connectors", []):
-        c.pop("_effective_evidence_type", None)
+        if isinstance(c, dict):
+            c.pop("_effective_evidence_type", None)
     eff_errs = validate_ir_v1(eff_for_val, base_dir=resolve_base)
+    has_eff_schema_err = any(e.startswith("SCHEMA ") for e in eff_errs)
     seen_l1 = {i["message"] for i in issues}
     for err in eff_errs:
         if err not in seen_l1:
@@ -115,22 +181,25 @@ def audit_figure_project(
                     "severity": "error",
                     "target_id": "effective_figure_ir",
                     "message": err,
-                    "suggested_patch": {"hint": "Fix scientific/overclaim violation introduced via user_overrides"},
+                    "suggested_patch": {"hint": "Fix scientific/schema violation introduced via user_overrides"},
                 }
             )
+
+    if has_eff_schema_err:
+        return _early_fail_report(fig_id, journal_preset, issues)
 
     # L2: Semantic color separation, CVD safety & WCAG 2.2 AA callout contrast (on EFFECTIVE IR)
     color_issues, color_metrics = audit_color_semantics(eff_ir)
     issues.extend(color_issues)
 
-    # L3: Rendered asset pixel-level framing, linear luminance, PNG chunk hygiene & LIVE anchor/Oracle parity
+    # L3: Rendered asset pixel-level framing, linear luminance, PNG chunk/CRC hygiene & LIVE anchor/Oracle parity
     render_issues, render_metrics = audit_rendered_assets(eff_ir, project_dir)
     issues.extend(render_issues)
 
     # L4: Effective layout canvas bounds
     issues.extend(_audit_layout_bounds(eff_ir))
 
-    # L5: Publication compliance, effective PPI, rendered font floor & deliverable integrity
+    # L5: Publication compliance, ACTUAL deliverable effective PPI, rendered font floor & SVG/PPTX integrity
     pub_issues, pub_metrics = audit_publication_compliance(
         eff_ir, project_dir, journal_preset=journal_preset, render_metrics=render_metrics
     )

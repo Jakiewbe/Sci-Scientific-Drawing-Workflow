@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 from sci_fig.backends.capabilities import probe_capabilities
@@ -14,6 +15,21 @@ from sci_fig.design.reference_analyzer import analyze_reference_image
 from sci_fig.ir.validator import validate_ir_v1
 from sci_fig.validation.critique import audit_figure_project
 from sci_fig.validation.publication_audit import JOURNAL_PRESETS
+
+
+def _atomic_write_text(dest: Path, content: str) -> None:
+    """Atomically write UTF-8 text via an exclusively created unique temp file in dest.parent."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.replace(str(tmp_path), str(dest))
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
 
 
 def main(argv=None) -> int:
@@ -127,10 +143,7 @@ def main(argv=None) -> int:
         report = audit_figure_project(args.project_dir, journal_preset=args.journal, base_dir=args.base_dir)
         payload = json.dumps(report, indent=2, ensure_ascii=False)
         if args.out is not None:
-            args.out.parent.mkdir(parents=True, exist_ok=True)
-            tmp_out = args.out.with_suffix(args.out.suffix + ".tmp")
-            tmp_out.write_text(payload, encoding="utf-8")
-            os.replace(str(tmp_out), str(args.out))
+            _atomic_write_text(args.out, payload)
         print(payload)
         if report["overall_status"] == "FAIL":
             return 1
@@ -148,10 +161,7 @@ def main(argv=None) -> int:
         brief = analyze_reference_image(args.image_path, max_colors=args.max_colors)
         payload = json.dumps(brief, indent=2, ensure_ascii=False)
         if args.out is not None:
-            args.out.parent.mkdir(parents=True, exist_ok=True)
-            tmp_out = args.out.with_suffix(args.out.suffix + ".tmp")
-            tmp_out.write_text(payload, encoding="utf-8")
-            os.replace(str(tmp_out), str(args.out))
+            _atomic_write_text(args.out, payload)
         print(payload)
         return 0
 

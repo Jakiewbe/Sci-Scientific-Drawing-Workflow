@@ -9,7 +9,7 @@ description: Check journal column dimensions, effective raster PPI, CVD accessib
 | Preset | Max Width (mm) | Max Height (mm) | Min Effective PPI | Preset Min Font | Source / Note |
 |---|---:|---:|---:|---:|---|
 | `nature_single` / `nature_double` | 89.0 / 183.0 | 170.0 | 300 | 5.0 pt (rec. 7.0 pt) | Nature Research Figure Guide |
-| `acs_single` / `acs_double` | 84.67 / 177.8 | 232.83 | 300 | 6.0 pt (rec. 7.0 pt) | ACS Author Guidelines (240 / 504 / 660 pt) |
+| `acs_single` / `acs_double` | 84.67 / 177.8 | 232.83 | 300 | 6.0 pt (rec. 7.0 pt) | ACS Author Guidelines (single <= 240 pt; double 300–504 pt; height <= 660 pt incl. caption) |
 | `science_single` / `science_double` | 55.0 / 175.0 | 230.0 | 300 | 6.0 pt (rec. 7.0 pt) | Typical ceiling; confirm exact journal guide |
 | `ieee_single` / `ieee_double` | 88.9 / 181.9 | 240.0 | 300 | 6.0 pt (rec. 8.0 pt) | Typical ceiling; confirm exact journal guide |
 
