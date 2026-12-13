@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from PIL import Image
 
-COMPILER_VERSION = "1.1.0"
+COMPILER_VERSION = "1.2.0"
 
 GENERATOR_DEFAULT_COLOR_KEYS: Dict[str, List[str]] = {
     "beaker_liquid": ["precursor_liquid"],

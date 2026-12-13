@@ -73,6 +73,8 @@ def main() -> None:
         scene.collection.objects.link(lobj)
         lobj.location = Vector(loc)
         lobj.rotation_euler = (Vector((0.0, 0.0, 0.4)) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
+        # Keep softbox lights invisible to primary camera rays so they never clip into transparent PNG borders
+        lobj.visible_camera = False
 
     bpy.ops.import_scene.gltf(filepath=str(job["glb_path"]))
     for obj in bpy.data.objects:

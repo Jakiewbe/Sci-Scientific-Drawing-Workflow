@@ -47,11 +47,15 @@ User Prompt / Methods / CIF Data
 - **3-Tier Scientific Evidence SSOT**: Enforces monotonic evidence bounds (`data_derived > schematic > hypothetical`), SHA-256 checksum verification on scientific data files (`.cif`, etc.), automatic dashed arrows on `hypothetical` links, consistent SVG/PPTX badges (`Data` / `Schematic` / `Proposed`), and certainty-overclaim phrasing rejection.
 - **Exact 3D-to-2D Anchor Projection**: True `T_object` (`translate` / `rotate_deg` / `scale`) + Z-up camera projection verified against Blender's `world_to_camera_view` Oracle (`max_err = 0.000000` across all 4 anchors).
 - **Tamper-Resistant Incremental Builds**: Content-addressed asset cache (`assets/{group_id}_{hash}.png`), out-of-band `.locks.json` lock enforcement (`sci-fig unlock`), PNG `tEXt` host-path/timestamp stripping, and hard fail-fast layout checks (text overlap, leader-vs-badge & leader-vs-leader crossings, minimum font size).
-- **Modular Design Skills**:
+- **Modular Design Skills (7 modules)**:
   - [`skills/scientific-semantics/SKILL.md`](skills/scientific-semantics/SKILL.md)
   - [`skills/visual-narrative-composition/SKILL.md`](skills/visual-narrative-composition/SKILL.md)
   - [`skills/semantic-color-lookdev/SKILL.md`](skills/semantic-color-lookdev/SKILL.md)
+  - [`skills/reference-analysis/SKILL.md`](skills/reference-analysis/SKILL.md)
+  - [`skills/typography-chem-notation/SKILL.md`](skills/typography-chem-notation/SKILL.md)
+  - [`skills/publication-compliance/SKILL.md`](skills/publication-compliance/SKILL.md)
   - [`skills/figure-critique-compliance/SKILL.md`](skills/figure-critique-compliance/SKILL.md)
+- **Deterministic L1–L5 Visual & Publication QA**: Machado 2009 Deuteranopia/Protanopia CVD collision checks, WCAG contrast, pixel-level border-clip/exposure/alpha auditing, journal column presets (`nature_*`, `science_*`, `acs_*`, `ieee_*`), and quantitative reference figure grammar extraction (`sci-fig audit` / `sci-fig analyze-ref`).
 
 ---
 
@@ -77,8 +81,15 @@ sci-fig build examples/fe3o4_lif_multiscale.figure.json \
   --out-dir examples/out_multiscale_2d.project \
   --backend vector2d
 
-# 6. Run unit & guard regression suite
+# 6. Audit L1-L5 scientific, CVD color, render framing & journal compliance
+sci-fig audit examples/out_multiscale_3d.project --journal custom --base-dir .
+
+# 7. Extract quantitative design grammar from a reference figure image
+sci-fig analyze-ref examples/out_multiscale_2d.project/qa_phase1_2d_ppt.jpg
+
+# 8. Run unit, guard, and Phase 2 QA regression suites
 python tests/test_phase1_suite.py
+python tests/test_phase2_suite.py
 ```
 
 ---
@@ -93,7 +104,8 @@ python tests/test_phase1_suite.py
 |---|---|---|
 | Phase 0 | Windows x64 CPU controlled PoC (T01–T07, E1–E8, Routes A–D) | Completed & Verified |
 | Phase 1 | Formal `sci_fig` package, Figure IR v1, multi-member `scene_group`, 4 Design Skills, CLI | Completed & Verified |
-| Phase 2 | Full Visual Critique & Reference Analysis loop, expanded procedural generators, incremental editing | Up Next |
+| Phase 2 | L1–L5 Visual/CVD/Render/Publication QA engine, Reference Analyzer, 7 Design Skills, `sci-fig audit` | Completed & Verified |
+| Phase 3 | Incremental editing, expanded L1 procedural generators, real-world multi-discipline packs | Up Next |
 
 ---
 

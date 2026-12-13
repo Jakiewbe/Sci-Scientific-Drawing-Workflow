@@ -1,4 +1,4 @@
-"""CLI entrypoint for sci-fig: probe | validate | build | unlock."""
+"""CLI entrypoint for sci-fig: probe | validate | build | unlock | audit | analyze-ref."""
 from __future__ import annotations
 
 import argparse
@@ -9,7 +9,10 @@ from pathlib import Path
 from sci_fig.backends.capabilities import probe_capabilities
 from sci_fig.compositor.cache import unlock_out_of_band_object
 from sci_fig.compositor.compiler import compile_figure_v1
+from sci_fig.design.reference_analyzer import analyze_reference_image
 from sci_fig.ir.validator import validate_ir_v1
+from sci_fig.validation.critique import audit_figure_project
+from sci_fig.validation.publication_audit import JOURNAL_PRESETS
 
 
 def main(argv=None) -> int:
@@ -31,6 +34,18 @@ def main(argv=None) -> int:
     p_unl = sub.add_parser("unlock", help="Explicitly unlock an object in out-of-band .locks.json")
     p_unl.add_argument("project_dir", type=Path)
     p_unl.add_argument("object_id", type=str)
+
+    p_aud = sub.add_parser("audit", help="Run L1-L5 scientific, CVD color, render, layout & publication audit")
+    p_aud.add_argument("project_dir", type=Path)
+    p_aud.add_argument("--journal", default="custom", choices=sorted(JOURNAL_PRESETS.keys()))
+    p_aud.add_argument("--base-dir", type=Path, default=None, help="Base directory for resolving relative scientific data files")
+    p_aud.add_argument("--out", type=Path, default=None, help="Optional path to save JSON critique report")
+    p_aud.add_argument("--strict", action="store_true", help="Exit non-zero on warnings as well as errors")
+
+    p_ref = sub.add_parser("analyze-ref", help="Extract quantitative design grammar from a reference figure image")
+    p_ref.add_argument("image_path", type=Path)
+    p_ref.add_argument("--max-colors", type=int, default=5)
+    p_ref.add_argument("--out", type=Path, default=None, help="Optional path to save reference_style_brief.json")
 
     args = parser.parse_args(argv)
 
@@ -58,7 +73,7 @@ def main(argv=None) -> int:
 
     if args.cmd == "build":
         ir = json.loads(args.ir_file.read_text(encoding="utf-8"))
-        # Align --backend and --modality cleanly (fail fast on explicit conflicts in either direction)
+        eff_modality = args.modality or ir.get("visual_direction", {}).get("modality")
         if args.backend == "vector2d":
             if args.modality in ("hybrid_3d", "full_3d"):
                 print(
@@ -67,9 +82,9 @@ def main(argv=None) -> int:
                 )
                 return 2
             ir["visual_direction"]["modality"] = "vector_2d"
-        elif args.modality == "vector_2d" and args.backend in ("blender", "jolteon"):
+        elif eff_modality == "vector_2d" and args.backend in ("blender", "jolteon"):
             print(
-                f"ERROR: --backend {args.backend} conflicts with --modality vector_2d",
+                f"ERROR: --backend {args.backend} conflicts with modality vector_2d",
                 file=sys.stderr,
             )
             return 2
@@ -83,6 +98,28 @@ def main(argv=None) -> int:
             base_dir=args.ir_file.parent,
         )
         print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.cmd == "audit":
+        report = audit_figure_project(args.project_dir, journal_preset=args.journal, base_dir=args.base_dir)
+        payload = json.dumps(report, indent=2, ensure_ascii=False)
+        if args.out is not None:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(payload, encoding="utf-8")
+        print(payload)
+        if report["overall_status"] == "FAIL":
+            return 1
+        if args.strict and report["overall_status"] == "WARN":
+            return 1
+        return 0
+
+    if args.cmd == "analyze-ref":
+        brief = analyze_reference_image(args.image_path, max_colors=args.max_colors)
+        payload = json.dumps(brief, indent=2, ensure_ascii=False)
+        if args.out is not None:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(payload, encoding="utf-8")
+        print(payload)
         return 0
 
     return 2

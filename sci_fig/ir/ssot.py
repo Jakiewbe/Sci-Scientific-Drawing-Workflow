@@ -75,6 +75,8 @@ def resolve_ssot_layout(ir: Dict[str, Any]) -> Dict[str, Any]:
     node_tier: Dict[str, str] = {}
     for node in out.get("layout", {}).get("nodes", []):
         if node.get("kind") != "scene_group":
+            if node.get("entity_id") and node["entity_id"] in entity_map:
+                node_tier[node["node_id"]] = entity_map[node["entity_id"]]["evidence_type"]
             continue
         ent = None
         if node.get("entity_id") and node["entity_id"] in entity_map:

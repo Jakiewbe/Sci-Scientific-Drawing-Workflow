@@ -6,7 +6,9 @@ description: L5 Figure Critique & Publication Compliance Skill — audit rendere
 # L5 · Figure Critique & Publication Compliance Skill
 
 ## Mandatory 4-Axis Review Protocol
-Never declare a figure complete from `exit_code == 0` alone. Always inspect the actual rendered outputs (PowerPoint PNG + Chromium SVG PNG) across four axes:
+Never declare a figure complete from `exit_code == 0` alone. First run the deterministic L1–L5 auditor:
+`sci-fig audit <figure.project> --journal <nature_double|acs_double|custom>`
+Then inspect the actual rendered outputs (PowerPoint PNG + Chromium SVG PNG) across four axes:
 
 1. **Scientific Fidelity & Integrity**:
    - Verify every `data_derived` panel links a real data file with matching `sha256` and displays `Data` only when all member nodes are `data_derived`.

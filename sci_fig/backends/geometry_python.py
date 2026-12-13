@@ -254,9 +254,10 @@ def _build_node_parts(
         if len(positions) == 0:
             raise ValueError(f"CIF file '{cif_ref}' contains zero atoms")
         cell = sc.get_cell().array
-        center = np.mean(positions, axis=0)
         cell_norms = np.linalg.norm(cell, axis=1)
-        max_cell = float(np.max(cell_norms)) if float(np.max(cell_norms)) > 1e-6 else float(np.max(np.ptp(positions, axis=0)) or 1.0)
+        has_valid_cell = float(np.max(cell_norms)) > 1e-6
+        center = 0.5 * np.sum(cell, axis=0) if has_valid_cell else 0.5 * (np.min(positions, axis=0) + np.max(positions, axis=0))
+        max_cell = float(np.max(cell_norms)) if has_valid_cell else float(np.max(np.ptp(positions, axis=0)) or 1.0)
         scale = 1.6 / max_cell
         pos_s = (positions - center) * scale
 

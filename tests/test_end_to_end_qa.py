@@ -30,23 +30,28 @@ def verify_multi_point_oracle() -> None:
     print(f"PASS verify_multi_point_oracle ({checked}/4 anchors including T_object multi-member transform)")
 
 
-def export_ppt(pptx_path: Path, out_png: Path) -> None:
-    ps = f"""
-$ErrorActionPreference = 'Stop'
-$pp = New-Object -ComObject PowerPoint.Application
-try {{
+def export_ppts_batch(pairs: list[tuple[Path, Path]]) -> None:
+    """Export one or more PPTX files inside a single PowerPoint COM session (avoids Quit/relaunch COM race)."""
+    body = []
+    for pptx_path, out_png in pairs:
+        body.append(
+            f"""
     $pres = $pp.Presentations.Open('{str(pptx_path.resolve())}', $true, $false, $false)
     try {{
         $pres.Slides.Item(1).Export('{str(out_png.resolve())}', 'PNG', 1960, 980)
     }} finally {{
         $pres.Close()
-    }}
-}} finally {{
-    $pp.Quit()
-}}
-"""
-    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0 and out_png.exists(), f"PowerPoint export failed: {r.stderr}"
+    }}"""
+        )
+    ps = (
+        "$ErrorActionPreference = 'Stop'\n"
+        "$pp = New-Object -ComObject PowerPoint.Application\n"
+        "try {\n"
+        + "\n".join(body)
+        + "\n} finally {\n    $pp.Quit()\n}\n"
+    )
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=90)
+    assert r.returncode == 0 and all(out_png.exists() for _, out_png in pairs), f"PowerPoint export failed: {r.stderr}"
 
 
 def render_chrome_svg(svg_path: Path, out_png: Path) -> None:
@@ -100,9 +105,8 @@ def main() -> None:
     svg_3d = P3_DIR / "qa_chrome_svg_3d.png"
     ppt_2d = P2_DIR / "qa_powerpoint_2d.png"
 
-    export_ppt(P3_DIR / "figure_editable.pptx", ppt_3d)
+    export_ppts_batch([(P3_DIR / "figure_editable.pptx", ppt_3d), (P2_DIR / "figure_editable.pptx", ppt_2d)])
     render_chrome_svg(P3_DIR / "figure_editable.svg", svg_3d)
-    export_ppt(P2_DIR / "figure_editable.pptx", ppt_2d)
 
     im1 = Image.open(ppt_3d).convert("RGB")
     im2 = Image.open(svg_3d).convert("RGB")

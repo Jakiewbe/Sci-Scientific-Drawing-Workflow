@@ -299,8 +299,13 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
         if m:
             errors.append(f"OVERCLAIM {ctx} uses forbidden certainty phrasing '{m.group(0)}'")
 
-    # Scan meta.title if figure contains any hypothetical entity or relation
-    has_any_hypo = bool(hypo_entity_ids) or any(r["evidence_type"] == "hypothetical" for r in ir.get("scientific_relations", []))
+    # Scan meta.title if figure contains any hypothetical entity, geometry node, panel, or relation
+    has_any_hypo = (
+        bool(hypo_entity_ids)
+        or bool(hypo_obj_ids)
+        or bool(hypo_node_ids)
+        or any(r["evidence_type"] == "hypothetical" for r in ir.get("scientific_relations", []))
+    )
     if has_any_hypo:
         _scan("meta.title", ir.get("meta", {}).get("title", ""))
 

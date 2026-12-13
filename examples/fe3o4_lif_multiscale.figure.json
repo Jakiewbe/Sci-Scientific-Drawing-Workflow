@@ -283,7 +283,7 @@
       "member_object_ids": ["obj_lif_lattice"],
       "shadow_catcher_z": -1.1,
       "camera": {
-        "eye": [3.0, -2.9, 2.1],
+        "eye": [3.65, -3.55, 2.55],
         "target": [0.0, 0.0, 0.0],
         "up": [0.0, 0.0, 1.0],
         "fov_deg": 32.0,

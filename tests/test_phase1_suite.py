@@ -399,7 +399,7 @@ def test_round1_review_regressions() -> None:
         ir_hypo_ann["anchors"].append({
             "anchor_id": "anc_cif_hypo",
             "group_id": "grp_step4_cif",
-            "object_id": "obj_lif_cif",
+            "object_id": "obj_lif_lattice",
             "local_3d": [0.0, 0.0, 0.0],
         })
         ir_hypo_ann["layout"]["annotations"].append({
@@ -409,8 +409,9 @@ def test_round1_review_regressions() -> None:
             "offset_mm": [0.0, -18.0],
             "semantic_color_key": "sei_layer",
         })
-        assert any("OVERCLAIM" in e and "ann_cif_overclaim" in e for e in validate_ir_v1(ir_hypo_ann, base_dir=ROOT)), (
-            "Overclaim annotation targeting hypothetical composite panel MUST be blocked!"
+        hypo_ann_errs = validate_ir_v1(ir_hypo_ann, base_dir=ROOT)
+        assert len(hypo_ann_errs) == 1 and "OVERCLAIM" in hypo_ann_errs[0] and "ann_cif_overclaim" in hypo_ann_errs[0], (
+            f"Expected exact single OVERCLAIM on valid fixture, got: {hypo_ann_errs}"
         )
 
         # (b) Reverse upgrade: hypothetical scene_group binding a data_derived layout entity_id MUST be rejected!
