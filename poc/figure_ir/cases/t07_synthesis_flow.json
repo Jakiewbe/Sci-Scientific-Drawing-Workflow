@@ -1,0 +1,398 @@
+{
+  "ir_version": "0.1.0",
+  "meta": {
+    "figure_id": "T07_fe3o4_core_shell_synthesis",
+    "title": "Synthesis and Solid-Liquid Interface Mechanism of Fe_3O_4@C Core-Shell Spheres",
+    "target_venue": "Double-column journal schematic (196 x 98 mm)",
+    "canvas_mm": { "width": 196.0, "height": 98.0 },
+    "dpi": 300
+  },
+  "scientific_entities": [
+    {
+      "id": "ent_precursor",
+      "name": "Precursor Solution",
+      "formula": "FeCl_3·6H_2O + Glucose",
+      "kind": "solution",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_synth_protocol"
+    },
+    {
+      "id": "ent_coreshell",
+      "name": "Core-Shell Microsphere",
+      "formula": "Fe_3O_4@C",
+      "kind": "core_shell_particle",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_synth_protocol"
+    },
+    {
+      "id": "ent_porous",
+      "name": "Porous Carbon-Coated Product",
+      "formula": "p-Fe_3O_4@C",
+      "kind": "porous_particle",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_synth_protocol"
+    },
+    {
+      "id": "ent_interface",
+      "name": "Solid-Liquid Interface & Li^+ Transport",
+      "formula": "Li^+ / SEI (LiF)",
+      "kind": "reaction_interface",
+      "evidence_type": "hypothetical",
+      "evidence_ref": "ev_interface_hypo"
+    }
+  ],
+  "scientific_relations": [
+    {
+      "id": "rel_1",
+      "source_id": "ent_precursor",
+      "target_id": "ent_coreshell",
+      "relation_type": "hydrothermal_synthesis",
+      "label": "Hydrothermal",
+      "conditions": "180 °C, 12 h",
+      "evidence_type": "schematic"
+    },
+    {
+      "id": "rel_2",
+      "source_id": "ent_coreshell",
+      "target_id": "ent_porous",
+      "relation_type": "annealing_activation",
+      "label": "Ar Annealing",
+      "conditions": "600 °C, 3 h",
+      "evidence_type": "schematic"
+    },
+    {
+      "id": "rel_3",
+      "source_id": "ent_porous",
+      "target_id": "ent_interface",
+      "relation_type": "electrochemical_mechanism",
+      "label": "Lithiation",
+      "conditions": "Li^+ flux (proposed)",
+      "evidence_type": "hypothetical"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev_synth_protocol",
+      "tier": "schematic",
+      "source": "Phase 0 PoC synthetic test protocol (illustrative geometry)",
+      "disclaimer": "Particle geometry and pore distribution are schematic, not reconstructed from tomography."
+    },
+    {
+      "id": "ev_interface_hypo",
+      "tier": "hypothetical",
+      "source": "Proposed interfacial Li+ transport pathway",
+      "disclaimer": "Proposed mechanism; interfacial ion distribution is hypothetical."
+    }
+  ],
+  "visual_direction": {
+    "modality": "hybrid_3d",
+    "narrative_flow": "left_to_right_4step",
+    "abstraction_level": "semi_realistic_3d_assets_with_vector_diagram",
+    "color_semantics": {
+      "precursor_liquid": "#4C9BE8",
+      "core_material": "#C95B3C",
+      "carbon_shell": "#3D5A80",
+      "porous_matrix": "#2A6F7F",
+      "li_ion": "#E6A817",
+      "electrolyte": "#A8D5E5",
+      "substrate": "#5C677D"
+    },
+    "lookdev": {
+      "studio_bg": "transparent",
+      "soft_key_light": true
+    }
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_beaker",
+      "entity_id": "ent_precursor",
+      "generator": "beaker_liquid",
+      "params": {
+        "radius": 0.72,
+        "height": 1.65,
+        "wall_thickness": 0.06,
+        "liquid_fill": 0.62,
+        "liquid_color_key": "precursor_liquid"
+      },
+      "seed": 42,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "auto",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_coreshell",
+      "entity_id": "ent_coreshell",
+      "generator": "core_shell_cutaway",
+      "params": {
+        "core_radius": 0.52,
+        "shell_thickness": 0.24,
+        "outer_coating": 0.12,
+        "cut_octant": true,
+        "core_color_key": "core_material",
+        "shell_color_key": "carbon_shell"
+      },
+      "seed": 42,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "auto",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_porous",
+      "entity_id": "ent_porous",
+      "generator": "porous_sphere",
+      "params": {
+        "radius": 0.85,
+        "pore_count": 28,
+        "pore_radius": 0.19,
+        "matrix_color_key": "porous_matrix"
+      },
+      "seed": 42,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "auto",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_interface",
+      "entity_id": "ent_interface",
+      "generator": "solid_liquid_interface",
+      "params": {
+        "substrate_size": [2.2, 1.5, 0.28],
+        "particle_radius": 0.45,
+        "electrolyte_height": 0.72,
+        "ion_count": 7,
+        "substrate_color_key": "substrate",
+        "particle_color_key": "core_material",
+        "shell_color_key": "carbon_shell",
+        "ion_color_key": "li_ion",
+        "electrolyte_color_key": "electrolyte"
+      },
+      "seed": 42,
+      "evidence_type": "hypothetical",
+      "preferred_geometry_backend": "auto",
+      "preferred_render_backend": "auto"
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_step1",
+      "render_granularity": "asset",
+      "member_object_ids": ["obj_beaker"],
+      "camera": {
+        "eye": [2.6, -2.8, 1.9],
+        "target": [0.0, 0.0, 0.8],
+        "up": [0.0, 0.0, 1.0],
+        "fov_deg": 32.0,
+        "resolution": [512, 512]
+      }
+    },
+    {
+      "group_id": "grp_step2",
+      "render_granularity": "asset",
+      "member_object_ids": ["obj_coreshell"],
+      "camera": {
+        "eye": [2.2, -2.2, 1.6],
+        "target": [0.0, 0.0, 0.0],
+        "up": [0.0, 0.0, 1.0],
+        "fov_deg": 32.0,
+        "resolution": [512, 512]
+      }
+    },
+    {
+      "group_id": "grp_step3",
+      "render_granularity": "asset",
+      "member_object_ids": ["obj_porous"],
+      "camera": {
+        "eye": [2.3, -2.1, 1.5],
+        "target": [0.0, 0.0, 0.0],
+        "up": [0.0, 0.0, 1.0],
+        "fov_deg": 32.0,
+        "resolution": [512, 512]
+      }
+    },
+    {
+      "group_id": "grp_step4",
+      "render_granularity": "scene_group",
+      "member_object_ids": ["obj_interface"],
+      "camera": {
+        "eye": [2.8, -3.2, 2.0],
+        "target": [0.0, 0.0, 0.45],
+        "up": [0.0, 0.0, 1.0],
+        "fov_deg": 34.0,
+        "resolution": [512, 512]
+      }
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "node_id": "node_step1",
+        "kind": "scene_group",
+        "ref_id": "grp_step1",
+        "label": "Precursor Solution",
+        "sublabel": "FeCl_3·6H_2O + Glucose",
+        "x_mm": 5.0,
+        "y_mm": 22.0,
+        "w_mm": 32.0,
+        "h_mm": 44.0,
+        "z_index": 1
+      },
+      {
+        "node_id": "node_step2",
+        "kind": "scene_group",
+        "ref_id": "grp_step2",
+        "label": "Core-Shell Sphere",
+        "sublabel": "Fe_3O_4@C",
+        "x_mm": 56.0,
+        "y_mm": 22.0,
+        "w_mm": 32.0,
+        "h_mm": 44.0,
+        "z_index": 1
+      },
+      {
+        "node_id": "node_step3",
+        "kind": "scene_group",
+        "ref_id": "grp_step3",
+        "label": "Porous Product",
+        "sublabel": "p-Fe_3O_4@C",
+        "x_mm": 107.0,
+        "y_mm": 22.0,
+        "w_mm": 32.0,
+        "h_mm": 44.0,
+        "z_index": 1
+      },
+      {
+        "node_id": "node_step4",
+        "kind": "scene_group",
+        "ref_id": "grp_step4",
+        "label": "Interfacial Mechanism",
+        "sublabel": "Li^+ transport",
+        "x_mm": 158.0,
+        "y_mm": 22.0,
+        "w_mm": 32.0,
+        "h_mm": 44.0,
+        "z_index": 1
+      },
+      {
+        "node_id": "node_legend",
+        "kind": "legend",
+        "label": "Semantic Color Legend",
+        "x_mm": 5.0,
+        "y_mm": 79.0,
+        "w_mm": 185.0,
+        "h_mm": 12.0,
+        "z_index": 2
+      }
+    ],
+    "connectors": [
+      {
+        "connector_id": "conn_1_2",
+        "from_node_id": "node_step1",
+        "to_node_id": "node_step2",
+        "from_port": "right",
+        "to_port": "left",
+        "label": "Hydrothermal",
+        "sublabel": "180 °C, 12 h",
+        "style": "solid_arrow"
+      },
+      {
+        "connector_id": "conn_2_3",
+        "from_node_id": "node_step2",
+        "to_node_id": "node_step3",
+        "from_port": "right",
+        "to_port": "left",
+        "label": "Ar Annealing",
+        "sublabel": "600 °C, 3 h",
+        "style": "solid_arrow"
+      },
+      {
+        "connector_id": "conn_3_4",
+        "from_node_id": "node_step3",
+        "to_node_id": "node_step4",
+        "from_port": "right",
+        "to_port": "left",
+        "label": "Lithiation",
+        "sublabel": "Li^+ flux",
+        "style": "dashed_arrow"
+      }
+    ],
+    "annotations": [
+      {
+        "annotation_id": "ann_core",
+        "anchor_id": "anc_core_exposed",
+        "text": "Fe_3O_4 core",
+        "offset_mm": [-4.0, -21.0],
+        "semantic_color_key": "core_material"
+      },
+      {
+        "annotation_id": "ann_shell",
+        "anchor_id": "anc_shell_rim",
+        "text": "C shell",
+        "offset_mm": [2.0, -21.5],
+        "semantic_color_key": "carbon_shell"
+      },
+      {
+        "annotation_id": "ann_ion",
+        "anchor_id": "anc_interface_ion",
+        "text": "Li^+ flux",
+        "offset_mm": [2.5, -17.5],
+        "semantic_color_key": "li_ion"
+      },
+      {
+        "annotation_id": "ann_sei",
+        "anchor_id": "anc_interface_front",
+        "text": "Reaction front",
+        "offset_mm": [-2.0, -24.0],
+        "semantic_color_key": "porous_matrix"
+      }
+    ]
+  },
+  "anchors": [
+    {
+      "anchor_id": "anc_core_exposed",
+      "group_id": "grp_step2",
+      "object_id": "obj_coreshell",
+      "local_3d": [0.18, -0.18, 0.18]
+    },
+    {
+      "anchor_id": "anc_shell_rim",
+      "group_id": "grp_step2",
+      "object_id": "obj_coreshell",
+      "local_3d": [0.68, -0.05, 0.28]
+    },
+    {
+      "anchor_id": "anc_interface_ion",
+      "group_id": "grp_step4",
+      "object_id": "obj_interface",
+      "local_3d": [0.25, -0.20, 0.92]
+    },
+    {
+      "anchor_id": "anc_interface_front",
+      "group_id": "grp_step4",
+      "object_id": "obj_interface",
+      "local_3d": [0.0, -0.35, 0.34]
+    }
+  ],
+  "constraints": {
+    "hard": {
+      "min_font_pt": 7.0,
+      "forbid_text_overlap": true,
+      "require_evidence_tagging": true,
+      "forbid_hypothetical_overclaim": true
+    },
+    "soft": {
+      "journal_family": "general_materials",
+      "prefer_clean_callout": true
+    }
+  },
+  "provenance": {
+    "upstream_commits": {},
+    "seeds": { "global": 42 },
+    "journal_ai_policy_notice": "Generated via deterministic procedural scripts from Figure IR. Verify target journal policies on AI-assisted illustrations before submission."
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {},
+    "revision_log": []
+  }
+}

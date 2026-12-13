@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sci-fig"
+version = "0.1.0"
+description = "Agent-native, scientific-semantics-driven, reproducible and editable scientific illustration infrastructure"
+readme = "docs/architecture_v2.md"
+# Core package (sci_fig) communicates with external Blender strictly via isolated CLI+JSON subprocesses.
+# Note: sci_fig/backends/_blender_worker.py imports `bpy` and is subject to GPL-3.0 compatibility when distributed with Blender.
+license = { text = "MIT (core) / GPL-3.0-or-later (optional _blender_worker.py subprocess script)" }
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26",
+  "scipy>=1.12",
+  "trimesh>=4.0",
+  "ase>=3.23",
+  "scikit-image>=0.22",
+  "pillow>=10.0",
+  "python-pptx>=1.0",
+  "lxml>=5.0",
+  "jsonschema>=4.20",
+  "psutil>=5.9",
+]
+
+[project.scripts]
+sci-fig = "sci_fig.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["sci_fig*"]
+
+[tool.setuptools.package-data]
+"sci_fig.ir" = ["schema_v1.json"]

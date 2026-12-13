@@ -1,0 +1,255 @@
+{
+  "baseline_blender_cold": {
+    "svg_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\t07_showcase.project\\figure_editable.svg",
+    "pptx_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\t07_showcase.project\\figure_editable.pptx",
+    "ir_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\t07_showcase.project\\figure_ir.json",
+    "svg_sha256": "e5b3d65b21bdbc51",
+    "pptx_sha256": "d9ce6fd424bd529e",
+    "modality": "hybrid_3d",
+    "rendered_groups": [
+      "grp_step1",
+      "grp_step2",
+      "grp_step3",
+      "grp_step4"
+    ],
+    "cached_groups": [],
+    "anchor_canvas_mm": {
+      "anc_core_exposed": [
+        72.0,
+        37.28
+      ],
+      "anc_shell_rim": [
+        80.0,
+        37.77
+      ],
+      "anc_interface_ion": [
+        174.68,
+        33.98
+      ],
+      "anc_interface_front": [
+        171.38,
+        40.2
+      ]
+    },
+    "hard_constraints": {
+      "min_font_pt_seen": 7.0,
+      "min_font_pass": true,
+      "text_overlaps": [],
+      "text_overlap_pass": true
+    },
+    "compile_ms": 49070.49
+  },
+  "backend_swap_jolteon_cold": {
+    "svg_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\t07_jolteon.project\\figure_editable.svg",
+    "pptx_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\t07_jolteon.project\\figure_editable.pptx",
+    "ir_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\t07_jolteon.project\\figure_ir.json",
+    "svg_sha256": "7824f2a8f5940be5",
+    "pptx_sha256": "8795e9f13116e809",
+    "modality": "hybrid_3d",
+    "rendered_groups": [
+      "grp_step1",
+      "grp_step2",
+      "grp_step3",
+      "grp_step4"
+    ],
+    "cached_groups": [],
+    "anchor_canvas_mm": {
+      "anc_core_exposed": [
+        72.0,
+        37.28
+      ],
+      "anc_shell_rim": [
+        80.0,
+        37.77
+      ],
+      "anc_interface_ion": [
+        174.68,
+        33.98
+      ],
+      "anc_interface_front": [
+        171.38,
+        40.2
+      ]
+    },
+    "hard_constraints": {
+      "min_font_pt_seen": 7.0,
+      "min_font_pass": true,
+      "text_overlaps": [],
+      "text_overlap_pass": true
+    },
+    "compile_ms": 12961.45
+  },
+  "pptx_structure_audit": {
+    "total_shapes": 57,
+    "pictures": 4,
+    "native_text_shapes": 46,
+    "connectors": 7,
+    "shape_bound_connectors": 3,
+    "dashed_connectors": 1,
+    "sub_super_script_runs": 13,
+    "sub_super_samples": [
+      [
+        "3",
+        "-25000"
+      ],
+      [
+        "4",
+        "-25000"
+      ],
+      [
+        "3",
+        "-25000"
+      ],
+      [
+        "2",
+        "-25000"
+      ],
+      [
+        "3",
+        "-25000"
+      ],
+      [
+        "4",
+        "-25000"
+      ],
+      [
+        "3",
+        "-25000"
+      ],
+      [
+        "4",
+        "-25000"
+      ],
+      [
+        "+",
+        "30000"
+      ],
+      [
+        "+",
+        "30000"
+      ]
+    ],
+    "bad_subscript_containing_O": [],
+    "sample_texts": [
+      "Synthesis and Solid-Liquid Interface Mechanism of Fe3O4@C Core-Shell Spheres",
+      "",
+      "1",
+      "Schematic",
+      "Precursor Solution\nFeCl3·6H2O + Glucose",
+      "",
+      "2",
+      "Schematic"
+    ]
+  },
+  "real_powerpoint_export_3d": {
+    "exit_code": 0,
+    "stdout": "SLIDE_SHAPES=57",
+    "stderr": "",
+    "exported_png_exists": true,
+    "exported_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\t07_powerpoint_verified.png"
+  },
+  "real_powerpoint_export_2d": {
+    "exit_code": 0,
+    "stdout": "SLIDE_SHAPES=81",
+    "stderr": "",
+    "exported_png_exists": true,
+    "exported_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\t07_2d_powerpoint_verified.png"
+  },
+  "real_chrome_svg_render_3d": {
+    "exit_code": 0,
+    "exported_png_exists": true,
+    "exported_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\t07_chrome_svg_verified.png"
+  },
+  "edit_checks": {
+    "E1_shell_thickness_plus_30pct": {
+      "pass": true,
+      "rendered_groups": [
+        "grp_step2"
+      ],
+      "cached_groups": [
+        "grp_step1",
+        "grp_step3",
+        "grp_step4"
+      ],
+      "compile_ms": 12961.36
+    },
+    "E2_semantic_color_and_legend_sync": {
+      "pass": true,
+      "new_color": "#8E44AD",
+      "rendered_groups": [
+        "grp_step2",
+        "grp_step4"
+      ],
+      "cached_groups": [
+        "grp_step1",
+        "grp_step3"
+      ]
+    },
+    "E3_camera_rotate_anchor_follow": {
+      "pass": true,
+      "anchor_before_mm": [
+        80.0,
+        37.77
+      ],
+      "anchor_after_mm": [
+        75.48,
+        38.96
+      ],
+      "delta_mm": 4.674,
+      "projected_uv": [
+        0.61611,
+        0.53194
+      ],
+      "blender_world_to_camera_view_uv": [
+        0.61611,
+        0.53194
+      ],
+      "oracle_max_uv_err": 0.0,
+      "projected_px": [
+        315,
+        272
+      ],
+      "rendered_pixel_alpha": 255,
+      "rendered_groups": [
+        "grp_step2"
+      ]
+    },
+    "E4_move_step_connector_preserved": {
+      "pass": true,
+      "rendered_groups": [],
+      "shape_bound_connectors": 3
+    },
+    "E5_chem_formula_sub_super": {
+      "pass": true,
+      "pptx_sub_super_runs": 13,
+      "bad_subscript_containing_O": [],
+      "rendered_groups": []
+    },
+    "E6_preserve_user_override_on_replace": {
+      "pass": true,
+      "rendered_groups": [
+        "grp_step3"
+      ],
+      "cached_groups": [
+        "grp_step1",
+        "grp_step2",
+        "grp_step4"
+      ]
+    },
+    "E7_modality_switch_3d_to_2d": {
+      "pass": true,
+      "compile_ms": 101.77,
+      "svg_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\t07_vector2d.project\\figure_editable.svg",
+      "pptx_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\t07_vector2d.project\\figure_editable.pptx"
+    },
+    "E8_persist_reload_and_continue_edit": {
+      "pass": true,
+      "svg_hash_deterministic": true,
+      "svg_sha256_before": "5215e9b840e4cf14",
+      "svg_sha256_after_reload": "5215e9b840e4cf14",
+      "rendered_groups": []
+    }
+  },
+  "edit_checks_passed": 8,
+  "edit_checks_total": 8
+}

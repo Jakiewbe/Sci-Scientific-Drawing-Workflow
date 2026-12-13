@@ -1,0 +1,833 @@
+{
+  "ir_version": "1.0.0",
+  "meta": {
+    "figure_id": "fe3o4_lif_multiscale_v1",
+    "title": "Multiscale Synthesis, Interfacial Transport & LiF SEI Lattice of Fe_3O_4@C",
+    "target_venue": "Double-column journal figure (196 x 98 mm)",
+    "canvas_mm": {
+      "width": 196.0,
+      "height": 98.0
+    },
+    "dpi": 300
+  },
+  "scientific_entities": [
+    {
+      "id": "ent_precursor",
+      "name": "Precursor Solution",
+      "formula": "FeCl_3·6H_2O + Glucose",
+      "kind": "solution",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_synth"
+    },
+    {
+      "id": "ent_coreshell",
+      "name": "Core-Shell Sphere",
+      "formula": "Fe_3O_4@C",
+      "kind": "core_shell_particle",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_synth"
+    },
+    {
+      "id": "ent_interface",
+      "name": "Reaction Interface",
+      "formula": "Li^+ / SEI flux",
+      "kind": "reaction_interface",
+      "evidence_type": "hypothetical",
+      "evidence_ref": "ev_hypo_mech"
+    },
+    {
+      "id": "ent_lif_crystal",
+      "name": "LiF SEI Crystal",
+      "formula": "LiF (Fm-3m, 4.027 Å)",
+      "kind": "crystal_lattice",
+      "evidence_type": "data_derived",
+      "evidence_ref": "ev_lif_cif"
+    }
+  ],
+  "scientific_relations": [
+    {
+      "id": "rel_1",
+      "source_id": "ent_precursor",
+      "target_id": "ent_coreshell",
+      "relation_type": "hydrothermal_synthesis",
+      "label": "Hydrothermal",
+      "conditions": "180 °C, 12 h",
+      "evidence_type": "schematic"
+    },
+    {
+      "id": "rel_2",
+      "source_id": "ent_coreshell",
+      "target_id": "ent_interface",
+      "relation_type": "electrochemical_lithiation",
+      "label": "Lithiation",
+      "conditions": "Li^+ flux",
+      "evidence_type": "hypothetical"
+    },
+    {
+      "id": "rel_3",
+      "source_id": "ent_interface",
+      "target_id": "ent_lif_crystal",
+      "relation_type": "sei_phase_zoom",
+      "label": "SEI Zoom",
+      "conditions": "Atomic LiF",
+      "evidence_type": "hypothetical"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev_synth",
+      "tier": "schematic",
+      "source": "Illustrative hydrothermal synthesis schematic",
+      "disclaimer": "Particle sizes and solution droplets are schematic representations."
+    },
+    {
+      "id": "ev_hypo_mech",
+      "tier": "hypothetical",
+      "source": "Proposed interfacial Li+ transport and SEI formation pathway",
+      "disclaimer": "Interfacial ion distribution and reaction front are proposed hypotheses."
+    },
+    {
+      "id": "ev_lif_cif",
+      "tier": "data_derived",
+      "source": "Wyckoff, Crystal Structures Vol. 1 (1963) / COD 9008667",
+      "data_file": "examples/data/lif_rocksalt.cif",
+      "sha256": "94062fe21269510a4a13c2b308d3f85bd5e47fe73bf6eec3d98a71ee7aebb0a4"
+    }
+  ],
+  "visual_direction": {
+    "modality": "hybrid_3d",
+    "narrative_flow": "left_to_right_multiscale",
+    "abstraction_level": "hybrid_3d_with_data_derived_atomic_zoom",
+    "color_semantics": {
+      "precursor_liquid": "#4C9BE8",
+      "core_material": "#C95B3C",
+      "carbon_shell": "#3D5A80",
+      "sei_layer": "#3BB273",
+      "li_ion": "#E6A817",
+      "electrolyte": "#A8D5E5",
+      "substrate": "#5C677D"
+    },
+    "lookdev": {
+      "studio_bg": "transparent",
+      "soft_key_light": true
+    }
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_beaker",
+      "entity_id": "ent_precursor",
+      "generator": "beaker_liquid",
+      "params": {
+        "radius": 0.72,
+        "height": 1.65,
+        "wall_thickness": 0.06,
+        "liquid_fill": 0.62,
+        "liquid_color_key": "precursor_liquid"
+      },
+      "seed": 42,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "auto",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_coreshell",
+      "entity_id": "ent_coreshell",
+      "generator": "core_shell_cutaway",
+      "params": {
+        "core_radius": 0.52,
+        "shell_thickness": 0.24,
+        "outer_coating": 0.12,
+        "cut_octant": true,
+        "core_color_key": "core_material",
+        "shell_color_key": "carbon_shell"
+      },
+      "seed": 42,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "auto",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_iface_sub",
+      "entity_id": "ent_interface",
+      "generator": "substrate_slab",
+      "params": {
+        "size": [
+          2.2,
+          1.5,
+          0.28
+        ],
+        "color_key": "substrate"
+      },
+      "transform": {
+        "translate": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotate_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "seed": 42,
+      "evidence_type": "hypothetical",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "blender"
+    },
+    {
+      "object_id": "obj_iface_sei",
+      "entity_id": "ent_interface",
+      "generator": "sei_ring",
+      "params": {
+        "r_min": 0.28,
+        "r_max": 0.52,
+        "height": 0.06,
+        "color_key": "sei_layer"
+      },
+      "transform": {
+        "translate": [
+          0.0,
+          0.0,
+          0.28
+        ],
+        "rotate_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "seed": 42,
+      "evidence_type": "hypothetical",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "blender"
+    },
+    {
+      "object_id": "obj_iface_particle",
+      "entity_id": "ent_coreshell",
+      "generator": "core_shell_cutaway",
+      "params": {
+        "core_radius": 0.52,
+        "shell_thickness": 0.24,
+        "outer_coating": 0.0,
+        "cut_octant": true,
+        "core_color_key": "core_material",
+        "shell_color_key": "carbon_shell"
+      },
+      "transform": {
+        "translate": [
+          0.0,
+          0.0,
+          0.66
+        ],
+        "rotate_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.56,
+          0.56,
+          0.56
+        ]
+      },
+      "seed": 42,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "blender"
+    },
+    {
+      "object_id": "obj_iface_elec",
+      "entity_id": "ent_interface",
+      "generator": "electrolyte_slab",
+      "params": {
+        "size": [
+          2.12,
+          1.44,
+          0.72
+        ],
+        "color_key": "electrolyte"
+      },
+      "transform": {
+        "translate": [
+          0.0,
+          0.0,
+          0.295
+        ],
+        "rotate_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "seed": 42,
+      "evidence_type": "hypothetical",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "blender"
+    },
+    {
+      "object_id": "obj_iface_ions",
+      "entity_id": "ent_interface",
+      "generator": "ion_cluster",
+      "params": {
+        "radius": 0.082,
+        "color_key": "li_ion",
+        "coords": [
+          [
+            0.25,
+            -0.2,
+            0.92
+          ],
+          [
+            -0.38,
+            -0.28,
+            1.08
+          ],
+          [
+            0.52,
+            0.14,
+            1.04
+          ],
+          [
+            -0.12,
+            0.3,
+            0.98
+          ],
+          [
+            -0.64,
+            0.08,
+            0.72
+          ],
+          [
+            0.66,
+            -0.32,
+            0.68
+          ]
+        ]
+      },
+      "transform": {
+        "translate": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotate_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "seed": 42,
+      "evidence_type": "hypothetical",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "blender"
+    },
+    {
+      "object_id": "obj_lif_lattice",
+      "entity_id": "ent_lif_crystal",
+      "generator": "crystal_cif",
+      "params": {
+        "supercell": [
+          2,
+          2,
+          2
+        ],
+        "cation_color_key": "li_ion",
+        "anion_color_key": "sei_layer"
+      },
+      "seed": 42,
+      "evidence_type": "data_derived",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "auto"
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_step1",
+      "render_granularity": "asset",
+      "member_object_ids": [
+        "obj_beaker"
+      ],
+      "shadow_catcher_z": 0.0,
+      "camera": {
+        "eye": [
+          2.6,
+          -2.8,
+          1.9
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.8
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 32.0,
+        "resolution": [
+          512,
+          512
+        ]
+      }
+    },
+    {
+      "group_id": "grp_step2",
+      "render_granularity": "asset",
+      "member_object_ids": [
+        "obj_coreshell"
+      ],
+      "shadow_catcher_z": -0.9,
+      "camera": {
+        "eye": [
+          2.2,
+          -2.2,
+          1.6
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 32.0,
+        "resolution": [
+          512,
+          512
+        ]
+      }
+    },
+    {
+      "group_id": "grp_step3_iface",
+      "render_granularity": "scene_group",
+      "member_object_ids": [
+        "obj_iface_sub",
+        "obj_iface_sei",
+        "obj_iface_particle",
+        "obj_iface_elec",
+        "obj_iface_ions"
+      ],
+      "shadow_catcher_z": 0.0,
+      "camera": {
+        "eye": [
+          2.8,
+          -3.2,
+          2.0
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.45
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 34.0,
+        "resolution": [
+          512,
+          512
+        ]
+      }
+    },
+    {
+      "group_id": "grp_step4_cif",
+      "render_granularity": "asset",
+      "member_object_ids": [
+        "obj_lif_lattice"
+      ],
+      "shadow_catcher_z": -1.1,
+      "camera": {
+        "eye": [
+          3.0,
+          -2.9,
+          2.1
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 32.0,
+        "resolution": [
+          512,
+          512
+        ]
+      }
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "node_id": "node_step1",
+        "kind": "scene_group",
+        "ref_id": "grp_step1",
+        "x_mm": 5.0,
+        "y_mm": 22.0,
+        "w_mm": 32.0,
+        "h_mm": 44.0,
+        "z_index": 1
+      },
+      {
+        "node_id": "node_step2",
+        "kind": "scene_group",
+        "ref_id": "grp_step2",
+        "x_mm": 56.0,
+        "y_mm": 22.0,
+        "w_mm": 32.0,
+        "h_mm": 44.0,
+        "z_index": 1
+      },
+      {
+        "node_id": "node_step3",
+        "kind": "scene_group",
+        "ref_id": "grp_step3_iface",
+        "entity_id": "ent_interface",
+        "x_mm": 107.0,
+        "y_mm": 22.0,
+        "w_mm": 32.0,
+        "h_mm": 44.0,
+        "z_index": 1
+      },
+      {
+        "node_id": "node_step4",
+        "kind": "scene_group",
+        "ref_id": "grp_step4_cif",
+        "x_mm": 158.0,
+        "y_mm": 22.0,
+        "w_mm": 32.0,
+        "h_mm": 44.0,
+        "z_index": 1
+      },
+      {
+        "node_id": "node_legend",
+        "kind": "legend",
+        "label": "Semantic Color Legend",
+        "x_mm": 5.0,
+        "y_mm": 79.0,
+        "w_mm": 185.0,
+        "h_mm": 12.0,
+        "z_index": 2
+      }
+    ],
+    "connectors": [
+      {
+        "connector_id": "conn_1_2",
+        "relation_id": "rel_1",
+        "from_node_id": "node_step1",
+        "to_node_id": "node_step2",
+        "from_port": "right",
+        "to_port": "left",
+        "style": "auto"
+      },
+      {
+        "connector_id": "conn_2_3",
+        "relation_id": "rel_2",
+        "from_node_id": "node_step2",
+        "to_node_id": "node_step3",
+        "from_port": "right",
+        "to_port": "left",
+        "style": "auto"
+      },
+      {
+        "connector_id": "conn_3_4",
+        "relation_id": "rel_3",
+        "from_node_id": "node_step3",
+        "to_node_id": "node_step4",
+        "from_port": "right",
+        "to_port": "left",
+        "style": "auto"
+      }
+    ],
+    "annotations": [
+      {
+        "annotation_id": "ann_core",
+        "anchor_id": "anc_core_exposed",
+        "text": "Fe_3O_4 core",
+        "offset_mm": [
+          -4.5,
+          -21.0
+        ],
+        "semantic_color_key": "core_material"
+      },
+      {
+        "annotation_id": "ann_shell",
+        "anchor_id": "anc_shell_left",
+        "text": "C shell",
+        "offset_mm": [
+          11.5,
+          -24.5
+        ],
+        "semantic_color_key": "carbon_shell"
+      },
+      {
+        "annotation_id": "ann_iface_core",
+        "anchor_id": "anc_iface_particle_core",
+        "text": "Active core",
+        "offset_mm": [
+          0.5,
+          -21.5
+        ],
+        "semantic_color_key": "core_material"
+      },
+      {
+        "annotation_id": "ann_ion",
+        "anchor_id": "anc_iface_ion",
+        "text": "Li^+ flux",
+        "offset_mm": [
+          -4.5,
+          -17.5
+        ],
+        "semantic_color_key": "li_ion"
+      }
+    ]
+  },
+  "anchors": [
+    {
+      "anchor_id": "anc_core_exposed",
+      "group_id": "grp_step2",
+      "object_id": "obj_coreshell",
+      "local_3d": [
+        0.18,
+        -0.18,
+        0.18
+      ],
+      "projected_uv": [
+        0.5,
+        0.47614
+      ]
+    },
+    {
+      "anchor_id": "anc_shell_left",
+      "group_id": "grp_step2",
+      "object_id": "obj_coreshell",
+      "local_3d": [
+        0.68,
+        -0.05,
+        -0.05
+      ],
+      "projected_uv": [
+        0.75365,
+        0.65973
+      ]
+    },
+    {
+      "anchor_id": "anc_iface_particle_core",
+      "group_id": "grp_step3_iface",
+      "object_id": "obj_iface_particle",
+      "local_3d": [
+        0.18,
+        -0.18,
+        0.18
+      ],
+      "projected_uv": [
+        0.50362,
+        0.40716
+      ]
+    },
+    {
+      "anchor_id": "anc_iface_ion",
+      "group_id": "grp_step3_iface",
+      "object_id": "obj_iface_ions",
+      "local_3d": [
+        -0.38,
+        -0.28,
+        1.08
+      ],
+      "projected_uv": [
+        0.32305,
+        0.27223
+      ]
+    }
+  ],
+  "constraints": {
+    "hard": {
+      "min_font_pt": 7.0,
+      "forbid_text_overlap": true,
+      "require_evidence_tagging": true,
+      "forbid_hypothetical_overclaim": true
+    },
+    "soft": {
+      "journal_family": "multiscale_materials"
+    }
+  },
+  "provenance": {
+    "engine_version": "0.1.0",
+    "seeds": {
+      "global": 42
+    },
+    "journal_ai_policy_notice": "Generated deterministically from Figure IR v1. Check target journal AI disclosure policies before submission."
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {
+      "grp_step1": {
+        "hash": "e0a543071a31aad3",
+        "png_rel_path": "assets/grp_step1_e0a543071a31aad3.png",
+        "backend": "blender_cpu",
+        "render_meta": {
+          "render_engine": "blender_cycles_cpu_oidn",
+          "render_res": [
+            512,
+            512
+          ],
+          "render_samples": 20,
+          "render_exit_code": 0,
+          "render_elapsed_ms": 9592.13,
+          "render_peak_rss_mb": 472.34,
+          "probe_uvs": {},
+          "mesh_members_count": 1,
+          "mesh_parts_count": 5,
+          "mesh_vertices": 3724,
+          "mesh_faces": 7248,
+          "mesh_has_transparent_materials": true
+        }
+      },
+      "grp_step2": {
+        "hash": "897cd23229c4e1f9",
+        "png_rel_path": "assets/grp_step2_897cd23229c4e1f9.png",
+        "backend": "blender_cpu",
+        "render_meta": {
+          "render_engine": "blender_cycles_cpu_oidn",
+          "render_res": [
+            512,
+            512
+          ],
+          "render_samples": 20,
+          "render_exit_code": 0,
+          "render_elapsed_ms": 8874.37,
+          "render_peak_rss_mb": 507.73,
+          "probe_uvs": {
+            "anc_core_exposed": [
+              0.5,
+              0.47614,
+              3.18987
+            ],
+            "anc_shell_left": [
+              0.75365,
+              0.65973,
+              3.06239
+            ]
+          },
+          "mesh_members_count": 1,
+          "mesh_parts_count": 3,
+          "mesh_vertices": 59040,
+          "mesh_faces": 118068,
+          "mesh_has_transparent_materials": true,
+          "probe_world_coords": {
+            "anc_core_exposed": [
+              0.18,
+              -0.18,
+              0.18
+            ],
+            "anc_shell_left": [
+              0.68,
+              -0.05,
+              -0.05
+            ]
+          }
+        }
+      },
+      "grp_step3_iface": {
+        "hash": "a9d3055a535e9d6b",
+        "png_rel_path": "assets/grp_step3_iface_a9d3055a535e9d6b.png",
+        "backend": "blender_cpu",
+        "render_meta": {
+          "render_engine": "blender_cycles_cpu_oidn",
+          "render_res": [
+            512,
+            512
+          ],
+          "render_samples": 20,
+          "render_exit_code": 0,
+          "render_elapsed_ms": 7176.94,
+          "render_peak_rss_mb": 494.77,
+          "probe_uvs": {
+            "anc_iface_particle_core": [
+              0.50362,
+              0.40716,
+              4.28568
+            ],
+            "anc_iface_ion": [
+              0.32305,
+              0.27223,
+              4.34712
+            ]
+          },
+          "mesh_members_count": 5,
+          "mesh_parts_count": 6,
+          "mesh_vertices": 36166,
+          "mesh_faces": 72292,
+          "mesh_has_transparent_materials": true,
+          "probe_world_coords": {
+            "anc_iface_particle_core": [
+              0.1008,
+              -0.1008,
+              0.7608
+            ],
+            "anc_iface_ion": [
+              -0.38,
+              -0.28,
+              1.08
+            ]
+          }
+        }
+      },
+      "grp_step4_cif": {
+        "hash": "bcf167ccd94279e0",
+        "png_rel_path": "assets/grp_step4_cif_bcf167ccd94279e0.png",
+        "backend": "blender_cpu",
+        "render_meta": {
+          "render_engine": "blender_cycles_cpu_oidn",
+          "render_res": [
+            512,
+            512
+          ],
+          "render_samples": 20,
+          "render_exit_code": 0,
+          "render_elapsed_ms": 5678.94,
+          "render_peak_rss_mb": 477.55,
+          "probe_uvs": {},
+          "mesh_members_count": 1,
+          "mesh_parts_count": 4,
+          "mesh_vertices": 13752,
+          "mesh_faces": 26624,
+          "mesh_has_transparent_materials": false
+        }
+      }
+    },
+    "revision_log": []
+  }
+}

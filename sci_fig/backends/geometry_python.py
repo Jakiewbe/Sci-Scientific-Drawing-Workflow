@@ -1,0 +1,396 @@
+"""Multi-member Python Mesh & ASE CIF geometry backend with full T_object transform support.
+
+Builds single-object or multi-member scene_groups into one unified watertight Y-up glTF (.glb),
+reporting `has_transparent_materials` for safe render-backend routing.
+"""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+import trimesh
+from ase.io import read as ase_read
+from skimage.measure import marching_cubes
+
+from sci_fig.ir.validator import resolve_scientific_data_file
+from sci_fig.projection import build_object_transform_matrix
+
+
+def _hex_to_rgba(hex_color: str, alpha: float = 1.0) -> List[float]:
+    h = hex_color.lstrip("#")
+    return [int(h[0:2], 16) / 255.0, int(h[2:4], 16) / 255.0, int(h[4:6], 16) / 255.0, float(alpha)]
+
+
+def _make_pbr_mesh(
+    mesh: trimesh.Trimesh,
+    mat_name: str,
+    hex_color: str,
+    metallic: float = 0.08,
+    roughness: float = 0.42,
+    alpha: float = 1.0,
+) -> trimesh.Trimesh:
+    m = mesh.copy()
+    mat = trimesh.visual.material.PBRMaterial(
+        name=mat_name,
+        baseColorFactor=_hex_to_rgba(hex_color, alpha),
+        metallicFactor=float(metallic),
+        roughnessFactor=float(roughness),
+        alphaMode="BLEND" if alpha < 0.999 else "OPAQUE",
+        doubleSided=True,
+    )
+    m.visual = trimesh.visual.TextureVisuals(material=mat)
+    return m
+
+
+def _lathe(profile_rz: List[Tuple[float, float]], sections: int = 64) -> trimesh.Trimesh:
+    pts = np.asarray(profile_rz, dtype=np.float64)
+    n_p = len(pts)
+    angles = np.linspace(0.0, 2.0 * math.pi, sections, endpoint=False)
+    verts = [[r * math.cos(a), r * math.sin(a), z] for a in angles for r, z in pts]
+    faces = []
+    for i in range(sections):
+        ni = (i + 1) % sections
+        for j in range(n_p):
+            nj = (j + 1) % n_p
+            v00, v10, v11, v01 = i * n_p + j, ni * n_p + j, ni * n_p + nj, i * n_p + nj
+            faces.extend([[v00, v10, v11], [v00, v11, v01]])
+    mesh = trimesh.Trimesh(vertices=np.asarray(verts), faces=np.asarray(faces), process=True)
+    trimesh.repair.fix_normals(mesh)
+    return mesh
+
+
+def _shell_cutaway(r_in: float, r_out: float, cut_octant: bool = True, res: int = 80, ext: float = 1.05) -> trimesh.Trimesh:
+    lin = np.linspace(-ext, ext, res)
+    X, Y, Z = np.meshgrid(lin, lin, lin, indexing="ij")
+    R = np.sqrt(X * X + Y * Y + Z * Z)
+    sdf = np.maximum(R - r_out, r_in - R) if r_in > 1e-4 else (R - r_out)
+    if cut_octant:
+        sdf = np.maximum(sdf, np.minimum(np.minimum(X, -Y), Z))
+    verts, faces, _, _ = marching_cubes(sdf, level=0.0)
+    verts = verts * ((2.0 * ext) / (res - 1)) - ext
+    mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=True)
+    trimesh.repair.fix_normals(mesh)
+    return mesh
+
+
+def _build_node_parts(
+    node: Dict[str, Any],
+    colors: Dict[str, str],
+    evidence_map: Dict[str, Dict[str, Any]],
+    entity_map: Dict[str, Dict[str, Any]],
+    base_dir: Optional[Path] = None,
+) -> List[Tuple[str, trimesh.Trimesh, bool]]:
+    """Build local-space (name, mesh, is_transparent) parts for one geometry_node."""
+    gen = node["generator"]
+    p = node.get("params", {})
+    seed = int(node.get("seed", 42))
+
+    if gen == "beaker_liquid":
+        r_out = float(p.get("radius", 0.72))
+        h = float(p.get("height", 1.65))
+        wall = float(p.get("wall_thickness", 0.06))
+        r_in = r_out - wall
+        liq_h = wall + float(p.get("liquid_fill", 0.62)) * (h - wall - 0.15)
+        liq_color = colors.get(p.get("liquid_color_key", "precursor_liquid"), "#4C9BE8")
+        eps = 0.004
+        glass = _lathe([
+            (eps, 0.0), (r_out - 0.04, 0.0), (r_out, 0.05), (r_out, h - 0.04),
+            (r_out + 0.055, h), (r_out + 0.045, h + 0.03), (r_in + 0.01, h + 0.015),
+            (r_in, h - 0.03), (r_in, wall + 0.03), (r_in - 0.03, wall), (eps, wall),
+        ], 72)
+        r_liq = r_in - 0.008
+        meniscus = [(eps + (k / 11.0) * (r_liq - eps), liq_h + 0.065 * ((k / 11.0) ** 4)) for k in range(12)]
+        liq = _lathe([(eps, wall + 0.006), (r_liq, wall + 0.006)] + list(reversed(meniscus)), 64)
+        ticks = []
+        for k in range(5):
+            zk = wall + 0.28 + k * 0.24
+            arc = 22.0 if k % 2 == 0 else 13.0
+            for s_idx in range(8):
+                ang = math.radians(-45.0 - arc / 2.0 + arc * (s_idx / 7.0))
+                d = trimesh.creation.box(extents=[0.022, 0.022, 0.016])
+                d.apply_translation([(r_out + 0.008) * math.cos(ang), (r_out + 0.008) * math.sin(ang), zk])
+                ticks.append(d)
+        rng = np.random.default_rng(seed)
+        clusters = []
+        for _ in range(9):
+            rr, aa, zz = rng.uniform(0.08, r_liq * 0.65), rng.uniform(0, 2 * math.pi), rng.uniform(wall + 0.22, liq_h - 0.14)
+            c = trimesh.creation.icosphere(subdivisions=2, radius=rng.uniform(0.032, 0.052))
+            c.apply_translation([rr * math.cos(aa), rr * math.sin(aa), zz])
+            clusters.append(c)
+        stir = trimesh.creation.capsule(height=0.44, radius=0.06, count=[16, 16])
+        stir.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2.0, [0, 1, 0]))
+        stir.apply_translation([0.0, 0.0, wall + 0.075])
+        return [
+            ("beaker_glass", _make_pbr_mesh(glass, "beaker_glass", "#E6F4FF", 0.0, 0.03, 0.24), True),
+            ("precursor_liquid", _make_pbr_mesh(liq, "precursor_liquid", liq_color, 0.0, 0.06, 0.72), True),
+            ("beaker_graduations", _make_pbr_mesh(trimesh.util.concatenate(ticks), "beaker_graduations", "#FFFFFF", 0.0, 0.35, 1.0), False),
+            ("precursor_clusters", _make_pbr_mesh(trimesh.util.concatenate(clusters), "precursor_clusters", "#1D4E89", 0.1, 0.25, 0.9), True),
+            ("stir_bar", _make_pbr_mesh(stir, "stir_bar", "#F8FAFC", 0.0, 0.20, 1.0), False),
+        ]
+
+    if gen == "core_shell_cutaway":
+        rc = float(p.get("core_radius", 0.52))
+        ts = float(p.get("shell_thickness", 0.24))
+        to = float(p.get("outer_coating", 0.12))
+        cut = bool(p.get("cut_octant", True))
+        rm, ro = rc + ts, rc + ts + to
+        ext = ro + 0.14
+        c_core = colors.get(p.get("core_color_key", "core_material"), "#C95B3C")
+        c_shell = colors.get(p.get("shell_color_key", "carbon_shell"), "#3D5A80")
+        parts: List[Tuple[str, trimesh.Trimesh, bool]] = [
+            ("core_fe3o4", _make_pbr_mesh(trimesh.creation.icosphere(subdivisions=4, radius=rc), "core_fe3o4", c_core, 0.35, 0.28, 1.0), False),
+            ("shell_carbon", _make_pbr_mesh(_shell_cutaway(rc + 0.008, rm, cut, 80, ext), "shell_carbon", c_shell, 0.15, 0.42, 1.0), False),
+        ]
+        if to > 1e-4:
+            parts.append(("outer_coating", _make_pbr_mesh(_shell_cutaway(rm + 0.008, ro, cut, 80, ext), "outer_coating", "#A7D3F5", 0.0, 0.08, 0.42), True))
+        return parts
+
+    if gen == "porous_sphere":
+        radius = float(p.get("radius", 0.85))
+        pore_count = max(1, int(p.get("pore_count", 28)))
+        pore_radius = float(p.get("pore_radius", 0.19))
+        col = colors.get(p.get("matrix_color_key", "porous_matrix"), "#2A6F7F")
+        rng = np.random.default_rng(seed)
+        res = 84
+        ext = radius + 0.14
+        lin = np.linspace(-ext, ext, res)
+        X, Y, Z = np.meshgrid(lin, lin, lin, indexing="ij")
+        R = np.sqrt(X * X + Y * Y + Z * Z)
+        sdf = np.maximum(R - radius, -(R - radius * 0.38))
+        golden = math.pi * (3.0 - math.sqrt(5.0))
+        for i in range(pore_count):
+            yf = 1.0 - (i / float(max(1, pore_count - 1))) * 2.0
+            rf = math.sqrt(max(0.0, 1.0 - yf * yf))
+            th = golden * i + rng.uniform(-0.18, 0.18)
+            v = np.array([math.cos(th) * rf, yf, math.sin(th) * rf]) + rng.normal(scale=0.08, size=3)
+            v /= np.linalg.norm(v) + 1e-12
+            cpt = v * (radius * rng.uniform(0.78, 0.94))
+            pr = pore_radius * rng.uniform(0.78, 1.15)
+            sdf = np.maximum(sdf, -(np.sqrt((X - cpt[0]) ** 2 + (Y - cpt[1]) ** 2 + (Z - cpt[2]) ** 2) - pr))
+            cl2 = float(np.dot(cpt, cpt)) + 1e-12
+            t = np.clip((X * cpt[0] + Y * cpt[1] + Z * cpt[2]) / cl2, 0.25, 1.0)
+            sdf = np.maximum(sdf, -(np.sqrt((X - t * cpt[0]) ** 2 + (Y - t * cpt[1]) ** 2 + (Z - t * cpt[2]) ** 2) - pr * 0.52))
+        verts, faces, _, _ = marching_cubes(sdf, level=0.0)
+        mesh = trimesh.Trimesh(vertices=verts * ((2.0 * ext) / (res - 1)) - ext, faces=faces, process=True)
+        trimesh.repair.fix_normals(mesh)
+        return [("porous_sphere", _make_pbr_mesh(mesh, "porous_sphere", col, 0.18, 0.45, 1.0), False)]
+
+    if gen == "substrate_slab":
+        size = p.get("size", [2.2, 1.5, 0.28])
+        col = colors.get(p.get("color_key", "substrate"), "#5C677D")
+        sub = trimesh.creation.box(extents=size)
+        sub.apply_translation([0.0, 0.0, float(size[2]) * 0.5])
+        return [("electrode_substrate", _make_pbr_mesh(sub, "electrode_substrate", col, 0.65, 0.35, 1.0), False)]
+
+    if gen == "sei_ring":
+        r_min = float(p.get("r_min", 0.28))
+        r_max = float(p.get("r_max", 0.52))
+        h = float(p.get("height", 0.06))
+        col = colors.get(p.get("color_key", "sei_layer"), "#67B99A")
+        ring = trimesh.creation.annulus(r_min=r_min, r_max=r_max, height=h, sections=48)
+        ring.apply_translation([0.0, 0.0, h * 0.5])
+        return [("sei_reaction_front", _make_pbr_mesh(ring, "sei_reaction_front", col, 0.05, 0.42, 1.0), False)]
+
+    if gen == "electrolyte_slab":
+        size = p.get("size", [2.12, 1.44, 0.72])
+        col = colors.get(p.get("color_key", "electrolyte"), "#A8D5E5")
+        gx, gy = 26, 20
+        ux = np.linspace(-size[0] * 0.5, size[0] * 0.5, gx)
+        vy = np.linspace(-size[1] * 0.5, size[1] * 0.5, gy)
+        UX, VY = np.meshgrid(ux, vy, indexing="ij")
+        z_top = float(size[2]) + 0.035 * np.sin(3.4 * UX) * np.cos(3.0 * VY) + 0.02 * np.cos(5.2 * (UX - VY))
+        top_v = np.stack([UX, VY, z_top], axis=-1).reshape(-1, 3)
+        bot_v = np.stack([UX, VY, np.zeros_like(UX)], axis=-1).reshape(-1, 3)
+        ne = gx * gy
+        efaces = []
+        for i in range(gx - 1):
+            for j in range(gy - 1):
+                a, b, c, d = i * gy + j, (i + 1) * gy + j, (i + 1) * gy + j + 1, i * gy + j + 1
+                efaces.extend([[a, b, c], [a, c, d], [ne + a, ne + c, ne + b], [ne + a, ne + d, ne + c]])
+        for i in range(gx - 1):
+            for j, rev in [(0, False), (gy - 1, True)]:
+                a, b = i * gy + j, (i + 1) * gy + j
+                efaces.extend([[a, b, ne + b], [a, ne + b, ne + a]] if rev else [[a, ne + b, b], [a, ne + a, ne + b]])
+        for j in range(gy - 1):
+            for i, rev in [(0, True), (gx - 1, False)]:
+                a, b = i * gy + j, i * gy + j + 1
+                efaces.extend([[a, b, ne + b], [a, ne + b, ne + a]] if rev else [[a, ne + b, b], [a, ne + a, ne + b]])
+        elec = trimesh.Trimesh(vertices=np.vstack([top_v, bot_v]), faces=np.asarray(efaces), process=True)
+        trimesh.repair.fix_normals(elec)
+        return [("electrolyte_phase", _make_pbr_mesh(elec, "electrolyte_phase", col, 0.0, 0.03, 0.22), True)]
+
+    if gen == "ion_cluster":
+        coords = p.get("coords", [[0.0, 0.0, 0.0]])
+        rad = float(p.get("radius", 0.082))
+        col = colors.get(p.get("color_key", "li_ion"), "#E6A817")
+        meshes = []
+        for xyz in coords:
+            s = trimesh.creation.icosphere(subdivisions=3, radius=rad)
+            s.apply_translation(xyz)
+            meshes.append(s)
+        return [("li_ions", _make_pbr_mesh(trimesh.util.concatenate(meshes), "li_ions", col, 0.35, 0.16, 1.0), False)]
+
+    if gen == "crystal_cif":
+        # Strictly forbid params.data_file bypass; read ONLY from validated evidence_ref
+        if "data_file" in p:
+            raise ValueError(f"BYPASS_FORBIDDEN crystal_cif '{node['object_id']}' must use evidence.data_file, not params.data_file")
+        ent = entity_map[node["entity_id"]]
+        ev = evidence_map.get(ent.get("evidence_ref", ""), {})
+        cif_ref = ev.get("data_file")
+        if not cif_ref:
+            raise ValueError(f"crystal_cif node '{node['object_id']}' missing validated evidence.data_file")
+        cif_path = resolve_scientific_data_file(cif_ref, base_dir=base_dir)
+        if cif_path is None:
+            raise FileNotFoundError(f"CIF file not found or disallowed: {cif_ref}")
+        from ase.data import atomic_numbers, covalent_radii
+
+        atoms = ase_read(str(cif_path))
+        rep = tuple(p.get("supercell", [2, 2, 2]))
+        sc = atoms.repeat(rep)
+        positions = sc.get_positions()
+        symbols = sc.get_chemical_symbols()
+        if len(positions) == 0:
+            raise ValueError(f"CIF file '{cif_ref}' contains zero atoms")
+        cell = sc.get_cell().array
+        center = np.mean(positions, axis=0)
+        cell_norms = np.linalg.norm(cell, axis=1)
+        max_cell = float(np.max(cell_norms)) if float(np.max(cell_norms)) > 1e-6 else float(np.max(np.ptp(positions, axis=0)) or 1.0)
+        scale = 1.6 / max_cell
+        pos_s = (positions - center) * scale
+
+        # Group atoms dynamically by actual chemical element (supports arbitrary single- or multi-element CIFs)
+        unique_syms = sorted(set(symbols), key=lambda s: atomic_numbers.get(s, 999))
+        element_palette = {
+            "H": "#E2E8F0", "Li": "#7B61FF", "C": "#475569", "N": "#3B82F6",
+            "O": "#DC2626", "F": "#3BB273", "Na": "#8B5CF6", "Mg": "#10B981",
+            "Al": "#94A3B8", "Si": "#D97706", "P": "#EA580C", "S": "#EAB308",
+            "Cl": "#22C55E", "Ti": "#64748B", "Mn": "#9333EA", "Fe": "#C26D4A",
+            "Co": "#2563EB", "Ni": "#16A34A", "Cu": "#B45309", "Zn": "#6366F1",
+        }
+        fallback_cycle = ["#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#8B5CF6", "#14B8A6"]
+        explicit_el_colors = p.get("element_color_keys", {}) if isinstance(p.get("element_color_keys"), dict) else {}
+
+        def _color_for_symbol(sym: str, idx: int) -> str:
+            if sym in explicit_el_colors:
+                v = explicit_el_colors[sym]
+                return colors.get(v, v) if isinstance(v, str) else "#64748B"
+            if len(unique_syms) == 2:
+                if idx == 0:
+                    return colors.get(p.get("cation_color_key", "li_ion"), element_palette.get(sym, "#7B61FF"))
+                return colors.get(p.get("anion_color_key", "sei_layer"), element_palette.get(sym, "#3BB273"))
+            return element_palette.get(sym, fallback_cycle[idx % len(fallback_cycle)])
+
+        by_sym: Dict[str, List[trimesh.Trimesh]] = {s: [] for s in unique_syms}
+        cov_r = {s: float(covalent_radii[atomic_numbers.get(s, 6)]) or 1.0 for s in unique_syms}
+        for sym, pos in zip(symbols, pos_s):
+            # Clean visual sphere radius proportional to covalent/crystal scale (bounded for legibility)
+            r_vis = float(np.clip(0.055 + 0.045 * cov_r[sym], 0.072, 0.128))
+            if len(unique_syms) == 2 and sym == "Li":
+                r_vis = 0.085
+            elif len(unique_syms) == 2 and sym == "F":
+                r_vis = 0.118
+            sp = trimesh.creation.icosphere(subdivisions=2, radius=r_vis)
+            sp.apply_translation(pos)
+            by_sym[sym].append(sp)
+
+        bond_m: List[trimesh.Trimesh] = []
+        allow_same = len(unique_syms) == 1
+        for i in range(len(pos_s)):
+            si = symbols[i]
+            ri = cov_r[si]
+            for j in range(i + 1, len(pos_s)):
+                sj = symbols[j]
+                if not allow_same and si == sj:
+                    continue
+                cutoff_s = 1.25 * (ri + cov_r[sj]) * scale
+                vec = pos_s[j] - pos_s[i]
+                dist = float(np.linalg.norm(vec))
+                if 1e-4 < dist < cutoff_s:
+                    cyl = trimesh.creation.cylinder(radius=0.022, height=dist, sections=10)
+                    cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
+                    cyl.apply_translation(0.5 * (pos_s[i] + pos_s[j]))
+                    bond_m.append(cyl)
+
+        parts: List[Tuple[str, trimesh.Trimesh, bool]] = []
+        for idx, sym in enumerate(unique_syms):
+            if by_sym[sym]:
+                col_s = _color_for_symbol(sym, idx)
+                part_name = f"{sym}_atoms"
+                parts.append((part_name, _make_pbr_mesh(trimesh.util.concatenate(by_sym[sym]), part_name, col_s, 0.15, 0.26, 1.0), False))
+
+        if bond_m:
+            parts.append(("crystal_bonds", _make_pbr_mesh(trimesh.util.concatenate(bond_m), "crystal_bonds", "#CBD5E1", 0.30, 0.35, 1.0), False))
+
+        if float(np.max(cell_norms)) > 1e-6:
+            corners_f = np.array([[i, j, k] for i in (0, 1) for j in (0, 1) for k in (0, 1)], dtype=np.float64)
+            corners = (corners_f @ cell - center) * scale
+            frame_m = []
+            for a, b in [(0, 1), (0, 2), (0, 4), (1, 3), (1, 5), (2, 3), (2, 6), (3, 7), (4, 5), (4, 6), (5, 7), (6, 7)]:
+                vec = corners[b] - corners[a]
+                dist = float(np.linalg.norm(vec))
+                if dist > 1e-5:
+                    cyl = trimesh.creation.cylinder(radius=0.012, height=dist, sections=8)
+                    cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
+                    cyl.apply_translation(0.5 * (corners[a] + corners[b]))
+                    frame_m.append(cyl)
+            if frame_m:
+                parts.append(("unit_cell_box", _make_pbr_mesh(trimesh.util.concatenate(frame_m), "unit_cell_box", "#334155", 0.50, 0.40, 1.0), False))
+        return parts
+
+    raise ValueError(f"Unsupported geometry generator: {gen}")
+
+
+def build_scene_group_glb(
+    group: Dict[str, Any],
+    obj_map: Dict[str, Dict[str, Any]],
+    entity_map: Dict[str, Dict[str, Any]],
+    evidence_map: Dict[str, Dict[str, Any]],
+    colors: Dict[str, str],
+    out_glb: Path,
+    base_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Assemble ALL member geometry_nodes of a scene_group with their exact T_object transforms -> .glb."""
+    z_to_y = np.array(
+        [[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]],
+        dtype=np.float64,
+    )
+    scene = trimesh.Scene()
+    has_transparent = False
+    total_verts = 0
+    total_faces = 0
+    part_names: List[str] = []
+
+    for oid in group["member_object_ids"]:
+        node = obj_map[oid]
+        T_obj = build_object_transform_matrix(node.get("transform"))
+        parts = _build_node_parts(node, colors, evidence_map, entity_map, base_dir=base_dir)
+        for pname, mesh, is_trans in parts:
+            if is_trans:
+                has_transparent = True
+            g = mesh.copy()
+            # B2.2 fix: prefix material name with `{oid}__` so multi-member scene_groups never collide on glTF material slots
+            if hasattr(g.visual, "material") and g.visual.material is not None:
+                mat_copy = g.visual.material.copy()
+                mat_copy.name = f"{oid}__{mat_copy.name or pname}"
+                g.visual.material = mat_copy
+            # Apply T_object in Z-up world coordinates first, then convert Z-up -> glTF Y-up
+            g.apply_transform(z_to_y @ T_obj)
+            full_name = f"{oid}__{pname}"
+            scene.add_geometry(g, node_name=full_name, geom_name=full_name)
+            total_verts += len(g.vertices)
+            total_faces += len(g.faces)
+            part_names.append(full_name)
+
+    out_glb.parent.mkdir(parents=True, exist_ok=True)
+    scene.export(str(out_glb))
+    return {
+        "glb_size_kb": round(out_glb.stat().st_size / 1024.0, 2),
+        "members_count": len(group["member_object_ids"]),
+        "parts_count": len(part_names),
+        "part_names": part_names,
+        "vertices": int(total_verts),
+        "faces": int(total_faces),
+        "has_transparent_materials": has_transparent,
+    }

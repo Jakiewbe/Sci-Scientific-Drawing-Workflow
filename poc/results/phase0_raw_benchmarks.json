@@ -1,0 +1,1710 @@
+{
+  "env": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "machine": "AMD64",
+    "python": "3.12.13",
+    "forced_cpu_mode": true,
+    "poc_source_sha256": "8bcfe91e13aa0473",
+    "sampling_parity": "Blender CPU Cycles+OIDN 16 spp vs Jolteon CPU pt 16 spp+atrous (512^2 & 1024^2)",
+    "upstream": {
+      "sculta": {
+        "repo": "https://github.com/wrong-nebula/sculta",
+        "commit": "e6abfe4393e367d77213e9663e30d0542ac92b38",
+        "license": "GPL-3.0",
+        "binary_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\vendor\\sculta\\target\\release\\sculta.exe",
+        "binary_size_mb": 4.278
+      },
+      "jolteon": {
+        "repo": "https://github.com/wrong-nebula/jolteon",
+        "commit": "211fdc43be42782a6597f5432a77b14f6e5b5b29",
+        "license": "MIT",
+        "binary_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\vendor\\jolteon\\target\\release\\jolteon.exe",
+        "binary_size_mb": 1.586
+      },
+      "blender": {
+        "version": "4.3.2",
+        "license": "GPL-3.0 (note: bpy scripts distributed externally are GPL-compatible per blender.org FAQ)",
+        "binary_path": "D:\\blender_portable\\blender-4.3.2-windows-x64\\blender.exe",
+        "install_dir_size_mb": 1001.606
+      },
+      "python_venv": {
+        "path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\.venv",
+        "dir_size_mb": 271.433
+      }
+    }
+  },
+  "cases": {
+    "T01": {
+      "name": "Transparent Beaker & Liquid Meniscus",
+      "evidence_type": "schematic",
+      "params": {
+        "radius": 0.72,
+        "height": 1.65,
+        "wall_thickness": 0.06,
+        "liquid_fill": 0.62
+      },
+      "routes": {
+        "A": {
+          "geometry": {
+            "backend": "sculta_native_scene",
+            "script_loc": 12,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 108.03,
+              "peak_rss_mb": 1.97,
+              "stdout_tail": "OK [4.64ms] parts=3\n- beaker: V=192 F=380 WT=ok NM=0 B=0 g=0 vol=0.521 bbox=[-0.72,-0.72,-0.82]..[0.72,0.72,0.82] size=[1.44,1.44,1.65]\n  tags: bottom(92) side(192) top(96)\n- liquid: V=128 F=66 WT=ok NM=0 B=0 g=0 vol=1.183 bbox=[-0.65,-0.65,-0.38]..[0.65,0.65,0.52] size=[1.30,1.30,0.89]\n  tags: bottom(1) side(64) top(1)\n- stir: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.00395 bbox=[-0.21,-0.06,0.07]..[0.21,0.06,0.19] size=[0.42,0.11,0.11]\n  tags: bottom(1) side(24) top(1)\ndiff: +beaker (vol=0.521); +liquid (vol=1.183); +stir (vol=0.00395)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              66.58,
+              65.02
+            ],
+            "warm_median_ms": 65.8,
+            "glb_exists": true,
+            "glb_size_kb": 24.63,
+            "sculta_preview": {
+              "exists": true,
+              "size_kb": 27.51,
+              "width": 512,
+              "height": 512,
+              "mode": "RGB",
+              "has_transparent_bg": false,
+              "transparent_pixel_pct": 0.0,
+              "rgb_std": 59.03,
+              "non_blank": true
+            }
+          },
+          "render_fast_512": {
+            "engine": "fast",
+            "res": 512,
+            "spp": 1,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 246.66,
+              "peak_rss_mb": 23.0,
+              "stdout_tail": "FAIL [157.2ms cpu:fast] 512x512 hash=d40fed4b2fec8849 strict=FAIL\ncam: pos=(2.60,-2.80,1.90) fov=32 clear=4.66m clip=302 nan=0\nphoto: Y_p05=0.46 p50=0.53 p95=0.70 | black=0.0% blown=0.0% stdev=0.08 | noise_p95=0.000 (100.0% conv)\nobjs(3):\n  beaker: uv=[0.18..0.82,0.42..1.00] fill=64x58% vis=100% border=302 dom=#a5acb2\n  liquid: uv=[0.30..0.69,0.54..0.58] fill=39x4% vis=6% border=0 dom=#6c95b8\n  stir: OCCLUDED (vis=0% behind=beaker)\nlights(2): key=21% env=79% (shadow_cov=0%)\nstrict_failures:\n  - CLIP=0: hero clipped by frame edge (302 border px)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              177.88,
+              193.41
+            ],
+            "warm_median_ms": 185.64,
+            "image": {
+              "exists": true,
+              "size_kb": 481.49,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 65.06,
+              "rgb_std": 21.81,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_A_sculta_jolteon\\T01_jolt_fast_512.png"
+          },
+          "render_pt_512": {
+            "engine": "pt",
+            "res": 512,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 1188.17,
+              "peak_rss_mb": 31.15,
+              "stdout_tail": "FAIL [1123.9ms cpu:pt 16spp] 512x512 hash=083ae18872b40f87 strict=FAIL\ncam: pos=(2.60,-2.80,1.90) fov=32 clear=4.66m clip=302 nan=0\nphoto: Y_p05=0.46 p50=0.53 p95=0.70 | black=0.0% blown=0.0% stdev=0.09 | noise_p95=0.196 (64.9% conv)\nobjs(3):\n  beaker: uv=[0.18..0.82,0.42..1.00] fill=64x58% vis=100% border=302 dom=#a6aeb6\n  liquid: uv=[0.31..0.69,0.53..0.58] fill=39x5% vis=6% border=0 dom=#779fc2\n  stir: OCCLUDED (vis=0% behind=beaker)\nlights(2): key=28% env=72% (shadow_cov=2%)\nstrict_failures:\n  - CLIP=0: hero clipped by frame edge (302 border px)\n  - NOISE_OK: unconverged frame (noise_p95=0.196 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              1148.43,
+              1129.42
+            ],
+            "warm_median_ms": 1138.93,
+            "image": {
+              "exists": true,
+              "size_kb": 310.22,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 65.06,
+              "rgb_std": 22.93,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_A_sculta_jolteon\\T01_jolt_pt_512.png"
+          }
+        },
+        "B": {
+          "geometry": {
+            "process": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 1643.14,
+              "peak_rss_mb": 104.91,
+              "stdout_tail": "{\"path\": \"D:\\\\Vibe_coding-Project\\\\Sci Scientific Drawing Workflow\\\\poc\\\\results\\\\samples\\\\route_B_pymesh_jolteon\\\\T01.glb\", \"size_kb\": 132.73, \"parts\": [\"beaker_glass\", \"precursor_liquid\", \"beaker_graduations\", \"precursor_clusters\", \"stir_bar\"], \"vertices\": 3724, \"faces\": 7248}\r\n",
+              "stderr_tail": ""
+            },
+            "mesh_meta": {
+              "path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T01.glb",
+              "size_kb": 132.73,
+              "parts": [
+                "beaker_glass",
+                "precursor_liquid",
+                "beaker_graduations",
+                "precursor_clusters",
+                "stir_bar"
+              ],
+              "vertices": 3724,
+              "faces": 7248
+            }
+          },
+          "render_fast_512": {
+            "engine": "fast",
+            "res": 512,
+            "spp": 1,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 177.55,
+              "peak_rss_mb": 31.34,
+              "stdout_tail": "] 512x512 hash=688fb9d869e8ba77 strict=FAIL\ncam: pos=(2.60,-2.80,1.90) fov=32 clear=3.23m clip=0 nan=0\nphoto: Y_p05=0.45 p50=0.70 p95=0.75 | black=0.0% blown=0.0% stdev=0.12 | noise_p95=0.000 (100.0% conv)\nobjs(5):\n  beaker_glass: uv=[0.13..0.87,0.09..0.97] fill=74x88% vis=100% border=0 dom=#b9bbbd\n  precursor_liquid: OCCLUDED (vis=0% behind=beaker_glass)\n  beaker_graduations: uv=[0.43..0.60,0.34..0.83] fill=17x50% vis=12% border=0 dom=#c2c1c1\n  precursor_clusters: OCCLUDED (vis=0% behind=beaker_glass)\n  stir_bar: OCCLUDED (vis=0% behind=beaker_glass)\nlights(2): key=27% env=73% (shadow_cov=3%)\nstrict_failures:\n  - VIS_OK: hero 'precursor_liquid' has 0 visible pixels (occluded behind 'beaker_glass')\n  - VIS_OK: hero 'precursor_clusters' has 0 visible pixels (occluded behind 'beaker_glass')\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              171.77,
+              165.06
+            ],
+            "warm_median_ms": 168.42,
+            "image": {
+              "exists": true,
+              "size_kb": 611.43,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 45.5,
+              "rgb_std": 30.58,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T01_jolt_fast_512.png"
+          },
+          "render_pt_512": {
+            "engine": "pt",
+            "res": 512,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 2103.16,
+              "peak_rss_mb": 32.07,
+              "stdout_tail": "0,-2.80,1.90) fov=32 clear=3.23m clip=0 nan=0\nphoto: Y_p05=0.46 p50=0.72 p95=0.79 | black=0.0% blown=0.0% stdev=0.13 | noise_p95=0.306 (45.3% conv)\nobjs(5):\n  beaker_glass: uv=[0.13..0.87,0.09..0.97] fill=73x88% vis=100% border=0 dom=#c0c1c2\n  precursor_liquid: OCCLUDED (vis=0% behind=beaker_glass)\n  beaker_graduations: uv=[0.43..0.60,0.34..0.84] fill=17x50% vis=13% border=0 dom=#cac8c7\n  precursor_clusters: OCCLUDED (vis=0% behind=beaker_glass)\n  stir_bar: OCCLUDED (vis=0% behind=beaker_glass)\nlights(2): key=41% env=59% (shadow_cov=7%)\nstrict_failures:\n  - VIS_OK: hero 'precursor_liquid' has 0 visible pixels (occluded behind 'beaker_glass')\n  - VIS_OK: hero 'precursor_clusters' has 0 visible pixels (occluded behind 'beaker_glass')\n  - NOISE_OK: unconverged frame (noise_p95=0.306 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              2298.64,
+              2248.39
+            ],
+            "warm_median_ms": 2273.51,
+            "image": {
+              "exists": true,
+              "size_kb": 693.28,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 45.51,
+              "rgb_std": 33.76,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T01_jolt_pt_512.png"
+          },
+          "render_pt_1024": {
+            "engine": "pt",
+            "res": 1024,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 7585.87,
+              "peak_rss_mb": 108.54,
+              "stdout_tail": "0,-2.80,1.90) fov=32 clear=3.23m clip=0 nan=0\nphoto: Y_p05=0.45 p50=0.72 p95=0.79 | black=0.0% blown=0.0% stdev=0.13 | noise_p95=0.305 (45.4% conv)\nobjs(5):\n  beaker_glass: uv=[0.13..0.87,0.09..0.97] fill=74x88% vis=100% border=0 dom=#c0c1c2\n  precursor_liquid: OCCLUDED (vis=0% behind=beaker_glass)\n  beaker_graduations: uv=[0.43..0.60,0.34..0.84] fill=17x50% vis=13% border=0 dom=#cbc9c8\n  precursor_clusters: OCCLUDED (vis=0% behind=beaker_glass)\n  stir_bar: OCCLUDED (vis=0% behind=beaker_glass)\nlights(2): key=41% env=59% (shadow_cov=7%)\nstrict_failures:\n  - VIS_OK: hero 'precursor_liquid' has 0 visible pixels (occluded behind 'beaker_glass')\n  - VIS_OK: hero 'precursor_clusters' has 0 visible pixels (occluded behind 'beaker_glass')\n  - NOISE_OK: unconverged frame (noise_p95=0.305 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              7167.13
+            ],
+            "warm_median_ms": 7167.13,
+            "image": {
+              "exists": true,
+              "size_kb": 2741.15,
+              "width": 1024,
+              "height": 1024,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 45.5,
+              "rgb_std": 33.81,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T01_jolt_pt_1024.png"
+          }
+        },
+        "C": {
+          "render_preview_512": {
+            "engine": "cycles_cpu_oidn",
+            "res": 512,
+            "samples": 16,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 9221.04,
+              "peak_rss_mb": 471.64,
+              "stdout_tail": "e | Writing constant memory\nFra:1 Mem:12.12M (Peak 12.16M) | Time:00:00.01 | Mem:0.86M, Peak:0.86M | Scene, ViewLayer | Loading denoising kernels (may take a few minutes the first time)\nFra:1 Mem:12.12M (Peak 12.16M) | Time:00:00.01 | Mem:0.86M, Peak:0.86M | Scene, ViewLayer | Sample 0/16\nFra:1 Mem:46.17M (Peak 46.17M) | Time:00:00.33 | Remaining:00:04.81 | Mem:34.86M, Peak:34.86M | Scene, ViewLayer | Sample 1/16\nFra:1 Mem:54.17M (Peak 66.17M) | Time:00:07.57 | Mem:34.86M, Peak:34.86M | Scene, ViewLayer | Sample 16/16\nFra:1 Mem:54.17M (Peak 66.17M) | Time:00:07.57 | Mem:34.86M, Peak:34.86M | Scene, ViewLayer | Finished\nSaved: 'D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T01_blender_512.png'\nTime: 00:07.69 (Saving: 00:00.11)\n\n\nBlender quit\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              8922.79,
+              9842.48
+            ],
+            "warm_median_ms": 9382.64,
+            "image": {
+              "exists": true,
+              "size_kb": 262.91,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 28.68,
+              "rgb_std": 91.97,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T01_blender_512.png",
+            "blend_saved": null
+          },
+          "render_formal_1024": {
+            "engine": "cycles_cpu_oidn",
+            "res": 1024,
+            "samples": 16,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 31502.59,
+              "peak_rss_mb": 1119.55,
+              "stdout_tail": "onstant memory\nFra:1 Mem:12.12M (Peak 12.16M) | Time:00:00.00 | Mem:0.86M, Peak:0.86M | Scene, ViewLayer | Loading denoising kernels (may take a few minutes the first time)\nFra:1 Mem:12.12M (Peak 12.16M) | Time:00:00.00 | Mem:0.86M, Peak:0.86M | Scene, ViewLayer | Sample 0/16\nFra:1 Mem:148.17M (Peak 148.17M) | Time:00:01.37 | Remaining:00:20.41 | Mem:136.86M, Peak:136.86M | Scene, ViewLayer | Sample 1/16\nFra:1 Mem:180.17M (Peak 228.17M) | Time:00:29.71 | Mem:136.86M, Peak:136.86M | Scene, ViewLayer | Sample 16/16\nFra:1 Mem:180.17M (Peak 228.17M) | Time:00:29.71 | Mem:136.86M, Peak:136.86M | Scene, ViewLayer | Finished\nSaved: 'D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T01_blender_1024.png'\nTime: 00:29.92 (Saving: 00:00.19)\n\n\nBlender quit\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              31807.08
+            ],
+            "warm_median_ms": 31807.08,
+            "image": {
+              "exists": true,
+              "size_kb": 956.02,
+              "width": 1024,
+              "height": 1024,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 28.82,
+              "rgb_std": 92.03,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T01_blender_1024.png",
+            "blend_saved": null
+          }
+        },
+        "D": {
+          "process": {
+            "exit_code": 0,
+            "timed_out": false,
+            "elapsed_ms": 163.07,
+            "peak_rss_mb": 17.8,
+            "stdout_tail": "",
+            "stderr_tail": ""
+          },
+          "svg_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_D_vector2d\\T01_vector2d.svg",
+          "svg_size_kb": 0.98
+        }
+      }
+    },
+    "T02": {
+      "name": "Multi-Layer Core-Shell Cutaway",
+      "evidence_type": "schematic",
+      "params": {
+        "core_radius": 0.52,
+        "shell_thickness": 0.24,
+        "outer_coating": 0.12,
+        "cut_octant": true
+      },
+      "routes": {
+        "A": {
+          "geometry": {
+            "backend": "sculta_native_scene",
+            "script_loc": 14,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 99.5,
+              "peak_rss_mb": 6.64,
+              "stdout_tail": "OK [24.09ms] parts=3\n- core: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.580 bbox=[-0.52,-0.52,-0.52]..[0.52,0.52,0.52] size=[1.04,1.04,1.04]\n  tags: surface(512)\n- shell_mid: V=866 F=1610 WT=ok NM=0 B=0 g=0 vol=1.046 bbox=[-0.76,-0.76,-0.76]..[0.76,0.76,0.76] size=[1.52,1.52,1.52]\n  tags: back(16) bottom(16) left(16) surface(1562)\n- shell_out: V=866 F=1728 WT=ok NM=0 B=0 g=0 vol=0.811 bbox=[-0.88,-0.88,-0.88]..[0.88,0.88,0.88] size=[1.76,1.76,1.76]\n  tags: back(16) bottom(16) left(16) surface(1680)\ndiff: +core (vol=0.580); +shell_mid (vol=1.046); +shell_out (vol=0.811)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              102.88,
+              99.17
+            ],
+            "warm_median_ms": 101.03,
+            "glb_exists": true,
+            "glb_size_kb": 83.48,
+            "sculta_preview": {
+              "exists": true,
+              "size_kb": 222.89,
+              "width": 512,
+              "height": 512,
+              "mode": "RGB",
+              "has_transparent_bg": false,
+              "transparent_pixel_pct": 0.0,
+              "rgb_std": 76.49,
+              "non_blank": true
+            }
+          },
+          "render_fast_512": {
+            "engine": "fast",
+            "res": 512,
+            "spp": 1,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 190.83,
+              "peak_rss_mb": 30.23,
+              "stdout_tail": "OK [124.5ms cpu:fast] 512x512 hash=0969aef47312d7cf strict=PASS\ncam: pos=(2.20,-2.20,1.60) fov=32 clear=2.98m clip=0 nan=0\nphoto: Y_p05=0.26 p50=0.49 p95=0.66 | black=0.0% blown=0.0% stdev=0.11 | noise_p95=0.000 (100.0% conv)\nobjs(3):\n  core: uv=[0.29..0.71,0.25..0.64] fill=41x39% vis=34% border=0 dom=#ab5b41\n  shell_mid: uv=[0.19..0.81,0.12..0.72] fill=63x60% vis=29% border=0 dom=#334b67\n  shell_out: uv=[0.05..0.95,0.05..0.95] fill=90x90% vis=66% border=0 dom=#8699a8\nlights(2): key=23% env=77% (shadow_cov=1%)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              179.32,
+              189.45
+            ],
+            "warm_median_ms": 184.38,
+            "image": {
+              "exists": true,
+              "size_kb": 644.48,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 36.0,
+              "rgb_std": 35.08,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_A_sculta_jolteon\\T02_jolt_fast_512.png"
+          },
+          "render_pt_512": {
+            "engine": "pt",
+            "res": 512,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 2077.44,
+              "peak_rss_mb": 31.61,
+              "stdout_tail": "FAIL [1998.3ms cpu:pt 16spp] 512x512 hash=a599eb9f57a2b744 strict=FAIL\ncam: pos=(2.20,-2.20,1.60) fov=32 clear=2.98m clip=0 nan=0\nphoto: Y_p05=0.26 p50=0.48 p95=0.65 | black=0.0% blown=0.0% stdev=0.12 | noise_p95=0.246 (35.8% conv)\nobjs(3):\n  core: uv=[0.29..0.71,0.25..0.64] fill=41x39% vis=34% border=0 dom=#a75339\n  shell_mid: uv=[0.18..0.81,0.12..0.72] fill=63x60% vis=29% border=0 dom=#334460\n  shell_out: uv=[0.05..0.95,0.05..0.95] fill=90x90% vis=66% border=0 dom=#8296a7\nlights(2): key=28% env=72% (shadow_cov=2%)\nstrict_failures:\n  - NOISE_OK: unconverged frame (noise_p95=0.246 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              2024.75,
+              2253.31
+            ],
+            "warm_median_ms": 2139.03,
+            "image": {
+              "exists": true,
+              "size_kb": 497.87,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 36.0,
+              "rgb_std": 35.91,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_A_sculta_jolteon\\T02_jolt_pt_512.png"
+          }
+        },
+        "B": {
+          "geometry": {
+            "process": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 2273.25,
+              "peak_rss_mb": 161.8,
+              "stdout_tail": "{\"path\": \"D:\\\\Vibe_coding-Project\\\\Sci Scientific Drawing Workflow\\\\poc\\\\results\\\\samples\\\\route_B_pymesh_jolteon\\\\T02.glb\", \"size_kb\": 2291.53, \"parts\": [\"core_fe3o4\", \"shell_carbon\", \"outer_coating\"], \"vertices\": 65112, \"faces\": 130212}\r\n",
+              "stderr_tail": ""
+            },
+            "mesh_meta": {
+              "path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T02.glb",
+              "size_kb": 2291.53,
+              "parts": [
+                "core_fe3o4",
+                "shell_carbon",
+                "outer_coating"
+              ],
+              "vertices": 65112,
+              "faces": 130212
+            }
+          },
+          "render_fast_512": {
+            "engine": "fast",
+            "res": 512,
+            "spp": 1,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 300.2,
+              "peak_rss_mb": 52.29,
+              "stdout_tail": "OK [123.3ms cpu:fast] 512x512 hash=992940c4f4f52d17 strict=PASS\ncam: pos=(2.20,-2.20,1.60) fov=32 clear=2.98m clip=0 nan=0\nphoto: Y_p05=0.43 p50=0.53 p95=0.72 | black=0.0% blown=0.0% stdev=0.11 | noise_p95=0.000 (100.0% conv)\nobjs(3):\n  core_fe3o4: uv=[0.29..0.71,0.25..0.64] fill=42x39% vis=35% border=0 dom=#a88171\n  shell_carbon: uv=[0.18..0.82,0.12..0.72] fill=64x60% vis=30% border=0 dom=#76889a\n  outer_coating: uv=[0.05..0.95,0.05..0.95] fill=90x90% vis=65% border=0 dom=#adb7be\nlights(2): key=24% env=76% (shadow_cov=1%)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              298.37,
+              316.33
+            ],
+            "warm_median_ms": 307.35,
+            "image": {
+              "exists": true,
+              "size_kb": 589.33,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 35.5,
+              "rgb_std": 29.82,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T02_jolt_fast_512.png"
+          },
+          "render_pt_512": {
+            "engine": "pt",
+            "res": 512,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 2767.75,
+              "peak_rss_mb": 47.0,
+              "stdout_tail": "FAIL [2589.7ms cpu:pt 16spp] 512x512 hash=efcd298422a8a6da strict=FAIL\ncam: pos=(2.20,-2.20,1.60) fov=32 clear=2.98m clip=0 nan=0\nphoto: Y_p05=0.43 p50=0.54 p95=0.74 | black=0.0% blown=0.0% stdev=0.12 | noise_p95=0.270 (35.3% conv)\nobjs(3):\n  core_fe3o4: uv=[0.29..0.71,0.25..0.64] fill=42x39% vis=35% border=0 dom=#b37f69\n  shell_carbon: uv=[0.18..0.82,0.12..0.72] fill=64x60% vis=30% border=0 dom=#778a9c\n  outer_coating: uv=[0.05..0.95,0.05..0.95] fill=90x90% vis=65% border=0 dom=#b3bbc1\nlights(2): key=36% env=64% (shadow_cov=3%)\nstrict_failures:\n  - NOISE_OK: unconverged frame (noise_p95=0.270 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              2474.8,
+              2926.81
+            ],
+            "warm_median_ms": 2700.81,
+            "image": {
+              "exists": true,
+              "size_kb": 392.32,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 35.5,
+              "rgb_std": 32.5,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T02_jolt_pt_512.png"
+          },
+          "render_pt_1024": {
+            "engine": "pt",
+            "res": 1024,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 8856.84,
+              "peak_rss_mb": 123.2,
+              "stdout_tail": "FAIL [8660.2ms cpu:pt 16spp] 1024x1024 hash=23a7c4afe437450d strict=FAIL\ncam: pos=(2.20,-2.20,1.60) fov=32 clear=2.98m clip=0 nan=0\nphoto: Y_p05=0.43 p50=0.54 p95=0.74 | black=0.0% blown=0.0% stdev=0.12 | noise_p95=0.270 (35.4% conv)\nobjs(3):\n  core_fe3o4: uv=[0.29..0.71,0.25..0.64] fill=42x39% vis=35% border=0 dom=#b37f69\n  shell_carbon: uv=[0.18..0.82,0.12..0.72] fill=64x60% vis=30% border=0 dom=#76899c\n  outer_coating: uv=[0.05..0.95,0.05..0.95] fill=91x91% vis=65% border=0 dom=#b3bbc1\nlights(2): key=36% env=64% (shadow_cov=3%)\nstrict_failures:\n  - NOISE_OK: unconverged frame (noise_p95=0.270 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              12355.1
+            ],
+            "warm_median_ms": 12355.1,
+            "image": {
+              "exists": true,
+              "size_kb": 1406.35,
+              "width": 1024,
+              "height": 1024,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 35.5,
+              "rgb_std": 32.67,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T02_jolt_pt_1024.png"
+          }
+        },
+        "C": {
+          "render_preview_512": {
+            "engine": "cycles_cpu_oidn",
+            "res": 512,
+            "samples": 16,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 10761.36,
+              "peak_rss_mb": 511.39,
+              "stdout_tail": "Writing constant memory\nFra:1 Mem:35.25M (Peak 35.25M) | Time:00:00.03 | Mem:14.03M, Peak:14.03M | Scene, ViewLayer | Loading denoising kernels (may take a few minutes the first time)\nFra:1 Mem:35.25M (Peak 35.25M) | Time:00:00.03 | Mem:14.03M, Peak:14.03M | Scene, ViewLayer | Sample 0/16\nFra:1 Mem:69.30M (Peak 69.30M) | Time:00:00.42 | Remaining:00:05.86 | Mem:48.03M, Peak:48.03M | Scene, ViewLayer | Sample 1/16\nFra:1 Mem:77.30M (Peak 89.30M) | Time:00:08.91 | Mem:48.03M, Peak:48.03M | Scene, ViewLayer | Sample 16/16\nFra:1 Mem:77.30M (Peak 89.30M) | Time:00:08.91 | Mem:48.03M, Peak:48.03M | Scene, ViewLayer | Finished\nSaved: 'D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T02_blender_512.png'\nTime: 00:09.04 (Saving: 00:00.12)\n\n\nBlender quit\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              10522.92,
+              10834.04
+            ],
+            "warm_median_ms": 10678.48,
+            "image": {
+              "exists": true,
+              "size_kb": 338.53,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 19.17,
+              "rgb_std": 83.44,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T02_blender_512.png",
+            "blend_saved": null
+          },
+          "render_formal_1024": {
+            "engine": "cycles_cpu_oidn",
+            "res": 1024,
+            "samples": 16,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 36291.83,
+              "peak_rss_mb": 1159.22,
+              "stdout_tail": "ant memory\nFra:1 Mem:35.25M (Peak 35.25M) | Time:00:00.02 | Mem:14.03M, Peak:14.03M | Scene, ViewLayer | Loading denoising kernels (may take a few minutes the first time)\nFra:1 Mem:35.25M (Peak 35.25M) | Time:00:00.02 | Mem:14.03M, Peak:14.03M | Scene, ViewLayer | Sample 0/16\nFra:1 Mem:171.30M (Peak 171.30M) | Time:00:01.64 | Remaining:00:24.28 | Mem:150.03M, Peak:150.03M | Scene, ViewLayer | Sample 1/16\nFra:1 Mem:203.30M (Peak 251.30M) | Time:00:34.30 | Mem:150.03M, Peak:150.03M | Scene, ViewLayer | Sample 16/16\nFra:1 Mem:203.30M (Peak 251.30M) | Time:00:34.30 | Mem:150.03M, Peak:150.03M | Scene, ViewLayer | Finished\nSaved: 'D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T02_blender_1024.png'\nTime: 00:34.55 (Saving: 00:00.23)\n\n\nBlender quit\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              36252.99
+            ],
+            "warm_median_ms": 36252.99,
+            "image": {
+              "exists": true,
+              "size_kb": 1230.6,
+              "width": 1024,
+              "height": 1024,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 19.29,
+              "rgb_std": 83.61,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T02_blender_1024.png",
+            "blend_saved": null
+          }
+        },
+        "D": {
+          "process": {
+            "exit_code": 0,
+            "timed_out": false,
+            "elapsed_ms": 195.27,
+            "peak_rss_mb": 18.11,
+            "stdout_tail": "",
+            "stderr_tail": ""
+          },
+          "svg_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_D_vector2d\\T02_vector2d.svg",
+          "svg_size_kb": 0.57
+        }
+      }
+    },
+    "T03": {
+      "name": "Interconnected Porous Sphere (seed=42, pore_count=24)",
+      "evidence_type": "schematic",
+      "params": {
+        "radius": 0.85,
+        "pore_count": 24,
+        "pore_radius": 0.19
+      },
+      "routes": {
+        "A": {
+          "geometry": {
+            "backend": "sculta_native_scene",
+            "script_loc": 3,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 409.26,
+              "peak_rss_mb": 15.52,
+              "stdout_tail": "OK [226.28ms] parts=1\n- porous: V=10262 F=20343 WT=ok NM=0 B=0 g=1 vol=1.940 bbox=[-0.85,-0.85,-0.85]..[0.85,0.85,0.85] size=[1.70,1.70,1.70]\n  tags: surface(20343)\ndiff: +porous (vol=1.940)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              393.79,
+              399.52
+            ],
+            "warm_median_ms": 396.65,
+            "glb_exists": true,
+            "glb_size_kb": 387.38,
+            "sculta_preview": {
+              "exists": true,
+              "size_kb": 221.51,
+              "width": 512,
+              "height": 512,
+              "mode": "RGB",
+              "has_transparent_bg": false,
+              "transparent_pixel_pct": 0.0,
+              "rgb_std": 95.3,
+              "non_blank": true
+            }
+          },
+          "render_fast_512": {
+            "engine": "fast",
+            "res": 512,
+            "spp": 1,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 299.0,
+              "peak_rss_mb": 25.18,
+              "stdout_tail": "OK [185.9ms cpu:fast] 512x512 hash=5ba4106e83baffc7 strict=PASS\ncam: pos=(2.30,-2.10,1.50) fov=32 clear=2.61m clip=0 nan=0\nphoto: Y_p05=0.26 p50=0.43 p95=0.51 | black=0.0% blown=0.0% stdev=0.08 | noise_p95=0.000 (100.0% conv)\nobjs(1):\n  porous: uv=[0.06..0.94,0.06..0.94] fill=88x88% vis=100% border=0 dom=#34646f\nlights(2): key=17% env=83% (shadow_cov=1%)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              296.92,
+              234.43
+            ],
+            "warm_median_ms": 265.68,
+            "image": {
+              "exists": true,
+              "size_kb": 567.74,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 39.06,
+              "rgb_std": 29.47,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_A_sculta_jolteon\\T03_jolt_fast_512.png"
+          },
+          "render_pt_512": {
+            "engine": "pt",
+            "res": 512,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 2315.31,
+              "peak_rss_mb": 33.76,
+              "stdout_tail": "FAIL [2208.8ms cpu:pt 16spp] 512x512 hash=971aa84eb8ed262f strict=FAIL\ncam: pos=(2.30,-2.10,1.50) fov=32 clear=2.61m clip=0 nan=0\nphoto: Y_p05=0.25 p50=0.43 p95=0.51 | black=0.0% blown=0.0% stdev=0.08 | noise_p95=0.220 (38.8% conv)\nobjs(1):\n  porous: uv=[0.06..0.94,0.06..0.94] fill=88x88% vis=100% border=0 dom=#2f616d\nlights(2): key=23% env=77% (shadow_cov=5%)\nstrict_failures:\n  - NOISE_OK: unconverged frame (noise_p95=0.220 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              1977.28,
+              2139.8
+            ],
+            "warm_median_ms": 2058.54,
+            "image": {
+              "exists": true,
+              "size_kb": 456.49,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 39.06,
+              "rgb_std": 30.8,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_A_sculta_jolteon\\T03_jolt_pt_512.png"
+          }
+        },
+        "B": {
+          "geometry": {
+            "process": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 3421.95,
+              "peak_rss_mb": 218.92,
+              "stdout_tail": "{\"path\": \"D:\\\\Vibe_coding-Project\\\\Sci Scientific Drawing Workflow\\\\poc\\\\results\\\\samples\\\\route_B_pymesh_jolteon\\\\T03.glb\", \"size_kb\": 1903.22, \"parts\": [\"porous_sphere\"], \"vertices\": 54086, \"faces\": 108236}\r\n",
+              "stderr_tail": ""
+            },
+            "mesh_meta": {
+              "path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T03.glb",
+              "size_kb": 1903.22,
+              "parts": [
+                "porous_sphere"
+              ],
+              "vertices": 54086,
+              "faces": 108236
+            }
+          },
+          "render_fast_512": {
+            "engine": "fast",
+            "res": 512,
+            "spp": 1,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 324.98,
+              "peak_rss_mb": 48.41,
+              "stdout_tail": "OK [133.1ms cpu:fast] 512x512 hash=8d9636cf263e6db5 strict=PASS\ncam: pos=(2.30,-2.10,1.50) fov=32 clear=3.83m clip=0 nan=0\nphoto: Y_p05=0.43 p50=0.53 p95=0.57 | black=0.0% blown=0.0% stdev=0.06 | noise_p95=0.000 (100.0% conv)\nobjs(1):\n  porous_sphere: uv=[0.06..0.94,0.06..0.94] fill=88x88% vis=100% border=0 dom=#6b9098\nlights(2): key=19% env=81% (shadow_cov=6%)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              329.36,
+              286.93
+            ],
+            "warm_median_ms": 308.14,
+            "image": {
+              "exists": true,
+              "size_kb": 532.77,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 38.92,
+              "rgb_std": 20.14,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T03_jolt_fast_512.png"
+          },
+          "render_pt_512": {
+            "engine": "pt",
+            "res": 512,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 3231.37,
+              "peak_rss_mb": 44.57,
+              "stdout_tail": "FAIL [3056.7ms cpu:pt 16spp] 512x512 hash=bfa0866be67bbc4e strict=FAIL\ncam: pos=(2.30,-2.10,1.50) fov=32 clear=3.83m clip=0 nan=0\nphoto: Y_p05=0.42 p50=0.52 p95=0.59 | black=0.0% blown=0.0% stdev=0.08 | noise_p95=0.316 (38.7% conv)\nobjs(1):\n  porous_sphere: uv=[0.06..0.94,0.06..0.94] fill=88x88% vis=100% border=0 dom=#659097\nlights(2): key=32% env=68% (shadow_cov=17%)\nstrict_failures:\n  - NOISE_OK: unconverged frame (noise_p95=0.316 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              3206.07,
+              3418.46
+            ],
+            "warm_median_ms": 3312.27,
+            "image": {
+              "exists": true,
+              "size_kb": 421.81,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 38.91,
+              "rgb_std": 25.48,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T03_jolt_pt_512.png"
+          },
+          "render_pt_1024": {
+            "engine": "pt",
+            "res": 1024,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 11590.5,
+              "peak_rss_mb": 120.51,
+              "stdout_tail": "FAIL [11399.1ms cpu:pt 16spp] 1024x1024 hash=6bd22e0964c07dbf strict=FAIL\ncam: pos=(2.30,-2.10,1.50) fov=32 clear=3.83m clip=0 nan=0\nphoto: Y_p05=0.41 p50=0.51 p95=0.59 | black=0.0% blown=0.0% stdev=0.08 | noise_p95=0.315 (38.8% conv)\nobjs(1):\n  porous_sphere: uv=[0.06..0.94,0.06..0.94] fill=88x88% vis=100% border=0 dom=#648f96\nlights(2): key=32% env=68% (shadow_cov=17%)\nstrict_failures:\n  - NOISE_OK: unconverged frame (noise_p95=0.315 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              12056.03
+            ],
+            "warm_median_ms": 12056.03,
+            "image": {
+              "exists": true,
+              "size_kb": 1525.25,
+              "width": 1024,
+              "height": 1024,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 38.91,
+              "rgb_std": 26.02,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T03_jolt_pt_1024.png"
+          }
+        },
+        "C": {
+          "render_preview_512": {
+            "engine": "cycles_cpu_oidn",
+            "res": 512,
+            "samples": 16,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 7583.35,
+              "peak_rss_mb": 504.11,
+              "stdout_tail": "Writing constant memory\nFra:1 Mem:30.82M (Peak 30.82M) | Time:00:00.02 | Mem:11.67M, Peak:11.67M | Scene, ViewLayer | Loading denoising kernels (may take a few minutes the first time)\nFra:1 Mem:30.82M (Peak 30.82M) | Time:00:00.02 | Mem:11.67M, Peak:11.67M | Scene, ViewLayer | Sample 0/16\nFra:1 Mem:64.87M (Peak 64.87M) | Time:00:00.24 | Remaining:00:03.27 | Mem:45.67M, Peak:45.67M | Scene, ViewLayer | Sample 1/16\nFra:1 Mem:72.87M (Peak 84.87M) | Time:00:05.70 | Mem:45.67M, Peak:45.67M | Scene, ViewLayer | Sample 16/16\nFra:1 Mem:72.87M (Peak 84.87M) | Time:00:05.70 | Mem:45.67M, Peak:45.67M | Scene, ViewLayer | Finished\nSaved: 'D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T03_blender_512.png'\nTime: 00:05.82 (Saving: 00:00.11)\n\n\nBlender quit\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              7581.02,
+              7293.34
+            ],
+            "warm_median_ms": 7437.18,
+            "image": {
+              "exists": true,
+              "size_kb": 272.14,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 21.2,
+              "rgb_std": 80.56,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T03_blender_512.png",
+            "blend_saved": null
+          },
+          "render_formal_1024": {
+            "engine": "cycles_cpu_oidn",
+            "res": 1024,
+            "samples": 16,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 27116.85,
+              "peak_rss_mb": 1152.61,
+              "stdout_tail": "ant memory\nFra:1 Mem:30.82M (Peak 30.82M) | Time:00:00.02 | Mem:11.67M, Peak:11.67M | Scene, ViewLayer | Loading denoising kernels (may take a few minutes the first time)\nFra:1 Mem:30.82M (Peak 30.82M) | Time:00:00.02 | Mem:11.67M, Peak:11.67M | Scene, ViewLayer | Sample 0/16\nFra:1 Mem:166.87M (Peak 166.87M) | Time:00:00.86 | Remaining:00:12.60 | Mem:147.67M, Peak:147.67M | Scene, ViewLayer | Sample 1/16\nFra:1 Mem:198.87M (Peak 246.87M) | Time:00:25.08 | Mem:147.67M, Peak:147.67M | Scene, ViewLayer | Sample 16/16\nFra:1 Mem:198.87M (Peak 246.87M) | Time:00:25.08 | Mem:147.67M, Peak:147.67M | Scene, ViewLayer | Finished\nSaved: 'D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T03_blender_1024.png'\nTime: 00:25.39 (Saving: 00:00.28)\n\n\nBlender quit\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              29319.29
+            ],
+            "warm_median_ms": 29319.29,
+            "image": {
+              "exists": true,
+              "size_kb": 967.62,
+              "width": 1024,
+              "height": 1024,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 21.33,
+              "rgb_std": 80.67,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T03_blender_1024.png",
+            "blend_saved": null
+          }
+        },
+        "D": {
+          "process": {
+            "exit_code": 0,
+            "timed_out": false,
+            "elapsed_ms": 194.95,
+            "peak_rss_mb": 18.4,
+            "stdout_tail": "",
+            "stderr_tail": ""
+          },
+          "svg_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_D_vector2d\\T03_vector2d.svg",
+          "svg_size_kb": 1.14
+        }
+      }
+    },
+    "T04": {
+      "name": "Wrinkled Stacked 2D Nanosheets",
+      "evidence_type": "schematic",
+      "params": {
+        "layers": 4,
+        "size": 1.75,
+        "thickness": 0.032,
+        "wrinkle_amp": 0.14
+      },
+      "routes": {
+        "A": {
+          "geometry": {
+            "backend": "sculta_native_scene",
+            "script_loc": 4,
+            "cold": {
+              "exit_code": 1,
+              "timed_out": false,
+              "elapsed_ms": 63.16,
+              "peak_rss_mb": 0.0,
+              "stdout_tail": "",
+              "stderr_tail": "ERR: line 1: | bevel(): expected string\n"
+            },
+            "warm_runs_ms": [],
+            "warm_median_ms": null,
+            "glb_exists": false,
+            "glb_size_kb": 0.0,
+            "sculta_preview": {
+              "exists": false
+            }
+          }
+        },
+        "B": {
+          "geometry": {
+            "process": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 2253.01,
+              "peak_rss_mb": 108.38,
+              "stdout_tail": "{\"path\": \"D:\\\\Vibe_coding-Project\\\\Sci Scientific Drawing Workflow\\\\poc\\\\results\\\\samples\\\\route_B_pymesh_jolteon\\\\T04.glb\", \"size_kb\": 205.95, \"parts\": [\"nanosheet_0\", \"nanosheet_1\", \"nanosheet_2\", \"nanosheet_3\"], \"vertices\": 11552, \"faces\": 23088}\r\n",
+              "stderr_tail": ""
+            },
+            "mesh_meta": {
+              "path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T04.glb",
+              "size_kb": 205.95,
+              "parts": [
+                "nanosheet_0",
+                "nanosheet_1",
+                "nanosheet_2",
+                "nanosheet_3"
+              ],
+              "vertices": 11552,
+              "faces": 23088
+            }
+          },
+          "render_fast_512": {
+            "engine": "fast",
+            "res": 512,
+            "spp": 1,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 227.8,
+              "peak_rss_mb": 32.08,
+              "stdout_tail": "FAIL [129.2ms cpu:fast] 512x512 hash=2fef53593301a932 strict=FAIL\ncam: pos=(2.90,-2.60,2.00) fov=32 clear=3.65m clip=85 nan=0\nphoto: Y_p05=0.34 p50=0.49 p95=0.59 | black=0.0% blown=0.0% stdev=0.06 | noise_p95=0.000 (100.0% conv)\nobjs(4):\n  nanosheet_0: uv=[0.04..1.00,0.59..0.94] fill=95x35% vis=31% border=0 dom=#637f92\n  nanosheet_1: uv=[0.06..1.00,0.51..0.84] fill=94x33% vis=14% border=16 dom=#6d848c\n  nanosheet_2: uv=[0.18..1.00,0.28..0.78] fill=82x50% vis=27% border=23 dom=#7c8f8e\n  nanosheet_3: uv=[0.00..0.97,0.21..0.61] fill=97x40% vis=54% border=46 dom=#688293\nlights(2): key=12% env=88% (shadow_cov=15%)\nstrict_failures:\n  - CLIP=0: hero clipped by frame edge (85 border px)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              221.19,
+              216.22
+            ],
+            "warm_median_ms": 218.7,
+            "image": {
+              "exists": true,
+              "size_kb": 547.85,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 51.6,
+              "rgb_std": 18.99,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T04_jolt_fast_512.png"
+          },
+          "render_pt_512": {
+            "engine": "pt",
+            "res": 512,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 2259.05,
+              "peak_rss_mb": 33.77,
+              "stdout_tail": "FAIL [2183.1ms cpu:pt 16spp] 512x512 hash=3df7c21c5bd4c2d1 strict=FAIL\ncam: pos=(2.90,-2.60,2.00) fov=32 clear=3.65m clip=85 nan=0\nphoto: Y_p05=0.34 p50=0.49 p95=0.56 | black=0.0% blown=0.0% stdev=0.07 | noise_p95=0.367 (51.3% conv)\nobjs(4):\n  nanosheet_0: uv=[0.04..1.00,0.59..0.94] fill=95x35% vis=31% border=0 dom=#52748b\n  nanosheet_1: uv=[0.06..1.00,0.51..0.83] fill=94x33% vis=14% border=16 dom=#607d83\n  nanosheet_2: uv=[0.18..1.00,0.28..0.78] fill=82x50% vis=27% border=23 dom=#667b77\n  nanosheet_3: uv=[0.00..0.97,0.21..0.61] fill=97x40% vis=54% border=46 dom=#6c889b\nlights(2): key=19% env=81% (shadow_cov=37%)\nstrict_failures:\n  - CLIP=0: hero clipped by frame edge (85 border px)\n  - NOISE_OK: unconverged frame (noise_p95=0.367 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              3012.49,
+              2480.67
+            ],
+            "warm_median_ms": 2746.58,
+            "image": {
+              "exists": true,
+              "size_kb": 431.22,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 51.62,
+              "rgb_std": 21.82,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T04_jolt_pt_512.png"
+          },
+          "render_pt_1024": {
+            "engine": "pt",
+            "res": 1024,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 8945.81,
+              "peak_rss_mb": 109.57,
+              "stdout_tail": "FAIL [8829.0ms cpu:pt 16spp] 1024x1024 hash=b7d6c90778c1de62 strict=FAIL\ncam: pos=(2.90,-2.60,2.00) fov=32 clear=3.65m clip=171 nan=0\nphoto: Y_p05=0.33 p50=0.49 p95=0.57 | black=0.0% blown=0.0% stdev=0.07 | noise_p95=0.367 (51.5% conv)\nobjs(4):\n  nanosheet_0: uv=[0.04..1.00,0.59..0.95] fill=96x36% vis=31% border=0 dom=#52738a\n  nanosheet_1: uv=[0.06..1.00,0.51..0.84] fill=94x33% vis=14% border=33 dom=#5f7c82\n  nanosheet_2: uv=[0.17..1.00,0.28..0.78] fill=82x50% vis=27% border=46 dom=#657a76\n  nanosheet_3: uv=[0.00..0.97,0.21..0.61] fill=97x40% vis=54% border=92 dom=#6c889b\nlights(2): key=19% env=81% (shadow_cov=37%)\nstrict_failures:\n  - CLIP=0: hero clipped by frame edge (171 border px)\n  - NOISE_OK: unconverged frame (noise_p95=0.367 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              7427.08
+            ],
+            "warm_median_ms": 7427.08,
+            "image": {
+              "exists": true,
+              "size_kb": 1540.26,
+              "width": 1024,
+              "height": 1024,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 51.6,
+              "rgb_std": 22.67,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T04_jolt_pt_1024.png"
+          }
+        },
+        "C": {
+          "render_preview_512": {
+            "engine": "cycles_cpu_oidn",
+            "res": 512,
+            "samples": 16,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 6809.46,
+              "peak_rss_mb": 476.0,
+              "stdout_tail": "e | Writing constant memory\nFra:1 Mem:15.00M (Peak 15.00M) | Time:00:00.00 | Mem:2.43M, Peak:2.43M | Scene, ViewLayer | Loading denoising kernels (may take a few minutes the first time)\nFra:1 Mem:15.00M (Peak 15.00M) | Time:00:00.00 | Mem:2.43M, Peak:2.43M | Scene, ViewLayer | Sample 0/16\nFra:1 Mem:49.05M (Peak 49.05M) | Time:00:00.21 | Remaining:00:03.01 | Mem:36.43M, Peak:36.43M | Scene, ViewLayer | Sample 1/16\nFra:1 Mem:57.05M (Peak 69.05M) | Time:00:05.40 | Mem:36.43M, Peak:36.43M | Scene, ViewLayer | Sample 16/16\nFra:1 Mem:57.05M (Peak 69.05M) | Time:00:05.40 | Mem:36.43M, Peak:36.43M | Scene, ViewLayer | Finished\nSaved: 'D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T04_blender_512.png'\nTime: 00:05.51 (Saving: 00:00.10)\n\n\nBlender quit\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              6666.63,
+              6708.05
+            ],
+            "warm_median_ms": 6687.34,
+            "image": {
+              "exists": true,
+              "size_kb": 284.05,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 31.14,
+              "rgb_std": 81.42,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T04_blender_512.png",
+            "blend_saved": null
+          },
+          "render_formal_1024": {
+            "engine": "cycles_cpu_oidn",
+            "res": 1024,
+            "samples": 16,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 22878.88,
+              "peak_rss_mb": 1123.12,
+              "stdout_tail": "onstant memory\nFra:1 Mem:15.00M (Peak 15.00M) | Time:00:00.01 | Mem:2.50M, Peak:2.50M | Scene, ViewLayer | Loading denoising kernels (may take a few minutes the first time)\nFra:1 Mem:15.00M (Peak 15.00M) | Time:00:00.01 | Mem:2.50M, Peak:2.50M | Scene, ViewLayer | Sample 0/16\nFra:1 Mem:151.05M (Peak 151.05M) | Time:00:01.09 | Remaining:00:16.31 | Mem:138.50M, Peak:138.50M | Scene, ViewLayer | Sample 1/16\nFra:1 Mem:183.05M (Peak 231.05M) | Time:00:21.37 | Mem:138.50M, Peak:138.50M | Scene, ViewLayer | Sample 16/16\nFra:1 Mem:183.05M (Peak 231.05M) | Time:00:21.37 | Mem:138.50M, Peak:138.50M | Scene, ViewLayer | Finished\nSaved: 'D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T04_blender_1024.png'\nTime: 00:21.56 (Saving: 00:00.18)\n\n\nBlender quit\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              23051.3
+            ],
+            "warm_median_ms": 23051.3,
+            "image": {
+              "exists": true,
+              "size_kb": 1008.4,
+              "width": 1024,
+              "height": 1024,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 31.28,
+              "rgb_std": 81.4,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T04_blender_1024.png",
+            "blend_saved": null
+          }
+        }
+      }
+    },
+    "T05": {
+      "name": "Solid-Liquid Reaction Interface (scene_group)",
+      "evidence_type": "hypothetical",
+      "params": {
+        "substrate_size": [
+          2.2,
+          1.5,
+          0.28
+        ],
+        "particle_radius": 0.45,
+        "electrolyte_height": 0.72,
+        "ion_count": 7
+      },
+      "routes": {
+        "B": {
+          "geometry": {
+            "process": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 1699.49,
+              "peak_rss_mb": 111.12,
+              "stdout_tail": "{\"path\": \"D:\\\\Vibe_coding-Project\\\\Sci Scientific Drawing Workflow\\\\poc\\\\results\\\\samples\\\\route_B_pymesh_jolteon\\\\T05.glb\", \"size_kb\": 561.87, \"parts\": [\"electrode_substrate\", \"active_core\", \"active_shell\", \"sei_reaction_front\", \"electrolyte_phase\", \"li_ions\"], \"vertices\": 15856, \"faces\": 31668}\r\n",
+              "stderr_tail": ""
+            },
+            "mesh_meta": {
+              "path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T05.glb",
+              "size_kb": 561.87,
+              "parts": [
+                "electrode_substrate",
+                "active_core",
+                "active_shell",
+                "sei_reaction_front",
+                "electrolyte_phase",
+                "li_ions"
+              ],
+              "vertices": 15856,
+              "faces": 31668
+            }
+          },
+          "render_fast_512": {
+            "engine": "fast",
+            "res": 512,
+            "spp": 1,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 247.7,
+              "peak_rss_mb": 35.87,
+              "stdout_tail": "0.52 p95=0.72 | black=0.0% blown=0.0% stdev=0.11 | noise_p95=0.000 (100.0% conv)\nobjs(6):\n  electrode_substrate: uv=[0.04..0.99,0.53..0.91] fill=94x38% vis=43% border=0 dom=#6f7783\n  active_core: OCCLUDED (vis=0% behind=electrolyte_phase)\n  active_shell: uv=[0.39..0.59,0.26..0.32] fill=20x6% vis=6% border=0 dom=#818f9e\n  sei_reaction_front: OCCLUDED (vis=0% behind=electrolyte_phase)\n  electrolyte_phase: uv=[0.04..0.99,0.23..0.77] fill=96x54% vis=100% border=0 dom=#acb5b9\n  li_ions: uv=[0.29..0.72,0.24..0.33] fill=43x9% vis=4% border=0 dom=#ac9b6d\nlights(2): key=20% env=80% (shadow_cov=1%)\nstrict_failures:\n  - VIS_OK: hero 'active_core' has 0 visible pixels (occluded behind 'electrolyte_phase')\n  - VIS_OK: hero 'sei_reaction_front' has 0 visible pixels (occluded behind 'electrolyte_phase')\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              245.8,
+              209.32
+            ],
+            "warm_median_ms": 227.56,
+            "image": {
+              "exists": true,
+              "size_kb": 581.89,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 52.38,
+              "rgb_std": 28.0,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T05_jolt_fast_512.png"
+          },
+          "render_pt_512": {
+            "engine": "pt",
+            "res": 512,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 1441.5,
+              "peak_rss_mb": 34.93,
+              "stdout_tail": "p95=0.272 (52.2% conv)\nobjs(6):\n  electrode_substrate: uv=[0.04..0.99,0.53..0.90] fill=94x37% vis=43% border=0 dom=#767e8c\n  active_core: OCCLUDED (vis=0% behind=electrolyte_phase)\n  active_shell: uv=[0.39..0.59,0.26..0.32] fill=21x6% vis=6% border=0 dom=#8092a3\n  sei_reaction_front: OCCLUDED (vis=0% behind=electrolyte_phase)\n  electrolyte_phase: uv=[0.04..0.99,0.23..0.77] fill=96x54% vis=100% border=0 dom=#b4bcbe\n  li_ions: uv=[0.29..0.72,0.24..0.33] fill=43x9% vis=4% border=0 dom=#bea564\nlights(2): key=31% env=69% (shadow_cov=2%)\nstrict_failures:\n  - VIS_OK: hero 'active_core' has 0 visible pixels (occluded behind 'electrolyte_phase')\n  - VIS_OK: hero 'sei_reaction_front' has 0 visible pixels (occluded behind 'electrolyte_phase')\n  - NOISE_OK: unconverged frame (noise_p95=0.272 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              1388.47,
+              1514.46
+            ],
+            "warm_median_ms": 1451.47,
+            "image": {
+              "exists": true,
+              "size_kb": 595.4,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 52.38,
+              "rgb_std": 30.38,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T05_jolt_pt_512.png"
+          },
+          "render_pt_1024": {
+            "engine": "pt",
+            "res": 1024,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 5530.09,
+              "peak_rss_mb": 111.68,
+              "stdout_tail": "p95=0.271 (52.3% conv)\nobjs(6):\n  electrode_substrate: uv=[0.04..0.99,0.53..0.91] fill=94x38% vis=43% border=0 dom=#767e8b\n  active_core: OCCLUDED (vis=0% behind=electrolyte_phase)\n  active_shell: uv=[0.39..0.59,0.26..0.32] fill=21x6% vis=6% border=0 dom=#8092a3\n  sei_reaction_front: OCCLUDED (vis=0% behind=electrolyte_phase)\n  electrolyte_phase: uv=[0.04..0.99,0.23..0.77] fill=96x54% vis=100% border=0 dom=#b4bcbe\n  li_ions: uv=[0.29..0.73,0.24..0.33] fill=43x9% vis=4% border=0 dom=#bda562\nlights(2): key=31% env=69% (shadow_cov=2%)\nstrict_failures:\n  - VIS_OK: hero 'active_core' has 0 visible pixels (occluded behind 'electrolyte_phase')\n  - VIS_OK: hero 'sei_reaction_front' has 0 visible pixels (occluded behind 'electrolyte_phase')\n  - NOISE_OK: unconverged frame (noise_p95=0.271 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              5094.74
+            ],
+            "warm_median_ms": 5094.74,
+            "image": {
+              "exists": true,
+              "size_kb": 2308.04,
+              "width": 1024,
+              "height": 1024,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 52.38,
+              "rgb_std": 30.48,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T05_jolt_pt_1024.png"
+          }
+        },
+        "C": {
+          "render_preview_512": {
+            "engine": "cycles_cpu_oidn",
+            "res": 512,
+            "samples": 16,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 6679.62,
+              "peak_rss_mb": 479.43,
+              "stdout_tail": "e | Writing constant memory\nFra:1 Mem:16.88M (Peak 16.88M) | Time:00:00.01 | Mem:3.49M, Peak:3.49M | Scene, ViewLayer | Loading denoising kernels (may take a few minutes the first time)\nFra:1 Mem:16.88M (Peak 16.88M) | Time:00:00.01 | Mem:3.49M, Peak:3.49M | Scene, ViewLayer | Sample 0/16\nFra:1 Mem:50.93M (Peak 50.93M) | Time:00:00.20 | Remaining:00:02.92 | Mem:37.49M, Peak:37.49M | Scene, ViewLayer | Sample 1/16\nFra:1 Mem:58.93M (Peak 70.93M) | Time:00:05.34 | Mem:37.49M, Peak:37.49M | Scene, ViewLayer | Sample 16/16\nFra:1 Mem:58.93M (Peak 70.93M) | Time:00:05.34 | Mem:37.49M, Peak:37.49M | Scene, ViewLayer | Finished\nSaved: 'D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T05_blender_512.png'\nTime: 00:05.45 (Saving: 00:00.11)\n\n\nBlender quit\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              6584.44,
+              6739.62
+            ],
+            "warm_median_ms": 6662.03,
+            "image": {
+              "exists": true,
+              "size_kb": 297.15,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 33.79,
+              "rgb_std": 90.03,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T05_blender_512.png",
+            "blend_saved": null
+          },
+          "render_formal_1024": {
+            "engine": "cycles_cpu_oidn",
+            "res": 1024,
+            "samples": 16,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 21899.18,
+              "peak_rss_mb": 1127.79,
+              "stdout_tail": "onstant memory\nFra:1 Mem:16.88M (Peak 16.88M) | Time:00:00.01 | Mem:3.49M, Peak:3.49M | Scene, ViewLayer | Loading denoising kernels (may take a few minutes the first time)\nFra:1 Mem:16.88M (Peak 16.88M) | Time:00:00.01 | Mem:3.49M, Peak:3.49M | Scene, ViewLayer | Sample 0/16\nFra:1 Mem:152.93M (Peak 152.93M) | Time:00:00.86 | Remaining:00:12.78 | Mem:139.49M, Peak:139.49M | Scene, ViewLayer | Sample 1/16\nFra:1 Mem:184.93M (Peak 232.93M) | Time:00:20.22 | Mem:139.49M, Peak:139.49M | Scene, ViewLayer | Sample 16/16\nFra:1 Mem:184.93M (Peak 232.93M) | Time:00:20.22 | Mem:139.49M, Peak:139.49M | Scene, ViewLayer | Finished\nSaved: 'D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T05_blender_1024.png'\nTime: 00:20.53 (Saving: 00:00.29)\n\n\nBlender quit\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              23831.79
+            ],
+            "warm_median_ms": 23831.79,
+            "image": {
+              "exists": true,
+              "size_kb": 1076.45,
+              "width": 1024,
+              "height": 1024,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 33.87,
+              "rgb_std": 90.06,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T05_blender_1024.png",
+            "blend_saved": null
+          }
+        },
+        "D": {
+          "process": {
+            "exit_code": 0,
+            "timed_out": false,
+            "elapsed_ms": 146.39,
+            "peak_rss_mb": 17.25,
+            "stdout_tail": "",
+            "stderr_tail": ""
+          },
+          "svg_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_D_vector2d\\T05_vector2d.svg",
+          "svg_size_kb": 1.14
+        }
+      }
+    },
+    "T06": {
+      "name": "LiF CIF Crystal Supercell (data_derived lattice + schematic Li vacancy marker)",
+      "evidence_type": "data_derived",
+      "params": {
+        "supercell": [
+          2,
+          2,
+          2
+        ]
+      },
+      "routes": {
+        "B": {
+          "geometry": {
+            "process": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 1733.72,
+              "peak_rss_mb": 107.45,
+              "stdout_tail": "{\"path\": \"D:\\\\Vibe_coding-Project\\\\Sci Scientific Drawing Workflow\\\\poc\\\\results\\\\samples\\\\route_B_pymesh_jolteon\\\\T06.glb\", \"size_kb\": 489.86, \"parts\": [\"Li_atoms\", \"F_atoms\", \"LiF_bonds\", \"unit_cell_box\", \"Li_vacancy_defect\"], \"vertices\": 14100, \"faces\": 27344, \"cif_file\": \"D:\\\\Vibe_coding-Project\\\\Sci Scientific Drawing Workflow\\\\poc\\\\figure_ir\\\\data\\\\lif_rocksalt.cif\", \"formula\": \"F32Li32\", \"lattice_a_angstrom\": 4.027, \"total_atoms_before_defect\": 64, \"vacancy_index\": 35, \"vacancy_local_3d\": [0.2, -0.2, -0.2]}\r\n",
+              "stderr_tail": ""
+            },
+            "mesh_meta": {
+              "path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T06.glb",
+              "size_kb": 489.86,
+              "parts": [
+                "Li_atoms",
+                "F_atoms",
+                "LiF_bonds",
+                "unit_cell_box",
+                "Li_vacancy_defect"
+              ],
+              "vertices": 14100,
+              "faces": 27344,
+              "cif_file": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\figure_ir\\data\\lif_rocksalt.cif",
+              "formula": "F32Li32",
+              "lattice_a_angstrom": 4.027,
+              "total_atoms_before_defect": 64,
+              "vacancy_index": 35,
+              "vacancy_local_3d": [
+                0.2,
+                -0.2,
+                -0.2
+              ]
+            }
+          },
+          "render_fast_512": {
+            "engine": "fast",
+            "res": 512,
+            "spp": 1,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 183.05,
+              "peak_rss_mb": 31.8,
+              "stdout_tail": "FAIL [100.3ms cpu:fast] 512x512 hash=e7c99f7fe1094745 strict=FAIL\ncam: pos=(3.00,-2.90,2.10) fov=32 clear=3.70m clip=21 nan=0\nphoto: Y_p05=0.43 p50=0.48 p95=0.65 | black=0.0% blown=0.0% stdev=0.08 | noise_p95=0.000 (100.0% conv)\nobjs(5):\n  Li_atoms: uv=[0.14..0.86,0.16..0.84] fill=71x68% vis=19% border=0 dom=#918eb6\n  F_atoms: uv=[0.12..0.88,0.18..0.93] fill=77x75% vis=37% border=0 dom=#779e8d\n  LiF_bonds: uv=[0.16..0.84,0.19..0.86] fill=68x67% vis=34% border=0 dom=#9d9fa3\n  unit_cell_box: uv=[0.15..1.00,0.03..0.97] fill=85x94% vis=8% border=21 dom=#646f7c\n  Li_vacancy_defect: uv=[0.44..0.55,0.59..0.67] fill=11x8% vis=18% border=0 dom=#a05e64\nlights(2): key=13% env=87% (shadow_cov=15%)\nstrict_failures:\n  - CLIP=0: hero clipped by frame edge (21 border px)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              188.5,
+              175.51
+            ],
+            "warm_median_ms": 182.0,
+            "image": {
+              "exists": true,
+              "size_kb": 451.46,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 66.6,
+              "rgb_std": 21.63,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T06_jolt_fast_512.png"
+          },
+          "render_pt_512": {
+            "engine": "pt",
+            "res": 512,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 1511.35,
+              "peak_rss_mb": 34.59,
+              "stdout_tail": " 512x512 hash=5d3ce10c389b86c4 strict=FAIL\ncam: pos=(3.00,-2.90,2.10) fov=32 clear=3.70m clip=17 nan=0\nphoto: Y_p05=0.43 p50=0.49 p95=0.69 | black=0.0% blown=0.0% stdev=0.09 | noise_p95=0.274 (65.1% conv)\nobjs(5):\n  Li_atoms: uv=[0.14..0.86,0.16..0.84] fill=71x68% vis=19% border=0 dom=#9794c1\n  F_atoms: uv=[0.12..0.88,0.18..0.93] fill=77x76% vis=37% border=0 dom=#7ea994\n  LiF_bonds: uv=[0.16..0.84,0.19..0.86] fill=68x67% vis=34% border=0 dom=#aaadb0\n  unit_cell_box: uv=[0.15..1.00,0.03..0.97] fill=85x94% vis=8% border=17 dom=#5e6b7a\n  Li_vacancy_defect: uv=[0.44..0.55,0.59..0.67] fill=11x8% vis=17% border=0 dom=#ad5c60\nlights(2): key=25% env=75% (shadow_cov=26%)\nstrict_failures:\n  - CLIP=0: hero clipped by frame edge (17 border px)\n  - NOISE_OK: unconverged frame (noise_p95=0.274 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              1685.59,
+              1622.48
+            ],
+            "warm_median_ms": 1654.03,
+            "image": {
+              "exists": true,
+              "size_kb": 466.1,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 66.59,
+              "rgb_std": 23.3,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T06_jolt_pt_512.png"
+          },
+          "render_pt_1024": {
+            "engine": "pt",
+            "res": 1024,
+            "spp": 16,
+            "transparent_requested": true,
+            "strict_requested": false,
+            "jolt_loc": 4,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 6552.35,
+              "peak_rss_mb": 110.43,
+              "stdout_tail": "024x1024 hash=dbe4f1f2bd1442b0 strict=FAIL\ncam: pos=(3.00,-2.90,2.10) fov=32 clear=3.70m clip=44 nan=0\nphoto: Y_p05=0.43 p50=0.49 p95=0.70 | black=0.0% blown=0.0% stdev=0.09 | noise_p95=0.271 (65.8% conv)\nobjs(5):\n  Li_atoms: uv=[0.14..0.86,0.16..0.84] fill=71x68% vis=19% border=0 dom=#9793c1\n  F_atoms: uv=[0.12..0.88,0.18..0.93] fill=77x76% vis=37% border=0 dom=#7da993\n  LiF_bonds: uv=[0.16..0.84,0.19..0.86] fill=68x68% vis=34% border=0 dom=#aaadb1\n  unit_cell_box: uv=[0.15..1.00,0.03..0.97] fill=85x94% vis=8% border=44 dom=#5d6a7a\n  Li_vacancy_defect: uv=[0.44..0.55,0.59..0.67] fill=11x8% vis=18% border=0 dom=#ae5b60\nlights(2): key=25% env=75% (shadow_cov=26%)\nstrict_failures:\n  - CLIP=0: hero clipped by frame edge (44 border px)\n  - NOISE_OK: unconverged frame (noise_p95=0.271 > 0.100)\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              6898.99
+            ],
+            "warm_median_ms": 6898.99,
+            "image": {
+              "exists": true,
+              "size_kb": 1617.66,
+              "width": 1024,
+              "height": 1024,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 66.61,
+              "rgb_std": 23.4,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_B_pymesh_jolteon\\T06_jolt_pt_1024.png"
+          }
+        },
+        "C": {
+          "render_preview_512": {
+            "engine": "cycles_cpu_oidn",
+            "res": 512,
+            "samples": 16,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 6147.63,
+              "peak_rss_mb": 477.68,
+              "stdout_tail": "e | Writing constant memory\nFra:1 Mem:15.99M (Peak 15.99M) | Time:00:00.01 | Mem:3.05M, Peak:3.05M | Scene, ViewLayer | Loading denoising kernels (may take a few minutes the first time)\nFra:1 Mem:15.99M (Peak 15.99M) | Time:00:00.01 | Mem:3.05M, Peak:3.05M | Scene, ViewLayer | Sample 0/16\nFra:1 Mem:50.03M (Peak 50.03M) | Time:00:00.16 | Remaining:00:02.20 | Mem:37.05M, Peak:37.05M | Scene, ViewLayer | Sample 1/16\nFra:1 Mem:58.04M (Peak 70.04M) | Time:00:04.60 | Mem:37.05M, Peak:37.05M | Scene, ViewLayer | Sample 16/16\nFra:1 Mem:58.04M (Peak 70.04M) | Time:00:04.60 | Mem:37.05M, Peak:37.05M | Scene, ViewLayer | Finished\nSaved: 'D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T06_blender_512.png'\nTime: 00:04.72 (Saving: 00:00.11)\n\n\nBlender quit\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              5941.56,
+              6148.21
+            ],
+            "warm_median_ms": 6044.89,
+            "image": {
+              "exists": true,
+              "size_kb": 357.44,
+              "width": 512,
+              "height": 512,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 39.62,
+              "rgb_std": 86.92,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T06_blender_512.png",
+            "blend_saved": null
+          },
+          "render_formal_1024": {
+            "engine": "cycles_cpu_oidn",
+            "res": 1024,
+            "samples": 16,
+            "cold": {
+              "exit_code": 0,
+              "timed_out": false,
+              "elapsed_ms": 18792.2,
+              "peak_rss_mb": 1125.77,
+              "stdout_tail": "onstant memory\nFra:1 Mem:15.99M (Peak 15.99M) | Time:00:00.00 | Mem:3.05M, Peak:3.05M | Scene, ViewLayer | Loading denoising kernels (may take a few minutes the first time)\nFra:1 Mem:15.99M (Peak 15.99M) | Time:00:00.00 | Mem:3.05M, Peak:3.05M | Scene, ViewLayer | Sample 0/16\nFra:1 Mem:152.03M (Peak 152.03M) | Time:00:00.58 | Remaining:00:08.58 | Mem:139.05M, Peak:139.05M | Scene, ViewLayer | Sample 1/16\nFra:1 Mem:184.04M (Peak 232.04M) | Time:00:17.09 | Mem:139.05M, Peak:139.05M | Scene, ViewLayer | Sample 16/16\nFra:1 Mem:184.04M (Peak 232.04M) | Time:00:17.09 | Mem:139.05M, Peak:139.05M | Scene, ViewLayer | Finished\nSaved: 'D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T06_blender_1024.png'\nTime: 00:17.31 (Saving: 00:00.22)\n\n\nBlender quit\n",
+              "stderr_tail": ""
+            },
+            "warm_runs_ms": [
+              18570.25
+            ],
+            "warm_median_ms": 18570.25,
+            "image": {
+              "exists": true,
+              "size_kb": 1163.58,
+              "width": 1024,
+              "height": 1024,
+              "mode": "RGBA",
+              "has_transparent_bg": true,
+              "transparent_pixel_pct": 40.53,
+              "rgb_std": 86.14,
+              "non_blank": true
+            },
+            "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\route_C_blender_cpu\\T06_blender_1024.png",
+            "blend_saved": null
+          }
+        }
+      }
+    }
+  },
+  "probes": {
+    "jolteon_windows_blend_bridge_issue30": {
+      "exit_code": 0,
+      "timed_out": false,
+      "elapsed_ms": 1676.79,
+      "peak_rss_mb": 170.96,
+      "stdout_tail": "OK [157.9ms cpu:fast] 512x512 hash=9dbbc2d0397e76e5 strict=PASS\ncam: pos=(2.60,-2.80,1.90) fov=32 clear=3.23m clip=809 nan=0\nphoto: Y_p05=0.79 p50=0.80 p95=0.84 | black=0.0% blown=0.0% stdev=0.02 | noise_p95=0.000 (100.0% conv)\nobjs(6):\n  beaker_glass: uv=[0.13..0.87,0.09..0.97] fill=74x88% vis=100% border=0 dom=#cececf\n  precursor_liquid: OCCLUDED (vis=0% behind=beaker_glass)\n  beaker_graduations: uv=[0.43..0.60,0.34..0.83] fill=17x50% vis=12% border=0 dom=#d5d5d6\n  precursor_clusters: OCCLUDED (vis=0% behind=beaker_glass)\n  stir_bar: OCCLUDED (vis=0% behind=beaker_glass)\n  SciShadowCatcher: uv=[0.00..1.00,0.64..1.00] fill=100x36% vis=66% border=809 dom=#d4d4d5\nlights(4): KeyLight=3% FillLight=3% RimLight=3% env=91% (shadow_cov=3%)\n",
+      "stderr_tail": ""
+    },
+    "jolteon_gltf_blend_issue29_strict": {
+      "engine": "fast",
+      "res": 512,
+      "spp": 1,
+      "transparent_requested": true,
+      "strict_requested": true,
+      "jolt_loc": 4,
+      "cold": {
+        "exit_code": 1,
+        "timed_out": false,
+        "elapsed_ms": 186.9,
+        "peak_rss_mb": 31.23,
+        "stdout_tail": "] 512x512 hash=688fb9d869e8ba77 strict=FAIL\ncam: pos=(2.60,-2.80,1.90) fov=32 clear=3.23m clip=0 nan=0\nphoto: Y_p05=0.45 p50=0.70 p95=0.75 | black=0.0% blown=0.0% stdev=0.12 | noise_p95=0.000 (100.0% conv)\nobjs(5):\n  beaker_glass: uv=[0.13..0.87,0.09..0.97] fill=74x88% vis=100% border=0 dom=#b9bbbd\n  precursor_liquid: OCCLUDED (vis=0% behind=beaker_glass)\n  beaker_graduations: uv=[0.43..0.60,0.34..0.83] fill=17x50% vis=12% border=0 dom=#c2c1c1\n  precursor_clusters: OCCLUDED (vis=0% behind=beaker_glass)\n  stir_bar: OCCLUDED (vis=0% behind=beaker_glass)\nlights(2): key=27% env=73% (shadow_cov=3%)\nstrict_failures:\n  - VIS_OK: hero 'precursor_liquid' has 0 visible pixels (occluded behind 'beaker_glass')\n  - VIS_OK: hero 'precursor_clusters' has 0 visible pixels (occluded behind 'beaker_glass')\n",
+        "stderr_tail": ""
+      },
+      "warm_runs_ms": [],
+      "warm_median_ms": null,
+      "image": {
+        "exists": false
+      },
+      "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\probes\\jolteon_t01_strict.png"
+    },
+    "jolteon_t01_glb_mat_override_attempt": {
+      "engine": "pt",
+      "res": 512,
+      "spp": 16,
+      "transparent_requested": true,
+      "strict_requested": false,
+      "jolt_loc": 5,
+      "cold": {
+        "exit_code": 0,
+        "timed_out": false,
+        "elapsed_ms": 2929.6,
+        "peak_rss_mb": 24.88,
+        "stdout_tail": "0,-2.80,1.90) fov=32 clear=3.23m clip=0 nan=0\nphoto: Y_p05=0.25 p50=0.45 p95=0.55 | black=0.0% blown=0.0% stdev=0.11 | noise_p95=0.438 (45.3% conv)\nobjs(5):\n  beaker_glass: uv=[0.13..0.87,0.09..0.97] fill=73x88% vis=100% border=0 dom=#4f4f50\n  precursor_liquid: OCCLUDED (vis=0% behind=beaker_glass)\n  beaker_graduations: uv=[0.43..0.60,0.34..0.84] fill=17x50% vis=13% border=0 dom=#717171\n  precursor_clusters: OCCLUDED (vis=0% behind=beaker_glass)\n  stir_bar: OCCLUDED (vis=0% behind=beaker_glass)\nlights(2): key=18% env=82% (shadow_cov=2%)\nstrict_failures:\n  - VIS_OK: hero 'precursor_liquid' has 0 visible pixels (occluded behind 'beaker_glass')\n  - VIS_OK: hero 'precursor_clusters' has 0 visible pixels (occluded behind 'beaker_glass')\n  - NOISE_OK: unconverged frame (noise_p95=0.438 > 0.100)\n",
+        "stderr_tail": ""
+      },
+      "warm_runs_ms": [],
+      "warm_median_ms": null,
+      "image": {
+        "exists": true,
+        "size_kb": 699.47,
+        "width": 512,
+        "height": 512,
+        "mode": "RGBA",
+        "has_transparent_bg": true,
+        "transparent_pixel_pct": 45.51,
+        "rgb_std": 29.03,
+        "non_blank": true
+      },
+      "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\probes\\jolteon_t01_mat_override.png"
+    },
+    "jolteon_native_glass_trans": {
+      "process": {
+        "exit_code": 0,
+        "timed_out": false,
+        "elapsed_ms": 1778.41,
+        "peak_rss_mb": 21.7,
+        "stdout_tail": "FAIL [1668.7ms cpu:pt 16spp] 512x512 hash=c8528d1f54ad644a strict=FAIL\ncam: pos=(2.60,-2.80,1.90) fov=32 clear=3.23m clip=0 nan=0\nphoto: Y_p05=0.39 p50=0.53 p95=0.67 | black=0.0% blown=0.0% stdev=0.09 | noise_p95=0.437 (45.7% conv)\nobjs(2):\n  glass: uv=[0.16..0.84,0.10..0.98] fill=68x88% vis=100% border=0 dom=#7d909c\n  core: OCCLUDED (vis=0% behind=glass)\nlights(2): key=26% env=74% (shadow_cov=4%)\nstrict_failures:\n  - VIS_OK: hero 'core' has 0 visible pixels (occluded behind 'glass')\n  - NOISE_OK: unconverged frame (noise_p95=0.437 > 0.100)\n",
+        "stderr_tail": ""
+      },
+      "image": {
+        "exists": true,
+        "size_kb": 695.08,
+        "width": 512,
+        "height": 512,
+        "mode": "RGBA",
+        "has_transparent_bg": true,
+        "transparent_pixel_pct": 45.88,
+        "rgb_std": 25.74,
+        "non_blank": true
+      }
+    },
+    "jolteon_strict_oracle_t02": {
+      "engine": "fast",
+      "res": 512,
+      "spp": 1,
+      "transparent_requested": true,
+      "strict_requested": true,
+      "jolt_loc": 4,
+      "cold": {
+        "exit_code": 0,
+        "timed_out": false,
+        "elapsed_ms": 294.51,
+        "peak_rss_mb": 53.96,
+        "stdout_tail": "OK [115.2ms cpu:fast] 512x512 hash=992940c4f4f52d17 strict=PASS\ncam: pos=(2.20,-2.20,1.60) fov=32 clear=2.98m clip=0 nan=0\nphoto: Y_p05=0.43 p50=0.53 p95=0.72 | black=0.0% blown=0.0% stdev=0.11 | noise_p95=0.000 (100.0% conv)\nobjs(3):\n  core_fe3o4: uv=[0.29..0.71,0.25..0.64] fill=42x39% vis=35% border=0 dom=#a88171\n  shell_carbon: uv=[0.18..0.82,0.12..0.72] fill=64x60% vis=30% border=0 dom=#76889a\n  outer_coating: uv=[0.05..0.95,0.05..0.95] fill=90x90% vis=65% border=0 dom=#adb7be\nlights(2): key=24% env=76% (shadow_cov=1%)\n",
+        "stderr_tail": ""
+      },
+      "warm_runs_ms": [],
+      "warm_median_ms": null,
+      "image": {
+        "exists": true,
+        "size_kb": 589.33,
+        "width": 512,
+        "height": 512,
+        "mode": "RGBA",
+        "has_transparent_bg": true,
+        "transparent_pixel_pct": 35.5,
+        "rgb_std": 29.82,
+        "non_blank": true
+      },
+      "out_png": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\results\\samples\\probes\\jolteon_t02_strict.png"
+    }
+  }
+}

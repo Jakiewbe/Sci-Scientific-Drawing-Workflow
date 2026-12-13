@@ -1,0 +1,36 @@
+# Local virtual environments & Python build artifacts
+.venv/
+poc/.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+build/
+dist/
+
+# Cloned/built upstream vendor engines & local caches (pinned by SHA in poc/results/env_manifest.json)
+vendor/
+.jolteon_cache/
+
+# Regenerable heavy 3D scene binaries & scratch renders
+*.blend
+*.blend1
+*.glb
+*.tmp
+*.tmp.*
+*.log
+.locks.json
+poc/results/samples/
+poc/results/t07_figure.project/
+poc/results/t07_jolteon.project/
+poc/results/t07_showcase.project/
+poc/results/t07_vector2d.project/
+poc/results/t07_ppt_qa_*.jpg
+poc/results/t07_ppt_and_chrome_svg_v5.jpg
+examples/out_multiscale_*/assets/
+examples/out_multiscale_*/qa_powerpoint_*.png
+examples/out_multiscale_*/qa_chrome_*.png
+
+# OS / IDE clutter
+.DS_Store
+Thumbs.db

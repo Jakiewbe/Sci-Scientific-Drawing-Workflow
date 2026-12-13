@@ -1,0 +1,34 @@
+{
+  "os": "Windows-11-10.0.26300-SP0",
+  "machine": "AMD64",
+  "python": "3.12.13",
+  "forced_cpu_mode": true,
+  "poc_source_sha256": "8bcfe91e13aa0473",
+  "sampling_parity": "Blender CPU Cycles+OIDN 16 spp vs Jolteon CPU pt 16 spp+atrous (512^2 & 1024^2)",
+  "upstream": {
+    "sculta": {
+      "repo": "https://github.com/wrong-nebula/sculta",
+      "commit": "e6abfe4393e367d77213e9663e30d0542ac92b38",
+      "license": "GPL-3.0",
+      "binary_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\vendor\\sculta\\target\\release\\sculta.exe",
+      "binary_size_mb": 4.278
+    },
+    "jolteon": {
+      "repo": "https://github.com/wrong-nebula/jolteon",
+      "commit": "211fdc43be42782a6597f5432a77b14f6e5b5b29",
+      "license": "MIT",
+      "binary_path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\vendor\\jolteon\\target\\release\\jolteon.exe",
+      "binary_size_mb": 1.586
+    },
+    "blender": {
+      "version": "4.3.2",
+      "license": "GPL-3.0 (note: bpy scripts distributed externally are GPL-compatible per blender.org FAQ)",
+      "binary_path": "D:\\blender_portable\\blender-4.3.2-windows-x64\\blender.exe",
+      "install_dir_size_mb": 1001.606
+    },
+    "python_venv": {
+      "path": "D:\\Vibe_coding-Project\\Sci Scientific Drawing Workflow\\poc\\.venv",
+      "dir_size_mb": 271.433
+    }
+  }
+}

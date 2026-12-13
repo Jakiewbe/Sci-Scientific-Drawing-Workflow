@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sci-illustration-infra.local/schemas/figure_ir_v0.json",
+  "title": "Scientific Figure IR v0",
+  "type": "object",
+  "required": [
+    "ir_version",
+    "meta",
+    "scientific_entities",
+    "scientific_relations",
+    "evidence",
+    "visual_direction",
+    "geometry_nodes",
+    "scene_groups",
+    "layout",
+    "anchors",
+    "constraints",
+    "provenance",
+    "edit_state"
+  ],
+  "properties": {
+    "ir_version": { "type": "string", "const": "0.1.0" },
+    "meta": {
+      "type": "object",
+      "required": ["figure_id", "title", "canvas_mm", "dpi"],
+      "properties": {
+        "figure_id": { "type": "string" },
+        "title": { "type": "string" },
+        "target_venue": { "type": "string" },
+        "canvas_mm": {
+          "type": "object",
+          "required": ["width", "height"],
+          "properties": {
+            "width": { "type": "number", "minimum": 40 },
+            "height": { "type": "number", "minimum": 30 }
+          }
+        },
+        "dpi": { "type": "integer", "minimum": 150 }
+      }
+    },
+    "scientific_entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "kind", "evidence_type"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "formula": { "type": "string" },
+          "kind": { "type": "string" },
+          "evidence_type": { "enum": ["data_derived", "schematic", "hypothetical"] },
+          "evidence_ref": { "type": "string" },
+          "properties": { "type": "object" }
+        }
+      }
+    },
+    "scientific_relations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "source_id", "target_id", "relation_type", "evidence_type"],
+        "properties": {
+          "id": { "type": "string" },
+          "source_id": { "type": "string" },
+          "target_id": { "type": "string" },
+          "relation_type": { "type": "string" },
+          "label": { "type": "string" },
+          "conditions": { "type": "string" },
+          "evidence_type": { "enum": ["data_derived", "schematic", "hypothetical"] }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "tier", "source"],
+        "properties": {
+          "id": { "type": "string" },
+          "tier": { "enum": ["data_derived", "schematic", "hypothetical"] },
+          "source": { "type": "string" },
+          "data_file": { "type": "string" },
+          "disclaimer": { "type": "string" }
+        }
+      }
+    },
+    "visual_direction": {
+      "type": "object",
+      "required": ["modality", "narrative_flow", "color_semantics"],
+      "properties": {
+        "modality": { "enum": ["vector_2d", "2.5d", "hybrid_3d", "full_3d"] },
+        "narrative_flow": { "type": "string" },
+        "abstraction_level": { "type": "string" },
+        "color_semantics": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "lookdev": { "type": "object" }
+      }
+    },
+    "geometry_nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["object_id", "entity_id", "generator", "params", "evidence_type"],
+        "properties": {
+          "object_id": { "type": "string" },
+          "entity_id": { "type": "string" },
+          "generator": { "type": "string" },
+          "params": { "type": "object" },
+          "seed": { "type": "integer" },
+          "evidence_type": { "enum": ["data_derived", "schematic", "hypothetical"] },
+          "preferred_geometry_backend": { "enum": ["auto", "sculta", "python_mesh", "blender", "vector2d"] },
+          "preferred_render_backend": { "enum": ["auto", "jolteon", "blender", "vector2d"] }
+        }
+      }
+    },
+    "scene_groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["group_id", "render_granularity", "member_object_ids", "camera"],
+        "properties": {
+          "group_id": { "type": "string" },
+          "render_granularity": { "enum": ["asset", "scene_group", "full_scene"] },
+          "member_object_ids": { "type": "array", "items": { "type": "string" } },
+          "camera": {
+            "type": "object",
+            "required": ["eye", "target", "fov_deg", "resolution"],
+            "properties": {
+              "eye": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+              "target": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+              "up": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+              "fov_deg": { "type": "number" },
+              "resolution": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
+            }
+          },
+          "lighting": { "type": "object" }
+        }
+      }
+    },
+    "layout": {
+      "type": "object",
+      "required": ["nodes", "connectors", "annotations"],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["node_id", "kind", "x_mm", "y_mm", "w_mm", "h_mm"],
+            "properties": {
+              "node_id": { "type": "string" },
+              "kind": { "enum": ["scene_group", "panel", "legend", "title", "formula_box"] },
+              "ref_id": { "type": "string" },
+              "label": { "type": "string" },
+              "sublabel": { "type": "string" },
+              "x_mm": { "type": "number" },
+              "y_mm": { "type": "number" },
+              "w_mm": { "type": "number" },
+              "h_mm": { "type": "number" },
+              "z_index": { "type": "integer" }
+            }
+          }
+        },
+        "connectors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["connector_id", "from_node_id", "to_node_id"],
+            "properties": {
+              "connector_id": { "type": "string" },
+              "from_node_id": { "type": "string" },
+              "to_node_id": { "type": "string" },
+              "from_port": { "enum": ["right", "left", "top", "bottom"] },
+              "to_port": { "enum": ["right", "left", "top", "bottom"] },
+              "label": { "type": "string" },
+              "sublabel": { "type": "string" },
+              "style": { "type": "string" }
+            }
+          }
+        },
+        "annotations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["annotation_id", "anchor_id", "text", "offset_mm"],
+            "properties": {
+              "annotation_id": { "type": "string" },
+              "anchor_id": { "type": "string" },
+              "text": { "type": "string" },
+              "offset_mm": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              "semantic_color_key": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "anchors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["anchor_id", "group_id", "object_id", "local_3d"],
+        "properties": {
+          "anchor_id": { "type": "string" },
+          "group_id": { "type": "string" },
+          "object_id": { "type": "string" },
+          "local_3d": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+          "projected_uv": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+        }
+      }
+    },
+    "constraints": {
+      "type": "object",
+      "required": ["hard", "soft"],
+      "properties": {
+        "hard": {
+          "type": "object",
+          "properties": {
+            "min_font_pt": { "type": "number" },
+            "forbid_text_overlap": { "type": "boolean" },
+            "require_evidence_tagging": { "type": "boolean" },
+            "forbid_hypothetical_overclaim": { "type": "boolean" }
+          }
+        },
+        "soft": { "type": "object" }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "upstream_commits": { "type": "object" },
+        "seeds": { "type": "object" },
+        "journal_ai_policy_notice": { "type": "string" }
+      }
+    },
+    "edit_state": {
+      "type": "object",
+      "required": ["locked_objects", "user_overrides", "render_cache"],
+      "properties": {
+        "locked_objects": { "type": "array", "items": { "type": "string" } },
+        "user_overrides": { "type": "object" },
+        "render_cache": { "type": "object" },
+        "revision_log": { "type": "array", "items": { "type": "object" } }
+      }
+    }
+  }
+}
