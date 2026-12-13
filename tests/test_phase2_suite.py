@@ -571,10 +571,11 @@ def test_round3_codex_blockers() -> None:
                 return ext_dir / self.name
             return orig_resolve(self, strict=strict)
 
-        with patch.object(Path, "resolve", _fake_junc_resolve):
+        with patch.object(Path, "resolve", _fake_junc_resolve), patch.object(Path, "glob", side_effect=AssertionError("glob called on external assets!")) as m_glob:
             rep_j = audit_figure_project(p_junc, "custom", base_dir=ROOT)
             assert any(i["code"] == "ASSET_DIR_OUT_OF_BOUNDS" for i in rep_j["issues"])
             assert "secret.tmp.txt" not in json.dumps(rep_j), "L5 leaked external junction filenames!"
+            assert m_glob.call_count == 0
 
         # 2. Blocker #2: Exception-free structured FAIL on ref_id=[], render_meta=[], huge int 10**400, NUL path
         p_crash = tdir / "crash_cases"
@@ -595,7 +596,7 @@ def test_round3_codex_blockers() -> None:
         rep_b = audit_figure_project(p_crash, "custom", base_dir=ROOT)
         assert rep_b["overall_status"] == "FAIL" and any(i["code"] == "RENDER_META_INVALID" for i in rep_b["issues"])
 
-        # (c) huge int 10**400 in probe_world_coords (no OverflowError!)
+        # (c) huge int 10**400 in probe_world_coords -> blocked cleanly at L1 SCHEMA (and L3 defense-in-depth if called directly!)
         ir_c = copy.deepcopy(base_saved)
         ir_c["edit_state"]["render_cache"]["grp_step2"]["render_meta"] = {
             "probe_uvs": {"anc_core_exposed": list(ir_c["anchors"][0]["projected_uv"])},
@@ -603,7 +604,10 @@ def test_round3_codex_blockers() -> None:
         }
         (p_crash / "figure_ir.json").write_text(json.dumps(ir_c), encoding="utf-8")
         rep_c = audit_figure_project(p_crash, "custom", base_dir=ROOT)
-        assert any(i["code"] == "ORACLE_PROJECTION_UNVERIFIABLE" for i in rep_c["issues"])
+        assert rep_c["overall_status"] == "FAIL" and any(i["code"] in ("SCHEMA", "ORACLE_PROJECTION_UNVERIFIABLE") for i in rep_c["issues"])
+        from sci_fig.validation.render_audit import audit_rendered_assets
+        r3_issues, _ = audit_rendered_assets(ir_c, p_crash)
+        assert any(i["code"] == "ORACLE_PROJECTION_UNVERIFIABLE" for i in r3_issues)
 
         # (d) NUL byte in png_rel_path (no ValueError!)
         ir_d = copy.deepcopy(base_saved)
@@ -764,6 +768,120 @@ def test_round3_codex_blockers() -> None:
     print("PASS test_round3_codex_blockers")
 
 
+def test_round4_codex_blockers() -> None:
+    """Explicit red->green regression guards for ALL 5 Round 4 Codex gpt-6.3-astra counterexamples."""
+    import base64
+    import zipfile
+
+    ir = json.loads(EXAMPLE_IR.read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory() as td:
+        tdir = Path(td)
+        p_base = tdir / "base"
+        compile_figure_v1(ir, p_base, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        base_saved = json.loads((p_base / "figure_ir.json").read_text(encoding="utf-8"))
+
+        # 1. Blocker #1: 10**400 OverflowError in transform.scale/camera/canvas/min_font_pt & NUL in evidence.data_file -> clean FAIL!
+        p_ovf = tdir / "ovf"
+        compile_figure_v1(ir, p_ovf, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        for mut_name, mut_fn in [
+            ("override_scale", lambda d: d["edit_state"]["user_overrides"].update({"obj_coreshell": {"transform": {"translate": [0, 0, 0], "rotate_deg": [0, 0, 0], "scale": [10**400, 1, 1]}}})),
+            ("huge_canvas", lambda d: d["meta"]["canvas_mm"].update({"width": 10**400})),
+            ("huge_min_font", lambda d: d["constraints"]["hard"].update({"min_font_pt": 10**400})),
+            ("nul_evidence", lambda d: d["evidence"][2].update({"data_file": "examples/data/lif\x00.cif"})),
+        ]:
+            d_mut = copy.deepcopy(base_saved)
+            mut_fn(d_mut)
+            (p_ovf / "figure_ir.json").write_text(json.dumps(d_mut), encoding="utf-8")
+            rep_m = audit_figure_project(p_ovf, "custom", base_dir=ROOT)
+            assert rep_m["overall_status"] == "FAIL", f"Expected structured FAIL for {mut_name}, got {rep_m}"
+
+        # 2. Blocker #2: Non-uniform SVG transform `scale(2 1)` on 30x30 mm 512px image -> 216.75 ppi ERROR!
+        p_nu = tdir / "svg_scale_2_1"
+        compile_figure_v1(ir, p_nu, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        sp_nu = p_nu / "figure_editable.svg"
+        sp_nu.write_text(
+            sp_nu.read_text(encoding="utf-8").replace('id="asset_grp_step1"', 'id="asset_grp_step1" transform="scale(2 1)"', 1),
+            encoding="utf-8",
+        )
+        pub_nu, m_nu = audit_publication_compliance(base_saved, p_nu, "custom")
+        assert any(i["code"] == "EFFECTIVE_PPI_BELOW_FLOOR" for i in pub_nu) and 210.0 < m_nu["min_effective_ppi"] < 225.0
+
+        # 3. Blocker #3: Truncated 24-byte SVG PNG & 41-byte PPTX PNG MUST fail IMAGE_UNREADABLE!
+        any_png = next((p_base / "assets").glob("*.png")).read_bytes()
+        trunc24_b64 = base64.b64encode(any_png[:24]).decode("ascii")
+        p_t24 = tdir / "svg_trunc24"
+        compile_figure_v1(ir, p_t24, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        sp_t24 = p_t24 / "figure_editable.svg"
+        import re
+        sp_t24.write_text(
+            re.sub(r'data:image/png;base64,[A-Za-z0-9+/=]+', f'data:image/png;base64,{trunc24_b64}', sp_t24.read_text(encoding="utf-8"), count=1),
+            encoding="utf-8",
+        )
+        assert any(i["code"] == "SVG_IMAGE_UNREADABLE" for i in audit_publication_compliance(base_saved, p_t24, "custom")[0])
+
+        p_t41 = tdir / "pptx_trunc41"
+        compile_figure_v1(ir, p_t41, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        orig_pptx = p_t41 / "figure_editable.pptx"
+        mod_pptx = p_t41 / "mod.pptx"
+        with zipfile.ZipFile(orig_pptx, "r") as zin, zipfile.ZipFile(mod_pptx, "w") as zout:
+            truncated_one = False
+            for item in zin.infolist():
+                data = zin.read(item.filename)
+                if not truncated_one and item.filename.startswith("ppt/media/") and item.filename.endswith(".png"):
+                    data = data[:41]
+                    truncated_one = True
+                zout.writestr(item, data)
+        mod_pptx.replace(orig_pptx)
+        assert any(i["code"] == "PPTX_IMAGE_UNREADABLE" for i in audit_publication_compliance(base_saved, p_t41, "custom")[0])
+
+        # 4. Blocker #4: `.5px`, `50%`, `0.5em`, `0.5px !important` MUST ALL trigger FONT_SIZE_BELOW_JOURNAL_FLOOR,
+        #    and W3C CSS Values 4 `2pt` == `2.66666667px` MUST yield identical rendered pt!
+        for tok in ('.5px', '50%', '0.5em', '0.5px !important'):
+            p_tok = tdir / f"tok_{abs(hash(tok))}"
+            compile_figure_v1(ir, p_tok, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+            sp_tok = p_tok / "figure_editable.svg"
+            sp_tok.write_text(sp_tok.read_text(encoding="utf-8").replace("<tspan>", f'<tspan style="font-size:{tok}">', 1), encoding="utf-8")
+            assert any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in audit_publication_compliance(base_saved, p_tok, "custom")[0]), (
+                f"Failed to catch tiny font token '{tok}'"
+            )
+
+        p_2pt, p_2px = tdir / "u_2pt", tdir / "u_2px"
+        compile_figure_v1(ir, p_2pt, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        compile_figure_v1(ir, p_2px, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        (p_2pt / "figure_editable.svg").write_text(
+            (p_2pt / "figure_editable.svg").read_text(encoding="utf-8").replace('font-size="2.47"', 'font-size="2pt"'), encoding="utf-8"
+        )
+        (p_2px / "figure_editable.svg").write_text(
+            (p_2px / "figure_editable.svg").read_text(encoding="utf-8").replace('font-size="2.47"', 'font-size="2.66666667px"'), encoding="utf-8"
+        )
+        _, m_2pt = audit_publication_compliance(base_saved, p_2pt, "custom")
+        _, m_2px = audit_publication_compliance(base_saved, p_2px, "custom")
+        assert abs(m_2pt["min_rendered_font_pt"] - m_2px["min_rendered_font_pt"]) < 0.02
+
+        # 5. Blocker #5: Zero-width rect, empty <path/>, fill="none" unstroked text, and opacity="0%" MUST ALL fail SVG_STRUCTURE_INCOMPLETE!
+        p_inv = tdir / "svg_degen_invis"
+        compile_figure_v1(ir, p_inv, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        (p_inv / "figure_editable.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="196mm" height="98mm" viewBox="0 0 196 98">'
+            '<g id="layer_panels"><rect width="0" height="10" fill="#000"/></g>'
+            '<g id="layer_3d_or_2d_assets"><path d=""/></g>'
+            '<g id="layer_badges"><rect width="0" height="4" fill="#000"/></g>'
+            '<g id="layer_labels"><text fill="none" font-size="2.47">Ghost</text></g></svg>',
+            encoding="utf-8",
+        )
+        pub_inv, m_inv = audit_publication_compliance(base_saved, p_inv, "custom")
+        assert m_inv["svg_valid"] is False and any(i["code"] == "SVG_STRUCTURE_INCOMPLETE" for i in pub_inv)
+
+        p_op0 = tdir / "svg_op0pct"
+        compile_figure_v1(ir, p_op0, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        sp_op0 = p_op0 / "figure_editable.svg"
+        sp_op0.write_text(sp_op0.read_text(encoding="utf-8").replace("<text ", '<text opacity="0%" '), encoding="utf-8")
+        pub_op0, m_op0 = audit_publication_compliance(base_saved, p_op0, "custom")
+        assert m_op0["svg_valid"] is False and any(i["code"] == "SVG_STRUCTURE_INCOMPLETE" for i in pub_op0)
+
+    print("PASS test_round4_codex_blockers")
+
+
 if __name__ == "__main__":
     test_cvd_unconditional_and_wcag_22_aa_audit()
     test_render_pixel_audit_linear_luminance_and_post_idat_chunks()
@@ -772,4 +890,5 @@ if __name__ == "__main__":
     test_reference_analyzer_transparency_protanopia_and_live_projects()
     test_round2_codex_blockers()
     test_round3_codex_blockers()
+    test_round4_codex_blockers()
     print("ALL PHASE 2 VISUAL, CVD, RENDER, PUBLICATION & REFERENCE TESTS PASSED!")

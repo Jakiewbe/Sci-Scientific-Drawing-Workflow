@@ -527,6 +527,6 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
         "modality": modality,
         "raster_groups_audited": len(group_stats),
         "oracle_anchors_verified": oracle_verified,
-        "max_oracle_error": round(max_oracle_err, 6) if oracle_compared else None,
+        "max_oracle_error": round(max_oracle_err, 7) if oracle_compared else None,
         "groups": group_stats,
     }

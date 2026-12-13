@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -44,30 +45,55 @@ _OVERCLAIM_RE = re.compile(
 
 def resolve_scientific_data_file(data_file: str, base_dir: Optional[Path] = None) -> Optional[Path]:
     """Safely resolve a scientific data file inside base_dir or REPO_ROOT with allowed scientific extension."""
-    p = Path(data_file)
-    if ".." in p.parts:
+    if not isinstance(data_file, str) or not data_file.strip() or "\x00" in data_file:
         return None
-    if p.suffix.lower() not in ALLOWED_SCIENTIFIC_DATA_EXTS:
-        return None
-    roots = ([base_dir.resolve()] if base_dir is not None else []) + [REPO_ROOT.resolve()]
-    if p.is_absolute():
-        resolved = p.resolve()
+    try:
+        p = Path(data_file)
+        if ".." in p.parts:
+            return None
+        if p.suffix.lower() not in ALLOWED_SCIENTIFIC_DATA_EXTS:
+            return None
+        roots = ([base_dir.resolve()] if base_dir is not None else []) + [REPO_ROOT.resolve()]
+        if p.is_absolute():
+            resolved = p.resolve()
+            for r in roots:
+                try:
+                    resolved.relative_to(r)
+                    return resolved if resolved.is_file() else None
+                except ValueError:
+                    continue
+            return None
         for r in roots:
+            cand = (r / p).resolve()
             try:
-                resolved.relative_to(r)
-                return resolved if resolved.is_file() else None
+                cand.relative_to(r)
             except ValueError:
                 continue
+            if cand.is_file():
+                return cand
+    except (OSError, ValueError):
         return None
-    for r in roots:
-        cand = (r / p).resolve()
-        try:
-            cand.relative_to(r)
-        except ValueError:
-            continue
-        if cand.is_file():
-            return cand
     return None
+
+
+def _scan_non_finite_numbers(obj: Any, path: str, errors: List[str]) -> None:
+    """Reject gigantic integers (float OverflowError) and NaN/Inf anywhere in Figure IR."""
+    if isinstance(obj, bool) or obj is None:
+        return
+    if isinstance(obj, (int, float)):
+        try:
+            f = float(obj)
+            if not math.isfinite(f):
+                errors.append(f"SCHEMA {path}: non-finite number {obj!r}")
+        except (OverflowError, ValueError):
+            errors.append(f"SCHEMA {path}: numeric value overflows IEEE-754 float64")
+        return
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            _scan_non_finite_numbers(v, f"{path}.{k}" if path else str(k), errors)
+    elif isinstance(obj, list):
+        for idx, item in enumerate(obj):
+            _scan_non_finite_numbers(item, f"{path}[{idx}]", errors)
 
 
 def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[str]:
@@ -77,6 +103,7 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
     validator = jsonschema.Draft202012Validator(schema)
     for err in sorted(validator.iter_errors(ir), key=lambda e: list(e.path)):
         errors.append(f"SCHEMA {list(err.path)}: {err.message}")
+    _scan_non_finite_numbers(ir, "", errors)
     if errors:
         return errors
 
