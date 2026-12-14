@@ -6,7 +6,7 @@ Scope contract (L5 static deliverable audit vs headless browser raster QA):
   W3C CSS Values 4 font-size floor, required SVG semantic layer structure & basic paint/geometry checks,
   native PPTX editable text, and shared project `assets/` boundary hygiene.
 - Full pixel-level rendering visibility (complex CSS clip-path/mask/blend modes, off-canvas occlusion)
-  is verified by headless Chromium SVG rasterization + PowerPoint COM export in end-to-end QA.
+  is checked by visual inspection of headless Chromium SVG rasterization + PowerPoint COM export previews.
 """
 from __future__ import annotations
 
@@ -326,8 +326,17 @@ def _is_svg_primitive_visible(
         return (rx is not None and rx > 1e-6) and (ry is not None and ry > 1e-6)
     if tag == "path":
         d = (el.get("d") or "").strip()
-        # Require at least one drawing segment command beyond MoveTo/ClosePath (L/H/V/C/S/Q/T/A)
-        return bool(d) and bool(re.search(r"[LHVCQSTAlhvcqsta]", d)) and bool(re.search(r"\d", d))
+        if not d:
+            return False
+        # Explicit drawing segment commands (L/H/V/C/S/Q/T/A)
+        if re.search(r"[LHVCQSTAlhvcqsta]", d) and re.search(r"\d", d):
+            return True
+        # Per W3C SVG 2 §9.3.3, subsequent coordinate pairs after M/m are implicit lineto commands
+        if re.search(r"[Mm]", d):
+            nums = [float(x) for x in re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", d)]
+            pts = {(round(nums[i], 6), round(nums[i + 1], 6)) for i in range(0, len(nums) - 1, 2)}
+            return len(pts) >= 2
+        return False
     if tag in ("polygon", "polyline"):
         nums = [float(x) for x in re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", el.get("points") or "")]
         pts = {(round(nums[i], 6), round(nums[i + 1], 6)) for i in range(0, len(nums) - 1, 2)}
@@ -717,7 +726,15 @@ def audit_publication_compliance(
                         try:
                             blob = sh.image.blob
                             ext = (sh.image.ext or "").lower()
-                            if ext == "png" or blob.startswith(b"\x89PNG"):
+                            declared_png = ext == "png"
+                            r_id = getattr(sh._pic, "blip_rId", None)
+                            if r_id:
+                                rel_part = sh.part.related_part(r_id)
+                                part_name = str(getattr(rel_part, "partname", "")).lower()
+                                part_ct = str(getattr(rel_part, "content_type", "")).lower()
+                                if part_name.endswith(".png") or part_ct == "image/png":
+                                    declared_png = True
+                            if declared_png or blob.startswith(b"\x89PNG"):
                                 validate_png_bytes(blob)
                             with Image.open(io.BytesIO(blob)) as im_pic:
                                 im_pic.load()

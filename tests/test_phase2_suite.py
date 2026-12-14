@@ -937,7 +937,7 @@ def test_round5_codex_blockers() -> None:
                 f"SVG missed corrupt embedded PNG ({tag})"
             )
 
-        for tag, payload in [("no_iend", no_iend_png), ("bad_crc", bad_crc_png)]:
+        for tag, payload in [("no_iend", no_iend_png), ("bad_crc", bad_crc_png), ("bmp_spoof", bmp_bytes)]:
             p_p = tdir / f"pptx_{tag}"
             compile_figure_v1(ir, p_p, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
             orig_pptx = p_p / "figure_editable.pptx"
@@ -989,6 +989,7 @@ def test_round5_codex_blockers() -> None:
         for vname, inner in [
             ("pct_rect", '<rect x="0" y="0" width="50%" height="50%" fill="#EEE"/>'),
             ("neg_line", '<g transform="translate(20,20)"><line x1="-10" y1="0" x2="-2" y2="0" stroke="#000" stroke-width="0.5"/></g>'),
+            ("implicit_m_lineto", '<path d="M10 10 40 10 40 40Z" fill="#C95B3C"/>'),
         ]:
             p_v = tdir / f"valid_{vname}"
             compile_figure_v1(ir, p_v, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)

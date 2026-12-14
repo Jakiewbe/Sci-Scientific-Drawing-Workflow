@@ -26,4 +26,4 @@ description: Check journal column dimensions, effective raster PPI, CVD accessib
    - `figure_editable.pptx` = native 2D layout, text, connectors, and shapes.
    - `figure_editable.svg` = layered hybrid SVG (`<g id="...">`), NOT equivalent to Adobe Illustrator native `.ai` engineering files.
    - `figure.project/` + `.blend`/`.glb` = complete reproducible source engineering archive.
-   - `sci-fig audit` verifies static structural completeness, W3C PNG CRC/IEND integrity, effective PPI, and CSS font floors; full pixel-level rendering visibility (clip-paths, masks, occlusion) is verified via headless Chromium SVG rasterization and real PowerPoint export.
+   - `sci-fig audit` verifies static structural completeness, W3C PNG CRC/IEND integrity, effective PPI, and CSS font floors; full pixel-level rendering visibility (clip-paths, masks, occlusion) still requires visual inspection of headless Chromium SVG rasterization and PowerPoint export previews.
