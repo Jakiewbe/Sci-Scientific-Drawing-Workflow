@@ -996,6 +996,7 @@ def test_round5_codex_blockers() -> None:
             ("inherited_round_cap", '<g stroke-linecap="round"><path d="m10 10 0 0" stroke="#000" stroke-width="4" fill="none"/></g>'),
             ("bowtie_self_intersect", '<path d="M10 10 50 50 10 50 50 10Z" fill="#000" stroke="none"/>'),
             ("scaled_tiny_fill", '<path d="M0 0 .001 0 .001 .001Z" transform="translate(10 10) scale(40000)" fill="#000" stroke="none"/>'),
+            ("tiny_first_seg_tri", '<path d="M0 0 .00000001 0 40 0 40 40Z" fill="#000" stroke="none"/>'),
         ]:
             p_v = tdir / f"valid_{vname}"
             compile_figure_v1(ir, p_v, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
@@ -1012,6 +1013,7 @@ def test_round5_codex_blockers() -> None:
             ("two_movetos_only", '<path d="M2 2 M8 8" stroke="#000" stroke-width="0.5" fill="none"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
             ("zero_rel_moveto", '<path d="m10 10 0 0" stroke="#000" stroke-width="0.5" fill="none"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
             ("fill_only_2pt_line", '<path d="m10 10 10 10" fill="#000" stroke="none"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
+            ("hairpin_backtrack_fill", '<path d="M10 10 50 10 50 50 50 10Z" fill="#000" stroke="none"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
             ("dup_polygon", '<polygon points="5,5 5,5 5,5" fill="#000"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
             ("scale0_rect", '<rect transform="scale(0)" width="10" height="10" fill="#000"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
             ("fill_inherit_none", '<rect width="10" height="10" fill="#000"/>', '<g fill="none"><text fill="inherit" font-size="2.47">Ghost</text></g>'),

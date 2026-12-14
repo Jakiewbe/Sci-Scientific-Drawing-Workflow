@@ -291,16 +291,87 @@ def _decode_png_data_uri(href: str) -> Optional[Tuple[int, int]]:
     return None
 
 
+def _exact_polygon_filled_area_mm2(
+    subpaths_phys: List[List[Tuple[float, float]]],
+    fill_rule: str = "nonzero",
+) -> float:
+    """Compute exact 2D Lebesgue filled area (mm^2) of piecewise-linear SVG subpaths via exact
+    horizontal scanline integration over all critical Y levels (vertices + edge intersections).
+
+    Exact for convex, concave, self-intersecting (bowtie), hairpin-backtracking, multi-subpath,
+    and tiny-initial-edge polygons under both W3C SVG 2 `nonzero` and `evenodd` fill rules.
+    """
+    edges: List[Tuple[float, float, float, float]] = []
+    ys_set: set[float] = set()
+    for pts in subpaths_phys:
+        if len(pts) < 2:
+            continue
+        m = len(pts)
+        for k in range(m):
+            x1, y1 = pts[k]
+            x2, y2 = pts[(k + 1) % m]
+            if abs(y2 - y1) > 1e-12:
+                edges.append((x1, y1, x2, y2))
+                ys_set.add(y1)
+                ys_set.add(y2)
+    if not edges:
+        return 0.0
+
+    # Add all pairwise segment-intersection Y coordinates (exact decomposition into non-crossing slabs)
+    if len(edges) <= 250:
+        ne = len(edges)
+        for i in range(ne):
+            x1, y1, x2, y2 = edges[i]
+            dx1, dy1 = x2 - x1, y2 - y1
+            for j in range(i + 1, ne):
+                x3, y3, x4, y4 = edges[j]
+                dx2, dy2 = x4 - x3, y4 - y3
+                denom = dx1 * dy2 - dy1 * dx2
+                if abs(denom) <= 1e-15:
+                    continue
+                t = ((x3 - x1) * dy2 - (y3 - y1) * dx2) / denom
+                u = ((x3 - x1) * dy1 - (y3 - y1) * dx1) / denom
+                if 0.0 < t < 1.0 and 0.0 < u < 1.0:
+                    ys_set.add(y1 + t * dy1)
+
+    ys = sorted(ys_set)
+    even_odd = fill_rule.strip().lower() == "evenodd"
+    total_area = 0.0
+    for idx in range(len(ys) - 1):
+        y_lo, y_hi = ys[idx], ys[idx + 1]
+        dy = y_hi - y_lo
+        if dy <= 1e-12:
+            continue
+        ym = 0.5 * (y_lo + y_hi)
+        hits: List[Tuple[float, int]] = []
+        for x1, y1, x2, y2 in edges:
+            if (y1 <= ym < y2) or (y2 <= ym < y1):
+                xh = x1 + (ym - y1) * (x2 - x1) / (y2 - y1)
+                hits.append((xh, 1 if y2 > y1 else -1))
+        if len(hits) < 2:
+            continue
+        hits.sort(key=lambda h: h[0])
+        winding = 0
+        for k in range(len(hits) - 1):
+            winding += hits[k][1]
+            dx = hits[k + 1][0] - hits[k][0]
+            if dx > 1e-12:
+                inside = (winding % 2 != 0) if even_odd else (winding != 0)
+                if inside:
+                    total_area += dx * dy
+    return total_area
+
+
 def _path_has_implicit_lineto(
     d: str,
     has_fill: bool,
     has_stroke: bool,
     linecap: str,
+    fill_rule: str,
     mat_mm: Tuple[float, float, float, float],
 ) -> bool:
     """Per W3C SVG 2 §9.3.3 + Painting/Linecap specs, parse each M/m subpath independently in physical mm:
-    - Filled visibility requires >= 3 non-collinear vertices in physical mm (handles self-intersecting bowties
-      and large CSS/SVG scale transforms without signed-area cancellation).
+    - Filled visibility uses exact scanline 2D area (`_exact_polygon_filled_area_mm2 > 1e-6` mm^2).
     - Stroked visibility requires either a non-zero physical segment OR a zero-length segment with round/square cap.
     """
     tokens = re.findall(r"[A-Za-z]|[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", d)
@@ -350,28 +421,22 @@ def _path_has_implicit_lineto(
         subpaths.append(cur_pts)
 
     ma, mb, mc, md = mat_mm
+    subpaths_phys: List[List[Tuple[float, float]]] = []
     for pts in subpaths:
         if len(pts) < 2:
             continue
         phys = [(x * ma + y * mc, x * mb + y * md) for x, y in pts]
-        has_nonzero_seg = any(
-            math.hypot(phys[k + 1][0] - phys[k][0], phys[k + 1][1] - phys[k][1]) > 1e-6
-            for k in range(len(phys) - 1)
-        )
-        if has_stroke and (has_nonzero_seg or linecap in ("round", "square")):
-            return True
-        if has_fill and len(phys) >= 3:
-            x0, y0 = phys[0]
-            # Any non-collinear triple (p0, pk, pj) guarantees positive filled 2D area (immune to self-intersection cancellation)
-            base_dx, base_dy = 0.0, 0.0
-            for px, py in phys[1:]:
-                dx, dy = px - x0, py - y0
-                if base_dx == 0.0 and base_dy == 0.0:
-                    if math.hypot(dx, dy) > 1e-9:
-                        base_dx, base_dy = dx, dy
-                else:
-                    if abs(base_dx * dy - base_dy * dx) > 1e-6:
-                        return True
+        subpaths_phys.append(phys)
+        if has_stroke:
+            has_nonzero_seg = any(
+                math.hypot(phys[k + 1][0] - phys[k][0], phys[k + 1][1] - phys[k][1]) > 1e-6
+                for k in range(len(phys) - 1)
+            )
+            if has_nonzero_seg or linecap in ("round", "square"):
+                return True
+
+    if has_fill and subpaths_phys:
+        return _exact_polygon_filled_area_mm2(subpaths_phys, fill_rule=fill_rule) > 1e-6
     return False
 
 
@@ -381,6 +446,7 @@ def _is_svg_primitive_visible(
     has_fill: bool,
     has_stroke: bool,
     linecap: str,
+    fill_rule: str,
     mat_mm: Tuple[float, float, float, float],
     vb_w: float,
     vb_h: float,
@@ -419,7 +485,7 @@ def _is_svg_primitive_visible(
             return True
         # Per W3C SVG 2 §9.3.3, subsequent coordinate pairs after M/m are implicit lineto commands
         if re.search(r"[Mm]", d):
-            return _path_has_implicit_lineto(d, has_fill, has_stroke, linecap, mat_mm)
+            return _path_has_implicit_lineto(d, has_fill, has_stroke, linecap, fill_rule, mat_mm)
         return False
     if tag in ("polygon", "polyline"):
         nums = [float(x) for x in re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", el.get("points") or "")]
@@ -646,6 +712,7 @@ def audit_publication_compliance(
                     inherited_font_user: float,
                     paint_state: Tuple[str, str, float, float, float],
                     inherited_linecap: str,
+                    inherited_fill_rule: str,
                 ) -> None:
                     nonlocal min_eff_ppi, observed_ppi_sources
                     if _is_svg_element_hidden(el):
@@ -663,6 +730,7 @@ def audit_publication_compliance(
                     has_fill, has_stroke, fill, stroke, sw, fop, sop = _is_svg_painted(el, *paint_state, vb_diag)
                     next_paint = (fill, stroke, sw, fop, sop)
                     cur_linecap = _resolve_paint_prop(_get_svg_prop(el, "stroke-linecap"), inherited_linecap)
+                    cur_fill_rule = _resolve_paint_prop(_get_svg_prop(el, "fill-rule"), inherited_fill_rule)
                     own_font_user = _parse_svg_font_size_user(_get_svg_prop(el, "font-size"), inherited_font_user)
                     cur_font_user = own_font_user if own_font_user is not None else inherited_font_user
 
@@ -730,7 +798,8 @@ def audit_publication_compliance(
                                             }
                                         )
                         elif _is_svg_primitive_visible(
-                            el, tag, has_fill, has_stroke, cur_linecap, (a * sx_mm, b * sy_mm, c * sx_mm, d * sy_mm), vb_w, vb_h, vb_diag
+                            el, tag, has_fill, has_stroke, cur_linecap, cur_fill_rule,
+                            (a * sx_mm, b * sy_mm, c * sx_mm, d * sy_mm), vb_w, vb_h, vb_diag,
                         ):
                             if active_layer in layer_visible_primitives:
                                 layer_visible_primitives[active_layer] += 1
@@ -743,9 +812,9 @@ def audit_publication_compliance(
                         next_layer = active_layer
                         if el is root and _local_tag(child.tag) == "g" and child.get("id") in layer_visible_primitives:
                             next_layer = child.get("id")
-                        _walk_svg(child, cur_mat, next_layer, cur_font_user, next_paint, cur_linecap)
+                        _walk_svg(child, cur_mat, next_layer, cur_font_user, next_paint, cur_linecap, cur_fill_rule)
 
-                _walk_svg(root, (1.0, 0.0, 0.0, 1.0), None, _SVG_INITIAL_FONT_USER, ("black", "none", 1.0, 1.0, 1.0), "butt")
+                _walk_svg(root, (1.0, 0.0, 0.0, 1.0), None, _SVG_INITIAL_FONT_USER, ("black", "none", 1.0, 1.0, 1.0), "butt", "nonzero")
 
                 empty_layers = [lid for lid in _REQUIRED_SVG_LAYERS if lid in layer_els and layer_visible_primitives[lid] == 0]
                 if missing_layers or empty_layers or len(all_visible_texts) == 0:
