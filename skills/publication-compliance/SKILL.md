@@ -22,7 +22,8 @@ description: Check journal column dimensions, effective raster PPI, CVD accessib
 4. Confirm **Scientific Provenance & AI Disclosure**:
    - Every `data_derived` structure binds an immutable input file + SHA-256 (`examples/data/*.cif`, etc.).
    - `provenance.journal_ai_policy_notice` is populated; authors MUST verify the target journal's current policy on AI-assisted procedural illustrations.
-5. **Honest Editable Format Claims**:
+5. **Honest Editable Format & QA Scope Boundaries**:
    - `figure_editable.pptx` = native 2D layout, text, connectors, and shapes.
    - `figure_editable.svg` = layered hybrid SVG (`<g id="...">`), NOT equivalent to Adobe Illustrator native `.ai` engineering files.
    - `figure.project/` + `.blend`/`.glb` = complete reproducible source engineering archive.
+   - `sci-fig audit` verifies static structural completeness, W3C PNG CRC/IEND integrity, effective PPI, and CSS font floors; full pixel-level rendering visibility (clip-paths, masks, occlusion) is verified via headless Chromium SVG rasterization and real PowerPoint export.

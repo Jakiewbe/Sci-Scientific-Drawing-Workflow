@@ -76,24 +76,34 @@ def resolve_scientific_data_file(data_file: str, base_dir: Optional[Path] = None
     return None
 
 
-def _scan_non_finite_numbers(obj: Any, path: str, errors: List[str]) -> None:
-    """Reject gigantic integers (float OverflowError) and NaN/Inf anywhere in Figure IR."""
-    if isinstance(obj, bool) or obj is None:
-        return
-    if isinstance(obj, (int, float)):
-        try:
-            f = float(obj)
-            if not math.isfinite(f):
-                errors.append(f"SCHEMA {path}: non-finite number {obj!r}")
-        except (OverflowError, ValueError):
-            errors.append(f"SCHEMA {path}: numeric value overflows IEEE-754 float64")
-        return
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            _scan_non_finite_numbers(v, f"{path}.{k}" if path else str(k), errors)
-    elif isinstance(obj, list):
-        for idx, item in enumerate(obj):
-            _scan_non_finite_numbers(item, f"{path}[{idx}]", errors)
+MAX_IR_NESTING_DEPTH = 64
+
+
+def _scan_non_finite_numbers(root: Any, errors: List[str]) -> None:
+    """Iteratively reject gigantic integers (float OverflowError), NaN/Inf, and excessive JSON nesting
+    depth (> 64) anywhere in Figure IR so neither validator nor copy.deepcopy can ever hit RecursionError."""
+    stack: List[tuple[int, str, Any]] = [(0, "", root)]
+    while stack:
+        depth, path, obj = stack.pop()
+        if depth > MAX_IR_NESTING_DEPTH:
+            errors.append(f"SCHEMA {path}: JSON nesting depth exceeds maximum allowed ({MAX_IR_NESTING_DEPTH})")
+            continue
+        if isinstance(obj, bool) or obj is None:
+            continue
+        if isinstance(obj, (int, float)):
+            try:
+                f = float(obj)
+                if not math.isfinite(f):
+                    errors.append(f"SCHEMA {path}: non-finite number {obj!r}")
+            except (OverflowError, ValueError):
+                errors.append(f"SCHEMA {path}: numeric value overflows IEEE-754 float64")
+            continue
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                stack.append((depth + 1, f"{path}.{k}" if path else str(k), v))
+        elif isinstance(obj, list):
+            for idx, item in enumerate(obj):
+                stack.append((depth + 1, f"{path}[{idx}]", item))
 
 
 def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[str]:
@@ -103,7 +113,7 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
     validator = jsonschema.Draft202012Validator(schema)
     for err in sorted(validator.iter_errors(ir), key=lambda e: list(e.path)):
         errors.append(f"SCHEMA {list(err.path)}: {err.message}")
-    _scan_non_finite_numbers(ir, "", errors)
+    _scan_non_finite_numbers(ir, errors)
     if errors:
         return errors
 

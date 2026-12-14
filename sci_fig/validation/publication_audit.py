@@ -1,14 +1,12 @@
-"""Publication compliance & deliverable integrity auditor:
-- Official publisher column width/height ceilings with cited sources
-- Recursive PPTX shape walker (GROUP shapes, group scaling, picture crop_left/right/top/bottom,
-  full Pillow image decode verification, inherited paragraph/run font sizes)
-- Recursive SVG walker per W3C SVG 2 & CSS Values 4:
-  * Local-space `preserveAspectRatio` (`meet`/`slice`/`none`) BEFORE accumulated 2x2 `transform`
-  * Full Pillow decode of embedded PNG data URIs (catches truncated/corrupt payloads)
-  * W3C CSS Values 4 units (`.5px`, `px`, `pt`, `mm`, `cm`, `in`, `%`, `em`, `!important`)
-  * Visibility & paint checks (`display:none`, `visibility:hidden`, `opacity:0`/`0%`, `fill:none` without stroke,
-    and non-degenerate geometry bounds on rect/circle/ellipse/path/line/polygon/image)
-- Shared project assets/ boundary verification (rejects external symlinks/junctions before globbing)
+"""Publication compliance & deliverable integrity auditor.
+
+Scope contract (L5 static deliverable audit vs headless browser raster QA):
+- Verifies journal column width/height ceilings, declared & effective raster PPI, W3C PNG byte-stream
+  integrity (CRC32 + IEND) + Pillow decode on embedded SVG/PPTX PNGs, CSS Cascade `!important` &
+  W3C CSS Values 4 font-size floor, required SVG semantic layer structure & basic paint/geometry checks,
+  native PPTX editable text, and shared project `assets/` boundary hygiene.
+- Full pixel-level rendering visibility (complex CSS clip-path/mask/blend modes, off-canvas occlusion)
+  is verified by headless Chromium SVG rasterization + PowerPoint COM export in end-to-end QA.
 """
 from __future__ import annotations
 
@@ -24,7 +22,7 @@ from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
-from sci_fig.validation.render_audit import resolve_project_assets_dir
+from sci_fig.validation.render_audit import resolve_project_assets_dir, validate_png_bytes
 
 # Publisher figure dimension limits (mm):
 # - Nature Portfolio: 89 mm (single) / 183 mm (double), max height 170 mm, >=300 DPI, min 5 pt
@@ -51,31 +49,37 @@ _A_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _P_NS = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 _TRANSFORM_RE = re.compile(r"([a-zA-Z]+)\s*\(([^)]*)\)")
 _NUM_RE = r"(?:\d+(?:\.\d*)?|\.\d+)"
-_CSS_IMPORTANT_RE = re.compile(r"\s*!important\s*$", re.IGNORECASE)
+_SIGNED_NUM_RE = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
+_CSS_IMPORTANT_RE = re.compile(r"\s*!\s*important\s*$", re.IGNORECASE)
+_SVG_INITIAL_FONT_USER = 16.0  # CSS/SVG initial `medium` font size (16px == 16 user units)
 
 
 def _local_tag(tag: str) -> str:
     return tag.rsplit("}", 1)[-1] if "}" in tag else tag
 
 
-def _strip_important(val: Optional[str]) -> Optional[str]:
-    if val is None:
-        return None
-    return _CSS_IMPORTANT_RE.sub("", val).strip()
-
-
 def _parse_inline_style(style_str: Optional[str]) -> Dict[str, str]:
-    out: Dict[str, str] = {}
+    """Parse CSS inline style declarations honoring `!important` cascade priority."""
+    winners: Dict[str, Tuple[str, bool]] = {}
     if not style_str:
-        return out
+        return {}
     for part in style_str.split(";"):
-        if ":" in part:
-            k, v = part.split(":", 1)
-            k = k.strip().lower()
-            v_clean = _strip_important(v)
-            if k and v_clean is not None:
-                out[k] = v_clean
-    return out
+        if ":" not in part:
+            continue
+        k, raw_v = part.split(":", 1)
+        k = k.strip().lower()
+        if not k:
+            continue
+        is_imp = bool(_CSS_IMPORTANT_RE.search(raw_v))
+        v_clean = _CSS_IMPORTANT_RE.sub("", raw_v).strip()
+        if not v_clean:
+            continue
+        prev = winners.get(k)
+        # Normal declaration cannot override an earlier `!important` declaration (CSS Cascade 5)
+        if prev is not None and prev[1] and not is_imp:
+            continue
+        winners[k] = (v_clean, is_imp)
+    return {k: v for k, (v, _) in winners.items()}
 
 
 def _get_svg_prop(el: ET.Element, name: str) -> Optional[str]:
@@ -84,7 +88,7 @@ def _get_svg_prop(el: ET.Element, name: str) -> Optional[str]:
     if name in st:
         return st[name]
     raw = el.get(name)
-    return _strip_important(raw) if raw is not None else None
+    return _CSS_IMPORTANT_RE.sub("", raw).strip() if raw is not None else None
 
 
 def _parse_opacity(raw: Optional[str]) -> Optional[float]:
@@ -115,6 +119,13 @@ def _is_svg_element_hidden(el: ET.Element) -> bool:
     return False
 
 
+def _resolve_paint_prop(raw: Optional[str], inherited: str) -> str:
+    if raw is None:
+        return inherited
+    v = raw.strip().lower()
+    return inherited if (not v or v == "inherit") else v
+
+
 def _is_svg_painted(
     el: ET.Element,
     inherited_fill: str,
@@ -122,20 +133,30 @@ def _is_svg_painted(
     inherited_stroke_width: float,
     inherited_fill_opacity: float,
     inherited_stroke_opacity: float,
-) -> Tuple[bool, str, str, float, float, float]:
-    """Resolve inherited SVG paint state and return whether the element visibly paints fill or stroke."""
-    fill = (_get_svg_prop(el, "fill") or inherited_fill).strip().lower()
-    stroke = (_get_svg_prop(el, "stroke") or inherited_stroke).strip().lower()
-    fop_raw = _parse_opacity(_get_svg_prop(el, "fill-opacity"))
-    sop_raw = _parse_opacity(_get_svg_prop(el, "stroke-opacity"))
-    fop = fop_raw if fop_raw is not None else inherited_fill_opacity
-    sop = sop_raw if sop_raw is not None else inherited_stroke_opacity
-    sw_raw = _parse_svg_user_length(_get_svg_prop(el, "stroke-width"))
-    sw = sw_raw if sw_raw is not None else inherited_stroke_width
+    vb_diag_ref: float,
+) -> Tuple[bool, bool, str, str, float, float, float]:
+    """Resolve inherited SVG paint state (honoring `inherit` and `%` stroke-width).
+
+    Returns `(has_fill, has_stroke, fill, stroke, sw, fop, sop)`.
+    """
+    fill = _resolve_paint_prop(_get_svg_prop(el, "fill"), inherited_fill)
+    stroke = _resolve_paint_prop(_get_svg_prop(el, "stroke"), inherited_stroke)
+
+    fop_s = _get_svg_prop(el, "fill-opacity")
+    fop = inherited_fill_opacity if (fop_s is None or fop_s.lower() == "inherit") else (_parse_opacity(fop_s) if _parse_opacity(fop_s) is not None else inherited_fill_opacity)
+    sop_s = _get_svg_prop(el, "stroke-opacity")
+    sop = inherited_stroke_opacity if (sop_s is None or sop_s.lower() == "inherit") else (_parse_opacity(sop_s) if _parse_opacity(sop_s) is not None else inherited_stroke_opacity)
+
+    sw_s = _get_svg_prop(el, "stroke-width")
+    if sw_s is None or sw_s.lower() == "inherit":
+        sw = inherited_stroke_width
+    else:
+        parsed_sw = _parse_svg_user_length(sw_s, pct_ref=vb_diag_ref)
+        sw = parsed_sw if parsed_sw is not None else inherited_stroke_width
 
     has_fill = (fill not in ("none", "transparent")) and (fop > 1e-6)
     has_stroke = (stroke not in ("none", "transparent")) and (sop > 1e-6) and (sw > 1e-6)
-    return (has_fill or has_stroke), fill, stroke, sw, fop, sop
+    return has_fill, has_stroke, fill, stroke, sw, fop, sop
 
 
 def _mat2_mul(m1: Tuple[float, float, float, float], m2: Tuple[float, float, float, float]) -> Tuple[float, float, float, float]:
@@ -196,14 +217,15 @@ def _parse_svg_length_mm(raw: Optional[str]) -> Optional[float]:
     return val
 
 
-def _parse_svg_user_length(raw: Optional[str]) -> Optional[float]:
-    """Parse an SVG length in local user units per W3C CSS Values 4 & SVG 2 (1px=1, 1pt=96/72, 1mm=96/25.4)."""
+def _parse_svg_user_length(raw: Optional[str], pct_ref: Optional[float] = None, allow_signed: bool = False) -> Optional[float]:
+    """Parse an SVG length in local user units (W3C CSS Values 4 + SVG 2; supports `%` and signed coords)."""
     if not raw:
         return None
-    s = _strip_important(raw)
+    s = _CSS_IMPORTANT_RE.sub("", raw).strip()
     if not s:
         return None
-    m = re.match(rf"^\s*({_NUM_RE})\s*(px|pt|mm|cm|in)?\s*$", s, re.IGNORECASE)
+    pat = _SIGNED_NUM_RE if allow_signed else _NUM_RE
+    m = re.match(rf"^\s*({pat})\s*(px|pt|mm|cm|in|%)?\s*$", s, re.IGNORECASE)
     if not m:
         return None
     val = float(m.group(1))
@@ -218,21 +240,17 @@ def _parse_svg_user_length(raw: Optional[str]) -> Optional[float]:
         return val * (960.0 / 25.4)
     if unit == "in":
         return val * 96.0
+    if unit == "%":
+        return (pct_ref * val / 100.0) if pct_ref is not None else None
     return None
 
 
-def _parse_svg_font_size_user(raw: Optional[str], parent_user: Optional[float]) -> Optional[float]:
-    """Parse SVG/CSS font-size (unitless, px, pt, mm, cm, in, %, em, !important) into local SVG user units.
-
-    Per W3C CSS Values 4 + SVG 2:
-    - `1px` == `1` user unit
-    - `1pt` == `96/72` user units (so `2pt` == `2.66666667px`)
-    - `%` and `em` resolve relative to `parent_user`
-    """
+def _parse_svg_font_size_user(raw: Optional[str], parent_user: float) -> Optional[float]:
+    """Parse SVG/CSS font-size into local SVG user units (resolves `%`/`em` against `parent_user`)."""
     if not raw:
         return None
-    s = _strip_important(raw)
-    if not s:
+    s = _CSS_IMPORTANT_RE.sub("", raw).strip()
+    if not s or s.lower() == "inherit":
         return None
     m = re.match(rf"^\s*({_NUM_RE})\s*(px|pt|mm|cm|in|%|em)?\s*$", s, re.IGNORECASE)
     if not m:
@@ -250,18 +268,19 @@ def _parse_svg_font_size_user(raw: Optional[str], parent_user: Optional[float]) 
     if unit == "in":
         return val * 96.0
     if unit == "%":
-        return (parent_user * val / 100.0) if parent_user is not None else None
+        return parent_user * val / 100.0
     if unit == "em":
-        return (parent_user * val) if parent_user is not None else None
+        return parent_user * val
     return None
 
 
 def _decode_png_data_uri(href: str) -> Optional[Tuple[int, int]]:
-    """Fully decode an embedded PNG data URI with Pillow to guarantee image integrity & return (w, h)."""
+    """Verify full W3C PNG byte stream (signature, CRC32, IEND) AND Pillow decode on an embedded PNG data URI."""
     if not href or not href.startswith("data:image/png;base64,"):
         return None
     try:
         raw = base64.b64decode(href.split(",", 1)[1], validate=False)
+        validate_png_bytes(raw)
         with Image.open(io.BytesIO(raw)) as im:
             im.load()
             w, h = im.size
@@ -272,67 +291,84 @@ def _decode_png_data_uri(href: str) -> Optional[Tuple[int, int]]:
     return None
 
 
-def _is_svg_primitive_non_degenerate(el: ET.Element, tag: str) -> bool:
-    """Confirm a graphic primitive has positive geometric extent (rejects zero-width rect, empty path, etc.)."""
-    if tag in ("rect", "image"):
-        w = _parse_svg_user_length(el.get("width"))
-        h = _parse_svg_user_length(el.get("height"))
+def _is_svg_primitive_visible(
+    el: ET.Element,
+    tag: str,
+    has_fill: bool,
+    has_stroke: bool,
+    vb_w: float,
+    vb_h: float,
+    vb_diag: float,
+) -> bool:
+    """Confirm a graphic primitive has non-degenerate geometry and valid paint (handles `%` & signed coords)."""
+    if tag == "line":
+        if not has_stroke:
+            return False
+        x1 = _parse_svg_user_length(el.get("x1"), pct_ref=vb_w, allow_signed=True) or 0.0
+        y1 = _parse_svg_user_length(el.get("y1"), pct_ref=vb_h, allow_signed=True) or 0.0
+        x2 = _parse_svg_user_length(el.get("x2"), pct_ref=vb_w, allow_signed=True) or 0.0
+        y2 = _parse_svg_user_length(el.get("y2"), pct_ref=vb_h, allow_signed=True) or 0.0
+        return math.hypot(x2 - x1, y2 - y1) > 1e-6
+
+    if not (has_fill or has_stroke):
+        return False
+
+    if tag == "rect":
+        w = _parse_svg_user_length(el.get("width"), pct_ref=vb_w)
+        h = _parse_svg_user_length(el.get("height"), pct_ref=vb_h)
         return (w is not None and w > 1e-6) and (h is not None and h > 1e-6)
     if tag == "circle":
-        r = _parse_svg_user_length(el.get("r"))
+        r = _parse_svg_user_length(el.get("r"), pct_ref=vb_diag)
         return r is not None and r > 1e-6
     if tag == "ellipse":
-        rx = _parse_svg_user_length(el.get("rx"))
-        ry = _parse_svg_user_length(el.get("ry"))
+        rx = _parse_svg_user_length(el.get("rx"), pct_ref=vb_w)
+        ry = _parse_svg_user_length(el.get("ry"), pct_ref=vb_h)
         return (rx is not None and rx > 1e-6) and (ry is not None and ry > 1e-6)
     if tag == "path":
         d = (el.get("d") or "").strip()
-        return bool(d) and bool(re.search(r"[MLHVCSQTAZmlhvcsqtaz]", d)) and bool(re.search(r"\d", d))
-    if tag == "line":
-        x1 = _parse_svg_user_length(el.get("x1")) or 0.0
-        y1 = _parse_svg_user_length(el.get("y1")) or 0.0
-        x2 = _parse_svg_user_length(el.get("x2")) or 0.0
-        y2 = _parse_svg_user_length(el.get("y2")) or 0.0
-        return math.hypot(x2 - x1, y2 - y1) > 1e-6
+        # Require at least one drawing segment command beyond MoveTo/ClosePath (L/H/V/C/S/Q/T/A)
+        return bool(d) and bool(re.search(r"[LHVCQSTAlhvcqsta]", d)) and bool(re.search(r"\d", d))
     if tag in ("polygon", "polyline"):
-        nums = re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", el.get("points") or "")
-        return len(nums) >= 4
+        nums = [float(x) for x in re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", el.get("points") or "")]
+        pts = {(round(nums[i], 6), round(nums[i + 1], 6)) for i in range(0, len(nums) - 1, 2)}
+        return len(pts) >= 2
     return True
 
 
 def _walk_svg_text_nodes(
     el: ET.Element,
-    parent_user: Optional[float],
+    parent_user: float,
     in_sub_super: bool,
     mm_per_user_unit: float,
     paint_state: Tuple[str, str, float, float, float],
+    vb_diag: float,
     collected_pts: List[float],
     visible_chunks: List[str],
 ) -> None:
-    """Recursively traverse `<text>` and arbitrarily nested `<tspan>` children respecting visibility,
-    paint state (`fill:none` without stroke), CSS `style`, `!important`, `%`, `em`, and `baseline-shift`."""
+    """Recursively traverse `<text>` and nested `<tspan>` children respecting visibility, paint, and CSS cascade."""
     if _is_svg_element_hidden(el):
         return
-    painted, fill, stroke, sw, fop, sop = _is_svg_painted(el, *paint_state)
+    has_fill, has_stroke, fill, stroke, sw, fop, sop = _is_svg_painted(el, *paint_state, vb_diag)
+    painted = has_fill or has_stroke
     next_paint = (fill, stroke, sw, fop, sop)
     bs = (_get_svg_prop(el, "baseline-shift") or "").strip().lower()
     is_sub = in_sub_super or (bs in ("sub", "super"))
     own_user = _parse_svg_font_size_user(_get_svg_prop(el, "font-size"), parent_user)
     eff_user = own_user if own_user is not None else parent_user
-    eff_pt = (eff_user * mm_per_user_unit * (72.0 / 25.4)) if eff_user is not None else None
+    eff_pt = eff_user * mm_per_user_unit * (72.0 / 25.4)
 
     if painted and (el.text or "").strip():
         visible_chunks.append(el.text.strip())
-        if not is_sub and eff_pt is not None:
+        if not is_sub:
             collected_pts.append(eff_pt)
 
     for child in el:
         ctag = _local_tag(child.tag)
         if ctag == "tspan":
-            _walk_svg_text_nodes(child, eff_user, is_sub, mm_per_user_unit, next_paint, collected_pts, visible_chunks)
+            _walk_svg_text_nodes(child, eff_user, is_sub, mm_per_user_unit, next_paint, vb_diag, collected_pts, visible_chunks)
         if painted and (child.tail or "").strip():
             visible_chunks.append(child.tail.strip())
-            if not is_sub and eff_pt is not None:
+            if not is_sub:
                 collected_pts.append(eff_pt)
 
 
@@ -388,8 +424,8 @@ def audit_publication_compliance(
     journal_preset: str = "custom",
     render_metrics: Optional[Dict[str, Any]] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    """Audit journal dimensions, ACTUAL deliverable effective raster PPI (with local SVG meet before
-    transform, full Pillow decode, PPTX groups/crops), ACTUAL rendered font sizes, visible SVG structure, and hygiene."""
+    """Audit journal dimensions, ACTUAL deliverable effective raster PPI, W3C PNG stream integrity,
+    rendered font floor, required SVG semantic layer structure, native PPTX text, and project hygiene."""
     if journal_preset not in JOURNAL_PRESETS:
         raise ValueError(f"Unknown journal_preset '{journal_preset}'; choose from {sorted(JOURNAL_PRESETS)}")
 
@@ -496,6 +532,7 @@ def audit_publication_compliance(
                 )
             else:
                 vb_w, vb_h = float(vb[2]), float(vb[3])
+                vb_diag = math.hypot(vb_w, vb_h) / math.sqrt(2.0)
                 phys_w = _parse_svg_length_mm(root.get("width")) or vb_w
                 phys_h = _parse_svg_length_mm(root.get("height")) or vb_h
                 sx_mm = (phys_w / vb_w) if vb_w > 1e-6 else 1.0
@@ -513,7 +550,7 @@ def audit_publication_compliance(
                     el: ET.Element,
                     mat2: Tuple[float, float, float, float],
                     active_layer: Optional[str],
-                    inherited_font_user: Optional[float],
+                    inherited_font_user: float,
                     paint_state: Tuple[str, str, float, float, float],
                 ) -> None:
                     nonlocal min_eff_ppi, observed_ppi_sources
@@ -524,9 +561,12 @@ def audit_publication_compliance(
                     a, b, c, d = cur_mat
                     loc_sx_mm = math.hypot(a * sx_mm, b * sy_mm)
                     loc_sy_mm = math.hypot(c * sx_mm, d * sy_mm)
+                    # Prune zero-scale transforms (e.g. transform="scale(0)")
+                    if loc_sx_mm <= 1e-6 or loc_sy_mm <= 1e-6:
+                        return
                     loc_font_mm = min(loc_sx_mm, loc_sy_mm)
 
-                    painted, fill, stroke, sw, fop, sop = _is_svg_painted(el, *paint_state)
+                    has_fill, has_stroke, fill, stroke, sw, fop, sop = _is_svg_painted(el, *paint_state, vb_diag)
                     next_paint = (fill, stroke, sw, fop, sop)
                     own_font_user = _parse_svg_font_size_user(_get_svg_prop(el, "font-size"), inherited_font_user)
                     cur_font_user = own_font_user if own_font_user is not None else inherited_font_user
@@ -534,7 +574,7 @@ def audit_publication_compliance(
                     if tag == "text":
                         t_pts: List[float] = []
                         t_chunks: List[str] = []
-                        _walk_svg_text_nodes(el, inherited_font_user, False, loc_font_mm, paint_state, t_pts, t_chunks)
+                        _walk_svg_text_nodes(el, inherited_font_user, False, loc_font_mm, paint_state, vb_diag, t_pts, t_chunks)
                         if t_chunks:
                             all_visible_texts.extend(t_chunks)
                             svg_font_pts.extend(t_pts)
@@ -543,13 +583,12 @@ def audit_publication_compliance(
                         return
 
                     if tag in _VISIBLE_GRAPHIC_TAGS:
-                        non_degen = _is_svg_primitive_non_degenerate(el, tag)
                         if tag == "image":
                             img_id = el.get("id") or "svg_image"
                             href = el.get("href") or el.get("{http://www.w3.org/1999/xlink}href") or ""
                             px_sz = _decode_png_data_uri(href)
-                            iw_u = _parse_svg_user_length(el.get("width"))
-                            ih_u = _parse_svg_user_length(el.get("height"))
+                            iw_u = _parse_svg_user_length(el.get("width"), pct_ref=vb_w)
+                            ih_u = _parse_svg_user_length(el.get("height"), pct_ref=vb_h)
                             if px_sz is None or iw_u is None or ih_u is None or iw_u <= 0 or ih_u <= 0:
                                 issues.append(
                                     {
@@ -557,22 +596,20 @@ def audit_publication_compliance(
                                         "code": "SVG_IMAGE_UNREADABLE",
                                         "severity": "error",
                                         "target_id": img_id,
-                                        "message": f"SVG <image id='{img_id}'> has corrupt/unreadable PNG data URI or invalid dimensions.",
+                                        "message": f"SVG <image id='{img_id}'> failed W3C PNG integrity/decode check or has invalid dimensions.",
                                         "suggested_patch": {"target_id": img_id, "hint": "Embed valid complete PNG image with positive width/height"},
                                     }
                                 )
                             else:
                                 if active_layer in layer_visible_primitives:
                                     layer_visible_primitives[active_layer] += 1
-                                # Per W3C SVG 2: resolve preserveAspectRatio in LOCAL user coordinates FIRST,
-                                # then apply accumulated 2x2 transform scale (loc_sx_mm, loc_sy_mm)!
                                 par = (el.get("preserveAspectRatio") or "xMidYMid meet").strip().lower()
                                 if par.startswith("none"):
                                     local_w, local_h = iw_u, ih_u
                                 elif "slice" in par:
                                     fit = max(iw_u / float(px_sz[0]), ih_u / float(px_sz[1]))
                                     local_w, local_h = px_sz[0] * fit, px_sz[1] * fit
-                                else:  # default SVG `meet`
+                                else:
                                     fit = min(iw_u / float(px_sz[0]), ih_u / float(px_sz[1]))
                                     local_w, local_h = px_sz[0] * fit, px_sz[1] * fit
                                 rend_w_mm = local_w * loc_sx_mm
@@ -597,8 +634,9 @@ def audit_publication_compliance(
                                                 "suggested_patch": {"target_id": img_id, "hint": "Increase rendered resolution or reduce print width"},
                                             }
                                         )
-                        elif non_degen and painted and active_layer in layer_visible_primitives:
-                            layer_visible_primitives[active_layer] += 1
+                        elif _is_svg_primitive_visible(el, tag, has_fill, has_stroke, vb_w, vb_h, vb_diag):
+                            if active_layer in layer_visible_primitives:
+                                layer_visible_primitives[active_layer] += 1
                         return
 
                     if tag == "defs":
@@ -610,8 +648,7 @@ def audit_publication_compliance(
                             next_layer = child.get("id")
                         _walk_svg(child, cur_mat, next_layer, cur_font_user, next_paint)
 
-                # SVG root default paint: fill="black", stroke="none", stroke-width=1.0, opacities=1.0
-                _walk_svg(root, (1.0, 0.0, 0.0, 1.0), None, None, ("black", "none", 1.0, 1.0, 1.0))
+                _walk_svg(root, (1.0, 0.0, 0.0, 1.0), None, _SVG_INITIAL_FONT_USER, ("black", "none", 1.0, 1.0, 1.0))
 
                 empty_layers = [lid for lid in _REQUIRED_SVG_LAYERS if lid in layer_els and layer_visible_primitives[lid] == 0]
                 if missing_layers or empty_layers or len(all_visible_texts) == 0:
@@ -656,7 +693,7 @@ def audit_publication_compliance(
                 }
             )
 
-    # 2. Recursive inspection of ACTUAL PPTX deliverable (GROUP shapes, full Pillow image decode, crops, font inheritance)
+    # 2. Recursive inspection of ACTUAL PPTX deliverable (GROUP shapes, W3C PNG CRC/IEND + Pillow decode, crops, fonts)
     pptx_path = project_dir / "figure_editable.pptx"
     pptx_text_shapes = 0
     pptx_min_font_pt: Optional[float] = None
@@ -679,6 +716,9 @@ def audit_publication_compliance(
                     if sh.shape_type == MSO_SHAPE_TYPE.PICTURE:
                         try:
                             blob = sh.image.blob
+                            ext = (sh.image.ext or "").lower()
+                            if ext == "png" or blob.startswith(b"\x89PNG"):
+                                validate_png_bytes(blob)
                             with Image.open(io.BytesIO(blob)) as im_pic:
                                 im_pic.load()
                                 px_w, px_h = im_pic.size
@@ -719,7 +759,7 @@ def audit_publication_compliance(
                                     "code": "PPTX_IMAGE_UNREADABLE",
                                     "severity": "error",
                                     "target_id": sh.name or "pptx_picture",
-                                    "message": f"PPTX picture '{sh.name}' failed full image decode/audit: {pic_exc}",
+                                    "message": f"PPTX picture '{sh.name}' failed PNG stream/decode audit: {pic_exc}",
                                     "suggested_patch": {"target_id": sh.name, "hint": "Rebuild PPTX with valid complete PNG"},
                                 }
                             )

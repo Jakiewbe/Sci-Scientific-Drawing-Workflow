@@ -882,6 +882,142 @@ def test_round4_codex_blockers() -> None:
     print("PASS test_round4_codex_blockers")
 
 
+def test_round5_codex_blockers() -> None:
+    """Explicit red->green regression guards for ALL 4 Round 5 Codex findings (single-factor isolated tests)."""
+    import base64
+    import io
+    import re
+    import zipfile
+
+    ir = json.loads(EXAMPLE_IR.read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory() as td:
+        tdir = Path(td)
+        p_base = tdir / "base"
+        compile_figure_v1(ir, p_base, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        base_saved = json.loads((p_base / "figure_ir.json").read_text(encoding="utf-8"))
+        base_svg_txt = (p_base / "figure_editable.svg").read_text(encoding="utf-8")
+
+        # 1. Blocker #4: 995-deep nested array in user_overrides MUST NOT raise RecursionError (returns structured FAIL/SCHEMA!)
+        p_deep = tdir / "deep_nest"
+        compile_figure_v1(ir, p_deep, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        nested: list = []
+        cur = nested
+        for _ in range(995):
+            nxt: list = []
+            cur.append(nxt)
+            cur = nxt
+        d_deep = copy.deepcopy(base_saved)
+        d_deep["edit_state"]["user_overrides"] = {"a": nested}
+        (p_deep / "figure_ir.json").write_text(json.dumps(d_deep), encoding="utf-8")
+        rep_deep = audit_figure_project(p_deep, "custom", base_dir=ROOT)
+        assert rep_deep["overall_status"] == "FAIL" and any(i["code"] == "SCHEMA" for i in rep_deep["issues"])
+
+        # 2. Blocker #2: Embedded PNG missing IEND, flipped IDAT CRC (both SVG & PPTX), and BMP-as-PNG data URI!
+        orig_png = next((p_base / "assets").glob("*.png")).read_bytes()
+        iend_pos = orig_png.rfind(b"IEND") - 4
+        no_iend_png = orig_png[:iend_pos]
+        idat_pos = orig_png.find(b"IDAT")
+        idat_len = struct.unpack(">I", orig_png[idat_pos - 4 : idat_pos])[0]
+        bad_crc_ba = bytearray(orig_png)
+        bad_crc_ba[idat_pos + 4 + idat_len] ^= 0xFF
+        bad_crc_png = bytes(bad_crc_ba)
+        bmp_buf = io.BytesIO()
+        Image.new("RGB", (64, 64), (100, 100, 100)).save(bmp_buf, format="BMP")
+        bmp_bytes = bmp_buf.getvalue()
+
+        for tag, payload in [("no_iend", no_iend_png), ("bad_crc", bad_crc_png), ("bmp_spoof", bmp_bytes)]:
+            p_s = tdir / f"svg_{tag}"
+            compile_figure_v1(ir, p_s, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+            b64 = base64.b64encode(payload).decode("ascii")
+            (p_s / "figure_editable.svg").write_text(
+                re.sub(r"data:image/png;base64,[A-Za-z0-9+/=]+", f"data:image/png;base64,{b64}", base_svg_txt, count=1),
+                encoding="utf-8",
+            )
+            assert any(i["code"] == "SVG_IMAGE_UNREADABLE" for i in audit_publication_compliance(base_saved, p_s, "custom")[0]), (
+                f"SVG missed corrupt embedded PNG ({tag})"
+            )
+
+        for tag, payload in [("no_iend", no_iend_png), ("bad_crc", bad_crc_png)]:
+            p_p = tdir / f"pptx_{tag}"
+            compile_figure_v1(ir, p_p, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+            orig_pptx = p_p / "figure_editable.pptx"
+            mod_pptx = p_p / "mod.pptx"
+            with zipfile.ZipFile(orig_pptx, "r") as zin, zipfile.ZipFile(mod_pptx, "w") as zout:
+                swapped = False
+                for item in zin.infolist():
+                    data = zin.read(item.filename)
+                    if not swapped and item.filename.startswith("ppt/media/") and item.filename.endswith(".png"):
+                        data = payload
+                        swapped = True
+                    zout.writestr(item, data)
+            mod_pptx.replace(orig_pptx)
+            assert any(i["code"] == "PPTX_IMAGE_UNREADABLE" for i in audit_publication_compliance(base_saved, p_p, "custom")[0]), (
+                f"PPTX missed corrupt embedded PNG ({tag})"
+            )
+
+        # 3. Blocker #3: CSS `!important` cascade priority & root default font-size for `1%` / `.01em`!
+        p_imp = tdir / "css_imp"
+        compile_figure_v1(ir, p_imp, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+        (p_imp / "figure_editable.svg").write_text(
+            base_svg_txt.replace("<tspan>", '<tspan style="font-size:.5px !important; font-size:3px">', 1),
+            encoding="utf-8",
+        )
+        assert any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in audit_publication_compliance(base_saved, p_imp, "custom")[0])
+
+        for root_tok in ("1%", ".01em"):
+            p_rt = tdir / f"root_{abs(hash(root_tok))}"
+            compile_figure_v1(ir, p_rt, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+            (p_rt / "figure_editable.svg").write_text(
+                base_svg_txt.replace('<g id="layer_labels">', f'<g id="layer_labels"><text x="10" y="10" font-size="{root_tok}">tiny</text>', 1),
+                encoding="utf-8",
+            )
+            assert any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in audit_publication_compliance(base_saved, p_rt, "custom")[0]), (
+                f"Missed root-inherited relative font '{root_tok}'"
+            )
+
+        # 4. Blocker #1: Valid `%` rect & negative-coord translated line PASS; isolated invisible primitives FAIL!
+        def _svg_with_panel(panel_inner: str, labels_inner: str = '<text x="10" y="10" font-size="2.47" fill="#000">OK</text>') -> str:
+            return (
+                '<svg xmlns="http://www.w3.org/2000/svg" width="196mm" height="98mm" viewBox="0 0 196 98">'
+                f'<g id="layer_panels">{panel_inner}</g>'
+                '<g id="layer_3d_or_2d_assets"><rect x="1" y="1" width="10" height="10" fill="#123"/></g>'
+                '<g id="layer_badges"><circle cx="5" cy="5" r="2" fill="#000"/></g>'
+                f'<g id="layer_labels">{labels_inner}</g></svg>'
+            )
+
+        # (a) Valid SVGs MUST PASS (zero false positives!)
+        for vname, inner in [
+            ("pct_rect", '<rect x="0" y="0" width="50%" height="50%" fill="#EEE"/>'),
+            ("neg_line", '<g transform="translate(20,20)"><line x1="-10" y1="0" x2="-2" y2="0" stroke="#000" stroke-width="0.5"/></g>'),
+        ]:
+            p_v = tdir / f"valid_{vname}"
+            compile_figure_v1(ir, p_v, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+            (p_v / "figure_editable.svg").write_text(_svg_with_panel(inner), encoding="utf-8")
+            pub_v, m_v = audit_publication_compliance(base_saved, p_v, "custom")
+            assert m_v["svg_valid"] is True and not any(i["code"] == "SVG_STRUCTURE_INCOMPLETE" for i in pub_v), (
+                f"Valid SVG '{vname}' falsely rejected: {pub_v}"
+            )
+
+        # (b) Isolated single-factor invisible primitives MUST EACH FAIL SVG_STRUCTURE_INCOMPLETE!
+        for iname, p_in, l_in in [
+            ("unstroked_line", '<line x1="0" y1="0" x2="10" y2="0"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
+            ("moveto_only_path", '<path d="M 2 2" fill="#000"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
+            ("dup_polygon", '<polygon points="5,5 5,5 5,5" fill="#000"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
+            ("scale0_rect", '<rect transform="scale(0)" width="10" height="10" fill="#000"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
+            ("fill_inherit_none", '<rect width="10" height="10" fill="#000"/>', '<g fill="none"><text fill="inherit" font-size="2.47">Ghost</text></g>'),
+            ("stroke_0pct", '<rect width="10" height="10" fill="#000"/>', '<text fill="none" stroke="#000" stroke-width="0%" font-size="2.47">Ghost</text>'),
+        ]:
+            p_i = tdir / f"invis_{iname}"
+            compile_figure_v1(ir, p_i, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+            (p_i / "figure_editable.svg").write_text(_svg_with_panel(p_in, l_in), encoding="utf-8")
+            pub_i, m_i = audit_publication_compliance(base_saved, p_i, "custom")
+            assert m_i["svg_valid"] is False and any(i["code"] == "SVG_STRUCTURE_INCOMPLETE" for i in pub_i), (
+                f"Invisible SVG '{iname}' was NOT caught: {pub_i}"
+            )
+
+    print("PASS test_round5_codex_blockers")
+
+
 if __name__ == "__main__":
     test_cvd_unconditional_and_wcag_22_aa_audit()
     test_render_pixel_audit_linear_luminance_and_post_idat_chunks()
@@ -891,4 +1027,5 @@ if __name__ == "__main__":
     test_round2_codex_blockers()
     test_round3_codex_blockers()
     test_round4_codex_blockers()
+    test_round5_codex_blockers()
     print("ALL PHASE 2 VISUAL, CVD, RENDER, PUBLICATION & REFERENCE TESTS PASSED!")

@@ -79,10 +79,9 @@ def resolve_project_asset_png(project_dir: Path, rel_path: str) -> Optional[Path
         return None
 
 
-def find_png_text_chunks(png_path: Path) -> List[str]:
-    """Validate full PNG chunk stream per W3C PNG spec (signature, CRC32 on every chunk, mandatory IEND)
+def validate_png_bytes(raw: bytes) -> List[str]:
+    """Validate full PNG byte stream per W3C PNG spec (signature, CRC32 on every chunk, mandatory zero-length IEND)
     and return any embedded tEXt/iTXt/zTXt metadata chunk keys (pre- or post-IDAT)."""
-    raw = png_path.read_bytes()
     if len(raw) < 8 or raw[:8] != _PNG_SIGNATURE:
         raise ValueError("Invalid PNG signature")
     found: List[str] = []
@@ -116,6 +115,11 @@ def find_png_text_chunks(png_path: Path) -> List[str]:
     if not seen_iend:
         raise ValueError("Missing mandatory IEND terminator chunk")
     return found
+
+
+def find_png_text_chunks(png_path: Path) -> List[str]:
+    """Validate full PNG file chunk stream per W3C PNG spec and return any embedded metadata chunk keys."""
+    return validate_png_bytes(png_path.read_bytes())
 
 
 def audit_single_render_png(png_path: Path, group_id: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
