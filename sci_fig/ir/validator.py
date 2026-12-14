@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 
 import jsonschema
 
+from sci_fig.backends.molecule_adapter import resolve_molecule_graph
 from sci_fig.ir.ssot import (
     EVIDENCE_RANK,
     effective_group_evidence_tier,
@@ -187,6 +188,11 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
                     errors.append(
                         f"EVIDENCE crystal_cif node '{oid}' requires a data_derived entity with verified evidence_ref"
                     )
+            if node["generator"] == "molecule_2d":
+                try:
+                    resolve_molecule_graph(node.get("params", {}))
+                except ValueError as mol_ex:
+                    errors.append(f"MOLECULE node '{oid}': {mol_ex}")
         tr = node.get("transform")
         if tr and "scale" in tr:
             sc = tr["scale"]

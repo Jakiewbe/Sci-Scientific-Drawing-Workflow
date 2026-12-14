@@ -1,0 +1,365 @@
+{
+  "ir_version": "1.0.0",
+  "meta": {
+    "figure_id": "fig_co2rr_nanosheet_v1",
+    "title": "Hierarchical Porous Carbon / Wrinkled N-Graphene Cu Catalyst for CO_2 Reduction",
+    "target_venue": "Nature Double-Column (183 mm)",
+    "canvas_mm": { "width": 183.0, "height": 96.0 },
+    "dpi": 300
+  },
+  "scientific_entities": [
+    {
+      "id": "ent_hpc",
+      "name": "Porous Carbon",
+      "formula": "Macro/Meso-C",
+      "kind": "porous_support",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_schematic_design"
+    },
+    {
+      "id": "ent_ng",
+      "name": "Wrinkled N-rGO",
+      "formula": "2-Layer Sheet",
+      "kind": "nanosheet",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_schematic_design"
+    },
+    {
+      "id": "ent_cu_array",
+      "name": "Cu Nanorod Array",
+      "formula": "Cu^0 / N-C",
+      "kind": "catalyst_array",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_schematic_design"
+    },
+    {
+      "id": "ent_hcooh",
+      "name": "Formate Path",
+      "formula": "HCOOH (proposed)",
+      "kind": "reaction_intermediate",
+      "evidence_type": "hypothetical",
+      "evidence_ref": "ev_hypo_pathway"
+    }
+  ],
+  "scientific_relations": [
+    {
+      "id": "rel_1_2",
+      "source_id": "ent_hpc",
+      "target_id": "ent_ng",
+      "relation_type": "exfoliation_assembly",
+      "label": "N-dope",
+      "conditions": "700 C",
+      "evidence_type": "schematic"
+    },
+    {
+      "id": "rel_2_3",
+      "source_id": "ent_ng",
+      "target_id": "ent_cu_array",
+      "relation_type": "electrodeposition",
+      "label": "Cu^2+",
+      "conditions": "Pulse",
+      "evidence_type": "schematic"
+    },
+    {
+      "id": "rel_3_4",
+      "source_id": "ent_cu_array",
+      "target_id": "ent_hcooh",
+      "relation_type": "proposed_reduction",
+      "label": "CO_2?",
+      "conditions": "-0.8 V",
+      "evidence_type": "hypothetical"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev_schematic_design",
+      "tier": "schematic",
+      "source": "Procedural schematic geometry illustrating macro/meso-pore hierarchy, wrinkled 2D support, and catalyst dispersion."
+    },
+    {
+      "id": "ev_hypo_pathway",
+      "tier": "hypothetical",
+      "source": "Proposed formate intermediate pathway pending operando FTIR/DEMS confirmation.",
+      "disclaimer": "Hypothetical intermediate pathway; not directly observed experimentally."
+    }
+  ],
+  "visual_direction": {
+    "modality": "hybrid_3d",
+    "narrative_flow": "left_to_right_4_stage_catalysis",
+    "abstraction_level": "multiscale_3d_to_molecular",
+    "color_semantics": {
+      "porous_matrix": "#0D7C72",
+      "nanosheet": "#1D4ED8",
+      "catalyst_particle": "#B45309",
+      "substrate": "#94A3B8",
+      "molecule_accent": "#7C2D12"
+    },
+    "lookdev": {
+      "studio": "soft_scientific_white",
+      "camera_style": "35mm_low_distortion"
+    }
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_hpc",
+      "entity_id": "ent_hpc",
+      "generator": "hierarchical_porous",
+      "params": {
+        "radius": 0.86,
+        "macro_pores": 16,
+        "meso_pores": 36,
+        "macro_radius": 0.21,
+        "meso_radius": 0.085,
+        "cut_octant": true,
+        "matrix_color_key": "porous_matrix"
+      },
+      "seed": 101,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_ng",
+      "entity_id": "ent_ng",
+      "generator": "nanosheet_wrinkled",
+      "params": {
+        "width": 1.85,
+        "depth": 1.50,
+        "thickness": 0.055,
+        "layers": 2,
+        "layer_gap": 0.34,
+        "wrinkle_amplitude": 0.14,
+        "wrinkle_freq": 2.8,
+        "color_key": "nanosheet",
+        "alpha": 1.0
+      },
+      "seed": 202,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_cu_array",
+      "entity_id": "ent_cu_array",
+      "generator": "particle_array",
+      "params": {
+        "shape": "nanorod",
+        "grid": [3, 3],
+        "spacing": 0.48,
+        "radius": 0.10,
+        "height": 0.40,
+        "jitter": 0.025,
+        "base_slab": true,
+        "base_thickness": 0.14,
+        "color_key": "catalyst_particle",
+        "base_color_key": "substrate"
+      },
+      "seed": 303,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_hcooh",
+      "entity_id": "ent_hcooh",
+      "generator": "molecule_2d",
+      "params": {
+        "smiles": "O=CO",
+        "scale": 0.78,
+        "color_key": "molecule_accent"
+      },
+      "seed": 404,
+      "evidence_type": "hypothetical",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "auto"
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_hpc",
+      "render_granularity": "asset",
+      "member_object_ids": ["obj_hpc"],
+      "shadow_catcher_z": -0.92,
+      "camera": {
+        "eye": [2.75, -2.65, 2.05],
+        "target": [0.0, 0.0, 0.0],
+        "up": [0.0, 0.0, 1.0],
+        "fov_deg": 35.0,
+        "resolution": [512, 512]
+      }
+    },
+    {
+      "group_id": "grp_ng",
+      "render_granularity": "asset",
+      "member_object_ids": ["obj_ng"],
+      "shadow_catcher_z": -0.58,
+      "camera": {
+        "eye": [2.85, -2.75, 2.15],
+        "target": [0.0, 0.0, 0.0],
+        "up": [0.0, 0.0, 1.0],
+        "fov_deg": 35.0,
+        "resolution": [512, 512]
+      }
+    },
+    {
+      "group_id": "grp_cu_array",
+      "render_granularity": "asset",
+      "member_object_ids": ["obj_cu_array"],
+      "shadow_catcher_z": 0.0,
+      "camera": {
+        "eye": [2.85, -2.75, 2.15],
+        "target": [0.0, 0.0, 0.24],
+        "up": [0.0, 0.0, 1.0],
+        "fov_deg": 35.0,
+        "resolution": [512, 512]
+      }
+    },
+    {
+      "group_id": "grp_hcooh",
+      "render_granularity": "asset",
+      "member_object_ids": ["obj_hcooh"],
+      "shadow_catcher_z": null,
+      "camera": {
+        "eye": [0.35, -3.25, 0.65],
+        "target": [0.0, 0.0, 0.0],
+        "up": [0.0, 0.0, 1.0],
+        "fov_deg": 35.0,
+        "resolution": [512, 512]
+      }
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "node_id": "step1_hpc",
+        "kind": "scene_group",
+        "ref_id": "grp_hpc",
+        "entity_id": "ent_hpc",
+        "x_mm": 4.0,
+        "y_mm": 15.0,
+        "w_mm": 33.5,
+        "h_mm": 57.0
+      },
+      {
+        "node_id": "step2_ng",
+        "kind": "scene_group",
+        "ref_id": "grp_ng",
+        "entity_id": "ent_ng",
+        "x_mm": 51.0,
+        "y_mm": 15.0,
+        "w_mm": 33.5,
+        "h_mm": 57.0
+      },
+      {
+        "node_id": "step3_cu",
+        "kind": "scene_group",
+        "ref_id": "grp_cu_array",
+        "entity_id": "ent_cu_array",
+        "x_mm": 98.0,
+        "y_mm": 15.0,
+        "w_mm": 33.5,
+        "h_mm": 57.0
+      },
+      {
+        "node_id": "step4_hcooh",
+        "kind": "scene_group",
+        "ref_id": "grp_hcooh",
+        "entity_id": "ent_hcooh",
+        "x_mm": 145.0,
+        "y_mm": 15.0,
+        "w_mm": 33.5,
+        "h_mm": 57.0
+      },
+      {
+        "node_id": "legend_bar",
+        "kind": "legend",
+        "x_mm": 4.0,
+        "y_mm": 79.0,
+        "w_mm": 174.5,
+        "h_mm": 11.0
+      }
+    ],
+    "connectors": [
+      {
+        "connector_id": "conn_1_2",
+        "relation_id": "rel_1_2",
+        "from_node_id": "step1_hpc",
+        "to_node_id": "step2_ng",
+        "from_port": "right",
+        "to_port": "left",
+        "style": "auto"
+      },
+      {
+        "connector_id": "conn_2_3",
+        "relation_id": "rel_2_3",
+        "from_node_id": "step2_ng",
+        "to_node_id": "step3_cu",
+        "from_port": "right",
+        "to_port": "left",
+        "style": "auto"
+      },
+      {
+        "connector_id": "conn_3_4",
+        "relation_id": "rel_3_4",
+        "from_node_id": "step3_cu",
+        "to_node_id": "step4_hcooh",
+        "from_port": "right",
+        "to_port": "left",
+        "style": "auto"
+      }
+    ],
+    "annotations": [
+      {
+        "annotation_id": "ann_cu_tip",
+        "anchor_id": "anc_cu_site",
+        "text": "Cu site",
+        "offset_mm": [2.0, 15.5],
+        "semantic_color_key": "catalyst_particle"
+      },
+      {
+        "annotation_id": "ann_hcooh_c",
+        "anchor_id": "anc_hcooh_carbonyl",
+        "text": "*OCHO",
+        "offset_mm": [3.5, 11.0],
+        "semantic_color_key": "molecule_accent"
+      }
+    ]
+  },
+  "anchors": [
+    {
+      "anchor_id": "anc_cu_site",
+      "group_id": "grp_cu_array",
+      "object_id": "obj_cu_array",
+      "local_3d": [0.0, 0.0, 0.54]
+    },
+    {
+      "anchor_id": "anc_hcooh_carbonyl",
+      "group_id": "grp_hcooh",
+      "object_id": "obj_hcooh",
+      "local_3d": [-0.2256, 0.0, -0.1631]
+    }
+  ],
+  "constraints": {
+    "hard": {
+      "min_font_pt": 7.0,
+      "forbid_text_overlap": true,
+      "require_evidence_tagging": true,
+      "forbid_hypothetical_overclaim": true
+    },
+    "soft": {
+      "palette_style": "cvd_safe_catalysis_contrast"
+    }
+  },
+  "provenance": {
+    "engine_version": "sci-fig-0.3.0",
+    "upstream_commits": { "sculta": "e6abfe43", "jolteon": "211fdc43", "blender": "4.3.2" },
+    "seeds": { "obj_hpc": 101, "obj_ng": 202, "obj_cu_array": 303, "obj_hcooh": 404 },
+    "journal_ai_policy_notice": "Procedural geometry generated deterministically via Python Mesh + Blender CPU / native vector backends. Verify target journal policy before submission."
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {},
+    "revision_log": []
+  }
+}

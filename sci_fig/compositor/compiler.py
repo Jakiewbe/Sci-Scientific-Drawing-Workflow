@@ -17,7 +17,7 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from xml.etree import ElementTree as ET
 
 from lxml import etree as lxml_et
@@ -88,13 +88,20 @@ def _resolve_group_preferred_backend(group: Dict[str, Any], obj_map: Dict[str, D
     return next(iter(prefs)) if prefs else "auto"
 
 
+VECTOR_MODALITIES = ("vector_2d", "2.5d")
+RASTER_3D_MODALITIES = ("hybrid_3d", "full_3d")
+
+
 def _group_likely_transparent(group: Dict[str, Any], obj_map: Dict[str, Dict[str, Any]]) -> bool:
     for oid in group["member_object_ids"]:
         n = obj_map[oid]
         gen = n["generator"]
+        p = n.get("params", {})
         if gen in ("beaker_liquid", "electrolyte_slab"):
             return True
-        if gen == "core_shell_cutaway" and float(n.get("params", {}).get("outer_coating", 0.12)) > 1e-4:
+        if gen == "core_shell_cutaway" and float(p.get("outer_coating", 0.12)) > 1e-4:
+            return True
+        if gen == "nanosheet_wrinkled" and float(p.get("alpha", 1.0)) < 0.999:
             return True
     return False
 
@@ -166,19 +173,23 @@ def compile_figure_v1(
     backend_tag: str = "auto",
     render_params: Optional[Dict[str, Any]] = None,
     base_dir: Optional[Path] = None,
+    explicit_unlocks: Optional[Set[str]] = None,
 ) -> Dict[str, Any]:
     """Deterministically compile Figure IR v1 into layered SVG, native PPTX, and persistent figure.project/."""
     t0 = time.perf_counter()
     resolve_base = base_dir or project_dir
-    work_ir = copy.deepcopy(ir)
 
-    # 1. Validate raw IR
-    raw_errs = validate_ir_v1(work_ir, base_dir=resolve_base)
+    # 1. Validate raw IR BEFORE copy.deepcopy so deeply nested/malformed payloads fail cleanly without RecursionError
+    raw_errs = validate_ir_v1(ir, base_dir=resolve_base)
     if raw_errs:
         raise ValueError("Figure IR v1 validation failed:\n" + "\n".join(raw_errs))
 
+    work_ir = copy.deepcopy(ir)
+
     # 2. Validate out-of-band locks (deferred disk write until Step 8!), apply overrides, resolve SSOT, re-validate
-    eff_locked, pending_lock_digests = validate_locks_and_apply_overrides(work_ir, project_dir)
+    eff_locked, pending_lock_digests = validate_locks_and_apply_overrides(
+        work_ir, project_dir, explicit_unlocks=explicit_unlocks
+    )
     eff = resolve_ssot_layout(eff_locked)
     # Strip internal helper key before re-validating against strict additionalProperties=false schema
     eff_for_val = json.loads(json.dumps(eff))
@@ -201,18 +212,18 @@ def compile_figure_v1(
     node_map = {n["node_id"]: n for n in eff["layout"]["nodes"]}
 
     # Reject conflicting modality + backend combinations before doing any work
-    if modality in ("hybrid_3d", "full_3d") and backend_tag == "vector2d":
+    if modality in RASTER_3D_MODALITIES and backend_tag == "vector2d":
         raise ValueError(
             f"BACKEND_MODALITY_CONFLICT backend='vector2d' is incompatible with modality='{modality}'; "
-            f"use modality='vector_2d' or choose a 3D backend (auto|blender|jolteon)"
+            f"use modality='vector_2d'/'2.5d' or choose a 3D backend (auto|blender|jolteon)"
         )
-    if modality == "vector_2d" and backend_tag in ("blender", "jolteon"):
+    if modality in VECTOR_MODALITIES and backend_tag in ("blender", "jolteon"):
         raise ValueError(
-            f"BACKEND_MODALITY_CONFLICT backend='{backend_tag}' is incompatible with modality='vector_2d'; "
+            f"BACKEND_MODALITY_CONFLICT backend='{backend_tag}' is incompatible with modality='{modality}'; "
             f"use modality='hybrid_3d'/'full_3d' or backend='vector2d'/'auto'"
         )
 
-    # 3. Project ALL anchors (3D T_object projection for 3D modalities; 2D schematic anchors for vector_2d!)
+    # 3. Project ALL anchors (3D T_object projection for 3D modalities; 2D/2.5D anchors for vector modalities!)
     anchor_canvas_mm: Dict[str, Tuple[float, float]] = {}
     probe_anchors_by_group: Dict[str, Dict[str, List[float]]] = {}
     group_to_node = {
@@ -221,8 +232,16 @@ def compile_figure_v1(
     for anc in eff.get("anchors", []):
         gid = anc["group_id"]
         obj = obj_map[anc["object_id"]]
-        if modality == "vector_2d":
-            u, v = project_anchor_vector2d(anc, group_map[gid], obj_map)
+        if modality in VECTOR_MODALITIES:
+            u, v = project_anchor_vector2d(
+                anc,
+                group_map[gid],
+                obj_map,
+                modality=modality,
+                evidence_map=evidence_map,
+                entity_map=entity_map,
+                base_dir=resolve_base,
+            )
         else:
             u, v, _, world_3d = project_anchor_to_uv(anc["local_3d"], obj.get("transform"), group_map[gid]["camera"])
             probe_anchors_by_group.setdefault(gid, {})[anc["anchor_id"]] = world_3d
@@ -242,7 +261,7 @@ def compile_figure_v1(
     cached_groups: List[str] = []
     group_pngs: Dict[str, Path] = {}
 
-    if modality in ("hybrid_3d", "full_3d"):
+    if modality in RASTER_3D_MODALITIES:
         eff_samples = int((render_params or {}).get("samples", 20))
         norm_render_params = dict(render_params or {})
         norm_render_params.setdefault("samples", eff_samples)
@@ -371,14 +390,28 @@ def compile_figure_v1(
             )
             img_side = min(w - 2.0, h - 12.0)
             img_x, img_y = x + (w - img_side) * 0.5, y + 1.0
-            if modality in ("hybrid_3d", "full_3d"):
+            if modality in RASTER_3D_MODALITIES:
                 b64 = base64.b64encode(group_pngs[gid].read_bytes()).decode("ascii")
                 ET.SubElement(
                     g_assets, "image",
                     {"id": f"asset_{gid}", "x": f"{img_x:.2f}", "y": f"{img_y:.2f}", "width": f"{img_side:.2f}", "height": f"{img_side:.2f}", "href": f"data:image/png;base64,{b64}", "preserveAspectRatio": "xMidYMid meet"},
                 )
             else:
-                g_assets.append(render_svg_vector2d(grp, obj_map, colors, img_x, img_y, img_side, img_side))
+                g_assets.append(
+                    render_svg_vector2d(
+                        grp,
+                        obj_map,
+                        colors,
+                        img_x,
+                        img_y,
+                        img_side,
+                        img_side,
+                        modality=modality,
+                        evidence_map=evidence_map,
+                        entity_map=entity_map,
+                        base_dir=resolve_base,
+                    )
+                )
 
             # Step number badge in g_badges (above assets)
             ET.SubElement(g_badges, "circle", {"cx": f"{x + 3.4:.2f}", "cy": f"{y + 3.4:.2f}", "r": "2.1", "fill": "#1E293B"})
@@ -484,11 +517,24 @@ def compile_figure_v1(
 
             img_side = min(w - 2.0, h - 12.0)
             img_x, img_y = x + (w - img_side) * 0.5, y + 1.0
-            if modality in ("hybrid_3d", "full_3d"):
+            if modality in RASTER_3D_MODALITIES:
                 pic = slide.shapes.add_picture(str(group_pngs[gid]), Mm(img_x), Mm(img_y), width=Mm(img_side), height=Mm(img_side))
                 pic.name = f"asset_{gid}"
             else:
-                render_pptx_vector2d(slide, grp, obj_map, colors, img_x, img_y, img_side, img_side)
+                render_pptx_vector2d(
+                    slide,
+                    grp,
+                    obj_map,
+                    colors,
+                    img_x,
+                    img_y,
+                    img_side,
+                    img_side,
+                    modality=modality,
+                    evidence_map=evidence_map,
+                    entity_map=entity_map,
+                    base_dir=resolve_base,
+                )
 
             pill = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(x + 1.4), Mm(y + 1.4), Mm(4.2), Mm(4.2))
             pill.name = f"badge_{nid}"

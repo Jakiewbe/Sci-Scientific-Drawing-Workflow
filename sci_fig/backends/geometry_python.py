@@ -14,6 +14,7 @@ import trimesh
 from ase.io import read as ase_read
 from skimage.measure import marching_cubes
 
+from sci_fig.backends.molecule_adapter import ELEMENT_COLORS, resolve_molecule_graph
 from sci_fig.ir.validator import resolve_scientific_data_file
 from sci_fig.projection import build_object_transform_matrix
 
@@ -338,6 +339,188 @@ def _build_node_parts(
                     frame_m.append(cyl)
             if frame_m:
                 parts.append(("unit_cell_box", _make_pbr_mesh(trimesh.util.concatenate(frame_m), "unit_cell_box", "#334155", 0.50, 0.40, 1.0), False))
+        return parts
+
+    if gen == "nanosheet_wrinkled":
+        w = float(p.get("width", 1.85))
+        d = float(p.get("depth", 1.55))
+        th = max(0.015, float(p.get("thickness", 0.055)))
+        layers = max(1, min(6, int(p.get("layers", 2))))
+        gap = float(p.get("layer_gap", 0.34))
+        amp = float(p.get("wrinkle_amplitude", 0.14))
+        freq = float(p.get("wrinkle_freq", 2.8))
+        gn = max(12, min(64, int(p.get("grid_n", 34))))
+        col = colors.get(p.get("color_key", "nanosheet"), "#3B6E8C")
+        alpha = float(p.get("alpha", 1.0))
+        is_trans = alpha < 0.999
+        rng = np.random.default_rng(seed)
+
+        ux = np.linspace(-w * 0.5, w * 0.5, gn)
+        vy = np.linspace(-d * 0.5, d * 0.5, gn)
+        UX, VY = np.meshgrid(ux, vy, indexing="ij")
+        ne = gn * gn
+
+        base_faces = []
+        for i in range(gn - 1):
+            for j in range(gn - 1):
+                a, b, c, dd = i * gn + j, (i + 1) * gn + j, (i + 1) * gn + j + 1, i * gn + j + 1
+                base_faces.extend([[a, b, c], [a, c, dd], [ne + a, ne + c, ne + b], [ne + a, ne + dd, ne + c]])
+        for i in range(gn - 1):
+            for j, rev in [(0, False), (gn - 1, True)]:
+                a, b = i * gn + j, (i + 1) * gn + j
+                base_faces.extend([[a, b, ne + b], [a, ne + b, ne + a]] if rev else [[a, ne + b, b], [a, ne + a, ne + b]])
+        for j in range(gn - 1):
+            for i, rev in [(0, True), (gn - 1, False)]:
+                a, b = i * gn + j, i * gn + j + 1
+                base_faces.extend([[a, b, ne + b], [a, ne + b, ne + a]] if rev else [[a, ne + b, b], [a, ne + a, ne + b]])
+        faces_arr = np.asarray(base_faces, dtype=np.int64)
+
+        parts: List[Tuple[str, trimesh.Trimesh, bool]] = []
+        z_start = -0.5 * (layers - 1) * gap
+        for li in range(layers):
+            ph1, ph2, ph3 = rng.uniform(0.0, 2.0 * math.pi, size=3)
+            z_mid = (
+                z_start
+                + li * gap
+                + amp * 0.55 * np.sin(freq * UX + ph1) * np.cos(freq * 0.85 * VY + ph2)
+                + amp * 0.30 * np.cos(freq * 1.45 * (UX - 0.7 * VY) + ph3)
+                + amp * 0.15 * np.sin(freq * 2.1 * (UX + 0.5 * VY) + ph1 * 0.5)
+            )
+            top_v = np.stack([UX, VY, z_mid + th * 0.5], axis=-1).reshape(-1, 3)
+            bot_v = np.stack([UX, VY, z_mid - th * 0.5], axis=-1).reshape(-1, 3)
+            sheet = trimesh.Trimesh(vertices=np.vstack([top_v, bot_v]), faces=faces_arr, process=True)
+            trimesh.repair.fix_normals(sheet)
+            pname = f"nanosheet_layer_{li}"
+            parts.append((pname, _make_pbr_mesh(sheet, pname, col, 0.22, 0.36, alpha), is_trans))
+        return parts
+
+    if gen == "hierarchical_porous":
+        radius = float(p.get("radius", 0.88))
+        macro_n = max(4, int(p.get("macro_pores", 16)))
+        meso_n = max(6, int(p.get("meso_pores", 38)))
+        macro_r = float(p.get("macro_radius", 0.21))
+        meso_r = float(p.get("meso_radius", 0.085))
+        cut_octant = bool(p.get("cut_octant", True))
+        col = colors.get(p.get("matrix_color_key", "porous_matrix"), "#2A6F7F")
+        res = max(56, min(100, int(p.get("res", 80))))
+        rng = np.random.default_rng(seed)
+        ext = radius + 0.14
+        lin = np.linspace(-ext, ext, res)
+        X, Y, Z = np.meshgrid(lin, lin, lin, indexing="ij")
+        R = np.sqrt(X * X + Y * Y + Z * Z)
+        sdf = np.maximum(R - radius, -(R - radius * 0.26))
+        golden = math.pi * (3.0 - math.sqrt(5.0))
+        # Macropores with radial interconnected channels
+        for i in range(macro_n):
+            yf = 1.0 - (i / float(max(1, macro_n - 1))) * 2.0
+            rf = math.sqrt(max(0.0, 1.0 - yf * yf))
+            th = golden * i + rng.uniform(-0.15, 0.15)
+            v = np.array([math.cos(th) * rf, yf, math.sin(th) * rf])
+            v /= np.linalg.norm(v) + 1e-12
+            cpt = v * (radius * rng.uniform(0.74, 0.92))
+            pr = macro_r * rng.uniform(0.85, 1.12)
+            sdf = np.maximum(sdf, -(np.sqrt((X - cpt[0]) ** 2 + (Y - cpt[1]) ** 2 + (Z - cpt[2]) ** 2) - pr))
+            cl2 = float(np.dot(cpt, cpt)) + 1e-12
+            t = np.clip((X * cpt[0] + Y * cpt[1] + Z * cpt[2]) / cl2, 0.22, 1.0)
+            sdf = np.maximum(sdf, -(np.sqrt((X - t * cpt[0]) ** 2 + (Y - t * cpt[1]) ** 2 + (Z - t * cpt[2]) ** 2) - pr * 0.48))
+        # Secondary mesopores distributed inside shell walls
+        for i in range(meso_n):
+            vec = rng.normal(size=3)
+            vec /= np.linalg.norm(vec) + 1e-12
+            cpt = vec * (radius * rng.uniform(0.42, 0.95))
+            pr = meso_r * rng.uniform(0.82, 1.18)
+            sdf = np.maximum(sdf, -(np.sqrt((X - cpt[0]) ** 2 + (Y - cpt[1]) ** 2 + (Z - cpt[2]) ** 2) - pr))
+        if cut_octant:
+            sdf = np.maximum(sdf, np.minimum(np.minimum(X, -Y), Z))
+        verts, faces, _, _ = marching_cubes(sdf, level=0.0)
+        mesh = trimesh.Trimesh(vertices=verts * ((2.0 * ext) / (res - 1)) - ext, faces=faces, process=True)
+        trimesh.repair.fix_normals(mesh)
+        return [("hierarchical_porous_matrix", _make_pbr_mesh(mesh, "hierarchical_porous_matrix", col, 0.18, 0.44, 1.0), False)]
+
+    if gen == "particle_array":
+        shape = str(p.get("shape", "sphere"))
+        grid = p.get("grid", [3, 3])
+        nx, ny = max(1, int(grid[0])), max(1, int(grid[1]))
+        spacing = float(p.get("spacing", 0.46))
+        rad = float(p.get("radius", 0.11))
+        height = float(p.get("height", 0.36))
+        jitter = float(p.get("jitter", 0.03))
+        base_slab = bool(p.get("base_slab", True))
+        base_th = float(p.get("base_thickness", 0.14))
+        col = colors.get(p.get("color_key", "catalyst_particle"), "#D97706")
+        base_col = colors.get(p.get("base_color_key", "substrate"), "#475569")
+        rng = np.random.default_rng(seed)
+
+        parts = []
+        z0 = base_th if base_slab else 0.0
+        if base_slab:
+            bw = max(0.8, (nx - 1) * spacing + 2.0 * rad + 0.36)
+            bd = max(0.8, (ny - 1) * spacing + 2.0 * rad + 0.36)
+            slab = trimesh.creation.box(extents=[bw, bd, base_th])
+            slab.apply_translation([0.0, 0.0, base_th * 0.5])
+            parts.append(("array_substrate", _make_pbr_mesh(slab, "array_substrate", base_col, 0.55, 0.38, 1.0), False))
+
+        elem_meshes: List[trimesh.Trimesh] = []
+        for ix in range(nx):
+            for iy in range(ny):
+                px = (ix - (nx - 1) * 0.5) * spacing + float(rng.uniform(-jitter, jitter))
+                py = (iy - (ny - 1) * 0.5) * spacing + float(rng.uniform(-jitter, jitter))
+                if shape in ("cylinder", "nanorod"):
+                    m = trimesh.creation.cylinder(radius=rad, height=height, sections=20)
+                    m.apply_translation([px, py, z0 + height * 0.5])
+                elif shape == "cube":
+                    m = trimesh.creation.box(extents=[rad * 1.8, rad * 1.8, rad * 1.8])
+                    m.apply_translation([px, py, z0 + rad * 0.9])
+                else:
+                    m = trimesh.creation.icosphere(subdivisions=3, radius=rad)
+                    m.apply_translation([px, py, z0 + rad * 0.92])
+                elem_meshes.append(m)
+        parts.append(("array_particles", _make_pbr_mesh(trimesh.util.concatenate(elem_meshes), "array_particles", col, 0.38, 0.24, 1.0), False))
+        return parts
+
+    if gen == "molecule_2d":
+        graph = resolve_molecule_graph(p)
+        mol_scale = float(p.get("scale", 0.78))
+        explicit_el_colors = p.get("element_color_keys", {}) if isinstance(p.get("element_color_keys"), dict) else {}
+        by_sym: Dict[str, List[trimesh.Trimesh]] = {}
+        atom_pts: List[np.ndarray] = []
+        for a in graph["atoms"]:
+            sym = a["symbol"]
+            pt = np.array([a["xy"][0] * mol_scale, 0.0, a["xy"][1] * mol_scale], dtype=np.float64)
+            atom_pts.append(pt)
+            r_a = 0.095 if sym == "H" else (0.145 if sym in ("O", "N", "F", "C") else 0.165)
+            sp = trimesh.creation.icosphere(subdivisions=3, radius=r_a)
+            sp.apply_translation(pt)
+            by_sym.setdefault(sym, []).append(sp)
+        bond_meshes: List[trimesh.Trimesh] = []
+        for b in graph["bonds"]:
+            p1, p2 = atom_pts[b["i"]], atom_pts[b["j"]]
+            vec = p2 - p1
+            dist = float(np.linalg.norm(vec))
+            if dist <= 1e-5:
+                continue
+            direction = vec / dist
+            # Perpendicular in XZ molecule plane
+            perp = np.array([-direction[2], 0.0, direction[0]], dtype=np.float64)
+            pn = float(np.linalg.norm(perp))
+            perp = perp / pn if pn > 1e-6 else np.array([0.0, 1.0, 0.0])
+            order = b["order"]
+            offsets = [0.0] if order == 1 else ([-0.042, 0.042] if order == 2 else [-0.062, 0.0, 0.062])
+            for off in offsets:
+                cyl = trimesh.creation.cylinder(radius=0.026 if order > 1 else 0.036, height=dist, sections=14)
+                cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], direction))
+                cyl.apply_translation(0.5 * (p1 + p2) + perp * off)
+                bond_meshes.append(cyl)
+        parts = []
+        for sym, mlist in sorted(by_sym.items()):
+            if sym in explicit_el_colors:
+                ev_c = explicit_el_colors[sym]
+                col_s = colors.get(ev_c, ev_c) if isinstance(ev_c, str) else "#64748B"
+            else:
+                col_s = ELEMENT_COLORS.get(sym, colors.get(p.get("color_key", "molecule_accent"), "#2563EB"))
+            parts.append((f"mol_{sym}", _make_pbr_mesh(trimesh.util.concatenate(mlist), f"mol_{sym}", col_s, 0.18, 0.25, 1.0), False))
+        if bond_meshes:
+            parts.append(("mol_bonds", _make_pbr_mesh(trimesh.util.concatenate(bond_meshes), "mol_bonds", "#94A3B8", 0.35, 0.30, 1.0), False))
         return parts
 
     raise ValueError(f"Unsupported geometry generator: {gen}")

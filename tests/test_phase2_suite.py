@@ -1029,6 +1029,23 @@ def test_round5_codex_blockers() -> None:
                 f"Invisible SVG '{iname}' was NOT caught: {pub_i}"
             )
 
+        # Direct exact numerical area check on _exact_polygon_filled_area_mm2
+        from sci_fig.validation.publication_audit import _exact_polygon_filled_area_mm2
+
+        bowties_126 = [
+            [(k * 1.5, 10.0), (k * 1.5 + 1.0, 50.0), (k * 1.5, 50.0), (k * 1.5 + 1.0, 10.0)]
+            for k in range(126)
+        ]
+        area_252 = _exact_polygon_filled_area_mm2(bowties_126, "nonzero")
+        assert abs(area_252 - 2520.0) < 1e-4, f"Expected 2520.0 mm^2 for 126 bowties, got {area_252}"
+
+        disjoint_squares = [
+            [(10.0, 20.0), (20.0, 20.0), (20.0, 30.0), (10.0, 30.0)],
+            [(10.0, 10.0), (10.0, 20.0), (20.0, 20.0), (20.0, 10.0)],
+        ]
+        area_z = _exact_polygon_filled_area_mm2(disjoint_squares, "evenodd")
+        assert abs(area_z - 200.0) < 1e-4, f"Expected 200.0 mm^2 for two disjoint 10x10 squares after Z reset, got {area_z}"
+
     print("PASS test_round5_codex_blockers")
 
 

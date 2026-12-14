@@ -6,22 +6,28 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from PIL import Image
 
-COMPILER_VERSION = "1.2.0"
+COMPILER_VERSION = "1.3.0"
 
 GENERATOR_DEFAULT_COLOR_KEYS: Dict[str, List[str]] = {
     "beaker_liquid": ["precursor_liquid"],
     "core_shell_cutaway": ["core_material", "carbon_shell"],
     "porous_sphere": ["porous_matrix"],
+    "hierarchical_porous": ["porous_matrix"],
+    "nanosheet_wrinkled": ["nanosheet"],
+    "particle_array": ["catalyst_particle", "substrate"],
+    "molecule_2d": ["molecule_accent"],
     "substrate_slab": ["substrate"],
     "sei_ring": ["sei_layer"],
     "electrolyte_slab": ["electrolyte"],
     "ion_cluster": ["li_ion"],
     "crystal_cif": ["li_ion", "sei_layer"],
 }
+
+_PROTECTED_ID_KEYS = frozenset({"object_id", "node_id", "group_id", "connector_id", "annotation_id"})
 
 
 def compute_group_hash(
@@ -122,7 +128,31 @@ def _index_editable_objects(ir: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         idx[a["annotation_id"]] = a
     for g in ir.get("geometry_nodes", []):
         idx[g["object_id"]] = g
+    for sg in ir.get("scene_groups", []):
+        idx[sg["group_id"]] = sg
     return idx
+
+
+def _deep_merge_override(target: Dict[str, Any], patch: Dict[str, Any], oid: str) -> None:
+    """Non-destructively merge nested dict fields (params, transform, camera, lighting) while rejecting ID mutation.
+
+    When a patch swaps `generator` to a different generator name and supplies `params`,
+    replace `params` wholesale so parameters from the previous generator do not leak.
+    """
+    swapping_generator = (
+        isinstance(patch.get("generator"), str)
+        and isinstance(target.get("generator"), str)
+        and patch.get("generator") != target.get("generator")
+    )
+    for k, v in patch.items():
+        if k in _PROTECTED_ID_KEYS and v != target.get(k):
+            raise ValueError(f"OVERRIDE_FORBIDDEN user_overrides['{oid}'] cannot mutate identity key '{k}'")
+        if k == "params" and swapping_generator:
+            target[k] = copy.deepcopy(v)
+        elif isinstance(v, dict) and isinstance(target.get(k), dict):
+            _deep_merge_override(target[k], v, oid)
+        else:
+            target[k] = copy.deepcopy(v)
 
 
 def _object_digest(obj: Dict[str, Any]) -> str:
@@ -156,8 +186,22 @@ def unlock_out_of_band_object(project_dir: Path, object_id: str) -> bool:
     return True
 
 
+def lock_out_of_band_object(project_dir: Path, ir: Dict[str, Any], object_id: str) -> str:
+    """Explicitly record an object's digest in out-of-band .locks.json. Returns the digest."""
+    idx = _index_editable_objects(ir)
+    if object_id not in idx:
+        raise ValueError(f"LOCK_ERROR object '{object_id}' does not exist in Figure IR")
+    digests = load_out_of_band_locks(project_dir)
+    digest = _object_digest(idx[object_id])
+    digests[object_id] = digest
+    save_out_of_band_locks(project_dir, digests)
+    return digest
+
+
 def validate_locks_and_apply_overrides(
-    ir: Dict[str, Any], project_dir: Path
+    ir: Dict[str, Any],
+    project_dir: Path,
+    explicit_unlocks: Optional[Set[str]] = None,
 ) -> tuple[Dict[str, Any], Optional[Dict[str, str]]]:
     """Validate out-of-band .locks.json without mutating disk early, and apply user_overrides.
 
@@ -168,13 +212,14 @@ def validate_locks_and_apply_overrides(
     edit_state = ir.get("edit_state", {})
     locked_ids: List[str] = list(edit_state.get("locked_objects", []))
     overrides = edit_state.get("user_overrides", {})
+    unlock_set = set(explicit_unlocks or ())
 
     raw_index = _index_editable_objects(ir)
     stored_digests = load_out_of_band_locks(project_dir)
-    updated_digests = dict(stored_digests)
+    updated_digests = {k: v for k, v in stored_digests.items() if k not in unlock_set}
 
     # First, reject any unauthorized silent removal from locked_objects!
-    for oob_id in stored_digests:
+    for oob_id in updated_digests:
         if oob_id not in locked_ids:
             raise ValueError(
                 f"LOCK_VIOLATION object '{oob_id}' is locked in out-of-band .locks.json "
@@ -185,12 +230,12 @@ def validate_locks_and_apply_overrides(
         if lid not in raw_index:
             raise ValueError(f"LOCK_ERROR locked object '{lid}' does not exist in Figure IR")
         cur = _object_digest(raw_index[lid])
-        if lid not in stored_digests:
+        if lid not in updated_digests:
             updated_digests[lid] = cur
-        elif stored_digests[lid] != cur:
+        elif updated_digests[lid] != cur:
             raise ValueError(
                 f"LOCK_VIOLATION locked object '{lid}' mutated outside user_overrides "
-                f"(out-of-band lock digest {stored_digests[lid]} != {cur})"
+                f"(out-of-band lock digest {updated_digests[lid]} != {cur})"
             )
 
     pending = updated_digests if updated_digests != stored_digests else None
@@ -199,7 +244,7 @@ def validate_locks_and_apply_overrides(
     eff_index = _index_editable_objects(eff)
     for oid, ov in overrides.items():
         if oid in eff_index and isinstance(ov, dict):
-            eff_index[oid].update(ov)
+            _deep_merge_override(eff_index[oid], ov, oid)
     return eff, pending
 
 

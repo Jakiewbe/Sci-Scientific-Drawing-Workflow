@@ -17,8 +17,15 @@ Same scientific `Figure IR v1` ([`examples/fe3o4_lif_multiscale.figure.json`](ex
 ### Hybrid 3D (`--backend auto --samples 20`, CPU-only, 33.15 s fresh / 0.33 s cached)
 ![Hybrid 3D PowerPoint and Chrome SVG Preview](examples/out_multiscale_3d.project/qa_phase1_ppt_and_chrome.jpg)
 
-### Native 2D Vector (`--backend vector2d`, 0.09 s)
+### Native 2D Vector with True ASE CIF Projection (`--backend vector2d`, 0.35 s)
 ![Native 2D Vector PowerPoint Preview](examples/out_multiscale_2d.project/qa_phase1_2d_ppt.jpg)
+
+### Cross-Discipline Electrocatalysis Example (Phase 3: Nature Double-Column 183 mm, `--strict PASS`)
+Same scientific `Figure IR v1` ([`examples/electrocatalysis_nanosheet.figure.json`](examples/electrocatalysis_nanosheet.figure.json)) showcasing L1 procedural generators (`hierarchical_porous`, `nanosheet_wrinkled`, `particle_array`, `molecule_2d`) in **Hybrid 3D** and **2.5D Native Vector**:
+
+![Electrocatalysis Hybrid 3D Preview](examples/out_electrocatalysis_3d.project/qa_phase3_3d_ppt_and_chrome.jpg)
+
+![Electrocatalysis 2.5D Vector Preview](examples/out_electrocatalysis_25d.project/qa_phase3_25d_ppt_and_chrome.jpg)
 
 ---
 
@@ -55,7 +62,8 @@ User Prompt / Methods / CIF Data
   - [`skills/typography-chem-notation/SKILL.md`](skills/typography-chem-notation/SKILL.md)
   - [`skills/publication-compliance/SKILL.md`](skills/publication-compliance/SKILL.md)
   - [`skills/figure-critique-compliance/SKILL.md`](skills/figure-critique-compliance/SKILL.md)
-- **Deterministic L1–L5 Visual & Publication QA**: Machado 2009 Deuteranopia/Protanopia CVD collision checks, WCAG contrast, pixel-level border-clip/exposure/alpha auditing, journal column presets (`nature_*`, `science_*`, `acs_*`, `ieee_*`), and quantitative reference figure grammar extraction (`sci-fig audit` / `sci-fig analyze-ref`).
+- **Deterministic L1–L5 Visual & Publication QA**: Machado 2009 Deuteranopia/Protanopia CVD collision checks, WCAG 2.2 AA contrast, pixel-level border-clip/exposure/alpha auditing, journal column presets (`nature_*`, `science_*`, `acs_*`, `ieee_*`), and quantitative reference figure grammar extraction (`sci-fig audit` / `sci-fig analyze-ref`).
+- **Atomic Incremental Editing & Expanded L1 Generators (Phase 3)**: Transactional `sci-fig edit` & `sci-fig lock` preserving `.locks.json`, non-destructive nested `user_overrides`, and `revision_log` rollback on error; expanded procedural L1 generators (`nanosheet_wrinkled`, `hierarchical_porous`, `particle_array`, `molecule_2d` with optional RDKit support), true ASE CIF 2D/2.5D crystal projection, and native `2.5d` depth-cued vector modality.
 
 ---
 
@@ -88,9 +96,20 @@ sci-fig audit examples/out_multiscale_3d.project --journal custom --base-dir .
 # 7. Extract quantitative design grammar from a reference figure image
 sci-fig analyze-ref examples/out_multiscale_2d.project/qa_phase1_2d_ppt.jpg
 
-# 8. Run unit, guard, and Phase 2 QA regression suites
+# 8. Incrementally edit an existing project (re-renders only affected groups, preserves locks)
+sci-fig edit examples/out_multiscale_3d.project \
+  --scale-param obj_coreshell:shell_thickness=1.3 \
+  --set-color core_material=#9A3412 \
+  --base-dir examples
+
+# 9. Lock / unlock specific objects and switch modality (`vector_2d` | `2.5d` | `hybrid_3d`)
+sci-fig lock examples/out_electrocatalysis_25d.project obj_ng --base-dir examples
+sci-fig edit examples/out_electrocatalysis_25d.project --set-modality 2.5d --backend vector2d --base-dir examples
+
+# 10. Run Phase 1, Phase 2, and Phase 3 regression suites (includes E1-E8 incremental edit checklist)
 python tests/test_phase1_suite.py
 python tests/test_phase2_suite.py
+python tests/test_phase3_suite.py
 ```
 
 ---
@@ -106,7 +125,8 @@ python tests/test_phase2_suite.py
 | Phase 0 | Windows x64 CPU controlled PoC (T01–T07, E1–E8, Routes A–D) | Completed & Verified |
 | Phase 1 | Formal `sci_fig` package, Figure IR v1, multi-member `scene_group`, 4 Design Skills, CLI | Completed & Verified |
 | Phase 2 | L1–L5 Visual/CVD/Render/Publication QA engine, Reference Analyzer, 7 Design Skills, `sci-fig audit` | Completed & Verified |
-| Phase 3 | Incremental editing, expanded L1 procedural generators, real-world multi-discipline packs | Up Next |
+| Phase 3 | Atomic incremental editing (`sci-fig edit`/`lock`, E1–E8), expanded L1 generators, true CIF 2D/2.5D projection, cross-discipline example | Completed & Verified |
+| Phase 4 | Agent ecosystem (MCP server, cross-agent CLI integration & packaging) | Up Next |
 
 ---
 

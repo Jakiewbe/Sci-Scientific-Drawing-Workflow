@@ -27,9 +27,9 @@ poc/results/t07_showcase.project/
 poc/results/t07_vector2d.project/
 poc/results/t07_ppt_qa_*.jpg
 poc/results/t07_ppt_and_chrome_svg_v5.jpg
-examples/out_multiscale_*/assets/
-examples/out_multiscale_*/qa_powerpoint_*.png
-examples/out_multiscale_*/qa_chrome_*.png
+examples/out_*/assets/
+examples/out_*/qa_powerpoint_*.png
+examples/out_*/qa_chrome_*.png
 
 # OS / IDE clutter
 .DS_Store

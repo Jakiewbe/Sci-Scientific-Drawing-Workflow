@@ -66,6 +66,11 @@ def probe_capabilities() -> Dict[str, Any]:
     sculta = find_sculta_bin()
     chrome = find_chrome_bin()
     powerpoint = Path(r"C:\Program Files\Microsoft Office\root\Office16\POWERPNT.EXE")
+    try:
+        import rdkit  # noqa: F401
+        rdkit_ok = True
+    except Exception:
+        rdkit_ok = False
     return {
         "geometry": {
             "python_mesh": {"available": True, "role": "primary_general_and_data_derived"},
@@ -74,6 +79,10 @@ def probe_capabilities() -> Dict[str, Any]:
                 "path": str(sculta) if sculta else None,
                 "license": "GPL-3.0 (external CLI)",
                 "role": "optional_fast_cad_booleans",
+            },
+            "rdkit": {
+                "available": rdkit_ok,
+                "role": "optional_2d_smiles_depiction",
             },
         },
         "render": {
