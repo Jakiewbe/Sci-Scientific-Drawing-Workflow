@@ -13,8 +13,10 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
+import io
 import json
 import os
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
@@ -38,10 +40,11 @@ from sci_fig.backends.render_vector2d import (
     render_svg_vector2d,
     strip_pptx_shadow,
 )
+from sci_fig.compositor.atomic import atomic_commit_files
 from sci_fig.compositor.cache import (
     compute_group_hash,
     sanitize_render_meta,
-    save_out_of_band_locks,
+    serialize_out_of_band_locks,
     validate_locks_and_apply_overrides,
     verify_png_file,
 )
@@ -166,6 +169,122 @@ def _strip_png_metadata(src_png: Path, dst_png: Path) -> None:
     clean.save(dst_png, format="PNG", pnginfo=PngInfo())
 
 
+def check_effective_ir_layout_hard_constraints(
+    eff: Dict[str, Any],
+    *,
+    base_dir: Optional[Path] = None,
+) -> List[str]:
+    """Run exact layout, anchor projection, and hard constraint checks without writing any files.
+
+    Used by `editor.py` for `--dry-run` and `--no-recompile` so layout violations fail identically
+    to full `compile_figure_v1`.
+    """
+    modality = eff["visual_direction"]["modality"]
+    colors = eff["visual_direction"]["color_semantics"]
+    entity_map = {e["id"]: e for e in eff["scientific_entities"]}
+    evidence_map = {e["id"]: e for e in eff["evidence"]}
+    obj_map = {o["object_id"]: o for o in eff["geometry_nodes"]}
+    group_map = {g["group_id"]: g for g in eff["scene_groups"]}
+    node_map = {n["node_id"]: n for n in eff["layout"]["nodes"]}
+
+    anchor_canvas_mm: Dict[str, Tuple[float, float]] = {}
+    group_to_node = {
+        n["ref_id"]: n for n in eff["layout"]["nodes"] if n.get("kind") == "scene_group" and n.get("ref_id")
+    }
+    for anc in eff.get("anchors", []):
+        gid = anc["group_id"]
+        obj = obj_map[anc["object_id"]]
+        if modality in VECTOR_MODALITIES:
+            u, v = project_anchor_vector2d(
+                anc,
+                group_map[gid],
+                obj_map,
+                modality=modality,
+                evidence_map=evidence_map,
+                entity_map=entity_map,
+                base_dir=base_dir,
+            )
+        else:
+            u, v, _, _ = project_anchor_to_uv(anc["local_3d"], obj.get("transform"), group_map[gid]["camera"])
+        node = group_to_node.get(gid)
+        if node:
+            img_side = min(node["w_mm"] - 2.0, node["h_mm"] - 12.0)
+            img_x = node["x_mm"] + (node["w_mm"] - img_side) * 0.5
+            img_y = node["y_mm"] + 1.0
+            anchor_canvas_mm[anc["anchor_id"]] = (img_x + u * img_side, img_y + v * img_side)
+
+    W = float(eff["meta"]["canvas_mm"]["width"])
+    text_bboxes: List[Tuple[str, BBox]] = [("title", estimate_text_bbox_mm(W * 0.5, 8.2, eff["meta"]["title"], 9.5))]
+    conn_label_bboxes: List[Tuple[str, BBox]] = []
+    card_bboxes: List[Tuple[str, BBox]] = []
+    badge_bboxes: List[Tuple[str, BBox]] = []
+    leader_segments: List[Tuple[str, Segment]] = []
+    font_sizes_seen: List[float] = [9.5]
+
+    for node in eff["layout"]["nodes"]:
+        nid = node["node_id"]
+        x, y, w, h = node["x_mm"], node["y_mm"], node["w_mm"], node["h_mm"]
+        if node["kind"] == "scene_group":
+            tier = effective_node_evidence_tier(node, group_map, obj_map, entity_map)
+            card_bboxes.append((nid, (x, y, x + w, y + h)))
+            sb_bb = (x + 1.1, y + 1.1, x + 5.7, y + 5.7)
+            text_bboxes.append((f"badge_{nid}", sb_bb))
+            badge_bboxes.append((f"badge_{nid}", sb_bb))
+            font_sizes_seen.append(7.0)
+            ev_w = 13.5 if tier != "data_derived" else 9.0
+            ev_x, ev_y = x + w - ev_w - 1.2, y + 1.3
+            ev_bb = (ev_x, ev_y, ev_x + ev_w, ev_y + 4.0)
+            text_bboxes.append((f"ev_badge_{nid}", ev_bb))
+            badge_bboxes.append((f"ev_badge_{nid}", ev_bb))
+            font_sizes_seen.append(7.0)
+            ly, sy = y + h - 6.8, y + h - 2.4
+            text_bboxes.append((f"{nid}_label", estimate_text_bbox_mm(x + w * 0.5, ly, node.get("label", ""), 7.5)))
+            font_sizes_seen.append(7.5)
+            if node.get("sublabel"):
+                text_bboxes.append((f"{nid}_sub", estimate_text_bbox_mm(x + w * 0.5, sy, node["sublabel"], 7.0)))
+                font_sizes_seen.append(7.0)
+        elif node["kind"] == "legend":
+            items = list(colors.items())
+            step_x = (w - 6.0) / max(1, len(items))
+            for idx, (k, _) in enumerate(items):
+                ix, iy = x + 3.5 + idx * step_x, y + h * 0.5
+                pretty = k.replace("_", " ")
+                text_bboxes.append((f"legend_{k}", estimate_text_bbox_mm(ix + 4.2, iy + 0.9, pretty, 7.0, anchor="start")))
+                font_sizes_seen.append(7.0)
+
+    for conn in eff["layout"]["connectors"]:
+        x1, y1 = _port_coords(node_map[conn["from_node_id"]], conn.get("from_port", "right"))
+        x2, y2 = _port_coords(node_map[conn["to_node_id"]], conn.get("to_port", "left"))
+        mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
+        if conn.get("label"):
+            bb = estimate_text_bbox_mm(mx, my - 2.6, conn["label"], 7.0)
+            text_bboxes.append((f"{conn['connector_id']}_lbl", bb))
+            conn_label_bboxes.append((f"{conn['connector_id']}_lbl", bb))
+            font_sizes_seen.append(7.0)
+        if conn.get("sublabel"):
+            bb = estimate_text_bbox_mm(mx, my + 4.0, conn["sublabel"], 7.0)
+            text_bboxes.append((f"{conn['connector_id']}_sub", bb))
+            conn_label_bboxes.append((f"{conn['connector_id']}_sub", bb))
+            font_sizes_seen.append(7.0)
+
+    for ann in eff["layout"]["annotations"]:
+        aid = ann["anchor_id"]
+        if aid not in anchor_canvas_mm:
+            continue
+        ax, ay = anchor_canvas_mm[aid]
+        ox, oy = ann["offset_mm"]
+        tx, ty = ax + ox, ay + oy
+        leader_segments.append((f"leader_{ann['annotation_id']}", (tx, ty, ax, ay)))
+        al = "start" if ox >= 0 else "end"
+        text_bboxes.append((ann["annotation_id"], estimate_text_bbox_mm(tx, ty + 0.8, ann["text"], 7.0, anchor=al)))
+        font_sizes_seen.append(7.0)
+
+    min_font_req = float(eff["constraints"]["hard"].get("min_font_pt", 7.0))
+    return check_layout_hard_constraints(
+        text_bboxes, conn_label_bboxes, card_bboxes, badge_bboxes, leader_segments, font_sizes_seen, min_font_req
+    )
+
+
 def compile_figure_v1(
     ir: Dict[str, Any],
     project_dir: Path,
@@ -174,6 +293,7 @@ def compile_figure_v1(
     render_params: Optional[Dict[str, Any]] = None,
     base_dir: Optional[Path] = None,
     explicit_unlocks: Optional[Set[str]] = None,
+    expected_ir_sha256: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Deterministically compile Figure IR v1 into layered SVG, native PPTX, and persistent figure.project/."""
     t0 = time.perf_counter()
@@ -300,36 +420,42 @@ def compile_figure_v1(
                     preserved_meta.pop("probe_world_coords", None)
                 cache[gid] = {"hash": h, "png_rel_path": rel_png, "backend": resolved_bk, "render_meta": preserved_meta}
             else:
-                tmp_png = assets_dir / f"{gid}_{h}.tmp.png"
-                clean_tmp_png = assets_dir / f"{gid}_{h}.clean.tmp.png"
-                for p_clean in (tmp_png, clean_tmp_png):
-                    if p_clean.exists():
-                        p_clean.unlink()
-                formal_stem = assets_dir / f"{gid}_{h}"
-                if render_group_fn is None:
-                    meta = r_fn(grp, obj_map, entity_map, evidence_map, colors, tmp_png, asset_stem=formal_stem)
-                else:
-                    meta = r_fn(grp, obj_map, entity_map, evidence_map, colors, tmp_png)
-                r_code = meta.get("render", {}).get("exit_code", 0) if isinstance(meta, dict) else 0
-                if r_code != 0:
-                    if tmp_png.exists():
-                        tmp_png.unlink()
-                    raise RuntimeError(f"RENDER_FAIL group '{gid}' exit_code={r_code}")
-                if not verify_png_file(tmp_png):
-                    if tmp_png.exists():
-                        tmp_png.unlink()
-                    raise RuntimeError(f"RENDER_CORRUPT group '{gid}' failed PNG verification")
-                # Strip all PNG tEXt/iTXt/zTXt host-path & timestamp chunks before persisting
-                _strip_png_metadata(tmp_png, clean_tmp_png)
-                if tmp_png.exists():
-                    tmp_png.unlink()
-                os.replace(str(clean_tmp_png), str(out_png))
-                clean_meta = sanitize_render_meta(meta)
-                if cur_probes and "probe_uvs" in clean_meta:
-                    clean_meta["probe_world_coords"] = cur_probes
-                tmp_meta = assets_dir / f"{gid}_{h}.tmp.meta.json"
-                tmp_meta.write_text(json.dumps(clean_meta, indent=2, ensure_ascii=False), encoding="utf-8")
-                os.replace(str(tmp_meta), str(meta_sidecar))
+                fd_t, tmp_name = tempfile.mkstemp(prefix=f"{gid}_{h}.", suffix=".tmp.png", dir=str(assets_dir))
+                os.close(fd_t)
+                tmp_png = Path(tmp_name)
+                fd_c, clean_name = tempfile.mkstemp(prefix=f"{gid}_{h}.clean.", suffix=".tmp.png", dir=str(assets_dir))
+                os.close(fd_c)
+                clean_tmp_png = Path(clean_name)
+                tmp_meta: Optional[Path] = None
+                try:
+                    formal_stem = assets_dir / f"{gid}_{h}"
+                    if render_group_fn is None:
+                        meta = r_fn(grp, obj_map, entity_map, evidence_map, colors, tmp_png, asset_stem=formal_stem)
+                    else:
+                        meta = r_fn(grp, obj_map, entity_map, evidence_map, colors, tmp_png)
+                    r_code = meta.get("render", {}).get("exit_code", 0) if isinstance(meta, dict) else 0
+                    if r_code != 0:
+                        raise RuntimeError(f"RENDER_FAIL group '{gid}' exit_code={r_code}")
+                    if not verify_png_file(tmp_png):
+                        raise RuntimeError(f"RENDER_CORRUPT group '{gid}' failed PNG verification")
+                    # Strip all PNG tEXt/iTXt/zTXt host-path & timestamp chunks before persisting
+                    _strip_png_metadata(tmp_png, clean_tmp_png)
+                    os.replace(str(clean_tmp_png), str(out_png))
+                    clean_meta = sanitize_render_meta(meta)
+                    if cur_probes and "probe_uvs" in clean_meta:
+                        clean_meta["probe_world_coords"] = cur_probes
+                    fd_m, m_name = tempfile.mkstemp(prefix=f"{gid}_{h}.", suffix=".tmp.meta.json", dir=str(assets_dir))
+                    tmp_meta = Path(m_name)
+                    with os.fdopen(fd_m, "w", encoding="utf-8") as mfh:
+                        mfh.write(json.dumps(clean_meta, indent=2, ensure_ascii=False))
+                    os.replace(str(tmp_meta), str(meta_sidecar))
+                finally:
+                    for p_clean in (tmp_png, clean_tmp_png, tmp_meta):
+                        if p_clean is not None and p_clean.exists():
+                            try:
+                                p_clean.unlink()
+                            except OSError:
+                                pass
                 cache[gid] = {
                     "hash": h,
                     "png_rel_path": rel_png,
@@ -656,31 +782,40 @@ def compile_figure_v1(
     if violations:
         raise ValueError("HARD_CONSTRAINT_FAIL:\n" + "\n".join(violations))
 
-    # 8. Atomic writes (persist .locks.json ONLY after all validations & hard layout guards pass!)
+    # 8. Project-level atomic multi-file commit with full rollback on mid-commit failure
+    svg_buf = io.BytesIO()
+    ET.ElementTree(svg).write(svg_buf, encoding="utf-8", xml_declaration=True)
+    svg_bytes = svg_buf.getvalue()
+
+    pptx_buf = io.BytesIO()
+    prs.save(pptx_buf)
+    pptx_bytes = pptx_buf.getvalue()
+
+    ir_bytes = json.dumps(work_ir, indent=2, ensure_ascii=False).encode("utf-8")
+
+    svg_path = project_dir / "figure_editable.svg"
+    pptx_path = project_dir / "figure_editable.pptx"
+    ir_path = project_dir / "figure_ir.json"
+
+    staged: Dict[Path, bytes] = {
+        svg_path: svg_bytes,
+        pptx_path: pptx_bytes,
+        ir_path: ir_bytes,
+    }
     if pending_lock_digests is not None:
-        save_out_of_band_locks(project_dir, pending_lock_digests)
+        staged[project_dir / ".locks.json"] = serialize_out_of_band_locks(pending_lock_digests)
+
+    atomic_commit_files(staged, expected_ir_sha256=expected_ir_sha256, ir_path=ir_path)
 
     ir["anchors"] = work_ir["anchors"]
     ir.setdefault("edit_state", {})["render_cache"] = work_ir["edit_state"]["render_cache"]
-
-    svg_path, svg_tmp = project_dir / "figure_editable.svg", project_dir / "figure_editable.tmp.svg"
-    ET.ElementTree(svg).write(str(svg_tmp), encoding="utf-8", xml_declaration=True)
-    os.replace(str(svg_tmp), str(svg_path))
-
-    pptx_path, pptx_tmp = project_dir / "figure_editable.pptx", project_dir / "figure_editable.tmp.pptx"
-    prs.save(str(pptx_tmp))
-    os.replace(str(pptx_tmp), str(pptx_path))
-
-    ir_path, ir_tmp = project_dir / "figure_ir.json", project_dir / "figure_ir.tmp.json"
-    ir_tmp.write_text(json.dumps(work_ir, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(str(ir_tmp), str(ir_path))
 
     return {
         "svg_path": str(svg_path),
         "pptx_path": str(pptx_path),
         "ir_path": str(ir_path),
-        "svg_sha256": hashlib.sha256(svg_path.read_bytes()).hexdigest()[:16],
-        "pptx_sha256": hashlib.sha256(pptx_path.read_bytes()).hexdigest()[:16],
+        "svg_sha256": hashlib.sha256(svg_bytes).hexdigest()[:16],
+        "pptx_sha256": hashlib.sha256(pptx_bytes).hexdigest()[:16],
         "modality": modality,
         "rendered_groups": rendered_groups,
         "cached_groups": cached_groups,

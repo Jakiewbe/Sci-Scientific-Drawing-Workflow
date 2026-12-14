@@ -1,10 +1,10 @@
 """Unified native 2D & 2.5D scientific vector renderer for both SVG and PPTX.
 
 Upgrades in Phase 3:
-- True data-derived CIF 2D/2.5D crystal projection via ASE (no placeholder 3x3 checkerboards).
-- Native SVG & PPTX rendering for L1 procedural generators:
-  beaker_liquid, core_shell_cutaway, porous_sphere, hierarchical_porous,
-  nanosheet_wrinkled, particle_array, molecule_2d, crystal_cif, solid_liquid_interface.
+- True data-derived CIF 2D/2.5D crystal projection via ASE (fail-fast on invalid/empty CIF; NO fake fallback).
+- Multi-member scene_group support: coupled solid-liquid interface cross-section OR ordered per-member rendering.
+- Shared SSOT particle_array layout helper across SVG, PPTX, and 2D/2.5D anchor projection (no arbitrary 6-cap).
+- Native SVG & PPTX rendering for all L1 procedural generators with `element_color_keys` & PPTX alpha parity.
 - Dedicated `2.5d` isometric/depth-cued vector modality with grounded contact shadows & bevels.
 """
 from __future__ import annotations
@@ -73,27 +73,55 @@ def _set_alpha(shape, alpha: float) -> None:
     )
 
 
-def _classify_group_2d(group: Dict[str, Any], obj_map: Dict[str, Dict[str, Any]]) -> str:
-    gens = [obj_map[oid]["generator"] for oid in group["member_object_ids"]]
-    if "beaker_liquid" in gens:
-        return "beaker_liquid"
-    if "substrate_slab" in gens or "electrolyte_slab" in gens:
-        return "solid_liquid_interface"
-    if "crystal_cif" in gens:
-        return "crystal_cif"
-    if "molecule_2d" in gens:
-        return "molecule_2d"
-    if "nanosheet_wrinkled" in gens:
-        return "nanosheet_wrinkled"
-    if "hierarchical_porous" in gens:
-        return "hierarchical_porous"
-    if "particle_array" in gens:
-        return "particle_array"
-    if "core_shell_cutaway" in gens:
-        return "core_shell_cutaway"
-    if "porous_sphere" in gens:
-        return "porous_sphere"
-    return gens[0]
+def _is_coupled_interface_group(group: Dict[str, Any], obj_map: Dict[str, Dict[str, Any]]) -> bool:
+    gens = {obj_map[oid]["generator"] for oid in group["member_object_ids"]}
+    return "substrate_slab" in gens or "electrolyte_slab" in gens
+
+
+def _particle_array_2d_layout(
+    params: Dict[str, Any],
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    is_25d: bool,
+) -> Dict[str, Any]:
+    """Single Source of Truth for particle_array 2D/2.5D coordinates across SVG, PPTX, and anchor projection."""
+    s = min(w, h)
+    grid = params.get("grid", [3, 3])
+    nx = max(1, int(grid[0]))
+    ny = max(1, int(grid[1]))
+    spacing_3d = float(params.get("spacing", 0.46))
+    shape = str(params.get("shape", "sphere"))
+    base_slab = bool(params.get("base_slab", True))
+    pr = max(s * 0.015, min(s * 0.085, (s * 0.62) / (max(nx, ny) * 2.3)))
+    rod_h = pr * 2.4 if shape in ("cylinder", "nanorod") else 0.0
+
+    items: List[Dict[str, float]] = []
+    for iy in range(ny):
+        for ix in range(nx):
+            fx = (ix + 0.5) / nx
+            fy = (iy + 0.5) / ny
+            if is_25d:
+                px = x + s * 0.14 + fx * (w - s * 0.30) + (1.0 - fy) * s * 0.07
+                py = y + h * 0.50 + fy * (h * 0.22)
+            else:
+                px = x + s * 0.14 + fx * (w - s * 0.28)
+                py = y + h * 0.24 + fy * (h * 0.42)
+            # Match 3D local coordinates from geometry_python.py for accurate anchor lookup
+            l3_x = (ix - (nx - 1) * 0.5) * spacing_3d
+            l3_y = (iy - (ny - 1) * 0.5) * spacing_3d
+            tip_y = (py - rod_h) if shape in ("cylinder", "nanorod") else py
+            items.append({"ix": ix, "iy": iy, "px": px, "py": py, "tip_y": tip_y, "l3_x": l3_x, "l3_y": l3_y})
+    return {
+        "nx": nx,
+        "ny": ny,
+        "shape": shape,
+        "base_slab": base_slab,
+        "pr": pr,
+        "rod_h": rod_h,
+        "items": items,
+    }
 
 
 def _extract_cif_2d_projection(
@@ -103,30 +131,40 @@ def _extract_cif_2d_projection(
     evidence_map: Optional[Dict[str, Dict[str, Any]]],
     entity_map: Optional[Dict[str, Dict[str, Any]]],
     base_dir: Optional[Path],
-) -> Optional[Dict[str, Any]]:
-    """Project real ASE CIF atoms, bonds, and unit cell via the group camera into normalized [0,1]^2."""
+) -> Dict[str, Any]:
+    """Project real ASE CIF atoms, bonds, and unit cell via the group camera into normalized [0,1]^2.
+
+    Fail-fast: raises ValueError if the CIF data file cannot be loaded or produces zero atoms.
+    """
+    oid = node.get("object_id", "<unknown>")
     if not evidence_map or not entity_map:
-        return None
+        raise ValueError(f"CRYSTAL_CIF_PROJECTION_FAILED node '{oid}' missing evidence_map/entity_map for true CIF 2D projection")
     ent = entity_map.get(node.get("entity_id", ""), {})
     ev = evidence_map.get(ent.get("evidence_ref", ""), {})
     cif_ref = ev.get("data_file")
     if not cif_ref:
-        return None
+        raise ValueError(f"CRYSTAL_CIF_PROJECTION_FAILED node '{oid}' missing validated evidence.data_file")
     cif_path = resolve_scientific_data_file(cif_ref, base_dir=base_dir)
     if cif_path is None:
-        return None
+        raise ValueError(f"CRYSTAL_CIF_PROJECTION_FAILED node '{oid}' CIF data_file not found or disallowed: {cif_ref}")
 
     from ase.data import atomic_numbers, covalent_radii
     from ase.io import read as ase_read
 
     p = node.get("params", {})
+    rep_raw = p.get("supercell", [2, 2, 2])
+    if (
+        not isinstance(rep_raw, list)
+        or len(rep_raw) != 3
+        or any(isinstance(v, bool) or not isinstance(v, int) or v < 1 for v in rep_raw)
+    ):
+        raise ValueError(f"CRYSTAL_CIF_PROJECTION_FAILED node '{oid}' invalid supercell={rep_raw!r}")
     atoms = ase_read(str(cif_path))
-    rep = tuple(p.get("supercell", [2, 2, 2]))
-    sc = atoms.repeat(rep)
+    sc = atoms.repeat(tuple(rep_raw))
     positions = sc.get_positions()
     symbols = sc.get_chemical_symbols()
     if len(positions) == 0:
-        return None
+        raise ValueError(f"CRYSTAL_CIF_PROJECTION_FAILED node '{oid}' CIF '{cif_ref}' produced zero atoms")
 
     cell = sc.get_cell().array
     cell_norms = np.linalg.norm(cell, axis=1)
@@ -153,7 +191,6 @@ def _extract_cif_2d_projection(
     sym_color = {s: _color_for_sym(s, i) for i, s in enumerate(unique_syms)}
     cov_r = {s: float(covalent_radii[atomic_numbers.get(s, 6)]) or 1.0 for s in unique_syms}
 
-    # Project all 3D atom & cell coordinates through the exact scene camera (aligned with 3D render!)
     tr = node.get("transform")
     proj_atoms: List[Dict[str, Any]] = []
     for idx, (sym, pos) in enumerate(zip(symbols, pos_s)):
@@ -188,7 +225,6 @@ def _extract_cif_2d_projection(
         for a, b in [(0, 1), (0, 2), (0, 4), (1, 3), (1, 5), (2, 3), (2, 6), (3, 7), (4, 5), (4, 6), (5, 7), (6, 7)]:
             cell_edges.append((c_uv[a][0], c_uv[a][1], c_uv[b][0], c_uv[b][1]))
 
-    # Re-fit tightly inside [0.14, 0.86]^2 while keeping aspect ratio intact
     all_u = [a["u"] for a in proj_atoms] + [e[0] for e in cell_edges] + [e[2] for e in cell_edges]
     all_v = [a["v"] for a in proj_atoms] + [e[1] for e in cell_edges] + [e[3] for e in cell_edges]
     u0, u1 = min(all_u), max(all_u)
@@ -212,7 +248,6 @@ def _extract_cif_2d_projection(
         fb = _fit(u_b, v_b)
         fitted_edges.append((fa[0], fa[1], fb[0], fb[1]))
 
-    # Painter's algorithm: farthest depth drawn first
     proj_atoms.sort(key=lambda a: a["depth"], reverse=True)
     fitted_bonds.sort(key=lambda b: b[0], reverse=True)
     return {"atoms": proj_atoms, "bonds": fitted_bonds, "cell_edges": fitted_edges, "fit_params": (uc, vc, span)}
@@ -229,13 +264,20 @@ def project_anchor_vector2d(
     base_dir: Optional[Path] = None,
 ) -> Tuple[float, float]:
     """Return normalized (u, v) in [0, 1]^2 matching exact drawn feature locations in vector_2d / 2.5d modalities."""
-    kind = _classify_group_2d(group, obj_map)
     obj = obj_map[anchor["object_id"]]
     gen = obj["generator"]
     p = obj.get("params", {})
     aid = anchor["anchor_id"].lower()
+    is_25d = modality == "2.5d"
 
-    if kind == "core_shell_cutaway":
+    if _is_coupled_interface_group(group, obj_map):
+        if gen == "ion_cluster" or "ion" in aid:
+            return (0.46, 0.38)
+        if gen == "sei_ring" or "sei" in aid or "front" in aid:
+            return (0.5, 0.70)
+        return (0.5, 0.55)
+
+    if gen == "core_shell_cutaway":
         rc = float(p.get("core_radius", 0.52))
         ts = float(p.get("shell_thickness", 0.24))
         to = float(p.get("outer_coating", 0.12))
@@ -246,37 +288,36 @@ def project_anchor_vector2d(
             return (round(0.5 + r_shell_band * 0.99, 5), round(0.52 + r_shell_band * 0.14, 5))
         return (0.5, 0.52)
 
-    if kind == "solid_liquid_interface":
-        if gen == "ion_cluster" or "ion" in aid:
-            return (0.46, 0.38)
-        if gen == "sei_ring" or "sei" in aid or "front" in aid:
-            return (0.5, 0.70)
-        return (0.5, 0.55)
-
-    if kind == "nanosheet_wrinkled":
+    if gen == "nanosheet_wrinkled":
         layers = max(1, min(6, int(p.get("layers", 2))))
         if "top" in aid or "active" in aid or "site" in aid:
             return (0.56, round(0.50 - 0.08 * (layers - 1), 5))
         return (0.50, 0.54)
 
-    if kind == "hierarchical_porous":
+    if gen == "hierarchical_porous":
         if "macro" in aid or "pore" in aid:
             return (0.64, 0.42)
         if "meso" in aid:
             return (0.37, 0.60)
         return (0.50, 0.52)
 
-    if kind == "particle_array":
+    if gen == "particle_array":
         if "base" in aid or "sub" in aid:
             return (0.50, 0.74)
-        return (0.56, 0.48)
+        layout = _particle_array_2d_layout(p, 0.0, 0.0, 1.0, 1.0, is_25d)
+        lx, ly, _ = anchor.get("local_3d", [0.0, 0.0, 0.0])
+        best = min(
+            layout["items"],
+            key=lambda it: (it["l3_x"] - float(lx)) ** 2 + (it["l3_y"] - float(ly)) ** 2,
+        )
+        return (round(best["px"], 5), round(best["tip_y"], 5))
 
-    if kind == "molecule_2d":
+    if gen == "molecule_2d":
         graph = resolve_molecule_graph(p)
         if graph["atoms"]:
             mol_scale = max(1e-4, float(p.get("scale", 0.78)))
             lx, _, lz = anchor.get("local_3d", [0.0, 0.0, 0.0])
-            nx_t, nz_t = lx / mol_scale, lz / mol_scale
+            nx_t, nz_t = float(lx) / mol_scale, float(lz) / mol_scale
             best = min(
                 graph["atoms"],
                 key=lambda a: (a["xy"][0] - nx_t) ** 2 + (a["xy"][1] - nz_t) ** 2,
@@ -284,56 +325,44 @@ def project_anchor_vector2d(
             return (round(0.5 + best["xy"][0] * 0.30, 5), round(0.52 - best["xy"][1] * 0.30, 5))
         return (0.50, 0.52)
 
-    if kind == "crystal_cif":
+    if gen == "crystal_cif":
         proj = _extract_cif_2d_projection(obj, group["camera"], {}, evidence_map, entity_map, base_dir)
-        if proj is not None:
-            uc, vc, span = proj["fit_params"]
-            u_raw, v_raw, _, _ = project_anchor_to_uv(anchor["local_3d"], obj.get("transform"), group["camera"])
-            u_fit = float(np.clip(0.5 + (u_raw - uc) * (0.68 / span), 0.08, 0.92))
-            v_fit = float(np.clip(0.52 + (v_raw - vc) * (0.68 / span), 0.08, 0.92))
-            return (round(u_fit, 5), round(v_fit, 5))
-        return (0.50, 0.52)
+        uc, vc, span = proj["fit_params"]
+        u_raw, v_raw, _, _ = project_anchor_to_uv(anchor["local_3d"], obj.get("transform"), group["camera"])
+        u_fit = float(np.clip(0.5 + (u_raw - uc) * (0.68 / span), 0.08, 0.92))
+        v_fit = float(np.clip(0.52 + (v_raw - vc) * (0.68 / span), 0.08, 0.92))
+        return (round(u_fit, 5), round(v_fit, 5))
 
     return (0.5, 0.52)
 
 
-def render_svg_vector2d(
-    group: Dict[str, Any],
-    obj_map: Dict[str, Dict[str, Any]],
+def _mol_atom_color(sym: str, params: Dict[str, Any], colors: Dict[str, str]) -> str:
+    explicit = params.get("element_color_keys", {}) if isinstance(params.get("element_color_keys"), dict) else {}
+    if sym in explicit and isinstance(explicit[sym], str):
+        return colors.get(explicit[sym], explicit[sym])
+    return ELEMENT_COLORS.get(sym, colors.get(params.get("color_key", "molecule_accent"), "#334155"))
+
+
+def _render_svg_single_member(
+    g: ET.Element,
+    node: Dict[str, Any],
+    camera: Dict[str, Any],
     colors: Dict[str, str],
     x: float,
     y: float,
     w: float,
     h: float,
     *,
-    modality: str = "vector_2d",
-    evidence_map: Optional[Dict[str, Dict[str, Any]]] = None,
-    entity_map: Optional[Dict[str, Dict[str, Any]]] = None,
-    base_dir: Optional[Path] = None,
-) -> ET.Element:
-    kind = _classify_group_2d(group, obj_map)
-    is_25d = modality == "2.5d"
-    g = _el("g", {"id": f"vec2d_{group['group_id']}", "data-kind": kind, "data-modality": modality})
+    is_25d: bool,
+    evidence_map: Optional[Dict[str, Dict[str, Any]]],
+    entity_map: Optional[Dict[str, Dict[str, Any]]],
+    base_dir: Optional[Path],
+) -> None:
+    gen = node["generator"]
+    p0 = node.get("params", {})
     cx, cy, s = x + w * 0.5, y + h * 0.52, min(w, h)
-    p0 = obj_map[group["member_object_ids"][0]].get("params", {})
 
-    if is_25d:
-        # Subtle grounded studio contact shadow ellipse for 2.5D depth cueing
-        g.append(
-            _el(
-                "ellipse",
-                {
-                    "cx": f"{cx:.2f}",
-                    "cy": f"{y + h * 0.87:.2f}",
-                    "rx": f"{s * 0.34:.2f}",
-                    "ry": f"{s * 0.065:.2f}",
-                    "fill": "#CBD5E1",
-                    "fill-opacity": "0.45",
-                },
-            )
-        )
-
-    if kind == "beaker_liquid":
+    if gen == "beaker_liquid":
         c_liq = colors.get(p0.get("liquid_color_key", "precursor_liquid"), "#4C9BE8")
         bw, bh = s * 0.52, s * 0.64
         bx, by = cx - bw / 2, cy - bh / 2
@@ -348,7 +377,7 @@ def render_svg_vector2d(
             g.append(_el("ellipse", {"cx": f"{cx:.2f}", "cy": f"{by:.2f}", "rx": f"{bw*0.50:.2f}", "ry": f"{s*0.048:.2f}", "fill": "#F0F9FF", "fill-opacity": "0.35", "stroke": "#334155", "stroke-width": "0.45"}))
         g.append(_el("rect", {"x": f"{cx-bw*0.24:.2f}", "y": f"{by+bh-2.8:.2f}", "width": f"{bw*0.48:.2f}", "height": "1.8", "rx": "0.9", "fill": "#F8FAFC", "stroke": "#64748B", "stroke-width": "0.3"}))
 
-    elif kind == "core_shell_cutaway":
+    elif gen == "core_shell_cutaway":
         c_core = colors.get(p0.get("core_color_key", "core_material"), "#C95B3C")
         c_shell = colors.get(p0.get("shell_color_key", "carbon_shell"), "#3D5A80")
         rc = float(p0.get("core_radius", 0.52))
@@ -361,11 +390,10 @@ def render_svg_vector2d(
         g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{cy:.2f}", "r": f"{rmax * (rc + ts) / tot:.2f}", "fill": c_shell, "stroke": "#1E293B", "stroke-width": "0.5"}))
         g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{cy:.2f}", "r": f"{rmax * rc / tot:.2f}", "fill": c_core, "stroke": "#7F1D1D", "stroke-width": "0.45"}))
         if is_25d:
-            # 2.5D isometric highlight crescent & cutaway seam lines
             g.append(_el("ellipse", {"cx": f"{cx - rmax*0.20:.2f}", "cy": f"{cy - rmax*0.24:.2f}", "rx": f"{rmax*0.22:.2f}", "ry": f"{rmax*0.12:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.30"}))
             g.append(_el("path", {"d": f"M {cx:.2f},{cy - rmax*(rc+ts)/tot:.2f} L {cx:.2f},{cy:.2f} L {cx + rmax*(rc+ts)/tot:.2f},{cy:.2f}", "fill": "none", "stroke": "#F8FAFC", "stroke-width": "0.45", "stroke-opacity": "0.85"}))
 
-    elif kind in ("porous_sphere", "hierarchical_porous"):
+    elif gen in ("porous_sphere", "hierarchical_porous"):
         c_mat = colors.get(p0.get("matrix_color_key", "porous_matrix"), "#2A6F7F")
         rmax = s * 0.36
         g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{cy:.2f}", "r": f"{rmax:.2f}", "fill": c_mat, "stroke": "#134E4A", "stroke-width": "0.55"}))
@@ -376,16 +404,16 @@ def render_svg_vector2d(
             g.append(_el("circle", {"cx": f"{cx+ox*rmax:.2f}", "cy": f"{cy+oy*rmax:.2f}", "r": f"{pr*rmax:.2f}", "fill": "#F8FAFC", "stroke": "#0F3D3E", "stroke-width": "0.3"}))
             if is_25d:
                 g.append(_el("circle", {"cx": f"{cx+(ox+0.03)*rmax:.2f}", "cy": f"{cy+(oy+0.03)*rmax:.2f}", "r": f"{pr*rmax*0.62:.2f}", "fill": _darken_hex(c_mat, 0.65), "fill-opacity": "0.45"}))
-        if kind == "hierarchical_porous":
-            # Secondary mesopores & connecting channels
+        if gen == "hierarchical_porous":
             meso_pts = [(-0.22, -0.58, 0.065), (0.62, -0.06, 0.06), (-0.64, -0.04, 0.06), (-0.22, 0.52, 0.065), (0.28, 0.56, 0.06), (0.14, -0.26, 0.055), (-0.26, -0.10, 0.055)]
             for ox, oy, pr in meso_pts:
                 g.append(_el("circle", {"cx": f"{cx+ox*rmax:.2f}", "cy": f"{cy+oy*rmax:.2f}", "r": f"{pr*rmax:.2f}", "fill": "#E2E8F0", "stroke": "#0F3D3E", "stroke-width": "0.22"}))
 
-    elif kind == "nanosheet_wrinkled":
+    elif gen == "nanosheet_wrinkled":
         col = colors.get(p0.get("color_key", "nanosheet"), "#3B6E8C")
         layers = max(1, min(6, int(p0.get("layers", 2))))
         amp = float(p0.get("wrinkle_amplitude", 0.14))
+        alpha_s = float(p0.get("alpha", 0.92))
         w_s = s * 0.74
         x0 = cx - w_s * 0.5
         layer_step = min(s * 0.16, (s * 0.42) / max(1, layers))
@@ -405,48 +433,37 @@ def render_svg_vector2d(
             poly_pts = pts_top + list(reversed(pts_bot))
             d_str = "M " + " L ".join(f"{px:.2f},{py:.2f}" for px, py in poly_pts) + " Z"
             fill_c = _lighten_hex(col, 0.12 * li) if is_25d else col
-            g.append(_el("path", {"d": d_str, "fill": fill_c, "fill-opacity": f"{float(p0.get('alpha', 0.92)):.2f}", "stroke": _darken_hex(col, 0.65), "stroke-width": "0.42"}))
+            g.append(_el("path", {"d": d_str, "fill": fill_c, "fill-opacity": f"{alpha_s:.2f}", "stroke": _darken_hex(col, 0.65), "stroke-width": "0.42"}))
 
-    elif kind == "particle_array":
+    elif gen == "particle_array":
         col = colors.get(p0.get("color_key", "catalyst_particle"), "#D97706")
         base_col = colors.get(p0.get("base_color_key", "substrate"), "#475569")
-        grid = p0.get("grid", [3, 3])
-        nx, ny = max(1, min(6, int(grid[0]))), max(1, min(6, int(grid[1])))
-        shape = str(p0.get("shape", "sphere"))
-        base_slab = bool(p0.get("base_slab", True))
-        if base_slab:
+        layout = _particle_array_2d_layout(p0, x, y, w, h, is_25d)
+        if layout["base_slab"]:
             if is_25d:
-                # Isometric 2.5D substrate plate with visible front bevel
-                pts_top = f"{x+s*0.18:.2f},{y+h*0.58:.2f} {x+w-s*0.08:.2f},{y+h*0.58:.2f} {x+w-s*0.18:.2f},{y+h*0.76:.2f} {x+s*0.08:.2f},{y+h*0.76:.2f}"
+                pts_top = f"{x+s*0.16:.2f},{y+h*0.58:.2f} {x+w-s*0.08:.2f},{y+h*0.58:.2f} {x+w-s*0.16:.2f},{y+h*0.76:.2f} {x+s*0.08:.2f},{y+h*0.76:.2f}"
                 g.append(_el("polygon", {"points": pts_top, "fill": _lighten_hex(base_col, 0.18), "stroke": "#1E293B", "stroke-width": "0.42"}))
-                pts_side = f"{x+s*0.08:.2f},{y+h*0.76:.2f} {x+w-s*0.18:.2f},{y+h*0.76:.2f} {x+w-s*0.18:.2f},{y+h*0.83:.2f} {x+s*0.08:.2f},{y+h*0.83:.2f}"
+                pts_side = f"{x+s*0.08:.2f},{y+h*0.76:.2f} {x+w-s*0.16:.2f},{y+h*0.76:.2f} {x+w-s*0.16:.2f},{y+h*0.83:.2f} {x+s*0.08:.2f},{y+h*0.83:.2f}"
                 g.append(_el("polygon", {"points": pts_side, "fill": _darken_hex(base_col, 0.72), "stroke": "#1E293B", "stroke-width": "0.42"}))
             else:
-                g.append(_el("rect", {"x": f"{x+s*0.12:.2f}", "y": f"{y+h*0.68:.2f}", "width": f"{w-s*0.24:.2f}", "height": f"{h*0.14:.2f}", "rx": "1.2", "fill": base_col, "stroke": "#1E293B", "stroke-width": "0.45"}))
-        pr = max(1.1, min(s * 0.085, (s * 0.56) / (max(nx, ny) * 2.4)))
-        for iy in range(ny):
-            for ix in range(nx):
-                fx = (ix + 0.5) / nx
-                fy = (iy + 0.5) / ny
+                g.append(_el("rect", {"x": f"{x+s*0.10:.2f}", "y": f"{y+h*0.68:.2f}", "width": f"{w-s*0.20:.2f}", "height": f"{h*0.14:.2f}", "rx": "1.2", "fill": base_col, "stroke": "#1E293B", "stroke-width": "0.45"}))
+        pr = layout["pr"]
+        rh = layout["rod_h"]
+        shape = layout["shape"]
+        for it in layout["items"]:
+            px, py = it["px"], it["py"]
+            if shape in ("cylinder", "nanorod"):
+                g.append(_el("rect", {"data-particle": "1", "x": f"{px-pr*0.75:.2f}", "y": f"{py-rh:.2f}", "width": f"{pr*1.5:.2f}", "height": f"{rh:.2f}", "rx": "0.5", "fill": col, "stroke": _darken_hex(col, 0.65), "stroke-width": "0.32"}))
                 if is_25d:
-                    px = x + s * 0.16 + fx * (w - s * 0.34) + (1.0 - fy) * s * 0.08
-                    py = y + h * 0.52 + fy * (h * 0.20)
-                else:
-                    px = x + s * 0.16 + fx * (w - s * 0.32)
-                    py = y + h * 0.24 + fy * (h * 0.40)
-                if shape in ("cylinder", "nanorod"):
-                    rh = pr * 2.4
-                    g.append(_el("rect", {"x": f"{px-pr*0.75:.2f}", "y": f"{py-rh:.2f}", "width": f"{pr*1.5:.2f}", "height": f"{rh:.2f}", "rx": "0.6", "fill": col, "stroke": _darken_hex(col, 0.65), "stroke-width": "0.32"}))
-                    if is_25d:
-                        g.append(_el("ellipse", {"cx": f"{px:.2f}", "cy": f"{py-rh:.2f}", "rx": f"{pr*0.75:.2f}", "ry": f"{pr*0.32:.2f}", "fill": _lighten_hex(col, 0.30), "stroke": _darken_hex(col, 0.65), "stroke-width": "0.25"}))
-                elif shape == "cube":
-                    g.append(_el("rect", {"x": f"{px-pr:.2f}", "y": f"{py-pr:.2f}", "width": f"{pr*2:.2f}", "height": f"{pr*2:.2f}", "fill": col, "stroke": _darken_hex(col, 0.65), "stroke-width": "0.32"}))
-                else:
-                    g.append(_el("circle", {"cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{pr:.2f}", "fill": col, "stroke": _darken_hex(col, 0.65), "stroke-width": "0.32"}))
-                    if is_25d:
-                        g.append(_el("circle", {"cx": f"{px-pr*0.28:.2f}", "cy": f"{py-pr*0.28:.2f}", "r": f"{pr*0.30:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.45"}))
+                    g.append(_el("ellipse", {"cx": f"{px:.2f}", "cy": f"{py-rh:.2f}", "rx": f"{pr*0.75:.2f}", "ry": f"{pr*0.32:.2f}", "fill": _lighten_hex(col, 0.30), "stroke": _darken_hex(col, 0.65), "stroke-width": "0.25"}))
+            elif shape == "cube":
+                g.append(_el("rect", {"data-particle": "1", "x": f"{px-pr:.2f}", "y": f"{py-pr:.2f}", "width": f"{pr*2:.2f}", "height": f"{pr*2:.2f}", "fill": col, "stroke": _darken_hex(col, 0.65), "stroke-width": "0.32"}))
+            else:
+                g.append(_el("circle", {"data-particle": "1", "cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{pr:.2f}", "fill": col, "stroke": _darken_hex(col, 0.65), "stroke-width": "0.32"}))
+                if is_25d:
+                    g.append(_el("circle", {"cx": f"{px-pr*0.28:.2f}", "cy": f"{py-pr*0.28:.2f}", "r": f"{pr*0.30:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.45"}))
 
-    elif kind == "molecule_2d":
+    elif gen == "molecule_2d":
         graph = resolve_molecule_graph(p0)
         mol_r = s * 0.30
         pts = [(cx + a["xy"][0] * mol_r, cy - a["xy"][1] * mol_r) for a in graph["atoms"]]
@@ -462,40 +479,75 @@ def render_svg_vector2d(
                 g.append(_el("line", {"x1": f"{x1+nx_v*off:.2f}", "y1": f"{y1+ny_v*off:.2f}", "x2": f"{x2+nx_v*off:.2f}", "y2": f"{y2+ny_v*off:.2f}", "stroke": "#334155", "stroke-width": "0.52", "stroke-linecap": "round"}))
         for a, (px, py) in zip(graph["atoms"], pts):
             sym = a["symbol"]
-            ac = ELEMENT_COLORS.get(sym, "#334155")
+            ac = _mol_atom_color(sym, p0, colors)
             rad = 2.4 if sym != "H" else 1.8
             g.append(_el("circle", {"cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{rad:.2f}", "fill": "#FFFFFF", "stroke": ac, "stroke-width": "0.45"}))
             t_el = _el("text", {"x": f"{px:.2f}", "y": f"{py + 0.85:.2f}", "font-family": "Arial, Helvetica, sans-serif", "font-size": "2.47", "font-weight": "bold", "fill": ac, "text-anchor": "middle"})
             t_el.text = sym
             g.append(t_el)
 
-    elif kind == "crystal_cif":
-        cif_node = next(obj_map[oid] for oid in group["member_object_ids"] if obj_map[oid]["generator"] == "crystal_cif")
-        proj = _extract_cif_2d_projection(cif_node, group["camera"], colors, evidence_map, entity_map, base_dir)
-        if proj is not None:
-            for u1, v1, u2, v2 in proj["cell_edges"]:
-                g.append(_el("line", {"x1": f"{x+u1*w:.2f}", "y1": f"{y+v1*h:.2f}", "x2": f"{x+u2*w:.2f}", "y2": f"{y+v2*h:.2f}", "stroke": "#475569", "stroke-width": "0.35", "stroke-dasharray": "1.1,0.7"}))
-            for _, u1, v1, u2, v2 in proj["bonds"]:
-                g.append(_el("line", {"x1": f"{x+u1*w:.2f}", "y1": f"{y+v1*h:.2f}", "x2": f"{x+u2*w:.2f}", "y2": f"{y+v2*h:.2f}", "stroke": "#94A3B8", "stroke-width": "0.42"}))
-            for a in proj["atoms"]:
-                ar = max(1.15, a["r_vis"] * s * 0.42)
-                ax, ay = x + a["u"] * w, y + a["v"] * h
-                g.append(_el("circle", {"cx": f"{ax:.2f}", "cy": f"{ay:.2f}", "r": f"{ar:.2f}", "fill": a["color"], "stroke": "#1E293B", "stroke-width": "0.24"}))
-                if is_25d:
-                    g.append(_el("circle", {"cx": f"{ax - ar*0.28:.2f}", "cy": f"{ay - ar*0.28:.2f}", "r": f"{ar*0.30:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.48"}))
-        else:
-            c_a = colors.get("li_ion", "#7B61FF")
-            c_b = colors.get("sei_layer", "#3BB273")
-            box = s * 0.62
-            bx, by = cx - box / 2, cy - box / 2
-            g.append(_el("rect", {"x": f"{bx:.2f}", "y": f"{by:.2f}", "width": f"{box:.2f}", "height": f"{box:.2f}", "fill": "none", "stroke": "#334155", "stroke-width": "0.45"}))
-            for r in range(3):
-                for c_i in range(3):
-                    px, py = bx + (c_i / 2.0) * box, by + (r / 2.0) * box
-                    is_li = (r + c_i) % 2 == 0
-                    g.append(_el("circle", {"cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": "2.1" if not is_li else "1.6", "fill": c_a if is_li else c_b, "stroke": "#1E293B", "stroke-width": "0.25"}))
+    elif gen == "crystal_cif":
+        proj = _extract_cif_2d_projection(node, camera, colors, evidence_map, entity_map, base_dir)
+        for u1, v1, u2, v2 in proj["cell_edges"]:
+            g.append(_el("line", {"x1": f"{x+u1*w:.2f}", "y1": f"{y+v1*h:.2f}", "x2": f"{x+u2*w:.2f}", "y2": f"{y+v2*h:.2f}", "stroke": "#475569", "stroke-width": "0.35", "stroke-dasharray": "1.1,0.7"}))
+        for _, u1, v1, u2, v2 in proj["bonds"]:
+            g.append(_el("line", {"x1": f"{x+u1*w:.2f}", "y1": f"{y+v1*h:.2f}", "x2": f"{x+u2*w:.2f}", "y2": f"{y+v2*h:.2f}", "stroke": "#94A3B8", "stroke-width": "0.42"}))
+        for a in proj["atoms"]:
+            ar = max(1.15, a["r_vis"] * s * 0.42)
+            ax, ay = x + a["u"] * w, y + a["v"] * h
+            g.append(_el("circle", {"data-atom-sym": a["symbol"], "cx": f"{ax:.2f}", "cy": f"{ay:.2f}", "r": f"{ar:.2f}", "fill": a["color"], "stroke": "#1E293B", "stroke-width": "0.24"}))
+            if is_25d:
+                g.append(_el("circle", {"cx": f"{ax - ar*0.28:.2f}", "cy": f"{ay - ar*0.28:.2f}", "r": f"{ar*0.30:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.48"}))
 
-    else:  # solid_liquid_interface
+    elif gen == "ion_cluster":
+        col = colors.get(p0.get("color_key", "li_ion"), "#E6A817")
+        for ix, iy in [(-0.24, -0.22), (0.22, -0.24), (-0.04, 0.14), (0.26, 0.12)]:
+            g.append(_el("circle", {"cx": f"{cx+ix*w:.2f}", "cy": f"{cy+iy*h:.2f}", "r": "1.5", "fill": col, "stroke": "#92400E", "stroke-width": "0.25"}))
+
+    elif gen == "sei_ring":
+        col = colors.get(p0.get("color_key", "sei_layer"), "#67B99A")
+        g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{cy:.2f}", "r": f"{s*0.28:.2f}", "fill": "none", "stroke": col, "stroke-width": "2.2"}))
+
+    else:
+        raise ValueError(f"Unsupported 2D/2.5D vector generator: {gen}")
+
+
+def render_svg_vector2d(
+    group: Dict[str, Any],
+    obj_map: Dict[str, Dict[str, Any]],
+    colors: Dict[str, str],
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    *,
+    modality: str = "vector_2d",
+    evidence_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    entity_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    base_dir: Optional[Path] = None,
+) -> ET.Element:
+    is_25d = modality == "2.5d"
+    cx, s = x + w * 0.5, min(w, h)
+    coupled = _is_coupled_interface_group(group, obj_map)
+    kind_label = "solid_liquid_interface" if coupled else ",".join(obj_map[oid]["generator"] for oid in group["member_object_ids"])
+    g = _el("g", {"id": f"vec2d_{group['group_id']}", "data-kind": kind_label, "data-modality": modality})
+
+    if is_25d:
+        g.append(
+            _el(
+                "ellipse",
+                {
+                    "cx": f"{cx:.2f}",
+                    "cy": f"{y + h * 0.87:.2f}",
+                    "rx": f"{s * 0.34:.2f}",
+                    "ry": f"{s * 0.065:.2f}",
+                    "fill": "#CBD5E1",
+                    "fill-opacity": "0.45",
+                },
+            )
+        )
+
+    if coupled:
         y_sub = y + h * 0.72
         g.append(_el("rect", {"x": f"{x+2:.2f}", "y": f"{y_sub - h*0.48:.2f}", "width": f"{w-4:.2f}", "height": f"{h*0.48:.2f}", "fill": colors.get("electrolyte", "#A8D5E5"), "fill-opacity": "0.42", "stroke": "#64748B", "stroke-width": "0.3"}))
         g.append(_el("rect", {"x": f"{x+1.5:.2f}", "y": f"{y_sub:.2f}", "width": f"{w-3:.2f}", "height": f"{h*0.18:.2f}", "rx": "1.0", "fill": colors.get("substrate", "#5C677D"), "stroke": "#1E293B", "stroke-width": "0.45"}))
@@ -505,6 +557,25 @@ def render_svg_vector2d(
         g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{y_sub-pr*0.85:.2f}", "r": f"{pr*0.65:.2f}", "fill": colors.get("core_material", "#C95B3C")}))
         for ix, iy in [(-0.28, -0.24), (0.24, -0.28), (-0.04, -0.34), (0.30, -0.08)]:
             g.append(_el("circle", {"cx": f"{cx+ix*w:.2f}", "cy": f"{y_sub+iy*h:.2f}", "r": "1.4", "fill": colors.get("li_ion", "#E6A817"), "stroke": "#92400E", "stroke-width": "0.25"}))
+        return g
+
+    for oid in group["member_object_ids"]:
+        member_g = _el("g", {"id": f"member_{oid}"})
+        _render_svg_single_member(
+            member_g,
+            obj_map[oid],
+            group["camera"],
+            colors,
+            x,
+            y,
+            w,
+            h,
+            is_25d=is_25d,
+            evidence_map=evidence_map,
+            entity_map=entity_map,
+            base_dir=base_dir,
+        )
+        g.append(member_g)
     return g
 
 
@@ -523,10 +594,8 @@ def render_pptx_vector2d(
     entity_map: Optional[Dict[str, Dict[str, Any]]] = None,
     base_dir: Optional[Path] = None,
 ) -> None:
-    kind = _classify_group_2d(group, obj_map)
     is_25d = modality == "2.5d"
     cx, cy, s = x + w * 0.5, y + h * 0.52, min(w, h)
-    p0 = obj_map[group["member_object_ids"][0]].get("params", {})
 
     def _rect(rx, ry, rw, rh, fill, stroke=None, alpha=1.0, rounded=False, sw=0.6):
         sh = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE if rounded else MSO_SHAPE.RECTANGLE, Mm(rx), Mm(ry), Mm(rw), Mm(rh))
@@ -578,146 +647,7 @@ def render_pptx_vector2d(
     if is_25d:
         _ellipse(cx, y + h * 0.87, s * 0.34, s * 0.065, "#CBD5E1", None, alpha=0.45)
 
-    if kind == "beaker_liquid":
-        c_liq = colors.get(p0.get("liquid_color_key", "precursor_liquid"), "#4C9BE8")
-        bw, bh = s * 0.52, s * 0.64
-        bx, by = cx - bw / 2, cy - bh / 2
-        lh = bh * float(p0.get("liquid_fill", 0.62))
-        _rect(bx, by, bw, bh, "#E8F4FD", "#334155", alpha=0.25, rounded=True, sw=0.8)
-        _rect(bx + 0.8, by + bh - lh, bw - 1.6, lh - 0.8, c_liq, None, alpha=0.72)
-        if is_25d:
-            _ellipse(cx, by + bh - lh, bw * 0.48, s * 0.045, _lighten_hex(c_liq, 0.35), _darken_hex(c_liq, 0.78), alpha=0.85, sw=0.5)
-            _ellipse(cx, by, bw * 0.50, s * 0.048, "#F0F9FF", "#334155", alpha=0.35, sw=0.6)
-        _rect(cx - bw * 0.24, by + bh - 2.6, bw * 0.48, 1.6, "#F8FAFC", "#64748B", rounded=True, sw=0.4)
-
-    elif kind == "core_shell_cutaway":
-        rc = float(p0.get("core_radius", 0.52))
-        ts = float(p0.get("shell_thickness", 0.24))
-        to = float(p0.get("outer_coating", 0.12))
-        tot = max(1e-6, rc + ts + to)
-        rmax = s * 0.36
-        if to > 1e-4:
-            _oval(cx, cy, rmax, "#A7D3F5", "#3B82F6", alpha=0.45)
-        _oval(cx, cy, rmax * (rc + ts) / tot, colors.get(p0.get("shell_color_key", "carbon_shell"), "#3D5A80"), "#1E293B", sw=0.7)
-        _oval(cx, cy, rmax * rc / tot, colors.get(p0.get("core_color_key", "core_material"), "#C95B3C"), "#7F1D1D")
-        if is_25d:
-            _ellipse(cx - rmax * 0.20, cy - rmax * 0.24, rmax * 0.22, rmax * 0.12, "#FFFFFF", None, alpha=0.30)
-
-    elif kind in ("porous_sphere", "hierarchical_porous"):
-        c_mat = colors.get(p0.get("matrix_color_key", "porous_matrix"), "#2A6F7F")
-        rmax = s * 0.36
-        _oval(cx, cy, rmax, c_mat, "#134E4A", sw=0.7)
-        for ox, oy, pr in [(-0.45, -0.35, 0.15), (0.35, -0.40, 0.14), (0.04, 0.02, 0.17), (-0.46, 0.24, 0.14), (0.42, 0.28, 0.15), (0.03, 0.54, 0.12)]:
-            _oval(cx + ox * rmax, cy + oy * rmax, pr * rmax, "#F8FAFC", "#0F3D3E", sw=0.4)
-        if kind == "hierarchical_porous":
-            for ox, oy, pr in [(-0.22, -0.58, 0.065), (0.62, -0.06, 0.06), (-0.64, -0.04, 0.06), (-0.22, 0.52, 0.065), (0.28, 0.56, 0.06)]:
-                _oval(cx + ox * rmax, cy + oy * rmax, pr * rmax, "#E2E8F0", "#0F3D3E", sw=0.3)
-
-    elif kind == "nanosheet_wrinkled":
-        col = colors.get(p0.get("color_key", "nanosheet"), "#3B6E8C")
-        layers = max(1, min(6, int(p0.get("layers", 2))))
-        w_s = s * 0.74
-        x0 = cx - w_s * 0.5
-        layer_step = min(s * 0.16, (s * 0.42) / max(1, layers))
-        y_base = cy + 0.5 * (layers - 1) * layer_step
-        for li in range(layers):
-            yl = y_base - li * layer_step
-            sh = slide.shapes.add_shape(MSO_SHAPE.WAVE, Mm(x0 + (li * 1.0 if is_25d else 0.0)), Mm(yl - s * 0.065), Mm(w_s), Mm(s * 0.13))
-            strip_pptx_shadow(sh)
-            sh.fill.solid()
-            sh.fill.fore_color.rgb = RGBColor(*_hex_rgb(_lighten_hex(col, 0.12 * li) if is_25d else col))
-            sh.line.color.rgb = RGBColor(*_hex_rgb(_darken_hex(col, 0.65)))
-            sh.line.width = Pt(0.65)
-
-    elif kind == "particle_array":
-        col = colors.get(p0.get("color_key", "catalyst_particle"), "#D97706")
-        base_col = colors.get(p0.get("base_color_key", "substrate"), "#475569")
-        grid = p0.get("grid", [3, 3])
-        nx, ny = max(1, min(6, int(grid[0]))), max(1, min(6, int(grid[1])))
-        shape = str(p0.get("shape", "sphere"))
-        if bool(p0.get("base_slab", True)):
-            if is_25d:
-                _rect(x + s * 0.14, y + h * 0.62, w - s * 0.24, h * 0.13, _lighten_hex(base_col, 0.18), "#1E293B", rounded=True, sw=0.55)
-                _rect(x + s * 0.10, y + h * 0.72, w - s * 0.24, h * 0.07, _darken_hex(base_col, 0.72), "#1E293B", sw=0.55)
-            else:
-                _rect(x + s * 0.12, y + h * 0.68, w - s * 0.24, h * 0.14, base_col, "#1E293B", rounded=True, sw=0.6)
-        pr = max(1.1, min(s * 0.085, (s * 0.56) / (max(nx, ny) * 2.4)))
-        for iy in range(ny):
-            for ix in range(nx):
-                fx = (ix + 0.5) / nx
-                fy = (iy + 0.5) / ny
-                if is_25d:
-                    px = x + s * 0.16 + fx * (w - s * 0.34) + (1.0 - fy) * s * 0.08
-                    py = y + h * 0.52 + fy * (h * 0.20)
-                else:
-                    px = x + s * 0.16 + fx * (w - s * 0.32)
-                    py = y + h * 0.24 + fy * (h * 0.40)
-                if shape in ("cylinder", "nanorod"):
-                    rh = pr * 2.4
-                    _rect(px - pr * 0.75, py - rh, pr * 1.5, rh, col, _darken_hex(col, 0.65), rounded=True, sw=0.45)
-                    if is_25d:
-                        _ellipse(px, py - rh, pr * 0.75, pr * 0.32, _lighten_hex(col, 0.30), _darken_hex(col, 0.65), sw=0.4)
-                elif shape == "cube":
-                    _rect(px - pr, py - pr, pr * 2, pr * 2, col, _darken_hex(col, 0.65), sw=0.45)
-                else:
-                    _oval(px, py, pr, col, _darken_hex(col, 0.65), sw=0.45)
-
-    elif kind == "molecule_2d":
-        graph = resolve_molecule_graph(p0)
-        mol_r = s * 0.30
-        pts = [(cx + a["xy"][0] * mol_r, cy - a["xy"][1] * mol_r) for a in graph["atoms"]]
-        for b in graph["bonds"]:
-            x1, y1 = pts[b["i"]]
-            x2, y2 = pts[b["j"]]
-            dx, dy = x2 - x1, y2 - y1
-            dist = math.hypot(dx, dy) or 1.0
-            nx_v, ny_v = -dy / dist, dx / dist
-            order = b["order"]
-            offs = [0.0] if order == 1 else ([-0.75, 0.75] if order == 2 else [-1.1, 0.0, 1.1])
-            for off in offs:
-                _line(x1 + nx_v * off, y1 + ny_v * off, x2 + nx_v * off, y2 + ny_v * off, "#334155", sw=1.1)
-        for a, (px, py) in zip(graph["atoms"], pts):
-            sym = a["symbol"]
-            ac = ELEMENT_COLORS.get(sym, "#334155")
-            rad = 2.4 if sym != "H" else 1.8
-            sh = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(px - rad), Mm(py - rad), Mm(2 * rad), Mm(2 * rad))
-            strip_pptx_shadow(sh)
-            sh.fill.solid()
-            sh.fill.fore_color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
-            sh.line.color.rgb = RGBColor(*_hex_rgb(ac))
-            sh.line.width = Pt(0.75)
-            tf = sh.text_frame
-            tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
-            p_el = tf.paragraphs[0]
-            p_el.alignment = PP_ALIGN.CENTER
-            r_el = p_el.add_run()
-            r_el.text = sym
-            r_el.font.name = "Arial"
-            r_el.font.size = Pt(7.0)
-            r_el.font.bold = True
-            r_el.font.color.rgb = RGBColor(*_hex_rgb(ac))
-
-    elif kind == "crystal_cif":
-        cif_node = next(obj_map[oid] for oid in group["member_object_ids"] if obj_map[oid]["generator"] == "crystal_cif")
-        proj = _extract_cif_2d_projection(cif_node, group["camera"], colors, evidence_map, entity_map, base_dir)
-        if proj is not None:
-            for u1, v1, u2, v2 in proj["cell_edges"]:
-                _line(x + u1 * w, y + v1 * h, x + u2 * w, y + v2 * h, "#475569", sw=0.65, dashed=True)
-            for _, u1, v1, u2, v2 in proj["bonds"]:
-                _line(x + u1 * w, y + v1 * h, x + u2 * w, y + v2 * h, "#94A3B8", sw=0.75)
-            for a in proj["atoms"]:
-                ar = max(1.15, a["r_vis"] * s * 0.42)
-                _oval(x + a["u"] * w, y + a["v"] * h, ar, a["color"], "#1E293B", sw=0.35)
-        else:
-            box = s * 0.62
-            bx, by = cx - box / 2, cy - box / 2
-            _rect(bx, by, box, box, "#FFFFFF", "#334155", alpha=0.05, sw=0.6)
-            for r in range(3):
-                for c_i in range(3):
-                    is_li = (r + c_i) % 2 == 0
-                    _oval(bx + (c_i / 2.0) * box, by + (r / 2.0) * box, 1.6 if is_li else 2.1, colors.get("li_ion", "#7B61FF") if is_li else colors.get("sei_layer", "#3BB273"), "#1E293B", sw=0.3)
-
-    else:
+    if _is_coupled_interface_group(group, obj_map):
         y_sub = y + h * 0.72
         _rect(x + 2, y_sub - h * 0.48, w - 4, h * 0.48, colors.get("electrolyte", "#A8D5E5"), "#64748B", alpha=0.42, sw=0.4)
         _rect(x + 1.5, y_sub, w - 3, h * 0.18, colors.get("substrate", "#5C677D"), "#1E293B", rounded=True)
@@ -727,3 +657,144 @@ def render_pptx_vector2d(
         _oval(cx, y_sub - pr * 0.85, pr * 0.65, colors.get("core_material", "#C95B3C"), None)
         for ix, iy in [(-0.28, -0.24), (0.24, -0.28), (-0.04, -0.34), (0.30, -0.08)]:
             _oval(cx + ix * w, y_sub + iy * h, 1.4, colors.get("li_ion", "#E6A817"), "#92400E", sw=0.35)
+        return
+
+    for oid in group["member_object_ids"]:
+        node = obj_map[oid]
+        gen = node["generator"]
+        p0 = node.get("params", {})
+
+        if gen == "beaker_liquid":
+            c_liq = colors.get(p0.get("liquid_color_key", "precursor_liquid"), "#4C9BE8")
+            bw, bh = s * 0.52, s * 0.64
+            bx, by = cx - bw / 2, cy - bh / 2
+            lh = bh * float(p0.get("liquid_fill", 0.62))
+            _rect(bx, by, bw, bh, "#E8F4FD", "#334155", alpha=0.25, rounded=True, sw=0.8)
+            _rect(bx + 0.8, by + bh - lh, bw - 1.6, lh - 0.8, c_liq, None, alpha=0.72)
+            if is_25d:
+                _ellipse(cx, by + bh - lh, bw * 0.48, s * 0.045, _lighten_hex(c_liq, 0.35), _darken_hex(c_liq, 0.78), alpha=0.85, sw=0.5)
+                _ellipse(cx, by, bw * 0.50, s * 0.048, "#F0F9FF", "#334155", alpha=0.35, sw=0.6)
+            _rect(cx - bw * 0.24, by + bh - 2.6, bw * 0.48, 1.6, "#F8FAFC", "#64748B", rounded=True, sw=0.4)
+
+        elif gen == "core_shell_cutaway":
+            rc = float(p0.get("core_radius", 0.52))
+            ts = float(p0.get("shell_thickness", 0.24))
+            to = float(p0.get("outer_coating", 0.12))
+            tot = max(1e-6, rc + ts + to)
+            rmax = s * 0.36
+            if to > 1e-4:
+                _oval(cx, cy, rmax, "#A7D3F5", "#3B82F6", alpha=0.45)
+            _oval(cx, cy, rmax * (rc + ts) / tot, colors.get(p0.get("shell_color_key", "carbon_shell"), "#3D5A80"), "#1E293B", sw=0.7)
+            _oval(cx, cy, rmax * rc / tot, colors.get(p0.get("core_color_key", "core_material"), "#C95B3C"), "#7F1D1D")
+            if is_25d:
+                _ellipse(cx - rmax * 0.20, cy - rmax * 0.24, rmax * 0.22, rmax * 0.12, "#FFFFFF", None, alpha=0.30)
+
+        elif gen in ("porous_sphere", "hierarchical_porous"):
+            c_mat = colors.get(p0.get("matrix_color_key", "porous_matrix"), "#2A6F7F")
+            rmax = s * 0.36
+            _oval(cx, cy, rmax, c_mat, "#134E4A", sw=0.7)
+            for ox, oy, pr in [(-0.45, -0.35, 0.15), (0.35, -0.40, 0.14), (0.04, 0.02, 0.17), (-0.46, 0.24, 0.14), (0.42, 0.28, 0.15), (0.03, 0.54, 0.12)]:
+                _oval(cx + ox * rmax, cy + oy * rmax, pr * rmax, "#F8FAFC", "#0F3D3E", sw=0.4)
+            if gen == "hierarchical_porous":
+                for ox, oy, pr in [(-0.22, -0.58, 0.065), (0.62, -0.06, 0.06), (-0.64, -0.04, 0.06), (-0.22, 0.52, 0.065), (0.28, 0.56, 0.06)]:
+                    _oval(cx + ox * rmax, cy + oy * rmax, pr * rmax, "#E2E8F0", "#0F3D3E", sw=0.3)
+
+        elif gen == "nanosheet_wrinkled":
+            col = colors.get(p0.get("color_key", "nanosheet"), "#3B6E8C")
+            layers = max(1, min(6, int(p0.get("layers", 2))))
+            alpha_s = float(p0.get("alpha", 0.92))
+            w_s = s * 0.74
+            x0 = cx - w_s * 0.5
+            layer_step = min(s * 0.16, (s * 0.42) / max(1, layers))
+            y_base = cy + 0.5 * (layers - 1) * layer_step
+            for li in range(layers):
+                yl = y_base - li * layer_step
+                sh = slide.shapes.add_shape(MSO_SHAPE.WAVE, Mm(x0 + (li * 1.0 if is_25d else 0.0)), Mm(yl - s * 0.065), Mm(w_s), Mm(s * 0.13))
+                strip_pptx_shadow(sh)
+                sh.fill.solid()
+                sh.fill.fore_color.rgb = RGBColor(*_hex_rgb(_lighten_hex(col, 0.12 * li) if is_25d else col))
+                if alpha_s < 0.999:
+                    _set_alpha(sh, alpha_s)
+                sh.line.color.rgb = RGBColor(*_hex_rgb(_darken_hex(col, 0.65)))
+                sh.line.width = Pt(0.65)
+
+        elif gen == "particle_array":
+            col = colors.get(p0.get("color_key", "catalyst_particle"), "#D97706")
+            base_col = colors.get(p0.get("base_color_key", "substrate"), "#475569")
+            layout = _particle_array_2d_layout(p0, x, y, w, h, is_25d)
+            if layout["base_slab"]:
+                if is_25d:
+                    _rect(x + s * 0.14, y + h * 0.62, w - s * 0.24, h * 0.13, _lighten_hex(base_col, 0.18), "#1E293B", rounded=True, sw=0.55)
+                    _rect(x + s * 0.10, y + h * 0.72, w - s * 0.24, h * 0.07, _darken_hex(base_col, 0.72), "#1E293B", sw=0.55)
+                else:
+                    _rect(x + s * 0.10, y + h * 0.68, w - s * 0.20, h * 0.14, base_col, "#1E293B", rounded=True, sw=0.6)
+            pr = layout["pr"]
+            rh = layout["rod_h"]
+            shape = layout["shape"]
+            for it in layout["items"]:
+                px, py = it["px"], it["py"]
+                if shape in ("cylinder", "nanorod"):
+                    _rect(px - pr * 0.75, py - rh, pr * 1.5, rh, col, _darken_hex(col, 0.65), rounded=True, sw=0.45)
+                    if is_25d:
+                        _ellipse(px, py - rh, pr * 0.75, pr * 0.32, _lighten_hex(col, 0.30), _darken_hex(col, 0.65), sw=0.4)
+                elif shape == "cube":
+                    _rect(px - pr, py - pr, pr * 2, pr * 2, col, _darken_hex(col, 0.65), sw=0.45)
+                else:
+                    _oval(px, py, pr, col, _darken_hex(col, 0.65), sw=0.45)
+
+        elif gen == "molecule_2d":
+            graph = resolve_molecule_graph(p0)
+            mol_r = s * 0.30
+            pts = [(cx + a["xy"][0] * mol_r, cy - a["xy"][1] * mol_r) for a in graph["atoms"]]
+            for b in graph["bonds"]:
+                x1, y1 = pts[b["i"]]
+                x2, y2 = pts[b["j"]]
+                dx, dy = x2 - x1, y2 - y1
+                dist = math.hypot(dx, dy) or 1.0
+                nx_v, ny_v = -dy / dist, dx / dist
+                order = b["order"]
+                offs = [0.0] if order == 1 else ([-0.75, 0.75] if order == 2 else [-1.1, 0.0, 1.1])
+                for off in offs:
+                    _line(x1 + nx_v * off, y1 + ny_v * off, x2 + nx_v * off, y2 + ny_v * off, "#334155", sw=1.1)
+            for a, (px, py) in zip(graph["atoms"], pts):
+                sym = a["symbol"]
+                ac = _mol_atom_color(sym, p0, colors)
+                rad = 2.4 if sym != "H" else 1.8
+                sh = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(px - rad), Mm(py - rad), Mm(2 * rad), Mm(2 * rad))
+                strip_pptx_shadow(sh)
+                sh.fill.solid()
+                sh.fill.fore_color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+                sh.line.color.rgb = RGBColor(*_hex_rgb(ac))
+                sh.line.width = Pt(0.75)
+                tf = sh.text_frame
+                tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+                p_el = tf.paragraphs[0]
+                p_el.alignment = PP_ALIGN.CENTER
+                r_el = p_el.add_run()
+                r_el.text = sym
+                r_el.font.name = "Arial"
+                r_el.font.size = Pt(7.0)
+                r_el.font.bold = True
+                r_el.font.color.rgb = RGBColor(*_hex_rgb(ac))
+
+        elif gen == "crystal_cif":
+            proj = _extract_cif_2d_projection(node, group["camera"], colors, evidence_map, entity_map, base_dir)
+            for u1, v1, u2, v2 in proj["cell_edges"]:
+                _line(x + u1 * w, y + v1 * h, x + u2 * w, y + v2 * h, "#475569", sw=0.65, dashed=True)
+            for _, u1, v1, u2, v2 in proj["bonds"]:
+                _line(x + u1 * w, y + v1 * h, x + u2 * w, y + v2 * h, "#94A3B8", sw=0.75)
+            for a in proj["atoms"]:
+                ar = max(1.15, a["r_vis"] * s * 0.42)
+                _oval(x + a["u"] * w, y + a["v"] * h, ar, a["color"], "#1E293B", sw=0.35)
+
+        elif gen == "ion_cluster":
+            col = colors.get(p0.get("color_key", "li_ion"), "#E6A817")
+            for ix, iy in [(-0.24, -0.22), (0.22, -0.24), (-0.04, 0.14), (0.26, 0.12)]:
+                _oval(cx + ix * w, cy + iy * h, 1.5, col, "#92400E", sw=0.35)
+
+        elif gen == "sei_ring":
+            col = colors.get(p0.get("color_key", "sei_layer"), "#67B99A")
+            _oval(cx, cy, s * 0.28, "#FFFFFF", col, alpha=0.01, sw=2.2)
+
+        else:
+            raise ValueError(f"Unsupported 2D/2.5D vector generator: {gen}")

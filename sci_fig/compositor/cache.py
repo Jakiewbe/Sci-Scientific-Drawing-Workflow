@@ -4,13 +4,15 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
 from PIL import Image
 
-COMPILER_VERSION = "1.3.0"
+from sci_fig.backends.molecule_adapter import resolve_molecule_graph
+from sci_fig.compositor.atomic import atomic_commit_files
+
+COMPILER_VERSION = "1.3.1"
 
 GENERATOR_DEFAULT_COLOR_KEYS: Dict[str, List[str]] = {
     "beaker_liquid": ["precursor_liquid"],
@@ -39,13 +41,17 @@ def compute_group_hash(
     resolved_backend: str,
     render_params: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Hash all inputs affecting rendered pixels: geometry, transforms, colors (including exact 'color_key'
-    and generator defaults), linked evidence files/sha256, resolved render backend, and render parameters."""
+    """Hash all inputs affecting rendered pixels: geometry, resolved molecule graphs, transforms,
+    colors (including exact 'color_key' and generator defaults), linked evidence files/sha256,
+    resolved render backend, and render parameters."""
     members = [obj_map[oid] for oid in group["member_object_ids"]]
     used_colors: Dict[str, str] = {}
     linked_evidence: Dict[str, Dict[str, Any]] = {}
+    resolved_molecules: Dict[str, Dict[str, Any]] = {}
     for m in members:
         params = m.get("params", {})
+        if m.get("generator") == "molecule_2d":
+            resolved_molecules[m["object_id"]] = resolve_molecule_graph(params)
         for def_k in GENERATOR_DEFAULT_COLOR_KEYS.get(m.get("generator", ""), []):
             if def_k in color_semantics:
                 used_colors[def_k] = color_semantics[def_k]
@@ -69,6 +75,7 @@ def compute_group_hash(
         "compiler_version": COMPILER_VERSION,
         "group": group,
         "members": members,
+        "resolved_molecules": resolved_molecules,
         "colors": used_colors,
         "linked_evidence": linked_evidence,
         "resolved_backend": resolved_backend,
@@ -119,37 +126,47 @@ def sanitize_render_meta(meta: Any) -> Dict[str, Any]:
 
 
 def _index_editable_objects(ir: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Index all lockable/editable IR objects, rejecting cross-namespace ID collisions."""
     idx: Dict[str, Dict[str, Any]] = {}
+
+    def _put(key: str, obj: Dict[str, Any], kind: str) -> None:
+        if key in idx:
+            raise ValueError(f"DUPLICATE_ID editable object ID '{key}' collides across namespaces (duplicate in {kind})")
+        idx[key] = obj
+
     for n in ir.get("layout", {}).get("nodes", []):
-        idx[n["node_id"]] = n
+        _put(n["node_id"], n, "layout.nodes")
     for c in ir.get("layout", {}).get("connectors", []):
-        idx[c["connector_id"]] = c
+        _put(c["connector_id"], c, "layout.connectors")
     for a in ir.get("layout", {}).get("annotations", []):
-        idx[a["annotation_id"]] = a
+        _put(a["annotation_id"], a, "layout.annotations")
     for g in ir.get("geometry_nodes", []):
-        idx[g["object_id"]] = g
+        _put(g["object_id"], g, "geometry_nodes")
     for sg in ir.get("scene_groups", []):
-        idx[sg["group_id"]] = sg
+        _put(sg["group_id"], sg, "scene_groups")
     return idx
 
 
 def _deep_merge_override(target: Dict[str, Any], patch: Dict[str, Any], oid: str) -> None:
     """Non-destructively merge nested dict fields (params, transform, camera, lighting) while rejecting ID mutation.
 
-    When a patch swaps `generator` to a different generator name and supplies `params`,
-    replace `params` wholesale so parameters from the previous generator do not leak.
+    When `patch` explicitly includes `generator` (from replace_geometry) and `params`,
+    replace `params` wholesale so parameters from the replaced specification never leak.
+    For molecule_2d partial params merges, enforce mutual exclusivity of `smiles` vs `atoms`/`bonds`.
     """
-    swapping_generator = (
-        isinstance(patch.get("generator"), str)
-        and isinstance(target.get("generator"), str)
-        and patch.get("generator") != target.get("generator")
-    )
+    replacing_geometry = "generator" in patch
     for k, v in patch.items():
         if k in _PROTECTED_ID_KEYS and v != target.get(k):
             raise ValueError(f"OVERRIDE_FORBIDDEN user_overrides['{oid}'] cannot mutate identity key '{k}'")
-        if k == "params" and swapping_generator:
+        if k == "params" and replacing_geometry:
             target[k] = copy.deepcopy(v)
         elif isinstance(v, dict) and isinstance(target.get(k), dict):
+            if k == "params":
+                if "smiles" in v and "atoms" not in v:
+                    target[k].pop("atoms", None)
+                    target[k].pop("bonds", None)
+                elif "atoms" in v and "smiles" not in v:
+                    target[k].pop("smiles", None)
             _deep_merge_override(target[k], v, oid)
         else:
             target[k] = copy.deepcopy(v)
@@ -157,6 +174,10 @@ def _deep_merge_override(target: Dict[str, Any], patch: Dict[str, Any], oid: str
 
 def _object_digest(obj: Dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
+def serialize_out_of_band_locks(digests: Dict[str, str]) -> bytes:
+    return json.dumps({"version": 1, "digests": digests}, indent=2, sort_keys=True).encode("utf-8")
 
 
 def load_out_of_band_locks(project_dir: Path) -> Dict[str, str]:
@@ -168,31 +189,56 @@ def load_out_of_band_locks(project_dir: Path) -> Dict[str, str]:
 
 
 def save_out_of_band_locks(project_dir: Path, digests: Dict[str, str]) -> Path:
-    project_dir.mkdir(parents=True, exist_ok=True)
     lock_file = project_dir / ".locks.json"
-    tmp = project_dir / ".locks.tmp.json"
-    tmp.write_text(json.dumps({"version": 1, "digests": digests}, indent=2, sort_keys=True), encoding="utf-8")
-    os.replace(str(tmp), str(lock_file))
+    atomic_commit_files({lock_file: serialize_out_of_band_locks(digests)})
     return lock_file
 
 
 def unlock_out_of_band_object(project_dir: Path, object_id: str) -> bool:
-    """Explicit out-of-band unlock API (used by `sci-fig unlock`). Returns True if removed."""
+    """Explicit out-of-band unlock API (used by `sci-fig unlock`).
+
+    Atomically removes `object_id` from `.locks.json` AND, if `figure_ir.json` exists in
+    `project_dir`, also removes it from `edit_state.locked_objects` so subsequent edits succeed cleanly.
+    Returns True if removed from `.locks.json` or `figure_ir.json`.
+    """
     digests = load_out_of_band_locks(project_dir)
-    if object_id not in digests:
+    lock_file = project_dir / ".locks.json"
+    ir_path = project_dir / "figure_ir.json"
+
+    found = object_id in digests
+    if found:
+        del digests[object_id]
+
+    staged: Dict[Path, bytes] = {}
+    if ir_path.exists():
+        raw_ir = json.loads(ir_path.read_text(encoding="utf-8"))
+        if isinstance(raw_ir, dict):
+            locked = raw_ir.get("edit_state", {}).get("locked_objects")
+            if isinstance(locked, list) and object_id in locked:
+                found = True
+                raw_ir["edit_state"]["locked_objects"] = [x for x in locked if x != object_id]
+                staged[ir_path] = json.dumps(raw_ir, indent=2, ensure_ascii=False).encode("utf-8")
+
+    if not found:
         return False
-    del digests[object_id]
-    save_out_of_band_locks(project_dir, digests)
+
+    staged[lock_file] = serialize_out_of_band_locks(digests)
+    atomic_commit_files(staged)
     return True
 
 
 def lock_out_of_band_object(project_dir: Path, ir: Dict[str, Any], object_id: str) -> str:
-    """Explicitly record an object's digest in out-of-band .locks.json. Returns the digest."""
+    """Explicitly record an object's digest in out-of-band .locks.json without silently overwriting a different lock."""
     idx = _index_editable_objects(ir)
     if object_id not in idx:
         raise ValueError(f"LOCK_ERROR object '{object_id}' does not exist in Figure IR")
     digests = load_out_of_band_locks(project_dir)
     digest = _object_digest(idx[object_id])
+    if object_id in digests and digests[object_id] != digest:
+        raise ValueError(
+            f"LOCK_VIOLATION object '{object_id}' is already locked with digest {digests[object_id]} != {digest}; "
+            f"unlock explicitly before re-locking"
+        )
     digests[object_id] = digest
     save_out_of_band_locks(project_dir, digests)
     return digest
@@ -218,7 +264,7 @@ def validate_locks_and_apply_overrides(
     stored_digests = load_out_of_band_locks(project_dir)
     updated_digests = {k: v for k, v in stored_digests.items() if k not in unlock_set}
 
-    # First, reject any unauthorized silent removal from locked_objects!
+    # Reject any unauthorized silent removal from locked_objects!
     for oob_id in updated_digests:
         if oob_id not in locked_ids:
             raise ValueError(

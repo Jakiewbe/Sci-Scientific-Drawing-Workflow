@@ -48,7 +48,7 @@
       "target_id": "ent_ng",
       "relation_type": "exfoliation_assembly",
       "label": "N-dope",
-      "conditions": "700 C",
+      "conditions": "700 °C",
       "evidence_type": "schematic"
     },
     {
@@ -319,7 +319,7 @@
       {
         "annotation_id": "ann_hcooh_c",
         "anchor_id": "anc_hcooh_carbonyl",
-        "text": "*OCHO",
+        "text": "HCOOH",
         "offset_mm": [3.5, 11.0],
         "semantic_color_key": "molecule_accent"
       }

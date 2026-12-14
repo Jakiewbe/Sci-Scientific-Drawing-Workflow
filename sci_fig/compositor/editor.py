@@ -8,7 +8,7 @@ Supports all Phase 3 incremental editing workflows (E1-E8):
   - set_text (updates entity name/formula, relation label/conditions, node label/sublabel, annotation, or title)
   - replace_geometry (swaps a single node's generator/params/seed while keeping all other locks & overrides)
   - set_modality (switches vector_2d / 2.5d / hybrid_3d / full_3d without altering scientific semantics)
-  - lock / unlock (transactional lock updates committed only after all validations & compilation succeed)
+  - lock / unlock (transactional lock & re-lock updates committed atomically with project deliverables)
 """
 from __future__ import annotations
 
@@ -16,19 +16,19 @@ import copy
 import datetime as _dt
 import json
 import math
-import os
 import re
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set
 
+from sci_fig.compositor.atomic import atomic_commit_files, file_sha256
 from sci_fig.compositor.cache import (
     _deep_merge_override,
     _index_editable_objects,
     load_out_of_band_locks,
-    save_out_of_band_locks,
+    serialize_out_of_band_locks,
     validate_locks_and_apply_overrides,
 )
-from sci_fig.compositor.compiler import compile_figure_v1
+from sci_fig.compositor.compiler import check_effective_ir_layout_hard_constraints, compile_figure_v1
 from sci_fig.ir.ssot import resolve_ssot_layout
 from sci_fig.ir.validator import validate_ir_v1
 
@@ -41,6 +41,14 @@ _VALID_TEXT_FIELDS = {
     "annotation": frozenset({"text", "semantic_color_key"}),
     "title": frozenset({"title"}),
 }
+
+
+def _require_bool(val: Any, label: str, default: bool = False) -> bool:
+    if val is None:
+        return default
+    if not isinstance(val, bool):
+        raise ValueError(f"EDIT_ERROR '{label}' must be a JSON boolean (true/false), got {val!r}")
+    return val
 
 
 def _require_finite_number(val: Any, label: str) -> float:
@@ -56,12 +64,6 @@ def _require_vec3(val: Any, label: str) -> List[float]:
     if not isinstance(val, list) or len(val) != 3:
         raise ValueError(f"EDIT_ERROR '{label}' must be a 3-element numeric list, got {val!r}")
     return [_require_finite_number(v, f"{label}[{i}]") for i, v in enumerate(val)]
-
-
-def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
-    tmp = path.parent / f".{path.name}.tmp"
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(str(tmp), str(path))
 
 
 def _ensure_not_locked_or_override(
@@ -98,6 +100,22 @@ def _effective_object_view(ir: Dict[str, Any], oid: str) -> Dict[str, Any]:
     return obj
 
 
+def _infer_existing_render_samples(ir: Dict[str, Any]) -> Optional[int]:
+    """Infer previously used render samples from edit_state.render_cache so default edits preserve cache hits."""
+    cache = ir.get("edit_state", {}).get("render_cache", {})
+    if not isinstance(cache, dict):
+        return None
+    for entry in cache.values():
+        if not isinstance(entry, dict):
+            continue
+        rm = entry.get("render_meta", {})
+        if isinstance(rm, dict):
+            s = rm.get("render_samples", rm.get("samples"))
+            if isinstance(s, int) and not isinstance(s, bool) and s > 0:
+                return s
+    return None
+
+
 def _apply_single_operation(
     work_ir: Dict[str, Any],
     op_spec: Dict[str, Any],
@@ -120,7 +138,9 @@ def _apply_single_operation(
             raise ValueError(f"LOCK_ERROR object '{oid}' does not exist in Figure IR")
         if oid not in locked_set:
             locked_list.append(oid)
-        explicit_unlocks.discard(oid)
+        # NOTE: Do NOT discard `oid` from `explicit_unlocks`! If this same batch executed
+        # `unlock -> modify -> lock`, keeping `oid` in `explicit_unlocks` tells the lock
+        # validator to replace the stale pre-batch digest with the new post-edit digest.
         return {"op": "lock", "object_id": oid}
 
     if op == "unlock":
@@ -136,13 +156,20 @@ def _apply_single_operation(
     if op == "set_param":
         oid = str(op_spec.get("object_id", "")).strip()
         key = str(op_spec.get("key", "")).strip()
-        via_override = bool(op_spec.get("via_override", False))
+        via_override = _require_bool(op_spec.get("via_override"), "via_override", default=False)
         if not oid or not key:
             raise ValueError("EDIT_ERROR 'set_param' requires 'object_id' and 'key'")
         obj_map = {g["object_id"]: g for g in work_ir.get("geometry_nodes", [])}
         if oid not in obj_map:
             raise ValueError(f"EDIT_ERROR geometry_node '{oid}' not found")
         _ensure_not_locked_or_override(oid, locked_set, via_override, op)
+        if not via_override:
+            ov_obj = edit_state.get("user_overrides", {}).get(oid)
+            if isinstance(ov_obj, dict) and "generator" in ov_obj:
+                raise ValueError(
+                    f"OVERRIDE_CONFLICT object '{oid}' has an active user_overrides generator replacement; "
+                    f"pass via_override=True to edit overridden params or replace base geometry directly"
+                )
         if "scale" in op_spec and "value" in op_spec:
             raise ValueError("EDIT_ERROR 'set_param' accepts either 'value' or 'scale', not both")
         if "scale" in op_spec:
@@ -160,7 +187,6 @@ def _apply_single_operation(
             _record_override(work_ir, oid, {"params": {key: new_val}})
         else:
             obj_map[oid].setdefault("params", {})[key] = new_val
-            # Clear stale user_override on the same param if user edited base directly (unlocked)
             ov_p = edit_state.get("user_overrides", {}).get(oid, {}).get("params")
             if isinstance(ov_p, dict) and key in ov_p:
                 del ov_p[key]
@@ -178,7 +204,7 @@ def _apply_single_operation(
 
     if op == "set_camera":
         gid = str(op_spec.get("group_id", "")).strip()
-        via_override = bool(op_spec.get("via_override", False))
+        via_override = _require_bool(op_spec.get("via_override"), "via_override", default=False)
         grp_map = {g["group_id"]: g for g in work_ir.get("scene_groups", [])}
         if gid not in grp_map:
             raise ValueError(f"EDIT_ERROR scene_group '{gid}' not found")
@@ -218,7 +244,7 @@ def _apply_single_operation(
 
     if op == "move_node":
         nid = str(op_spec.get("node_id", "")).strip()
-        via_override = bool(op_spec.get("via_override", False))
+        via_override = _require_bool(op_spec.get("via_override"), "via_override", default=False)
         node_map = {n["node_id"]: n for n in work_ir.get("layout", {}).get("nodes", [])}
         if nid not in node_map:
             raise ValueError(f"EDIT_ERROR layout node '{nid}' not found")
@@ -251,7 +277,7 @@ def _apply_single_operation(
         kind = str(op_spec.get("target_kind", "")).strip()
         tid = str(op_spec.get("target_id", "")).strip()
         field = str(op_spec.get("field", "")).strip()
-        via_override = bool(op_spec.get("via_override", False))
+        via_override = _require_bool(op_spec.get("via_override"), "via_override", default=False)
         if kind not in _VALID_TEXT_FIELDS:
             raise ValueError(f"EDIT_ERROR invalid target_kind '{kind}'; expected one of {sorted(_VALID_TEXT_FIELDS)}")
         if kind == "title":
@@ -262,7 +288,6 @@ def _apply_single_operation(
             return {"op": "set_text", "target_kind": "title", "value": val}
 
         if field not in _VALID_TEXT_FIELDS[kind]:
-            # Allow offset_mm on annotation as a convenient text-callout tweak
             if not (kind == "annotation" and field == "offset_mm"):
                 raise ValueError(
                     f"EDIT_ERROR invalid field '{field}' for target_kind='{kind}'; "
@@ -324,7 +349,7 @@ def _apply_single_operation(
     if op == "replace_geometry":
         oid = str(op_spec.get("object_id", "")).strip()
         gen = str(op_spec.get("generator", "")).strip()
-        via_override = bool(op_spec.get("via_override", False))
+        via_override = _require_bool(op_spec.get("via_override"), "via_override", default=False)
         obj_map = {g["object_id"]: g for g in work_ir.get("geometry_nodes", [])}
         if oid not in obj_map:
             raise ValueError(f"EDIT_ERROR geometry_node '{oid}' not found")
@@ -343,7 +368,6 @@ def _apply_single_operation(
                 raise ValueError(f"EDIT_ERROR 'replace_geometry' seed must be an integer, got {s_val!r}")
             patch["seed"] = s_val
         if via_override:
-            # Replace params completely in override when swapping generator so old generator params do not leak
             overrides = edit_state.setdefault("user_overrides", {})
             cur_ov = copy.deepcopy(overrides.get(oid, {})) if isinstance(overrides.get(oid), dict) else {}
             cur_ov["generator"] = gen
@@ -358,7 +382,6 @@ def _apply_single_operation(
                 obj_map[oid]["params"] = copy.deepcopy(params)
             if "seed" in patch:
                 obj_map[oid]["seed"] = patch["seed"]
-            # Remove stale override for this replaced object only (preserving all other overrides!)
             edit_state.get("user_overrides", {}).pop(oid, None)
         return {"op": "replace_geometry", "object_id": oid, "generator": gen, "via_override": via_override}
 
@@ -386,8 +409,8 @@ def apply_incremental_edit(
 ) -> Dict[str, Any]:
     """Apply a batch of deterministic edits to an existing figure.project/ atomically.
 
-    If ANY validation, lock check, hard layout constraint, or render fails, ZERO files
-    in project_dir (figure_ir.json, .locks.json, SVG, PPTX) are mutated.
+    If ANY validation, lock check, hard layout constraint, render, or file commit fails,
+    ZERO files in project_dir (figure_ir.json, .locks.json, SVG, PPTX) remain partially updated.
     """
     ir_path = project_dir / "figure_ir.json"
     if not ir_path.exists():
@@ -395,6 +418,7 @@ def apply_incremental_edit(
     if not isinstance(operations, list):
         raise ValueError("EDIT_ERROR operations must be a list of operation dicts")
 
+    expected_ir_sha = file_sha256(ir_path)
     raw_ir = json.loads(ir_path.read_text(encoding="utf-8"))
     resolve_base = base_dir or project_dir
 
@@ -439,6 +463,22 @@ def apply_incremental_edit(
     if post_eff_errs:
         raise ValueError("Edited effective Figure IR v1 validation failed:\n" + "\n".join(post_eff_errs))
 
+    # Check modality vs backend conflict early (covers dry_run & no_recompile too!)
+    eff_mod = eff_ssot["visual_direction"]["modality"]
+    if eff_mod in ("hybrid_3d", "full_3d") and backend_tag == "vector2d":
+        raise ValueError(
+            f"BACKEND_MODALITY_CONFLICT backend='vector2d' is incompatible with modality='{eff_mod}'"
+        )
+    if eff_mod in ("vector_2d", "2.5d") and backend_tag in ("blender", "jolteon"):
+        raise ValueError(
+            f"BACKEND_MODALITY_CONFLICT backend='{backend_tag}' is incompatible with modality='{eff_mod}'"
+        )
+
+    # Run hard layout constraint check ALWAYS (including dry_run and no_recompile!)
+    layout_violations = check_effective_ir_layout_hard_constraints(eff_ssot, base_dir=resolve_base)
+    if layout_violations:
+        raise ValueError("HARD_CONSTRAINT_FAIL:\n" + "\n".join(layout_violations))
+
     if dry_run:
         return {
             "status": "DRY_RUN_OK",
@@ -450,9 +490,12 @@ def apply_incremental_edit(
         }
 
     if not recompile:
+        staged: Dict[Path, bytes] = {
+            ir_path: json.dumps(work_ir, indent=2, ensure_ascii=False).encode("utf-8"),
+        }
         if pending_locks is not None:
-            save_out_of_band_locks(project_dir, pending_locks)
-        _atomic_write_json(ir_path, work_ir)
+            staged[project_dir / ".locks.json"] = serialize_out_of_band_locks(pending_locks)
+        atomic_commit_files(staged, expected_ir_sha256=expected_ir_sha, ir_path=ir_path)
         return {
             "status": "EDITED_NO_RECOMPILE",
             "revision": next_rev,
@@ -462,14 +505,24 @@ def apply_incremental_edit(
             "recompiled": False,
         }
 
+    # Inherit existing render samples when caller did not specify samples explicitly (preserves cache hits!)
+    eff_render_params = dict(render_params or {})
+    if "samples" not in eff_render_params or eff_render_params["samples"] is None:
+        inferred = _infer_existing_render_samples(raw_ir)
+        if inferred is not None:
+            eff_render_params["samples"] = inferred
+        else:
+            eff_render_params.pop("samples", None)
+
     compile_res = compile_figure_v1(
         work_ir,
         project_dir,
         render_group_fn=render_group_fn,
         backend_tag=backend_tag,
-        render_params=render_params,
+        render_params=eff_render_params,
         base_dir=resolve_base,
         explicit_unlocks=explicit_unlocks,
+        expected_ir_sha256=expected_ir_sha,
     )
     return {
         "status": "EDITED_AND_COMPILED",

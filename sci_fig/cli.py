@@ -144,7 +144,7 @@ def main(argv=None) -> int:
     p_edt.add_argument("--set-modality", default=None, choices=["vector_2d", "2.5d", "hybrid_3d", "full_3d"])
     p_edt.add_argument("--via-override", action="store_true", help="Write edits to edit_state.user_overrides to preserve locks")
     p_edt.add_argument("--backend", default="auto", choices=["auto", "blender", "jolteon", "vector2d"])
-    p_edt.add_argument("--samples", type=int, default=20)
+    p_edt.add_argument("--samples", type=int, default=None, help="Override render samples (default: inherit existing project cache samples or 20)")
     p_edt.add_argument("--base-dir", type=Path, default=None, help="Base directory for resolving relative scientific data files")
     p_edt.add_argument("--no-recompile", action="store_true", help="Update figure_ir.json/.locks.json without recompiling SVG/PPTX")
     p_edt.add_argument("--dry-run", action="store_true", help="Validate edit operations without modifying any file on disk")
@@ -205,12 +205,13 @@ def main(argv=None) -> int:
             if not ops:
                 print("ERROR: no edit operations specified; provide --patch or at least one --set-* flag", file=sys.stderr)
                 return 2
+            render_params = {"samples": args.samples} if args.samples is not None else None
             res = apply_incremental_edit(
                 args.project_dir,
                 ops,
                 recompile=not args.no_recompile,
                 backend_tag=args.backend,
-                render_params={"samples": args.samples},
+                render_params=render_params,
                 base_dir=args.base_dir,
                 dry_run=args.dry_run,
             )
@@ -230,7 +231,10 @@ def main(argv=None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-            ir["visual_direction"]["modality"] = args.modality if args.modality in ("vector_2d", "2.5d") else "vector_2d"
+            if args.modality in ("vector_2d", "2.5d"):
+                ir["visual_direction"]["modality"] = args.modality
+            elif eff_modality not in ("vector_2d", "2.5d"):
+                ir["visual_direction"]["modality"] = "vector_2d"
         elif eff_modality in ("vector_2d", "2.5d") and args.backend in ("blender", "jolteon"):
             print(
                 f"ERROR: --backend {args.backend} conflicts with modality {eff_modality}",

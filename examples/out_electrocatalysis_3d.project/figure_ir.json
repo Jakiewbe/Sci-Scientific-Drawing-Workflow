@@ -51,7 +51,7 @@
       "target_id": "ent_ng",
       "relation_type": "exfoliation_assembly",
       "label": "N-dope",
-      "conditions": "700 C",
+      "conditions": "700 °C",
       "evidence_type": "schematic"
     },
     {
@@ -396,7 +396,7 @@
       {
         "annotation_id": "ann_hcooh_c",
         "anchor_id": "anc_hcooh_carbonyl",
-        "text": "*OCHO",
+        "text": "HCOOH",
         "offset_mm": [
           3.5,
           11.0
@@ -466,8 +466,8 @@
     "user_overrides": {},
     "render_cache": {
       "grp_hpc": {
-        "hash": "6bf4a0a8df5e4cfe",
-        "png_rel_path": "assets/grp_hpc_6bf4a0a8df5e4cfe.png",
+        "hash": "3d5d7f2b61f009a8",
+        "png_rel_path": "assets/grp_hpc_3d5d7f2b61f009a8.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
@@ -475,10 +475,10 @@
             512,
             512
           ],
-          "render_samples": 16,
+          "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 5674.06,
-          "render_peak_rss_mb": 496.98,
+          "render_elapsed_ms": 4580.96,
+          "render_peak_rss_mb": 497.56,
           "probe_uvs": {},
           "mesh_members_count": 1,
           "mesh_parts_count": 1,
@@ -488,8 +488,8 @@
         }
       },
       "grp_ng": {
-        "hash": "3c944d45265ef834",
-        "png_rel_path": "assets/grp_ng_3c944d45265ef834.png",
+        "hash": "153b6577a161f2e0",
+        "png_rel_path": "assets/grp_ng_153b6577a161f2e0.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
@@ -497,10 +497,10 @@
             512,
             512
           ],
-          "render_samples": 16,
+          "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 4312.75,
-          "render_peak_rss_mb": 471.61,
+          "render_elapsed_ms": 4457.75,
+          "render_peak_rss_mb": 471.12,
           "probe_uvs": {},
           "mesh_members_count": 1,
           "mesh_parts_count": 2,
@@ -510,8 +510,8 @@
         }
       },
       "grp_cu_array": {
-        "hash": "08b721aaf9d57e79",
-        "png_rel_path": "assets/grp_cu_array_08b721aaf9d57e79.png",
+        "hash": "15f9da171951a889",
+        "png_rel_path": "assets/grp_cu_array_15f9da171951a889.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
@@ -519,10 +519,10 @@
             512,
             512
           ],
-          "render_samples": 16,
+          "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 3909.86,
-          "render_peak_rss_mb": 468.48,
+          "render_elapsed_ms": 4237.79,
+          "render_peak_rss_mb": 467.87,
           "probe_uvs": {
             "anc_cu_site": [
               0.5,
@@ -545,8 +545,8 @@
         }
       },
       "grp_hcooh": {
-        "hash": "0b854d9a3638c00a",
-        "png_rel_path": "assets/grp_hcooh_0b854d9a3638c00a.png",
+        "hash": "7dca9f948a3d8148",
+        "png_rel_path": "assets/grp_hcooh_7dca9f948a3d8148.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
@@ -554,10 +554,10 @@
             512,
             512
           ],
-          "render_samples": 16,
+          "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 2056.98,
-          "render_peak_rss_mb": 455.43,
+          "render_elapsed_ms": 2303.17,
+          "render_peak_rss_mb": 454.23,
           "probe_uvs": {
             "anc_hcooh_carbonyl": [
               0.39502,

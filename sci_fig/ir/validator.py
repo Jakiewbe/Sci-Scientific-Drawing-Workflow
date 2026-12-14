@@ -29,6 +29,7 @@ from sci_fig.ir.ssot import (
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema_v1.json"
 REPO_ROOT = Path(__file__).resolve().parents[2]
+DATA_DERIVED_GENERATORS = frozenset({"crystal_cif"})
 
 ALLOWED_SCIENTIFIC_DATA_EXTS = {
     ".cif", ".pdb", ".mmcif", ".xyz", ".poscar", ".vasp",
@@ -165,10 +166,21 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
                                         f"EVIDENCE_HASH_MISMATCH '{ev_ref}': expected prefix {expected_sha}, got {actual_sha[:16]}"
                                     )
 
-    # 2. Geometry node <-> Entity monotonic evidence tier check + transform.scale > 0 + crystal_cif SSOT data guard
+    # 2. Geometry node <-> Entity monotonic evidence tier check + transform.scale > 0 + data-derived generator guard
     obj_map: Dict[str, Dict[str, Any]] = {}
+    seen_editable_ids: Dict[str, str] = {}
+
+    def _claim_editable_id(eid_val: str, namespace: str) -> None:
+        if eid_val in seen_editable_ids:
+            errors.append(
+                f"DUPLICATE_ID editable ID '{eid_val}' collides between {seen_editable_ids[eid_val]} and {namespace}"
+            )
+        else:
+            seen_editable_ids[eid_val] = namespace
+
     for node in ir.get("geometry_nodes", []):
         oid = node["object_id"]
+        _claim_editable_id(oid, "geometry_nodes")
         obj_map[oid] = node
         ent = entity_map.get(node["entity_id"])
         if ent is None:
@@ -177,6 +189,13 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
             if EVIDENCE_RANK[node["evidence_type"]] > EVIDENCE_RANK[ent["evidence_type"]]:
                 errors.append(
                     f"EVIDENCE_UPGRADE node '{oid}' claims '{node['evidence_type']}' > entity '{ent['id']}' ('{ent['evidence_type']}')"
+                )
+            if (node["evidence_type"] == "data_derived" or ent["evidence_type"] == "data_derived") and (
+                node["generator"] not in DATA_DERIVED_GENERATORS
+            ):
+                errors.append(
+                    f"EVIDENCE_GENERATOR_MISMATCH node '{oid}' uses procedural generator '{node['generator']}' "
+                    f"which does not consume evidence.data_file; cannot bind to data_derived evidence/entity '{ent['id']}'"
                 )
             if node["generator"] == "crystal_cif":
                 if "data_file" in node.get("params", {}):
@@ -188,6 +207,17 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
                     errors.append(
                         f"EVIDENCE crystal_cif node '{oid}' requires a data_derived entity with verified evidence_ref"
                     )
+                sc_param = node.get("params", {}).get("supercell")
+                if sc_param is not None:
+                    if (
+                        not isinstance(sc_param, list)
+                        or len(sc_param) != 3
+                        or any(isinstance(v, bool) or not isinstance(v, int) or v < 1 or v > 12 for v in sc_param)
+                    ):
+                        errors.append(
+                            f"CRYSTAL_PARAM_INVALID crystal_cif node '{oid}' params.supercell={sc_param!r} "
+                            f"must be 3 positive integers in [1, 12]"
+                        )
             if node["generator"] == "molecule_2d":
                 try:
                     resolve_molecule_graph(node.get("params", {}))
@@ -221,6 +251,7 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
     group_map: Dict[str, Dict[str, Any]] = {}
     for g in ir.get("scene_groups", []):
         gid = g["group_id"]
+        _claim_editable_id(gid, "scene_groups")
         group_map[gid] = g
         members = g.get("member_object_ids", [])
         if not members:
@@ -254,6 +285,7 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
     node_ids = set()
     for n in ir.get("layout", {}).get("nodes", []):
         nid = n["node_id"]
+        _claim_editable_id(nid, "layout.nodes")
         node_ids.add(nid)
         if n["kind"] == "scene_group":
             ref_id = n.get("ref_id")
@@ -278,11 +310,15 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
                 )
 
     for conn in ir.get("layout", {}).get("connectors", []):
+        _claim_editable_id(conn["connector_id"], "layout.connectors")
         if conn["from_node_id"] not in node_ids or conn["to_node_id"] not in node_ids:
             errors.append(f"CONNECTOR '{conn['connector_id']}' binds unknown node")
         rid = conn.get("relation_id")
         if rid and rid not in rel_map:
             errors.append(f"CONNECTOR '{conn['connector_id']}' binds unknown relation_id '{rid}'")
+
+    for ann in ir.get("layout", {}).get("annotations", []):
+        _claim_editable_id(ann["annotation_id"], "layout.annotations")
 
     for anc in ir.get("anchors", []):
         if anc["group_id"] not in group_map:

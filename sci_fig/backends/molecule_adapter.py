@@ -1,18 +1,24 @@
 """Deterministic chemical molecule 2D/3D structure adapter (RDKit-first with verified explicit/builtin fallback).
 
 Never fabricates coordinates for unknown SMILES strings when RDKit is unavailable:
-  1. Explicit `params.atoms` + `params.bonds` (strictly validated).
-  2. RDKit `Chem.MolFromSmiles` + `rdDepictor.Compute2DCoords` when RDKit is installed.
+  1. Explicit `params.atoms` + `params.bonds` (strictly validated against IUPAC element symbols).
+  2. RDKit `Chem.MolFromSmiles` + Kekulization + optional explicit H + `rdDepictor.Compute2DCoords`.
   3. Curated small-molecule standard geometries for common catalysis/battery species when RDKit is absent.
   4. Otherwise raises ValueError("MOLECULE_UNSUPPORTED ...") loudly (fail-fast).
 """
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
+from ase.data import chemical_symbols
+
+VALID_CHEMICAL_SYMBOLS = frozenset(chemical_symbols[1:]) | frozenset({"D", "T"})
 
 ELEMENT_COLORS: Dict[str, str] = {
     "H": "#94A3B8",
+    "D": "#94A3B8",
+    "T": "#94A3B8",
     "Li": "#7B61FF",
     "C": "#334155",
     "N": "#2563EB",
@@ -143,6 +149,11 @@ def _validate_explicit_graph(atoms: Any, bonds: Any) -> Dict[str, Any]:
     for idx, a in enumerate(atoms):
         if not isinstance(a, dict) or not isinstance(a.get("symbol"), str) or not a["symbol"].strip():
             raise ValueError(f"MOLECULE_INVALID atom[{idx}] must have non-empty string 'symbol'")
+        sym = a["symbol"].strip()
+        if sym not in VALID_CHEMICAL_SYMBOLS:
+            raise ValueError(
+                f"MOLECULE_INVALID atom[{idx}] symbol {sym!r} is not a valid IUPAC chemical element symbol"
+            )
         xy = a.get("xy")
         if (
             not isinstance(xy, list)
@@ -150,7 +161,7 @@ def _validate_explicit_graph(atoms: Any, bonds: Any) -> Dict[str, Any]:
             or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)) for v in xy)
         ):
             raise ValueError(f"MOLECULE_INVALID atom[{idx}] must have finite 2D 'xy' coordinates")
-        clean_atoms.append({"symbol": a["symbol"].strip(), "xy": [float(xy[0]), float(xy[1])]})
+        clean_atoms.append({"symbol": sym, "xy": [float(xy[0]), float(xy[1])]})
     n = len(clean_atoms)
     clean_bonds: List[Dict[str, int]] = []
     for bidx, b in enumerate(bonds):
@@ -168,23 +179,37 @@ def _validate_explicit_graph(atoms: Any, bonds: Any) -> Dict[str, Any]:
     return {"atoms": clean_atoms, "bonds": clean_bonds, "source": "explicit_graph"}
 
 
-def _from_rdkit_smiles(smiles: str) -> Dict[str, Any]:
+def _from_rdkit_smiles(smiles: str, *, explicit_hydrogens: Optional[bool] = None) -> Dict[str, Any]:
     from rdkit import Chem
     from rdkit.Chem import rdDepictor
 
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         raise ValueError(f"MOLECULE_INVALID RDKit failed to parse SMILES: {smiles!r}")
-    rdDepictor.Compute2DCoords(mol)
-    conf = mol.GetConformer()
+    # Kekulize aromatic rings so aromatic bonds (1.5) become alternating single/double bonds
+    mol_k = Chem.Mol(mol)
+    Chem.Kekulize(mol_k, clearAromaticFlags=True)
+    # Match small-molecule explicit H rendering when requested or for tiny non-ring species (<=4 heavy atoms)
+    add_h = explicit_hydrogens if isinstance(explicit_hydrogens, bool) else (mol_k.GetNumHeavyAtoms() <= 4)
+    if add_h:
+        mol_k = Chem.AddHs(mol_k)
+    rdDepictor.Compute2DCoords(mol_k)
+    conf = mol_k.GetConformer()
     atoms = []
-    for atom in mol.GetAtoms():
+    for atom in mol_k.GetAtoms():
         pos = conf.GetAtomPosition(atom.GetIdx())
         atoms.append({"symbol": atom.GetSymbol(), "xy": [float(pos.x), float(pos.y)]})
     bonds = []
-    for bond in mol.GetBonds():
-        bt = bond.GetBondTypeAsDouble()
-        order = 3 if bt >= 2.5 else (2 if bt >= 1.5 else 1)
+    for bond in mol_k.GetBonds():
+        bt = bond.GetBondType()
+        if bt == Chem.BondType.TRIPLE:
+            order = 3
+        elif bt == Chem.BondType.DOUBLE:
+            order = 2
+        elif bt == Chem.BondType.SINGLE:
+            order = 1
+        else:
+            raise ValueError(f"MOLECULE_INVALID unsupported RDKit bond type after Kekulize: {bt}")
         bonds.append({"i": int(bond.GetBeginAtomIdx()), "j": int(bond.GetEndAtomIdx()), "order": order})
     return {"atoms": atoms, "bonds": bonds, "source": "rdkit"}
 
@@ -195,8 +220,9 @@ def resolve_molecule_graph(params: Dict[str, Any]) -> Dict[str, Any]:
         graph = _validate_explicit_graph(params.get("atoms"), params.get("bonds", []))
     elif isinstance(params.get("smiles"), str) and params["smiles"].strip():
         smi = params["smiles"].strip()
+        exp_h = params.get("explicit_hydrogens")
         if has_rdkit():
-            graph = _from_rdkit_smiles(smi)
+            graph = _from_rdkit_smiles(smi, explicit_hydrogens=exp_h if isinstance(exp_h, bool) else None)
         elif smi in _BUILTIN_SMILES:
             ref = _BUILTIN_SMILES[smi]
             graph = {
