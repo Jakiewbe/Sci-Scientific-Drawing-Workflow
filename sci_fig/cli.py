@@ -1,37 +1,23 @@
-"""CLI entrypoint for sci-fig: probe | validate | build | lock | unlock | edit | audit | analyze-ref."""
+"""CLI entrypoint for sci-fig: probe | validate | build | lock | unlock | edit | audit | analyze-ref | mcp."""
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 
 from sci_fig.backends.capabilities import probe_capabilities
+from sci_fig.compositor.atomic import atomic_write_text
 from sci_fig.compositor.cache import unlock_out_of_band_object
 from sci_fig.compositor.compiler import compile_figure_v1
 from sci_fig.compositor.editor import apply_incremental_edit
 from sci_fig.design.reference_analyzer import analyze_reference_image
 from sci_fig.ir.validator import validate_ir_v1
+from sci_fig.mcp.sandbox import SandboxError
+from sci_fig.mcp.server import run_mcp_server
 from sci_fig.validation.critique import audit_figure_project
 from sci_fig.validation.publication_audit import JOURNAL_PRESETS
-
-
-def _atomic_write_text(dest: Path, content: str) -> None:
-    """Atomically write UTF-8 text via an exclusively created unique temp file in dest.parent."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(content)
-        os.replace(str(tmp_path), str(dest))
-    except Exception:
-        if tmp_path.exists():
-            tmp_path.unlink()
-        raise
 
 
 def _parse_json_scalar(raw: str) -> Any:
@@ -111,7 +97,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="sci-fig", description="Agent-native Scientific Illustration Infrastructure CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("probe", help="Inspect available local geometry/render backends and QA viewers")
+    p_prb = sub.add_parser("probe", help="Inspect available local geometry/render backends and QA viewers")
+    p_prb.add_argument("--redact-paths", action="store_true", help="Omit host absolute binary paths from output")
 
     p_val = sub.add_parser("validate", help="Validate a Figure IR v1 JSON file")
     p_val.add_argument("ir_file", type=Path)
@@ -161,11 +148,25 @@ def main(argv=None) -> int:
     p_ref.add_argument("--max-colors", type=int, default=5)
     p_ref.add_argument("--out", type=Path, default=None, help="Optional path to save reference_style_brief.json")
 
+    p_mcp = sub.add_parser("mcp", help="Run lightweight deterministic MCP stdio server")
+    p_mcp.add_argument("--workspace", type=Path, default=Path("."), help="Workspace root directory (default: .)")
+    p_mcp.add_argument("--lock-timeout", type=float, default=15.0, help="Exclusive project lock timeout in seconds")
+
     args = parser.parse_args(argv)
 
     if args.cmd == "probe":
-        print(json.dumps(probe_capabilities(), indent=2, ensure_ascii=False))
+        print(json.dumps(probe_capabilities(redact_paths=args.redact_paths), indent=2, ensure_ascii=False))
         return 0
+
+    if args.cmd == "mcp":
+        if args.lock_timeout <= 0:
+            print("ERROR: --lock-timeout must be > 0", file=sys.stderr)
+            return 2
+        try:
+            return run_mcp_server(args.workspace, lock_timeout_sec=args.lock_timeout)
+        except SandboxError as exc:
+            print(f"ERROR [{exc.code}]: {exc.message}", file=sys.stderr)
+            return 2
 
     if args.cmd == "validate":
         ir = json.loads(args.ir_file.read_text(encoding="utf-8"))
@@ -279,7 +280,7 @@ def main(argv=None) -> int:
         report = audit_figure_project(args.project_dir, journal_preset=args.journal, base_dir=args.base_dir)
         payload = json.dumps(report, indent=2, ensure_ascii=False)
         if args.out is not None:
-            _atomic_write_text(args.out, payload)
+            atomic_write_text(args.out, payload)
         print(payload)
         if report["overall_status"] == "FAIL":
             return 1
@@ -297,7 +298,7 @@ def main(argv=None) -> int:
         brief = analyze_reference_image(args.image_path, max_colors=args.max_colors)
         payload = json.dumps(brief, indent=2, ensure_ascii=False)
         if args.out is not None:
-            _atomic_write_text(args.out, payload)
+            atomic_write_text(args.out, payload)
         print(payload)
         return 0
 

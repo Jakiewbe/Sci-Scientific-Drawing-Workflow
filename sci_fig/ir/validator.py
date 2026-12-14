@@ -11,12 +11,14 @@ Closes every Phase 0 review finding:
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import hashlib
 import json
 import math
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 import jsonschema
 
@@ -173,8 +175,24 @@ _OVERCLAIM_RE = re.compile(
 )
 
 
+_RESTRICTED_DATA_ROOT: contextvars.ContextVar[Optional[Path]] = contextvars.ContextVar(
+    "_RESTRICTED_DATA_ROOT",
+    default=None,
+)
+
+
+@contextlib.contextmanager
+def restrict_data_file_root(workspace_root: Path) -> Iterator[None]:
+    """Restrict `resolve_scientific_data_file` strictly inside `workspace_root` (disables REPO_ROOT fallback)."""
+    token = _RESTRICTED_DATA_ROOT.set(workspace_root.resolve())
+    try:
+        yield
+    finally:
+        _RESTRICTED_DATA_ROOT.reset(token)
+
+
 def resolve_scientific_data_file(data_file: str, base_dir: Optional[Path] = None) -> Optional[Path]:
-    """Safely resolve a scientific data file inside base_dir or REPO_ROOT with allowed scientific extension."""
+    """Safely resolve a scientific data file inside allowed roots with allowed scientific extension."""
     if not isinstance(data_file, str) or not data_file.strip() or "\x00" in data_file:
         return None
     try:
@@ -183,6 +201,38 @@ def resolve_scientific_data_file(data_file: str, base_dir: Optional[Path] = None
             return None
         if p.suffix.lower() not in ALLOWED_SCIENTIFIC_DATA_EXTS:
             return None
+
+        restricted_root = _RESTRICTED_DATA_ROOT.get()
+        if restricted_root is not None:
+            rr = restricted_root.resolve()
+            roots: List[Path] = []
+            if base_dir is not None:
+                bd = base_dir.resolve()
+                if bd == rr or bd.is_relative_to(rr):
+                    roots.append(bd)
+            roots.append(rr)
+            if p.is_absolute():
+                resolved = p.resolve()
+                if not (resolved == rr or resolved.is_relative_to(rr)):
+                    return None
+                for r in roots:
+                    try:
+                        resolved.relative_to(r)
+                        return resolved if resolved.is_file() else None
+                    except ValueError:
+                        continue
+                return None
+            for r in roots:
+                cand = (r / p).resolve()
+                try:
+                    cand.relative_to(rr)
+                    cand.relative_to(r)
+                except ValueError:
+                    continue
+                if cand.is_file():
+                    return cand
+            return None
+
         roots = ([base_dir.resolve()] if base_dir is not None else []) + [REPO_ROOT.resolve()]
         if p.is_absolute():
             resolved = p.resolve()

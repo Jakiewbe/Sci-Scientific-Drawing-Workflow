@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "sci-fig"
 version = "0.1.0"
 description = "Agent-native, scientific-semantics-driven, reproducible and editable scientific illustration infrastructure"
-readme = "docs/architecture_v2.md"
+readme = "README.md"
 # Core package (sci_fig) communicates with external Blender strictly via isolated CLI+JSON subprocesses.
 # Note: sci_fig/backends/_blender_worker.py imports `bpy` and is subject to GPL-3.0 compatibility when distributed with Blender.
 license = { text = "MIT (core) / GPL-3.0-or-later (optional _blender_worker.py subprocess script)" }
@@ -24,11 +24,29 @@ dependencies = [
   "psutil>=5.9",
 ]
 
+[project.optional-dependencies]
+chemistry = ["rdkit>=2023.9"]
+dev = ["pytest>=8.0"]
+
 [project.scripts]
 sci-fig = "sci_fig.cli:main"
+sci-fig-mcp = "sci_fig.mcp.server:main"
 
-[tool.setuptools.packages.find]
-include = ["sci_fig*"]
+[tool.setuptools]
+packages = [
+  "sci_fig",
+  "sci_fig.backends",
+  "sci_fig.compositor",
+  "sci_fig.design",
+  "sci_fig.ir",
+  "sci_fig.mcp",
+  "sci_fig.validation",
+  "sci_fig._skills_data",
+]
+
+[tool.setuptools.package-dir]
+"sci_fig._skills_data" = "skills"
 
 [tool.setuptools.package-data]
 "sci_fig.ir" = ["schema_v1.json"]
+"sci_fig._skills_data" = ["*/SKILL.md"]

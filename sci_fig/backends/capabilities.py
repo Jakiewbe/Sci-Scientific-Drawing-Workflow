@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -16,6 +17,10 @@ def find_blender_bin() -> Optional[Path]:
     which = shutil.which("blender")
     if which:
         return Path(which)
+    if sys.platform == "darwin":
+        mac_app = Path("/Applications/Blender.app/Contents/MacOS/Blender")
+        if mac_app.is_file():
+            return mac_app
     portable_root = Path(r"D:\blender_portable")
     if portable_root.exists():
         for exe in sorted(portable_root.rglob("blender.exe")):
@@ -56,27 +61,42 @@ def find_chrome_bin() -> Optional[Path]:
     ):
         if cand.is_file():
             return cand
-    w = shutil.which("chrome") or shutil.which("chromium") or shutil.which("google-chrome")
+    if sys.platform == "darwin":
+        mac_chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        if mac_chrome.is_file():
+            return mac_chrome
+    w = (
+        shutil.which("chrome")
+        or shutil.which("chromium")
+        or shutil.which("chromium-browser")
+        or shutil.which("google-chrome")
+    )
     return Path(w) if w else None
 
 
-def probe_capabilities() -> Dict[str, Any]:
+def probe_capabilities(*, redact_paths: bool = False) -> Dict[str, Any]:
     blender = find_blender_bin()
     jolteon = find_jolteon_bin()
     sculta = find_sculta_bin()
     chrome = find_chrome_bin()
-    powerpoint = Path(r"C:\Program Files\Microsoft Office\root\Office16\POWERPNT.EXE")
+    powerpoint_ok = os.name == "nt" and Path(r"C:\Program Files\Microsoft Office\root\Office16\POWERPNT.EXE").is_file()
     try:
         import rdkit  # noqa: F401
         rdkit_ok = True
     except Exception:
         rdkit_ok = False
+
+    def _bin_fields(path: Optional[Path]) -> Dict[str, Any]:
+        if redact_paths:
+            return {"executable": path.name if path else None}
+        return {"path": str(path) if path else None}
+
     return {
         "geometry": {
             "python_mesh": {"available": True, "role": "primary_general_and_data_derived"},
             "sculta": {
                 "available": sculta is not None,
-                "path": str(sculta) if sculta else None,
+                **_bin_fields(sculta),
                 "license": "GPL-3.0 (external CLI)",
                 "role": "optional_fast_cad_booleans",
             },
@@ -88,20 +108,20 @@ def probe_capabilities() -> Dict[str, Any]:
         "render": {
             "blender_cpu": {
                 "available": blender is not None,
-                "path": str(blender) if blender else None,
+                **_bin_fields(blender),
                 "supports_transparency": True,
                 "role": "default_publication_quality",
             },
             "jolteon_cpu": {
                 "available": jolteon is not None,
-                "path": str(jolteon) if jolteon else None,
+                **_bin_fields(jolteon),
                 "supports_transparency": False,  # Verified Issue #29 & CPU refractive noise
                 "role": "optional_fast_opaque_preview",
             },
             "vector2d": {"available": True, "supports_transparency": True, "role": "native_2d_svg_pptx"},
         },
         "qa_viewers": {
-            "powerpoint_com": powerpoint.is_file(),
+            "powerpoint_com": powerpoint_ok,
             "chrome_svg": chrome is not None,
             "illustrator_gui": False,
         },

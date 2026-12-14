@@ -1,0 +1,61 @@
+# `sci-fig` Cross-Agent Calling Contract (CLI + MCP + Skills)
+
+`sci-fig` separates **Agent responsibility** (scientific semantics, abstraction modality, visual narrative, color/material direction, critique) from **Engine responsibility** (schema & evidence guards, deterministic 3D/2D compilation, atomic locking, pixel/publication auditing).
+
+## 1. CLI ↔ MCP Parity Matrix
+
+The MCP server (`sci-fig-mcp --workspace <dir>` or `sci-fig mcp --workspace <dir>` or `python -m sci_fig.mcp --workspace <dir>`) runs over standard MCP stdio JSON-RPC 2.0 (`2025-06-18` / `2025-03-26` / `2024-11-05`) with zero external MCP SDK dependencies.
+
+| Tool / Command | CLI (`sci-fig ...`) | MCP (`tools/call`) | Mutation & Lock Behavior |
+|---|---|---|---|
+| `probe` | `sci-fig probe [--redact-paths]` | `probe({})` | Read-only; MCP always redacts host binary paths |
+| `validate` | `sci-fig validate <ir_file>` | `validate({ir_file\|ir, base_dir?})` | Read-only; returns `{ok, valid, errors}` |
+| `build` | `sci-fig build <ir_file> --out-dir <dir>` | `build({ir_file\|ir, out_dir, backend?, samples?, modality?, base_dir?})` | Pre-validates IR, then acquires `project_exclusive_lock(out_dir)` |
+| `edit` | `sci-fig edit <project_dir> ...` | `edit({project_dir, operations, backend?, samples?, base_dir?, recompile?, dry_run?})` | `dry_run=true` read-only; otherwise acquires `project_exclusive_lock` |
+| `lock` | `sci-fig lock <project_dir> <oid>` | `lock({project_dir, object_id, base_dir?})` | Acquires `project_exclusive_lock`, updates `.locks.json` + IR atomically |
+| `unlock` | `sci-fig unlock <project_dir> <oid>` | `unlock({project_dir, object_id})` | Acquires `project_exclusive_lock`, removes `.locks.json` + IR entry |
+| `audit` | `sci-fig audit <project_dir>` | `audit({project_dir, journal?, base_dir?, out?, strict?})` | Read-only on `project_dir`; `out` cannot overwrite deliverables/`assets/` |
+| `analyze-ref` | `sci-fig analyze-ref <image_path>` | `analyze-ref({image_path, max_colors?, out?})` | Read-only on `image_path`; `out` cannot overwrite input image |
+
+### Result & Error Contract
+- **CLI**: Exit `0` on pass (`strict` audit treats `WARN` as `1`), `1` on validation/runtime/audit fail, `2` on invalid CLI arguments.
+- **MCP**: Valid JSON-RPC 2.0 responses include `content: [{type: "text", text: "<json>"}]` (plus `structuredContent` on `2025-06-18`).
+  - `validate` returns `isError: false` with `valid: false` and `errors: [...]` when IR checks fail cleanly.
+  - `audit` returns `isError: false` with `overall_status` (`PASS` / `WARN` / `FAIL`) and `passed` (`true`/`false` respecting `strict`).
+  - Sandbox violations, malformed JSON/arguments, lock violations (`LOCK_VIOLATION`, `CONCURRENT_LOCK_TIMEOUT`, `CONCURRENT_MODIFICATION`), `HARD_CONSTRAINT_FAIL`, `BACKEND_GUARD`, and `UNLOCK_NOT_FOUND` return `isError: true` with `{ok: false, error_code, message}`.
+
+## 2. MCP Resources
+- `sci-fig://schema/v1` (`application/json`): Draft 2020-12 Figure IR v1 JSON Schema.
+- `sci-fig://skills/<skill_id>` (`text/markdown`): All 8 bundled skills (`sci-fig-workflow` + 7 Design Skills), served from repo `skills/` in editable checkouts or packaged `sci_fig._skills_data` in wheels.
+
+## 3. Sandbox, Locking & Zero Host Path Leakage
+- **Strict Workspace Boundary**: Every MCP path argument (`ir_file`, `out_dir`, `project_dir`, `base_dir`, `image_path`, `out`) is resolved inside `--workspace`. `..` traversal, UNC/network paths, drive-relative paths, NUL bytes, symlink escapes, symlink writes, root-directory overwrites, and `.git` writes are rejected.
+- **`data_file` Isolation**: Inside MCP calls, `restrict_data_file_root(workspace)` disables the repo fallback for `data_derived` files (`.cif`, `.pdb`, etc.), ensuring isolated workspaces cannot read files outside `--workspace`.
+- **Concurrency Safety**: All MCP mutating tools serialize via cross-process `O_CREAT | O_EXCL` `.sci_fig.commit.lock` (thread-local re-entrant) and optimistic `figure_ir.json` SHA-256 verification with rollback.
+- **Zero Host Path Leakage**: MCP responses strip or replace host absolute paths (`<workspace>`, `<host>`, `<redacted-path>`), and compiled `figure.project/` PNGs strip `tEXt`/`iTXt`/`zTXt` metadata chunks.
+
+## 4. Portable Cross-Agent Configuration
+
+### MCP Clients (Claude Code / Claude Desktop / Cursor / Antigravity / OpenCode)
+```json
+{
+  "mcpServers": {
+    "sci-fig": {
+      "command": "sci-fig-mcp",
+      "args": ["--workspace", "/path/to/your/project"]
+    }
+  }
+}
+```
+If `sci-fig-mcp` is inside a virtual environment without global `PATH` activation, point `"command"` to `<venv>/bin/sci-fig-mcp` (Linux/macOS) or `<venv>\\Scripts\\sci-fig-mcp.exe` (Windows), or run `<venv_python> -m sci_fig.mcp --workspace <dir>`.
+
+### CLI Fallback (Agents Without MCP)
+Use `sci-fig <subcommand>` directly and read `skills/sci-fig-workflow/SKILL.md` plus the 7 modular skills under `skills/`.
+
+## 5. Cross-Device Install & Verification
+```bash
+pip install -e .                  # editable checkout (or `pip install dist/*.whl`)
+sci-fig probe --redact-paths      # verify local geometry/render/QA capabilities
+sci-fig-mcp --help                # verify MCP console entrypoint
+python tests/test_phase4_suite.py # verify MCP protocol, sandbox, locks, and packaging
+```

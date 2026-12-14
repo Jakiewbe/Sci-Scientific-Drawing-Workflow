@@ -1,0 +1,21 @@
+---
+name: sci-fig-workflow
+description: Cross-agent entry skill for sci-fig — orchestrate the deterministic Figure IR v1 loop (probe -> analyze-ref -> validate -> build -> audit -> lock -> edit) via MCP (sci-fig-mcp) or CLI (sci-fig) alongside the 7 modular Design Skills.
+---
+
+# `sci-fig` Cross-Agent Workflow Skill
+
+## Tool Parity (MCP `sci-fig-mcp` ↔ CLI `sci-fig`)
+Use MCP tools when connected to `sci-fig-mcp`, or the identical `sci-fig <command>` CLI subcommands in shell workflows:
+1. `probe`: Discover available local backends (`blender_cpu`, `jolteon_cpu`, `vector2d`, `rdkit`, QA viewers). MCP redacts host binary paths.
+2. `analyze-ref`: Extract quantitative design grammar (`reference_style_brief.json`) from a reference figure without copying pixels or science.
+3. `validate`: Verify `Figure IR v1` schema (`sci-fig://schema/v1`), 3-tier evidence monotonicity, `data_file` SHA-256, and zero hypothetical overclaims.
+4. `build`: Compile `Figure IR v1` deterministically into `figure_editable.svg`, `figure_editable.pptx`, and `figure.project/` (`--backend auto|vector2d|blender|jolteon`, `--modality vector_2d|2.5d|hybrid_3d|full_3d`).
+5. `audit`: Run L1–L5 scientific, CVD color, WCAG 2.2 AA contrast, pixel framing, and journal compliance checks (`nature_*`, `science_*`, `acs_*`, `ieee_*`, `custom`).
+6. `lock` / `unlock`: Protect verified objects in out-of-band `.locks.json` and `edit_state.locked_objects`.
+7. `edit`: Apply atomic, lock-preserving incremental edits (`set_param`, `set_color`, `set_camera`, `move_node`, `set_text`, `replace_geometry`, `set_modality`) with `dry_run` preview and automatic rollback on error.
+
+## Authoring Rules
+- Read `sci-fig://schema/v1` (or `sci_fig/ir/schema_v1.json`) and load the relevant modular Design Skills (`scientific-semantics`, `visual-narrative-composition`, `semantic-color-lookdev`, `reference-analysis`, `typography-chem-notation`, `publication-compliance`, `figure-critique-compliance`) before drafting IR.
+- In MCP mode, keep all IRs, `data_file` inputs (`.cif`, `.pdb`, etc.), `out_dir`, and `project_dir` paths strictly inside the configured `--workspace` directory.
+- Never claim completion from `build` success alone; always run `audit` and visually inspect rendered SVG/PPTX outputs.

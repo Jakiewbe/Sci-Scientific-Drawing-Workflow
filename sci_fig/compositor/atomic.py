@@ -5,9 +5,36 @@ import contextlib
 import hashlib
 import os
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
+
+
+_THREAD_LOCK_COUNTS = threading.local()
+
+
+def _lock_counts_map() -> Dict[str, int]:
+    counts = getattr(_THREAD_LOCK_COUNTS, "counts", None)
+    if counts is None:
+        counts = {}
+        _THREAD_LOCK_COUNTS.counts = counts
+    return counts
+
+
+def atomic_write_text(dest: Path, content: str) -> None:
+    """Atomically write UTF-8 text via an exclusively created unique temp file in dest.parent."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.replace(str(tmp_path), str(dest))
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
 
 
 def file_sha256(path: Path) -> Optional[str]:
@@ -20,11 +47,28 @@ def file_sha256(path: Path) -> Optional[str]:
 def project_exclusive_lock(project_dir: Path, timeout_sec: float = 15.0) -> Iterator[Path]:
     """Cross-process exclusive lock using atomic O_CREAT|O_EXCL lockfile creation.
 
-    Serializes the entire (check expected_ir_sha256 -> stage temps -> replace -> rollback)
-    critical section across concurrent processes and threads.
+    Supports same-thread re-entrancy while preserving full cross-thread and cross-process
+    mutual exclusion. Serializes the entire (check expected_ir_sha256 -> stage temps ->
+    replace -> rollback) critical section across concurrent processes and threads.
     """
     project_dir.mkdir(parents=True, exist_ok=True)
-    lock_path = project_dir / ".sci_fig.commit.lock"
+    resolved_dir = project_dir.resolve()
+    lock_key = os.path.normcase(str(resolved_dir))
+    lock_path = resolved_dir / ".sci_fig.commit.lock"
+    counts = _lock_counts_map()
+    cur_depth = counts.get(lock_key, 0)
+    if cur_depth > 0:
+        counts[lock_key] = cur_depth + 1
+        try:
+            yield lock_path
+        finally:
+            remaining = counts.get(lock_key, 1) - 1
+            if remaining <= 0:
+                counts.pop(lock_key, None)
+            else:
+                counts[lock_key] = remaining
+        return
+
     deadline = time.monotonic() + timeout_sec
     acquired = False
     while True:
@@ -35,6 +79,7 @@ def project_exclusive_lock(project_dir: Path, timeout_sec: float = 15.0) -> Iter
             finally:
                 os.close(fd)
             acquired = True
+            counts[lock_key] = 1
             break
         except FileExistsError:
             if time.monotonic() >= deadline:
@@ -46,6 +91,7 @@ def project_exclusive_lock(project_dir: Path, timeout_sec: float = 15.0) -> Iter
     try:
         yield lock_path
     finally:
+        counts.pop(lock_key, None)
         if acquired and lock_path.exists():
             try:
                 lock_path.unlink()

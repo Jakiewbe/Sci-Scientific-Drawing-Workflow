@@ -20,6 +20,7 @@ vendor/
 *.tmp.*
 *.log
 .locks.json
+.sci_fig.commit.lock
 poc/results/samples/
 poc/results/t07_figure.project/
 poc/results/t07_jolteon.project/

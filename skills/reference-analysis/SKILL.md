@@ -9,7 +9,7 @@ description: Deconstruct a user-provided reference scientific figure into reusab
 Extract **design grammar only** — never trace, copy, or hallucinate scientific structures from a reference figure.
 
 ## Workflow
-1. Run `sci-fig analyze-ref <reference_image>` to obtain a quantitative `reference_style_brief.json`:
+1. Run `sci-fig analyze-ref <reference_image>` (or MCP tool `analyze-ref`) to obtain a quantitative `reference_style_brief.json`:
    - `estimated_layout_class` (`single_column_vertical` | `square_balanced` | `double_column_horizontal`)
    - `background.whitespace_ratio` (target `0.45–0.75` for clean journal breathing room)
    - `dominant_palette` and `palette_cvd_check.cvd_safe_recommended`

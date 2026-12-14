@@ -55,6 +55,7 @@ User Prompt / Methods / CIF Data
 - **Exact 3D-to-2D Anchor Projection**: True `T_object` (`translate` / `rotate_deg` / `scale`) + Z-up camera projection verified against Blender's `world_to_camera_view` Oracle (`max_err = 0.000000` across all 4 anchors).
 - **Tamper-Resistant Incremental Builds**: Content-addressed asset cache (`assets/{group_id}_{hash}.png`), out-of-band `.locks.json` lock enforcement (`sci-fig unlock`), PNG `tEXt` host-path/timestamp stripping, and hard fail-fast layout checks (text overlap, leader-vs-badge & leader-vs-leader crossings, minimum font size).
 - **Modular Design Skills (7 modules)**:
+  - [`skills/sci-fig-workflow/SKILL.md`](skills/sci-fig-workflow/SKILL.md) (cross-agent MCP/CLI entry workflow)
   - [`skills/scientific-semantics/SKILL.md`](skills/scientific-semantics/SKILL.md)
   - [`skills/visual-narrative-composition/SKILL.md`](skills/visual-narrative-composition/SKILL.md)
   - [`skills/semantic-color-lookdev/SKILL.md`](skills/semantic-color-lookdev/SKILL.md)
@@ -64,6 +65,7 @@ User Prompt / Methods / CIF Data
   - [`skills/figure-critique-compliance/SKILL.md`](skills/figure-critique-compliance/SKILL.md)
 - **Deterministic L1–L5 Visual & Publication QA**: Machado 2009 Deuteranopia/Protanopia CVD collision checks, WCAG 2.2 AA contrast, pixel-level border-clip/exposure/alpha auditing, journal column presets (`nature_*`, `science_*`, `acs_*`, `ieee_*`), and quantitative reference figure grammar extraction (`sci-fig audit` / `sci-fig analyze-ref`).
 - **Atomic Incremental Editing & Expanded L1 Generators (Phase 3)**: Transactional `sci-fig edit` & `sci-fig lock` preserving `.locks.json`, non-destructive nested `user_overrides`, and `revision_log` rollback on error; expanded procedural L1 generators (`nanosheet_wrinkled`, `hierarchical_porous`, `particle_array`, `molecule_2d` with optional RDKit support), true ASE CIF 2D/2.5D crystal projection, and native `2.5d` depth-cued vector modality.
+- **Agent Ecosystem, MCP Server & Cross-Device Packaging (Phase 4)**: Zero-dependency stdio MCP server (`sci-fig-mcp` / `sci-fig mcp` / `python -m sci_fig.mcp`) exposing all 8 tools (`probe`, `validate`, `build`, `edit`, `lock`, `unlock`, `audit`, `analyze-ref`) + `sci-fig://schema/v1` and `sci-fig://skills/*` resources, strict `--workspace` & `data_file` path sandboxing, cross-process `project_exclusive_lock`, zero host absolute path leakage, and unified CLI/MCP contract ([`docs/agent_contract.md`](docs/agent_contract.md)).
 
 ---
 
@@ -108,16 +110,22 @@ sci-fig edit examples/out_multiscale_3d.project \
 sci-fig lock examples/out_electrocatalysis_25d.project obj_ng --base-dir examples
 sci-fig edit examples/out_electrocatalysis_25d.project --set-modality 2.5d --backend vector2d --base-dir examples
 
-# 10. Run Phase 1, Phase 2, and Phase 3 regression suites (includes E1-E8 incremental edit checklist)
+# 10. Start the lightweight MCP stdio server confined to a workspace directory
+sci-fig-mcp --workspace examples
+# (equivalent: `sci-fig mcp --workspace examples` or `python -m sci_fig.mcp --workspace examples`)
+
+# 11. Run Phase 1–4 regression suites (E1-E8, L1-L5 QA, MCP sandbox/locks/packaging)
 python tests/test_phase1_suite.py
 python tests/test_phase2_suite.py
 python tests/test_phase3_suite.py
+python tests/test_phase4_suite.py
 ```
 
 ---
 
 ## Documentation & Roadmap
 
+- Cross-Agent Calling Contract (CLI + MCP + Skills): [`docs/agent_contract.md`](docs/agent_contract.md)
 - Architecture Blueprint: [`docs/architecture_v2.md`](docs/architecture_v2.md)
 - Phase 0 Windows CPU Benchmark Report (Sculta / Jolteon / Blender / Python Mesh): [`docs/poc_report.md`](docs/poc_report.md)
 - Upstream Capability Matrix: [`docs/upstream_capability_matrix.md`](docs/upstream_capability_matrix.md)
@@ -128,7 +136,7 @@ python tests/test_phase3_suite.py
 | Phase 1 | Formal `sci_fig` package, Figure IR v1, multi-member `scene_group`, 4 Design Skills, CLI | Completed & Verified |
 | Phase 2 | L1–L5 Visual/CVD/Render/Publication QA engine, Reference Analyzer, 7 Design Skills, `sci-fig audit` | Completed & Verified |
 | Phase 3 | Atomic incremental editing (`sci-fig edit`/`lock`, E1–E8), expanded L1 generators, true CIF 2D/2.5D projection, cross-discipline example | Completed & Verified |
-| Phase 4 | Agent ecosystem (MCP server, cross-agent CLI integration & packaging) | Up Next |
+| Phase 4 | Agent ecosystem (zero-dep MCP server `sci-fig-mcp`, CLI/MCP/skills contract, cross-device wheel packaging) | Completed & Verified |
 
 ---
 
