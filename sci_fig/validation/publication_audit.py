@@ -291,10 +291,17 @@ def _decode_png_data_uri(href: str) -> Optional[Tuple[int, int]]:
     return None
 
 
-def _path_has_implicit_lineto(d: str, has_fill: bool, has_stroke: bool, linecap: str) -> bool:
-    """Per W3C SVG 2 §9.3.3 + Painting/Linecap specs, parse each M/m subpath independently:
-    - Filled visibility requires non-zero enclosed Shoelace polygon area (>= 3 non-collinear points).
-    - Stroked visibility requires either a non-zero segment OR a zero-length segment with round/square linecap.
+def _path_has_implicit_lineto(
+    d: str,
+    has_fill: bool,
+    has_stroke: bool,
+    linecap: str,
+    mat_mm: Tuple[float, float, float, float],
+) -> bool:
+    """Per W3C SVG 2 §9.3.3 + Painting/Linecap specs, parse each M/m subpath independently in physical mm:
+    - Filled visibility requires >= 3 non-collinear vertices in physical mm (handles self-intersecting bowties
+      and large CSS/SVG scale transforms without signed-area cancellation).
+    - Stroked visibility requires either a non-zero physical segment OR a zero-length segment with round/square cap.
     """
     tokens = re.findall(r"[A-Za-z]|[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", d)
     subpaths: List[List[Tuple[float, float]]] = []
@@ -342,24 +349,29 @@ def _path_has_implicit_lineto(d: str, has_fill: bool, has_stroke: bool, linecap:
     if cur_pts:
         subpaths.append(cur_pts)
 
+    ma, mb, mc, md = mat_mm
     for pts in subpaths:
         if len(pts) < 2:
             continue
+        phys = [(x * ma + y * mc, x * mb + y * md) for x, y in pts]
         has_nonzero_seg = any(
-            math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]) > 1e-6
-            for k in range(len(pts) - 1)
+            math.hypot(phys[k + 1][0] - phys[k][0], phys[k + 1][1] - phys[k][1]) > 1e-6
+            for k in range(len(phys) - 1)
         )
         if has_stroke and (has_nonzero_seg or linecap in ("round", "square")):
             return True
-        if has_fill and len(pts) >= 3:
-            area2 = 0.0
-            m = len(pts)
-            for k in range(m):
-                x1, y1 = pts[k]
-                x2, y2 = pts[(k + 1) % m]
-                area2 += x1 * y2 - x2 * y1
-            if abs(area2) * 0.5 > 1e-6:
-                return True
+        if has_fill and len(phys) >= 3:
+            x0, y0 = phys[0]
+            # Any non-collinear triple (p0, pk, pj) guarantees positive filled 2D area (immune to self-intersection cancellation)
+            base_dx, base_dy = 0.0, 0.0
+            for px, py in phys[1:]:
+                dx, dy = px - x0, py - y0
+                if base_dx == 0.0 and base_dy == 0.0:
+                    if math.hypot(dx, dy) > 1e-9:
+                        base_dx, base_dy = dx, dy
+                else:
+                    if abs(base_dx * dy - base_dy * dx) > 1e-6:
+                        return True
     return False
 
 
@@ -369,6 +381,7 @@ def _is_svg_primitive_visible(
     has_fill: bool,
     has_stroke: bool,
     linecap: str,
+    mat_mm: Tuple[float, float, float, float],
     vb_w: float,
     vb_h: float,
     vb_diag: float,
@@ -406,7 +419,7 @@ def _is_svg_primitive_visible(
             return True
         # Per W3C SVG 2 §9.3.3, subsequent coordinate pairs after M/m are implicit lineto commands
         if re.search(r"[Mm]", d):
-            return _path_has_implicit_lineto(d, has_fill, has_stroke, linecap)
+            return _path_has_implicit_lineto(d, has_fill, has_stroke, linecap, mat_mm)
         return False
     if tag in ("polygon", "polyline"):
         nums = [float(x) for x in re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", el.get("points") or "")]
@@ -716,7 +729,9 @@ def audit_publication_compliance(
                                                 "suggested_patch": {"target_id": img_id, "hint": "Increase rendered resolution or reduce print width"},
                                             }
                                         )
-                        elif _is_svg_primitive_visible(el, tag, has_fill, has_stroke, cur_linecap, vb_w, vb_h, vb_diag):
+                        elif _is_svg_primitive_visible(
+                            el, tag, has_fill, has_stroke, cur_linecap, (a * sx_mm, b * sy_mm, c * sx_mm, d * sy_mm), vb_w, vb_h, vb_diag
+                        ):
                             if active_layer in layer_visible_primitives:
                                 layer_visible_primitives[active_layer] += 1
                         return

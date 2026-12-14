@@ -993,6 +993,9 @@ def test_round5_codex_blockers() -> None:
             ("implicit_rel_m_lineto", '<path d="m10 10 10 10" stroke="#000" stroke-width="0.5" fill="none"/>'),
             ("zero_len_round_cap", '<path d="m10 10 0 0" stroke="#000" stroke-width="4" stroke-linecap="round" fill="none"/>'),
             ("zero_len_square_cap", '<path d="m10 10 0 0" stroke="#000" stroke-width="4" stroke-linecap="square" fill="none"/>'),
+            ("inherited_round_cap", '<g stroke-linecap="round"><path d="m10 10 0 0" stroke="#000" stroke-width="4" fill="none"/></g>'),
+            ("bowtie_self_intersect", '<path d="M10 10 50 50 10 50 50 10Z" fill="#000" stroke="none"/>'),
+            ("scaled_tiny_fill", '<path d="M0 0 .001 0 .001 .001Z" transform="translate(10 10) scale(40000)" fill="#000" stroke="none"/>'),
         ]:
             p_v = tdir / f"valid_{vname}"
             compile_figure_v1(ir, p_v, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
