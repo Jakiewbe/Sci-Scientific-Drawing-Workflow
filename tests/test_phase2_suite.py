@@ -997,6 +997,8 @@ def test_round5_codex_blockers() -> None:
             ("bowtie_self_intersect", '<path d="M10 10 50 50 10 50 50 10Z" fill="#000" stroke="none"/>'),
             ("scaled_tiny_fill", '<path d="M0 0 .001 0 .001 .001Z" transform="translate(10 10) scale(40000)" fill="#000" stroke="none"/>'),
             ("tiny_first_seg_tri", '<path d="M0 0 .00000001 0 40 0 40 40Z" fill="#000" stroke="none"/>'),
+            ("many_bowties_252_edges", '<path d="' + " ".join(f"M{k*1.5} 10 {k*1.5+1} 50 {k*1.5} 50 {k*1.5+1} 10Z" for k in range(126)) + '" fill="#000" stroke="none"/>'),
+            ("closepath_then_rel_m", '<path d="M10 20 20 20 20 30 10 30Z m0 -10 0 10 10 0 0 -10Z" fill="#000" stroke="none" fill-rule="evenodd"/>'),
         ]:
             p_v = tdir / f"valid_{vname}"
             compile_figure_v1(ir, p_v, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)

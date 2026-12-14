@@ -317,22 +317,30 @@ def _exact_polygon_filled_area_mm2(
     if not edges:
         return 0.0
 
-    # Add all pairwise segment-intersection Y coordinates (exact decomposition into non-crossing slabs)
-    if len(edges) <= 250:
-        ne = len(edges)
-        for i in range(ne):
-            x1, y1, x2, y2 = edges[i]
-            dx1, dy1 = x2 - x1, y2 - y1
-            for j in range(i + 1, ne):
-                x3, y3, x4, y4 = edges[j]
-                dx2, dy2 = x4 - x3, y4 - y3
-                denom = dx1 * dy2 - dy1 * dx2
-                if abs(denom) <= 1e-15:
-                    continue
-                t = ((x3 - x1) * dy2 - (y3 - y1) * dx2) / denom
-                u = ((x3 - x1) * dy1 - (y3 - y1) * dx1) / denom
-                if 0.0 < t < 1.0 and 0.0 < u < 1.0:
-                    ys_set.add(y1 + t * dy1)
+    # Exact X-interval sweep for all pairwise segment-intersection Y coordinates (no arbitrary edge cap!)
+    # Sorting by x_lo makes disjoint subpaths (e.g. hundreds of side-by-side bowties) O(N log N).
+    edges_x = sorted(
+        ((min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2), x1, y1, x2, y2) for (x1, y1, x2, y2) in edges),
+        key=lambda e: e[0],
+    )
+    ne = len(edges_x)
+    for i in range(ne):
+        _, x1_hi, y1_lo, y1_hi, x1, y1, x2, y2 = edges_x[i]
+        dx1, dy1 = x2 - x1, y2 - y1
+        for j in range(i + 1, ne):
+            x2_lo, _, y2_lo, y2_hi, x3, y3, x4, y4 = edges_x[j]
+            if x2_lo > x1_hi:
+                break
+            if y2_hi < y1_lo or y1_hi < y2_lo:
+                continue
+            dx2, dy2 = x4 - x3, y4 - y3
+            denom = dx1 * dy2 - dy1 * dx2
+            if abs(denom) <= 1e-15:
+                continue
+            t = ((x3 - x1) * dy2 - (y3 - y1) * dx2) / denom
+            u = ((x3 - x1) * dy1 - (y3 - y1) * dx1) / denom
+            if 0.0 < t < 1.0 and 0.0 < u < 1.0:
+                ys_set.add(y1 + t * dy1)
 
     ys = sorted(ys_set)
     even_odd = fill_rule.strip().lower() == "evenodd"
@@ -384,7 +392,13 @@ def _path_has_implicit_lineto(
         tok = tokens[i]
         if tok.isalpha():
             cmd = tok
-            if cmd in ("M", "m") and cur_pts:
+            if cmd in ("Z", "z"):
+                # Per W3C SVG 2 §9.3.4, closepath resets current point to the start of the current subpath
+                if cur_pts:
+                    cur_x, cur_y = cur_pts[0]
+                    subpaths.append(cur_pts)
+                    cur_pts = []
+            elif cmd in ("M", "m") and cur_pts:
                 subpaths.append(cur_pts)
                 cur_pts = []
             i += 1
