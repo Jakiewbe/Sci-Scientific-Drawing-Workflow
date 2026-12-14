@@ -169,7 +169,7 @@ def audit_figure_project(
         )
         eff_locked = copy.deepcopy(raw_ir)
 
-    pre_ssot_errs = validate_ir_v1(eff_locked, base_dir=resolve_base)
+    pre_ssot_errs = validate_ir_v1(eff_locked, base_dir=resolve_base, is_effective=True)
     has_pre_schema_err = any(e.startswith("SCHEMA ") for e in pre_ssot_errs)
     seen_l1 = {i["message"] for i in issues}
     for err in pre_ssot_errs:
@@ -195,7 +195,7 @@ def audit_figure_project(
     for c in eff_for_val.get("layout", {}).get("connectors", []):
         if isinstance(c, dict):
             c.pop("_effective_evidence_type", None)
-    eff_errs = validate_ir_v1(eff_for_val, base_dir=resolve_base)
+    eff_errs = validate_ir_v1(eff_for_val, base_dir=resolve_base, is_effective=True)
     has_eff_schema_err = any(e.startswith("SCHEMA ") for e in eff_errs)
     for err in eff_errs:
         if err not in seen_l1:

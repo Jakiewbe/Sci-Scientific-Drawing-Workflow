@@ -33,6 +33,7 @@ from pptx.util import Mm, Pt
 
 from sci_fig.backends.capabilities import probe_capabilities, select_render_backend
 from sci_fig.backends.geometry_python import build_scene_group_glb
+from sci_fig.backends.molecule_adapter import resolve_anchor_local_3d
 from sci_fig.backends.render_engines import render_with_blender_cpu, render_with_jolteon_cpu
 from sci_fig.backends.render_vector2d import (
     project_anchor_vector2d,
@@ -169,16 +170,29 @@ def _strip_png_metadata(src_png: Path, dst_png: Path) -> None:
     clean.save(dst_png, format="PNG", pnginfo=PngInfo())
 
 
+def _effective_anchor_local_3d(anc: Dict[str, Any], obj: Dict[str, Any]) -> List[float]:
+    return resolve_anchor_local_3d(anc, obj)
+
+
+def _check_nodes_in_canvas(eff: Dict[str, Any]) -> List[str]:
+    W = float(eff["meta"]["canvas_mm"]["width"])
+    H = float(eff["meta"]["canvas_mm"]["height"])
+    errs: List[str] = []
+    for n in eff.get("layout", {}).get("nodes", []):
+        x, y, w, h = float(n["x_mm"]), float(n["y_mm"]), float(n["w_mm"]), float(n["h_mm"])
+        if x < -1e-6 or y < -1e-6 or x + w > W + 1e-6 or y + h > H + 1e-6:
+            errs.append(
+                f"node_out_of_canvas: {n['node_id']} box [{x}, {y}, {x + w}, {y + h}] mm exceeds canvas [0, 0, {W}, {H}] mm"
+            )
+    return errs
+
+
 def check_effective_ir_layout_hard_constraints(
     eff: Dict[str, Any],
     *,
     base_dir: Optional[Path] = None,
 ) -> List[str]:
-    """Run exact layout, anchor projection, and hard constraint checks without writing any files.
-
-    Used by `editor.py` for `--dry-run` and `--no-recompile` so layout violations fail identically
-    to full `compile_figure_v1`.
-    """
+    """Run exact layout, canvas bounds, anchor projection, and hard constraint checks without writing any files."""
     modality = eff["visual_direction"]["modality"]
     colors = eff["visual_direction"]["color_semantics"]
     entity_map = {e["id"]: e for e in eff["scientific_entities"]}
@@ -186,6 +200,10 @@ def check_effective_ir_layout_hard_constraints(
     obj_map = {o["object_id"]: o for o in eff["geometry_nodes"]}
     group_map = {g["group_id"]: g for g in eff["scene_groups"]}
     node_map = {n["node_id"]: n for n in eff["layout"]["nodes"]}
+    ann_offset_by_anchor: Dict[str, Tuple[float, float]] = {
+        a["anchor_id"]: (float(a["offset_mm"][0]), float(a["offset_mm"][1]))
+        for a in eff.get("layout", {}).get("annotations", [])
+    }
 
     anchor_canvas_mm: Dict[str, Tuple[float, float]] = {}
     group_to_node = {
@@ -203,9 +221,11 @@ def check_effective_ir_layout_hard_constraints(
                 evidence_map=evidence_map,
                 entity_map=entity_map,
                 base_dir=base_dir,
+                annotation_offset_mm=ann_offset_by_anchor.get(anc["anchor_id"]),
             )
         else:
-            u, v, _, _ = project_anchor_to_uv(anc["local_3d"], obj.get("transform"), group_map[gid]["camera"])
+            local_3d = _effective_anchor_local_3d(anc, obj)
+            u, v, _, _ = project_anchor_to_uv(local_3d, obj.get("transform"), group_map[gid]["camera"])
         node = group_to_node.get(gid)
         if node:
             img_side = min(node["w_mm"] - 2.0, node["h_mm"] - 12.0)
@@ -280,7 +300,7 @@ def check_effective_ir_layout_hard_constraints(
         font_sizes_seen.append(7.0)
 
     min_font_req = float(eff["constraints"]["hard"].get("min_font_pt", 7.0))
-    return check_layout_hard_constraints(
+    return _check_nodes_in_canvas(eff) + check_layout_hard_constraints(
         text_bboxes, conn_label_bboxes, card_bboxes, badge_bboxes, leader_segments, font_sizes_seen, min_font_req
     )
 
@@ -315,7 +335,7 @@ def compile_figure_v1(
     eff_for_val = json.loads(json.dumps(eff))
     for c in eff_for_val["layout"]["connectors"]:
         c.pop("_effective_evidence_type", None)
-    eff_errs = validate_ir_v1(eff_for_val, base_dir=resolve_base)
+    eff_errs = validate_ir_v1(eff_for_val, base_dir=resolve_base, is_effective=True)
     if eff_errs:
         raise ValueError("Effective Figure IR v1 validation failed:\n" + "\n".join(eff_errs))
 
@@ -346,6 +366,10 @@ def compile_figure_v1(
     # 3. Project ALL anchors (3D T_object projection for 3D modalities; 2D/2.5D anchors for vector modalities!)
     anchor_canvas_mm: Dict[str, Tuple[float, float]] = {}
     probe_anchors_by_group: Dict[str, Dict[str, List[float]]] = {}
+    ann_offset_by_anchor: Dict[str, Tuple[float, float]] = {
+        a["anchor_id"]: (float(a["offset_mm"][0]), float(a["offset_mm"][1]))
+        for a in eff.get("layout", {}).get("annotations", [])
+    }
     group_to_node = {
         n["ref_id"]: n for n in eff["layout"]["nodes"] if n.get("kind") == "scene_group" and n.get("ref_id")
     }
@@ -361,9 +385,11 @@ def compile_figure_v1(
                 evidence_map=evidence_map,
                 entity_map=entity_map,
                 base_dir=resolve_base,
+                annotation_offset_mm=ann_offset_by_anchor.get(anc["anchor_id"]),
             )
         else:
-            u, v, _, world_3d = project_anchor_to_uv(anc["local_3d"], obj.get("transform"), group_map[gid]["camera"])
+            local_3d = _effective_anchor_local_3d(anc, obj)
+            u, v, _, world_3d = project_anchor_to_uv(local_3d, obj.get("transform"), group_map[gid]["camera"])
             probe_anchors_by_group.setdefault(gid, {})[anc["anchor_id"]] = world_3d
         anc["projected_uv"] = [u, v]
         node = group_to_node.get(gid)
@@ -774,9 +800,9 @@ def compile_figure_v1(
         atb.text_frame.word_wrap = False
         add_pptx_rich_text(atb.text_frame, ann["text"], 7.0, font_sizes_seen, color_hex=col_hex, bold=True, align=PP_ALIGN.LEFT if ox >= 0 else PP_ALIGN.RIGHT)
 
-    # 7. Hard layout & leader-vs-badge intersection check (FAIL-FAST!)
+    # 7. Hard layout, canvas bounds & leader-vs-badge intersection check (FAIL-FAST!)
     min_font_req = float(eff["constraints"]["hard"].get("min_font_pt", 7.0))
-    violations = check_layout_hard_constraints(
+    violations = _check_nodes_in_canvas(eff) + check_layout_hard_constraints(
         text_bboxes, conn_label_bboxes, card_bboxes, badge_bboxes, leader_segments, font_sizes_seen, min_font_req
     )
     if violations:

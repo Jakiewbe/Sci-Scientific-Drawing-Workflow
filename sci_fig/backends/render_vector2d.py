@@ -21,7 +21,11 @@ from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Mm, Pt
 
-from sci_fig.backends.molecule_adapter import ELEMENT_COLORS, resolve_molecule_graph
+from sci_fig.backends.molecule_adapter import (
+    ELEMENT_COLORS,
+    resolve_molecule_anchor_atom,
+    resolve_molecule_graph,
+)
 from sci_fig.ir.validator import resolve_scientific_data_file
 from sci_fig.projection import project_anchor_to_uv
 
@@ -262,6 +266,7 @@ def project_anchor_vector2d(
     evidence_map: Optional[Dict[str, Dict[str, Any]]] = None,
     entity_map: Optional[Dict[str, Dict[str, Any]]] = None,
     base_dir: Optional[Path] = None,
+    annotation_offset_mm: Optional[Tuple[float, float]] = None,
 ) -> Tuple[float, float]:
     """Return normalized (u, v) in [0, 1]^2 matching exact drawn feature locations in vector_2d / 2.5d modalities."""
     obj = obj_map[anchor["object_id"]]
@@ -275,7 +280,10 @@ def project_anchor_vector2d(
             return (0.46, 0.38)
         if gen == "sei_ring" or "sei" in aid or "front" in aid:
             return (0.5, 0.70)
-        return (0.5, 0.55)
+        if gen == "core_shell_cutaway":
+            return (0.5, 0.55)
+        # Replaced active member sits in interface active zone centered around (0.5, 0.50)
+        return (0.5, 0.50)
 
     if gen == "core_shell_cutaway":
         rc = float(p.get("core_radius", 0.52))
@@ -289,7 +297,10 @@ def project_anchor_vector2d(
         return (0.5, 0.52)
 
     if gen == "nanosheet_wrinkled":
-        layers = max(1, min(6, int(p.get("layers", 2))))
+        raw_layers = p.get("layers", 2)
+        if isinstance(raw_layers, bool) or not isinstance(raw_layers, int) or not (1 <= raw_layers <= 6):
+            raise ValueError(f"GENERATOR_PARAM_INVALID nanosheet_wrinkled layers={raw_layers!r} must be int in [1, 6]")
+        layers = raw_layers
         if "top" in aid or "active" in aid or "site" in aid:
             return (0.56, round(0.50 - 0.08 * (layers - 1), 5))
         return (0.50, 0.54)
@@ -313,17 +324,17 @@ def project_anchor_vector2d(
         return (round(best["px"], 5), round(best["tip_y"], 5))
 
     if gen == "molecule_2d":
-        graph = resolve_molecule_graph(p)
-        if graph["atoms"]:
-            mol_scale = max(1e-4, float(p.get("scale", 0.78)))
-            lx, _, lz = anchor.get("local_3d", [0.0, 0.0, 0.0])
-            nx_t, nz_t = float(lx) / mol_scale, float(lz) / mol_scale
-            best = min(
-                graph["atoms"],
-                key=lambda a: (a["xy"][0] - nx_t) ** 2 + (a["xy"][1] - nz_t) ** 2,
-            )
-            return (round(0.5 + best["xy"][0] * 0.30, 5), round(0.52 - best["xy"][1] * 0.30, 5))
-        return (0.50, 0.52)
+        best = resolve_molecule_anchor_atom(p, anchor)
+        u0 = 0.5 + best["xy"][0] * 0.30
+        v0 = 0.52 - best["xy"][1] * 0.30
+        # Offset anchor dot onto outer perimeter of the atom circle so it NEVER occludes the element letter!
+        dx_o, dy_o = annotation_offset_mm if annotation_offset_mm is not None else (0.35, 0.94)
+        norm_o = math.hypot(dx_o, dy_o)
+        if norm_o > 1e-6:
+            r_edge = 0.095 if best["symbol"] != "H" else 0.072
+            u0 = float(np.clip(u0 + (dx_o / norm_o) * r_edge, 0.05, 0.95))
+            v0 = float(np.clip(v0 + (dy_o / norm_o) * r_edge, 0.05, 0.95))
+        return (round(u0, 5), round(v0, 5))
 
     if gen == "crystal_cif":
         proj = _extract_cif_2d_projection(obj, group["camera"], {}, evidence_map, entity_map, base_dir)
@@ -411,7 +422,10 @@ def _render_svg_single_member(
 
     elif gen == "nanosheet_wrinkled":
         col = colors.get(p0.get("color_key", "nanosheet"), "#3B6E8C")
-        layers = max(1, min(6, int(p0.get("layers", 2))))
+        raw_layers = p0.get("layers", 2)
+        if isinstance(raw_layers, bool) or not isinstance(raw_layers, int) or not (1 <= raw_layers <= 6):
+            raise ValueError(f"GENERATOR_PARAM_INVALID nanosheet_wrinkled layers={raw_layers!r} must be int in [1, 6]")
+        layers = raw_layers
         amp = float(p0.get("wrinkle_amplitude", 0.14))
         alpha_s = float(p0.get("alpha", 0.92))
         w_s = s * 0.74
@@ -549,14 +563,49 @@ def render_svg_vector2d(
 
     if coupled:
         y_sub = y + h * 0.72
-        g.append(_el("rect", {"x": f"{x+2:.2f}", "y": f"{y_sub - h*0.48:.2f}", "width": f"{w-4:.2f}", "height": f"{h*0.48:.2f}", "fill": colors.get("electrolyte", "#A8D5E5"), "fill-opacity": "0.42", "stroke": "#64748B", "stroke-width": "0.3"}))
-        g.append(_el("rect", {"x": f"{x+1.5:.2f}", "y": f"{y_sub:.2f}", "width": f"{w-3:.2f}", "height": f"{h*0.18:.2f}", "rx": "1.0", "fill": colors.get("substrate", "#5C677D"), "stroke": "#1E293B", "stroke-width": "0.45"}))
-        g.append(_el("rect", {"x": f"{cx-s*0.26:.2f}", "y": f"{y_sub-1.6:.2f}", "width": f"{s*0.52:.2f}", "height": "1.6", "rx": "0.6", "fill": colors.get("sei_layer", "#67B99A"), "stroke": "#065F46", "stroke-width": "0.3"}))
-        pr = s * 0.20
-        g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{y_sub-pr*0.85:.2f}", "r": f"{pr:.2f}", "fill": colors.get("carbon_shell", "#3D5A80"), "stroke": "#1E293B", "stroke-width": "0.4"}))
-        g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{y_sub-pr*0.85:.2f}", "r": f"{pr*0.65:.2f}", "fill": colors.get("core_material", "#C95B3C")}))
-        for ix, iy in [(-0.28, -0.24), (0.24, -0.28), (-0.04, -0.34), (0.30, -0.08)]:
-            g.append(_el("circle", {"cx": f"{cx+ix*w:.2f}", "cy": f"{y_sub+iy*h:.2f}", "r": "1.4", "fill": colors.get("li_ion", "#E6A817"), "stroke": "#92400E", "stroke-width": "0.25"}))
+        # Render actual members in interface layer order so replaced members (e.g. molecule_2d) are NEVER dropped!
+        members = [obj_map[oid] for oid in group["member_object_ids"]]
+        # 1. Background electrolyte & substrate slabs
+        for m in members:
+            mg, mp = m["generator"], m.get("params", {})
+            if mg == "electrolyte_slab":
+                g.append(_el("rect", {"id": f"member_{m['object_id']}", "x": f"{x+2:.2f}", "y": f"{y_sub - h*0.48:.2f}", "width": f"{w-4:.2f}", "height": f"{h*0.48:.2f}", "fill": colors.get(mp.get("color_key", "electrolyte"), "#A8D5E5"), "fill-opacity": "0.42", "stroke": "#64748B", "stroke-width": "0.3"}))
+        for m in members:
+            mg, mp = m["generator"], m.get("params", {})
+            if mg == "substrate_slab":
+                g.append(_el("rect", {"id": f"member_{m['object_id']}", "x": f"{x+1.5:.2f}", "y": f"{y_sub:.2f}", "width": f"{w-3:.2f}", "height": f"{h*0.18:.2f}", "rx": "1.0", "fill": colors.get(mp.get("color_key", "substrate"), "#5C677D"), "stroke": "#1E293B", "stroke-width": "0.45"}))
+        # 2. SEI interface ring
+        for m in members:
+            mg, mp = m["generator"], m.get("params", {})
+            if mg == "sei_ring":
+                g.append(_el("rect", {"id": f"member_{m['object_id']}", "x": f"{cx-s*0.26:.2f}", "y": f"{y_sub-1.6:.2f}", "width": f"{s*0.52:.2f}", "height": "1.6", "rx": "0.6", "fill": colors.get(mp.get("color_key", "sei_layer"), "#67B99A"), "stroke": "#065F46", "stroke-width": "0.3"}))
+        # 3. Active interfacial species (core_shell_cutaway OR any replaced generator like molecule_2d / porous_sphere!)
+        for m in members:
+            mg, mp = m["generator"], m.get("params", {})
+            if mg in ("electrolyte_slab", "substrate_slab", "sei_ring", "ion_cluster"):
+                continue
+            member_g = _el("g", {"id": f"member_{m['object_id']}"})
+            if mg == "core_shell_cutaway":
+                pr = s * 0.20
+                member_g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{y_sub-pr*0.85:.2f}", "r": f"{pr:.2f}", "fill": colors.get(mp.get("shell_color_key", "carbon_shell"), "#3D5A80"), "stroke": "#1E293B", "stroke-width": "0.4"}))
+                member_g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{y_sub-pr*0.85:.2f}", "r": f"{pr*0.65:.2f}", "fill": colors.get(mp.get("core_color_key", "core_material"), "#C95B3C")}))
+            else:
+                zone_s = s * 0.62
+                _render_svg_single_member(
+                    member_g, m, group["camera"], colors,
+                    cx - zone_s * 0.5, y_sub - zone_s * 0.92, zone_s, zone_s,
+                    is_25d=is_25d, evidence_map=evidence_map, entity_map=entity_map, base_dir=base_dir,
+                )
+            g.append(member_g)
+        # 4. Mobile ions on top
+        for m in members:
+            mg, mp = m["generator"], m.get("params", {})
+            if mg == "ion_cluster":
+                ion_g = _el("g", {"id": f"member_{m['object_id']}"})
+                ic = colors.get(mp.get("color_key", "li_ion"), "#E6A817")
+                for ix, iy in [(-0.28, -0.24), (0.24, -0.28), (-0.04, -0.34), (0.30, -0.08)]:
+                    ion_g.append(_el("circle", {"cx": f"{cx+ix*w:.2f}", "cy": f"{y_sub+iy*h:.2f}", "r": "1.4", "fill": ic, "stroke": "#92400E", "stroke-width": "0.25"}))
+                g.append(ion_g)
         return g
 
     for oid in group["member_object_ids"]:
@@ -647,69 +696,60 @@ def render_pptx_vector2d(
     if is_25d:
         _ellipse(cx, y + h * 0.87, s * 0.34, s * 0.065, "#CBD5E1", None, alpha=0.45)
 
-    if _is_coupled_interface_group(group, obj_map):
-        y_sub = y + h * 0.72
-        _rect(x + 2, y_sub - h * 0.48, w - 4, h * 0.48, colors.get("electrolyte", "#A8D5E5"), "#64748B", alpha=0.42, sw=0.4)
-        _rect(x + 1.5, y_sub, w - 3, h * 0.18, colors.get("substrate", "#5C677D"), "#1E293B", rounded=True)
-        _rect(cx - s * 0.26, y_sub - 1.6, s * 0.52, 1.6, colors.get("sei_layer", "#67B99A"), "#065F46", rounded=True, sw=0.4)
-        pr = s * 0.20
-        _oval(cx, y_sub - pr * 0.85, pr, colors.get("carbon_shell", "#3D5A80"), "#1E293B")
-        _oval(cx, y_sub - pr * 0.85, pr * 0.65, colors.get("core_material", "#C95B3C"), None)
-        for ix, iy in [(-0.28, -0.24), (0.24, -0.28), (-0.04, -0.34), (0.30, -0.08)]:
-            _oval(cx + ix * w, y_sub + iy * h, 1.4, colors.get("li_ion", "#E6A817"), "#92400E", sw=0.35)
-        return
-
-    for oid in group["member_object_ids"]:
-        node = obj_map[oid]
+    def _render_pptx_member(node: Dict[str, Any], mx: float, my: float, mw: float, mh: float) -> None:
+        mcx, mcy, ms = mx + mw * 0.5, my + mh * 0.52, min(mw, mh)
         gen = node["generator"]
         p0 = node.get("params", {})
 
         if gen == "beaker_liquid":
             c_liq = colors.get(p0.get("liquid_color_key", "precursor_liquid"), "#4C9BE8")
-            bw, bh = s * 0.52, s * 0.64
-            bx, by = cx - bw / 2, cy - bh / 2
+            bw, bh = ms * 0.52, ms * 0.64
+            bx, by = mcx - bw / 2, mcy - bh / 2
             lh = bh * float(p0.get("liquid_fill", 0.62))
             _rect(bx, by, bw, bh, "#E8F4FD", "#334155", alpha=0.25, rounded=True, sw=0.8)
             _rect(bx + 0.8, by + bh - lh, bw - 1.6, lh - 0.8, c_liq, None, alpha=0.72)
             if is_25d:
-                _ellipse(cx, by + bh - lh, bw * 0.48, s * 0.045, _lighten_hex(c_liq, 0.35), _darken_hex(c_liq, 0.78), alpha=0.85, sw=0.5)
-                _ellipse(cx, by, bw * 0.50, s * 0.048, "#F0F9FF", "#334155", alpha=0.35, sw=0.6)
-            _rect(cx - bw * 0.24, by + bh - 2.6, bw * 0.48, 1.6, "#F8FAFC", "#64748B", rounded=True, sw=0.4)
+                _ellipse(mcx, by + bh - lh, bw * 0.48, ms * 0.045, _lighten_hex(c_liq, 0.35), _darken_hex(c_liq, 0.78), alpha=0.85, sw=0.5)
+                _ellipse(mcx, by, bw * 0.50, ms * 0.048, "#F0F9FF", "#334155", alpha=0.35, sw=0.6)
+            _rect(mcx - bw * 0.24, by + bh - 2.6, bw * 0.48, 1.6, "#F8FAFC", "#64748B", rounded=True, sw=0.4)
 
         elif gen == "core_shell_cutaway":
             rc = float(p0.get("core_radius", 0.52))
             ts = float(p0.get("shell_thickness", 0.24))
             to = float(p0.get("outer_coating", 0.12))
             tot = max(1e-6, rc + ts + to)
-            rmax = s * 0.36
+            rmax = ms * 0.36
             if to > 1e-4:
-                _oval(cx, cy, rmax, "#A7D3F5", "#3B82F6", alpha=0.45)
-            _oval(cx, cy, rmax * (rc + ts) / tot, colors.get(p0.get("shell_color_key", "carbon_shell"), "#3D5A80"), "#1E293B", sw=0.7)
-            _oval(cx, cy, rmax * rc / tot, colors.get(p0.get("core_color_key", "core_material"), "#C95B3C"), "#7F1D1D")
+                _oval(mcx, mcy, rmax, "#A7D3F5", "#3B82F6", alpha=0.45)
+            _oval(mcx, mcy, rmax * (rc + ts) / tot, colors.get(p0.get("shell_color_key", "carbon_shell"), "#3D5A80"), "#1E293B", sw=0.7)
+            _oval(mcx, mcy, rmax * rc / tot, colors.get(p0.get("core_color_key", "core_material"), "#C95B3C"), "#7F1D1D")
             if is_25d:
-                _ellipse(cx - rmax * 0.20, cy - rmax * 0.24, rmax * 0.22, rmax * 0.12, "#FFFFFF", None, alpha=0.30)
+                _ellipse(mcx - rmax * 0.20, mcy - rmax * 0.24, rmax * 0.22, rmax * 0.12, "#FFFFFF", None, alpha=0.30)
 
         elif gen in ("porous_sphere", "hierarchical_porous"):
             c_mat = colors.get(p0.get("matrix_color_key", "porous_matrix"), "#2A6F7F")
-            rmax = s * 0.36
-            _oval(cx, cy, rmax, c_mat, "#134E4A", sw=0.7)
+            rmax = ms * 0.36
+            _oval(mcx, mcy, rmax, c_mat, "#134E4A", sw=0.7)
             for ox, oy, pr in [(-0.45, -0.35, 0.15), (0.35, -0.40, 0.14), (0.04, 0.02, 0.17), (-0.46, 0.24, 0.14), (0.42, 0.28, 0.15), (0.03, 0.54, 0.12)]:
-                _oval(cx + ox * rmax, cy + oy * rmax, pr * rmax, "#F8FAFC", "#0F3D3E", sw=0.4)
+                _oval(mcx + ox * rmax, mcy + oy * rmax, pr * rmax, "#F8FAFC", "#0F3D3E", sw=0.4)
             if gen == "hierarchical_porous":
                 for ox, oy, pr in [(-0.22, -0.58, 0.065), (0.62, -0.06, 0.06), (-0.64, -0.04, 0.06), (-0.22, 0.52, 0.065), (0.28, 0.56, 0.06)]:
-                    _oval(cx + ox * rmax, cy + oy * rmax, pr * rmax, "#E2E8F0", "#0F3D3E", sw=0.3)
+                    _oval(mcx + ox * rmax, mcy + oy * rmax, pr * rmax, "#E2E8F0", "#0F3D3E", sw=0.3)
 
         elif gen == "nanosheet_wrinkled":
             col = colors.get(p0.get("color_key", "nanosheet"), "#3B6E8C")
-            layers = max(1, min(6, int(p0.get("layers", 2))))
+            raw_layers = p0.get("layers", 2)
+            if isinstance(raw_layers, bool) or not isinstance(raw_layers, int) or not (1 <= raw_layers <= 6):
+                raise ValueError(f"GENERATOR_PARAM_INVALID nanosheet_wrinkled layers={raw_layers!r} must be int in [1, 6]")
+            layers = raw_layers
             alpha_s = float(p0.get("alpha", 0.92))
-            w_s = s * 0.74
-            x0 = cx - w_s * 0.5
-            layer_step = min(s * 0.16, (s * 0.42) / max(1, layers))
-            y_base = cy + 0.5 * (layers - 1) * layer_step
+            w_s = ms * 0.74
+            x0 = mcx - w_s * 0.5
+            layer_step = min(ms * 0.16, (ms * 0.42) / max(1, layers))
+            y_base = mcy + 0.5 * (layers - 1) * layer_step
             for li in range(layers):
                 yl = y_base - li * layer_step
-                sh = slide.shapes.add_shape(MSO_SHAPE.WAVE, Mm(x0 + (li * 1.0 if is_25d else 0.0)), Mm(yl - s * 0.065), Mm(w_s), Mm(s * 0.13))
+                sh = slide.shapes.add_shape(MSO_SHAPE.WAVE, Mm(x0 + (li * 1.0 if is_25d else 0.0)), Mm(yl - ms * 0.065), Mm(w_s), Mm(ms * 0.13))
                 strip_pptx_shadow(sh)
                 sh.fill.solid()
                 sh.fill.fore_color.rgb = RGBColor(*_hex_rgb(_lighten_hex(col, 0.12 * li) if is_25d else col))
@@ -721,13 +761,13 @@ def render_pptx_vector2d(
         elif gen == "particle_array":
             col = colors.get(p0.get("color_key", "catalyst_particle"), "#D97706")
             base_col = colors.get(p0.get("base_color_key", "substrate"), "#475569")
-            layout = _particle_array_2d_layout(p0, x, y, w, h, is_25d)
+            layout = _particle_array_2d_layout(p0, mx, my, mw, mh, is_25d)
             if layout["base_slab"]:
                 if is_25d:
-                    _rect(x + s * 0.14, y + h * 0.62, w - s * 0.24, h * 0.13, _lighten_hex(base_col, 0.18), "#1E293B", rounded=True, sw=0.55)
-                    _rect(x + s * 0.10, y + h * 0.72, w - s * 0.24, h * 0.07, _darken_hex(base_col, 0.72), "#1E293B", sw=0.55)
+                    _rect(mx + ms * 0.14, my + mh * 0.62, mw - ms * 0.24, mh * 0.13, _lighten_hex(base_col, 0.18), "#1E293B", rounded=True, sw=0.55)
+                    _rect(mx + ms * 0.10, my + mh * 0.72, mw - ms * 0.24, mh * 0.07, _darken_hex(base_col, 0.72), "#1E293B", sw=0.55)
                 else:
-                    _rect(x + s * 0.10, y + h * 0.68, w - s * 0.20, h * 0.14, base_col, "#1E293B", rounded=True, sw=0.6)
+                    _rect(mx + ms * 0.10, my + mh * 0.68, mw - ms * 0.20, mh * 0.14, base_col, "#1E293B", rounded=True, sw=0.6)
             pr = layout["pr"]
             rh = layout["rod_h"]
             shape = layout["shape"]
@@ -744,8 +784,8 @@ def render_pptx_vector2d(
 
         elif gen == "molecule_2d":
             graph = resolve_molecule_graph(p0)
-            mol_r = s * 0.30
-            pts = [(cx + a["xy"][0] * mol_r, cy - a["xy"][1] * mol_r) for a in graph["atoms"]]
+            mol_r = ms * 0.30
+            pts = [(mcx + a["xy"][0] * mol_r, mcy - a["xy"][1] * mol_r) for a in graph["atoms"]]
             for b in graph["bonds"]:
                 x1, y1 = pts[b["i"]]
                 x2, y2 = pts[b["j"]]
@@ -761,6 +801,7 @@ def render_pptx_vector2d(
                 ac = _mol_atom_color(sym, p0, colors)
                 rad = 2.4 if sym != "H" else 1.8
                 sh = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(px - rad), Mm(py - rad), Mm(2 * rad), Mm(2 * rad))
+                sh.name = f"mol_atom_{node['object_id']}_{sym}"
                 strip_pptx_shadow(sh)
                 sh.fill.solid()
                 sh.fill.fore_color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
@@ -780,21 +821,54 @@ def render_pptx_vector2d(
         elif gen == "crystal_cif":
             proj = _extract_cif_2d_projection(node, group["camera"], colors, evidence_map, entity_map, base_dir)
             for u1, v1, u2, v2 in proj["cell_edges"]:
-                _line(x + u1 * w, y + v1 * h, x + u2 * w, y + v2 * h, "#475569", sw=0.65, dashed=True)
+                _line(mx + u1 * mw, my + v1 * mh, mx + u2 * mw, my + v2 * mh, "#475569", sw=0.65, dashed=True)
             for _, u1, v1, u2, v2 in proj["bonds"]:
-                _line(x + u1 * w, y + v1 * h, x + u2 * w, y + v2 * h, "#94A3B8", sw=0.75)
+                _line(mx + u1 * mw, my + v1 * mh, mx + u2 * mw, my + v2 * mh, "#94A3B8", sw=0.75)
             for a in proj["atoms"]:
-                ar = max(1.15, a["r_vis"] * s * 0.42)
-                _oval(x + a["u"] * w, y + a["v"] * h, ar, a["color"], "#1E293B", sw=0.35)
+                ar = max(1.15, a["r_vis"] * ms * 0.42)
+                _oval(mx + a["u"] * mw, my + a["v"] * mh, ar, a["color"], "#1E293B", sw=0.35)
 
         elif gen == "ion_cluster":
             col = colors.get(p0.get("color_key", "li_ion"), "#E6A817")
             for ix, iy in [(-0.24, -0.22), (0.22, -0.24), (-0.04, 0.14), (0.26, 0.12)]:
-                _oval(cx + ix * w, cy + iy * h, 1.5, col, "#92400E", sw=0.35)
+                _oval(mcx + ix * mw, mcy + iy * mh, 1.5, col, "#92400E", sw=0.35)
 
         elif gen == "sei_ring":
             col = colors.get(p0.get("color_key", "sei_layer"), "#67B99A")
-            _oval(cx, cy, s * 0.28, "#FFFFFF", col, alpha=0.01, sw=2.2)
+            _oval(mcx, mcy, ms * 0.28, "#FFFFFF", col, alpha=0.01, sw=2.2)
 
         else:
             raise ValueError(f"Unsupported 2D/2.5D vector generator: {gen}")
+
+    if _is_coupled_interface_group(group, obj_map):
+        y_sub = y + h * 0.72
+        members = [obj_map[oid] for oid in group["member_object_ids"]]
+        for m in members:
+            if m["generator"] == "electrolyte_slab":
+                _rect(x + 2, y_sub - h * 0.48, w - 4, h * 0.48, colors.get(m.get("params", {}).get("color_key", "electrolyte"), "#A8D5E5"), "#64748B", alpha=0.42, sw=0.4)
+        for m in members:
+            if m["generator"] == "substrate_slab":
+                _rect(x + 1.5, y_sub, w - 3, h * 0.18, colors.get(m.get("params", {}).get("color_key", "substrate"), "#5C677D"), "#1E293B", rounded=True)
+        for m in members:
+            if m["generator"] == "sei_ring":
+                _rect(cx - s * 0.26, y_sub - 1.6, s * 0.52, 1.6, colors.get(m.get("params", {}).get("color_key", "sei_layer"), "#67B99A"), "#065F46", rounded=True, sw=0.4)
+        for m in members:
+            mg, mp = m["generator"], m.get("params", {})
+            if mg in ("electrolyte_slab", "substrate_slab", "sei_ring", "ion_cluster"):
+                continue
+            if mg == "core_shell_cutaway":
+                pr = s * 0.20
+                _oval(cx, y_sub - pr * 0.85, pr, colors.get(mp.get("shell_color_key", "carbon_shell"), "#3D5A80"), "#1E293B")
+                _oval(cx, y_sub - pr * 0.85, pr * 0.65, colors.get(mp.get("core_color_key", "core_material"), "#C95B3C"), None)
+            else:
+                zone_s = s * 0.62
+                _render_pptx_member(m, cx - zone_s * 0.5, y_sub - zone_s * 0.92, zone_s, zone_s)
+        for m in members:
+            if m["generator"] == "ion_cluster":
+                ic = colors.get(m.get("params", {}).get("color_key", "li_ion"), "#E6A817")
+                for ix, iy in [(-0.28, -0.24), (0.24, -0.28), (-0.04, -0.34), (0.30, -0.08)]:
+                    _oval(cx + ix * w, y_sub + iy * h, 1.4, ic, "#92400E", sw=0.35)
+        return
+
+    for oid in group["member_object_ids"]:
+        _render_pptx_member(obj_map[oid], x, y, w, h)

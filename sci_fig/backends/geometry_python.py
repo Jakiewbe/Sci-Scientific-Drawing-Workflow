@@ -345,7 +345,10 @@ def _build_node_parts(
         w = float(p.get("width", 1.85))
         d = float(p.get("depth", 1.55))
         th = max(0.015, float(p.get("thickness", 0.055)))
-        layers = max(1, min(6, int(p.get("layers", 2))))
+        raw_layers = p.get("layers", 2)
+        if isinstance(raw_layers, bool) or not isinstance(raw_layers, int) or not (1 <= raw_layers <= 6):
+            raise ValueError(f"GENERATOR_PARAM_INVALID nanosheet_wrinkled layers={raw_layers!r} must be int in [1, 6]")
+        layers = raw_layers
         gap = float(p.get("layer_gap", 0.34))
         amp = float(p.get("wrinkle_amplitude", 0.14))
         freq = float(p.get("wrinkle_freq", 2.8))

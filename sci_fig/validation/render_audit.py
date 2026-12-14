@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from PIL import Image
 
+from sci_fig.backends.molecule_adapter import resolve_anchor_local_3d
 from sci_fig.projection import project_anchor_to_uv
 from sci_fig.validation.color_audit import srgb_to_linear
 
@@ -400,8 +401,9 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
         if gid not in group_map or oid not in obj_map:
             continue
         try:
+            local_3d_live = resolve_anchor_local_3d(anc, obj_map[oid])
             u_live, v_live, _, world_live = project_anchor_to_uv(
-                anc["local_3d"], obj_map[oid].get("transform"), group_map[gid]["camera"]
+                local_3d_live, obj_map[oid].get("transform"), group_map[gid]["camera"]
             )
             if not (
                 _is_finite_number(u_live)

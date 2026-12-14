@@ -10,9 +10,9 @@ from typing import Any, Dict, List, Optional, Set
 from PIL import Image
 
 from sci_fig.backends.molecule_adapter import resolve_molecule_graph
-from sci_fig.compositor.atomic import atomic_commit_files
+from sci_fig.compositor.atomic import atomic_commit_files, file_sha256, project_exclusive_lock
 
-COMPILER_VERSION = "1.3.1"
+COMPILER_VERSION = "1.3.2"
 
 GENERATOR_DEFAULT_COLOR_KEYS: Dict[str, List[str]] = {
     "beaker_liquid": ["precursor_liquid"],
@@ -197,34 +197,41 @@ def save_out_of_band_locks(project_dir: Path, digests: Dict[str, str]) -> Path:
 def unlock_out_of_band_object(project_dir: Path, object_id: str) -> bool:
     """Explicit out-of-band unlock API (used by `sci-fig unlock`).
 
-    Atomically removes `object_id` from `.locks.json` AND, if `figure_ir.json` exists in
-    `project_dir`, also removes it from `edit_state.locked_objects` so subsequent edits succeed cleanly.
-    Returns True if removed from `.locks.json` or `figure_ir.json`.
+    Runs inside `project_exclusive_lock` with optimistic SHA-256 verification so unlock cannot
+    race with concurrent `sci-fig edit` or `sci-fig build` commits.
     """
-    digests = load_out_of_band_locks(project_dir)
     lock_file = project_dir / ".locks.json"
     ir_path = project_dir / "figure_ir.json"
 
-    found = object_id in digests
-    if found:
-        del digests[object_id]
+    with project_exclusive_lock(project_dir):
+        digests = load_out_of_band_locks(project_dir)
+        expected_sha = file_sha256(ir_path)
+        found = object_id in digests
+        if found:
+            del digests[object_id]
 
-    staged: Dict[Path, bytes] = {}
-    if ir_path.exists():
-        raw_ir = json.loads(ir_path.read_text(encoding="utf-8"))
-        if isinstance(raw_ir, dict):
-            locked = raw_ir.get("edit_state", {}).get("locked_objects")
-            if isinstance(locked, list) and object_id in locked:
-                found = True
-                raw_ir["edit_state"]["locked_objects"] = [x for x in locked if x != object_id]
-                staged[ir_path] = json.dumps(raw_ir, indent=2, ensure_ascii=False).encode("utf-8")
+        staged: Dict[Path, bytes] = {}
+        if ir_path.exists():
+            raw_ir = json.loads(ir_path.read_text(encoding="utf-8"))
+            if isinstance(raw_ir, dict):
+                locked = raw_ir.get("edit_state", {}).get("locked_objects")
+                if isinstance(locked, list) and object_id in locked:
+                    found = True
+                    raw_ir["edit_state"]["locked_objects"] = [x for x in locked if x != object_id]
+                    staged[ir_path] = json.dumps(raw_ir, indent=2, ensure_ascii=False).encode("utf-8")
 
-    if not found:
-        return False
+        if not found:
+            return False
 
-    staged[lock_file] = serialize_out_of_band_locks(digests)
-    atomic_commit_files(staged)
-    return True
+        staged[lock_file] = serialize_out_of_band_locks(digests)
+        atomic_commit_files(
+            staged,
+            expected_ir_sha256=expected_sha if ir_path.exists() else None,
+            ir_path=ir_path if ir_path.exists() else None,
+            lock_dir=project_dir,
+            _already_locked=True,
+        )
+        return True
 
 
 def lock_out_of_band_object(project_dir: Path, ir: Dict[str, Any], object_id: str) -> str:
@@ -232,15 +239,20 @@ def lock_out_of_band_object(project_dir: Path, ir: Dict[str, Any], object_id: st
     idx = _index_editable_objects(ir)
     if object_id not in idx:
         raise ValueError(f"LOCK_ERROR object '{object_id}' does not exist in Figure IR")
-    digests = load_out_of_band_locks(project_dir)
     digest = _object_digest(idx[object_id])
-    if object_id in digests and digests[object_id] != digest:
-        raise ValueError(
-            f"LOCK_VIOLATION object '{object_id}' is already locked with digest {digests[object_id]} != {digest}; "
-            f"unlock explicitly before re-locking"
+    with project_exclusive_lock(project_dir):
+        digests = load_out_of_band_locks(project_dir)
+        if object_id in digests and digests[object_id] != digest:
+            raise ValueError(
+                f"LOCK_VIOLATION object '{object_id}' is already locked with digest {digests[object_id]} != {digest}; "
+                f"unlock explicitly before re-locking"
+            )
+        digests[object_id] = digest
+        atomic_commit_files(
+            {project_dir / ".locks.json": serialize_out_of_band_locks(digests)},
+            lock_dir=project_dir,
+            _already_locked=True,
         )
-    digests[object_id] = digest
-    save_out_of_band_locks(project_dir, digests)
     return digest
 
 

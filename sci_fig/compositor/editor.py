@@ -43,11 +43,13 @@ _VALID_TEXT_FIELDS = {
 }
 
 
-def _require_bool(val: Any, label: str, default: bool = False) -> bool:
-    if val is None:
+def _require_bool_field(op_spec: Dict[str, Any], field: str, default: bool = False) -> bool:
+    """Strictly require a JSON boolean when `field` is present (rejects null, strings, ints)."""
+    if field not in op_spec:
         return default
+    val = op_spec[field]
     if not isinstance(val, bool):
-        raise ValueError(f"EDIT_ERROR '{label}' must be a JSON boolean (true/false), got {val!r}")
+        raise ValueError(f"EDIT_ERROR '{field}' must be a JSON boolean (true/false), got {val!r}")
     return val
 
 
@@ -156,7 +158,7 @@ def _apply_single_operation(
     if op == "set_param":
         oid = str(op_spec.get("object_id", "")).strip()
         key = str(op_spec.get("key", "")).strip()
-        via_override = _require_bool(op_spec.get("via_override"), "via_override", default=False)
+        via_override = _require_bool_field(op_spec, "via_override", default=False)
         if not oid or not key:
             raise ValueError("EDIT_ERROR 'set_param' requires 'object_id' and 'key'")
         obj_map = {g["object_id"]: g for g in work_ir.get("geometry_nodes", [])}
@@ -186,10 +188,24 @@ def _apply_single_operation(
         if via_override:
             _record_override(work_ir, oid, {"params": {key: new_val}})
         else:
-            obj_map[oid].setdefault("params", {})[key] = new_val
+            base_params = obj_map[oid].setdefault("params", {})
+            base_params[key] = new_val
+            # Enforce molecule_2d smiles <-> atoms/bonds mutual exclusion on direct base edits too!
+            if obj_map[oid].get("generator") == "molecule_2d":
+                if key == "smiles":
+                    base_params.pop("atoms", None)
+                    base_params.pop("bonds", None)
+                elif key == "atoms":
+                    base_params.pop("smiles", None)
             ov_p = edit_state.get("user_overrides", {}).get(oid, {}).get("params")
-            if isinstance(ov_p, dict) and key in ov_p:
-                del ov_p[key]
+            if isinstance(ov_p, dict):
+                ov_p.pop(key, None)
+                if obj_map[oid].get("generator") == "molecule_2d":
+                    if key == "smiles":
+                        ov_p.pop("atoms", None)
+                        ov_p.pop("bonds", None)
+                    elif key == "atoms":
+                        ov_p.pop("smiles", None)
         return {"op": "set_param", "object_id": oid, "key": key, "value": new_val, "via_override": via_override}
 
     if op == "set_color":
@@ -204,7 +220,7 @@ def _apply_single_operation(
 
     if op == "set_camera":
         gid = str(op_spec.get("group_id", "")).strip()
-        via_override = _require_bool(op_spec.get("via_override"), "via_override", default=False)
+        via_override = _require_bool_field(op_spec, "via_override", default=False)
         grp_map = {g["group_id"]: g for g in work_ir.get("scene_groups", [])}
         if gid not in grp_map:
             raise ValueError(f"EDIT_ERROR scene_group '{gid}' not found")
@@ -244,7 +260,7 @@ def _apply_single_operation(
 
     if op == "move_node":
         nid = str(op_spec.get("node_id", "")).strip()
-        via_override = _require_bool(op_spec.get("via_override"), "via_override", default=False)
+        via_override = _require_bool_field(op_spec, "via_override", default=False)
         node_map = {n["node_id"]: n for n in work_ir.get("layout", {}).get("nodes", [])}
         if nid not in node_map:
             raise ValueError(f"EDIT_ERROR layout node '{nid}' not found")
@@ -277,7 +293,7 @@ def _apply_single_operation(
         kind = str(op_spec.get("target_kind", "")).strip()
         tid = str(op_spec.get("target_id", "")).strip()
         field = str(op_spec.get("field", "")).strip()
-        via_override = _require_bool(op_spec.get("via_override"), "via_override", default=False)
+        via_override = _require_bool_field(op_spec, "via_override", default=False)
         if kind not in _VALID_TEXT_FIELDS:
             raise ValueError(f"EDIT_ERROR invalid target_kind '{kind}'; expected one of {sorted(_VALID_TEXT_FIELDS)}")
         if kind == "title":
@@ -349,40 +365,43 @@ def _apply_single_operation(
     if op == "replace_geometry":
         oid = str(op_spec.get("object_id", "")).strip()
         gen = str(op_spec.get("generator", "")).strip()
-        via_override = _require_bool(op_spec.get("via_override"), "via_override", default=False)
+        via_override = _require_bool_field(op_spec, "via_override", default=False)
         obj_map = {g["object_id"]: g for g in work_ir.get("geometry_nodes", [])}
         if oid not in obj_map:
             raise ValueError(f"EDIT_ERROR geometry_node '{oid}' not found")
         if not gen:
             raise ValueError("EDIT_ERROR 'replace_geometry' requires non-empty 'generator'")
         _ensure_not_locked_or_override(oid, locked_set, via_override, op)
-        params = op_spec.get("params")
-        if params is not None and not isinstance(params, dict):
+        if "params" in op_spec and op_spec["params"] is not None and not isinstance(op_spec["params"], dict):
             raise ValueError("EDIT_ERROR 'replace_geometry' params must be a JSON object")
-        patch: Dict[str, Any] = {"generator": gen}
-        if params is not None:
-            patch["params"] = copy.deepcopy(params)
+        new_params: Dict[str, Any] = copy.deepcopy(op_spec["params"]) if isinstance(op_spec.get("params"), dict) else {}
+        seed_val: Optional[int] = None
         if "seed" in op_spec:
             s_val = op_spec["seed"]
             if isinstance(s_val, bool) or not isinstance(s_val, int):
                 raise ValueError(f"EDIT_ERROR 'replace_geometry' seed must be an integer, got {s_val!r}")
-            patch["seed"] = s_val
+            seed_val = s_val
         if via_override:
             overrides = edit_state.setdefault("user_overrides", {})
             cur_ov = copy.deepcopy(overrides.get(oid, {})) if isinstance(overrides.get(oid), dict) else {}
             cur_ov["generator"] = gen
-            if params is not None:
-                cur_ov["params"] = copy.deepcopy(params)
-            if "seed" in patch:
-                cur_ov["seed"] = patch["seed"]
+            # Always set params wholesale on replace_geometry (even when omitted -> {}) so old generator params never leak!
+            cur_ov["params"] = new_params
+            if seed_val is not None:
+                cur_ov["seed"] = seed_val
             overrides[oid] = cur_ov
         else:
             obj_map[oid]["generator"] = gen
-            if params is not None:
-                obj_map[oid]["params"] = copy.deepcopy(params)
-            if "seed" in patch:
-                obj_map[oid]["seed"] = patch["seed"]
-            edit_state.get("user_overrides", {}).pop(oid, None)
+            obj_map[oid]["params"] = new_params
+            if seed_val is not None:
+                obj_map[oid]["seed"] = seed_val
+            # Clear ONLY stale geometry override fields (generator/params/seed) while PRESERVING manual overrides like transform!
+            overrides = edit_state.get("user_overrides", {})
+            if isinstance(overrides.get(oid), dict):
+                for gk in ("generator", "params", "seed"):
+                    overrides[oid].pop(gk, None)
+                if not overrides[oid]:
+                    del overrides[oid]
         return {"op": "replace_geometry", "object_id": oid, "generator": gen, "via_override": via_override}
 
     if op == "set_modality":
@@ -459,7 +478,7 @@ def apply_incremental_edit(
     for c in eff_for_val.get("layout", {}).get("connectors", []):
         if isinstance(c, dict):
             c.pop("_effective_evidence_type", None)
-    post_eff_errs = validate_ir_v1(eff_for_val, base_dir=resolve_base)
+    post_eff_errs = validate_ir_v1(eff_for_val, base_dir=resolve_base, is_effective=True)
     if post_eff_errs:
         raise ValueError("Edited effective Figure IR v1 validation failed:\n" + "\n".join(post_eff_errs))
 

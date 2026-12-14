@@ -336,7 +336,8 @@
       "anchor_id": "anc_hcooh_carbonyl",
       "group_id": "grp_hcooh",
       "object_id": "obj_hcooh",
-      "local_3d": [-0.2256, 0.0, -0.1631]
+      "local_3d": [-0.2256, 0.0, -0.1631],
+      "molecule_atom_symbol": "C"
     }
   ],
   "constraints": {

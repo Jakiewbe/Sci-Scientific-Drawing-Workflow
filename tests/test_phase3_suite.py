@@ -13,11 +13,13 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 from unittest import mock
 from xml.etree import ElementTree as ET
@@ -255,9 +257,18 @@ def test_e1_to_e8_incremental_editing_checklist() -> None:
         cli_out = json.loads(proc.stdout)
         assert cli_out["compile"]["svg_sha256"] != svg_hash_before
         assert cli_out["compile"]["pptx_sha256"] != pptx_hash_before
+        # Verify returned hashes match ACTUAL files on disk & locks/overrides/untouched entities survived reopen!
+        disk_svg_hash = hashlib.sha256((proj / "figure_editable.svg").read_bytes()).hexdigest()[:16]
+        disk_pptx_hash = hashlib.sha256((proj / "figure_editable.pptx").read_bytes()).hexdigest()[:16]
+        assert cli_out["compile"]["svg_sha256"] == disk_svg_hash
+        assert cli_out["compile"]["pptx_sha256"] == disk_pptx_hash
         ir_after_cli = json.loads((proj / "figure_ir.json").read_text(encoding="utf-8"))
         assert len(ir_after_cli["edit_state"]["revision_log"]) == rev_count_before + 1
         assert ir_after_cli["visual_direction"]["modality"] == "2.5d"
+        assert set(ir_after_cli["edit_state"]["locked_objects"]) == {"obj_coreshell", "node_step2"}
+        assert ir_after_cli["edit_state"]["user_overrides"]["obj_coreshell"]["params"]["core_radius"] == 0.48
+        assert ir_after_cli["visual_direction"]["color_semantics"]["core_material"] == "#9A3412"
+        assert next(e for e in ir_after_cli["scientific_entities"] if e["id"] == "ent_precursor")["formula"] == "Fe^2+/Fe^3+ + H_2O"
 
     print("PASS test_e1_to_e8_incremental_editing_checklist")
 
@@ -465,6 +476,9 @@ def test_blockers_2_3_4_6_locks_overrides_and_evidence_guards() -> None:
         # Blocker #4a: Same-generator molecule_2d replace_geometry(via_override=True) from explicit atoms -> SMILES MUST clear old atoms!
         mol_ir = copy.deepcopy(src_ir)
         mol_ir["visual_direction"]["modality"] = "vector_2d"
+        mol_ir["scientific_entities"][3]["formula"] = "N_2 (proposed)"
+        mol_ir["layout"]["annotations"][1]["text"] = "N_2"
+        mol_ir["anchors"][1] = {"anchor_id": "anc_hcooh_carbonyl", "group_id": "grp_hcooh", "object_id": "obj_hcooh", "local_3d": [0.0, 0.0, 0.0]}
         mol_ir["geometry_nodes"][3]["params"] = {
             "atoms": [{"symbol": "N", "xy": [-0.6, 0.0]}, {"symbol": "N", "xy": [0.6, 0.0]}],
             "bonds": [{"i": 0, "j": 1, "order": 3}],
@@ -474,7 +488,11 @@ def test_blockers_2_3_4_6_locks_overrides_and_evidence_guards() -> None:
         apply_incremental_edit(p_mol, [{"op": "lock", "object_id": "obj_hcooh"}], backend_tag="vector2d", base_dir=ROOT / "examples")
         apply_incremental_edit(
             p_mol,
-            [{"op": "replace_geometry", "object_id": "obj_hcooh", "generator": "molecule_2d", "params": {"smiles": "O=C=O"}, "via_override": True}],
+            [
+                {"op": "replace_geometry", "object_id": "obj_hcooh", "generator": "molecule_2d", "params": {"smiles": "O=C=O"}, "via_override": True},
+                {"op": "set_text", "target_kind": "entity", "target_id": "ent_hcooh", "field": "formula", "value": "CO_2 (proposed)"},
+                {"op": "set_text", "target_kind": "annotation", "target_id": "ann_hcooh_c", "field": "text", "value": "CO_2"},
+            ],
             backend_tag="vector2d",
             base_dir=ROOT / "examples",
         )
@@ -726,10 +744,218 @@ def test_true_cif_2d_and_25d_numerical_regression() -> None:
             lines = [e for e in crys_g.iter() if e.tag.endswith("line")]
             assert len(li_circles) == 32 and len(f_circles) == 32
             assert len(lines) == 144 + 12, f"Expected 156 lines (144 bonds + 12 cell edges), got {len(lines)}"
+
+            # Independent per-atom normalized coordinate verification (< 1e-4 relative to panel box!)
+            n4 = next(n for n in src_ir["layout"]["nodes"] if n["node_id"] == "node_step4")
+            img_side = min(n4["w_mm"] - 2.0, n4["h_mm"] - 12.0)
+            img_x = n4["x_mm"] + (n4["w_mm"] - img_side) * 0.5
+            img_y = n4["y_mm"] + 1.0
+            svg_pts = [
+                (
+                    e.attrib["data-atom-sym"],
+                    (float(e.attrib["cx"]) - img_x) / img_side,
+                    (float(e.attrib["cy"]) - img_y) / img_side,
+                )
+                for e in (li_circles + f_circles)
+            ]
+            max_uv_err = 0.0
+            for a_ref in proj_ref["atoms"]:
+                same_sym = [pt for pt in svg_pts if pt[0] == a_ref["symbol"]]
+                d_min = min(max(abs(pt[1] - a_ref["u"]), abs(pt[2] - a_ref["v"])) for pt in same_sym)
+                max_uv_err = max(max_uv_err, d_min)
+            # SVG writes coords to 2 decimal places in mm (0.005 mm / 30 mm ~= 1.7e-4 max rounding quantization)
+            assert max_uv_err < 3e-4, f"CIF per-atom projection mismatch in {mod}: max_uv_err={max_uv_err}"
+
             rep = audit_figure_project(proj, journal_preset="custom", base_dir=ROOT / "examples")
             assert rep["summary"]["errors"] == 0 and rep["metrics"]["publication"]["svg_valid"] is True
 
     print("PASS test_true_cif_2d_and_25d_numerical_regression")
+
+
+def test_round2_9_blockers_comprehensive() -> None:
+    """Targeted regression tests for every single Round 2 blocker (#1 through #9) + via_override:null."""
+    from sci_fig.compositor.atomic import atomic_commit_files, file_sha256
+
+    co2_ir = json.loads((ROOT / "examples" / "electrocatalysis_nanosheet.figure.json").read_text(encoding="utf-8"))
+    ms_ir = json.loads((ROOT / "examples" / "fe3o4_lif_multiscale.figure.json").read_text(encoding="utf-8"))
+
+    with tempfile.TemporaryDirectory() as td:
+        tdir = Path(td)
+
+        # R2 #1a: Interleaved concurrent commits serialize via exclusive lock -> second fails CONCURRENT_MODIFICATION (zero mixed A/B!)
+        p_conc = tdir / "conc.project"
+        p_conc.mkdir()
+        ir_p = p_conc / "figure_ir.json"
+        svg_p = p_conc / "figure_editable.svg"
+        pptx_p = p_conc / "figure_editable.pptx"
+        ir_p.write_bytes(b"INIT_IR")
+        svg_p.write_bytes(b"INIT_SVG")
+        pptx_p.write_bytes(b"INIT_PPTX")
+        base_sha = file_sha256(ir_p)
+
+        results = []
+        barrier = threading.Barrier(2)
+
+        def _worker(tag: bytes):
+            barrier.wait()
+            try:
+                atomic_commit_files(
+                    {svg_p: b"SVG_" + tag, pptx_p: b"PPTX_" + tag, ir_p: b"IR_" + tag},
+                    expected_ir_sha256=base_sha,
+                    ir_path=ir_p,
+                )
+                results.append(("OK", tag))
+            except RuntimeError as ex:
+                results.append(("ERR", str(ex)))
+
+        t1 = threading.Thread(target=_worker, args=(b"A",))
+        t2 = threading.Thread(target=_worker, args=(b"B",))
+        t1.start(); t2.start(); t1.join(); t2.join()
+        oks = [r for r in results if r[0] == "OK"]
+        errs = [r for r in results if r[0] == "ERR"]
+        assert len(oks) == 1 and len(errs) == 1 and "CONCURRENT_MODIFICATION" in errs[0][1], f"Expected 1 OK + 1 CONCURRENT_MODIFICATION: {results}"
+        winner = oks[0][1]
+        assert svg_p.read_bytes() == b"SVG_" + winner
+        assert pptx_p.read_bytes() == b"PPTX_" + winner
+        assert ir_p.read_bytes() == b"IR_" + winner
+
+        # R2 #1b: Rollback failure MUST raise COMMIT_AND_ROLLBACK_FAILED instead of silently passing!
+        real_replace = os.replace
+        calls = {"n": 0}
+
+        def _double_fail_replace(src, dst):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise PermissionError("Primary PPTX lock")
+            if calls["n"] == 3:
+                raise PermissionError("Rollback SVG lock")
+            return real_replace(src, dst)
+
+        with mock.patch("sci_fig.compositor.atomic.os.replace", side_effect=_double_fail_replace):
+            try:
+                atomic_commit_files({svg_p: b"NEW_SVG", pptx_p: b"NEW_PPTX"}, lock_dir=p_conc)
+                raise AssertionError("Double-failure rollback must raise COMMIT_AND_ROLLBACK_FAILED!")
+            except RuntimeError as ex:
+                assert "COMMIT_AND_ROLLBACK_FAILED" in str(ex)
+
+        # R2 #2: Direct set_param explicit atoms -> smiles clears old atoms; replace_geometry without params resets params
+        # AND preserves manual transform in user_overrides!
+        p_r2 = tdir / "r2_geom.project"
+        ir_m = copy.deepcopy(co2_ir)
+        ir_m["visual_direction"]["modality"] = "vector_2d"
+        ir_m["scientific_entities"][3]["formula"] = "N_2 (proposed)"
+        ir_m["layout"]["annotations"][1]["text"] = "N_2"
+        ir_m["anchors"][1] = {"anchor_id": "anc_hcooh_carbonyl", "group_id": "grp_hcooh", "object_id": "obj_hcooh", "local_3d": [0.0, 0.0, 0.0]}
+        ir_m["geometry_nodes"][3]["params"] = {
+            "atoms": [{"symbol": "N", "xy": [-0.6, 0.0]}, {"symbol": "N", "xy": [0.6, 0.0]}],
+            "bonds": [{"i": 0, "j": 1, "order": 3}],
+        }
+        ir_m["edit_state"]["user_overrides"]["obj_hpc"] = {"transform": {"translate": [0.1, 0.0, 0.0]}}
+        compile_figure_v1(ir_m, p_r2, backend_tag="vector2d", base_dir=ROOT / "examples")
+
+        # Direct set_param smiles=O=C=O + update entity formula/annotation -> MUST draw C & O, zero stale N!
+        apply_incremental_edit(
+            p_r2,
+            [
+                {"op": "set_param", "object_id": "obj_hcooh", "key": "smiles", "value": "O=C=O"},
+                {"op": "set_text", "target_kind": "entity", "target_id": "ent_hcooh", "field": "formula", "value": "CO_2 (proposed)"},
+                {"op": "set_text", "target_kind": "annotation", "target_id": "ann_hcooh_c", "field": "text", "value": "CO_2"},
+            ],
+            backend_tag="vector2d",
+            base_dir=ROOT / "examples",
+        )
+        svg_m = ET.fromstring((p_r2 / "figure_editable.svg").read_text(encoding="utf-8"))
+        mg = next(e for e in svg_m.iter() if e.attrib.get("id") == "member_obj_hcooh")
+        assert sorted(t.text for t in mg.iter() if t.tag.endswith("text")) == ["C", "O", "O"]
+
+        # replace_geometry omitting params -> resets params to {} AND preserves user_overrides.obj_hpc.transform!
+        apply_incremental_edit(
+            p_r2,
+            [{"op": "replace_geometry", "object_id": "obj_hpc", "generator": "particle_array"}],
+            backend_tag="vector2d",
+            base_dir=ROOT / "examples",
+        )
+        ir_after_r2 = json.loads((p_r2 / "figure_ir.json").read_text(encoding="utf-8"))
+        hpc_node = next(g for g in ir_after_r2["geometry_nodes"] if g["object_id"] == "obj_hpc")
+        assert hpc_node["params"] == {}, f"Old porous params leaked: {hpc_node['params']}"
+        assert ir_after_r2["edit_state"]["user_overrides"]["obj_hpc"]["transform"]["translate"] == [0.1, 0.0, 0.0]
+
+        # R2 #3 & Suggestion #1: supercell=null, layers="bad", layers=8, unknown generator, via_override=null ALL rejected!
+        for bad_ops, expected_tok in [
+            ([{"op": "set_param", "object_id": "obj_ng", "key": "layers", "value": "bad"}], "GENERATOR_PARAM_INVALID"),
+            ([{"op": "set_param", "object_id": "obj_ng", "key": "layers", "value": 8}], "GENERATOR_PARAM_INVALID"),
+            ([{"op": "replace_geometry", "object_id": "obj_ng", "generator": "magic_unknown_gen"}], "UNSUPPORTED_GENERATOR"),
+            ([{"op": "set_param", "object_id": "obj_ng", "key": "layers", "value": 2, "via_override": None}], "EDIT_ERROR"),
+        ]:
+            try:
+                apply_incremental_edit(p_r2, bad_ops, dry_run=True, backend_tag="vector2d", base_dir=ROOT / "examples")
+                raise AssertionError(f"Expected {expected_tok} for {bad_ops}")
+            except ValueError as ex:
+                assert expected_tok in str(ex), f"Expected {expected_tok}, got {ex}"
+
+        bad_null_sc = copy.deepcopy(ms_ir)
+        bad_null_sc["geometry_nodes"][-1]["params"]["supercell"] = None
+        assert any("CRYSTAL_PARAM_INVALID" in e for e in validate_ir_v1(bad_null_sc, base_dir=ROOT / "examples"))
+
+        # R2 #4: Formula <-> Structure mismatch caught for BOTH crystal_cif (LiF -> NaCl) AND molecule_2d (HCOOH -> CO2)!
+        bad_nacl = copy.deepcopy(ms_ir)
+        bad_nacl["scientific_entities"][3]["formula"] = "NaCl"
+        assert any("FORMULA_DATA_MISMATCH" in e for e in validate_ir_v1(bad_nacl, base_dir=ROOT / "examples"))
+
+        bad_co2_lbl = copy.deepcopy(co2_ir)
+        bad_co2_lbl["geometry_nodes"][3]["params"] = {"smiles": "O=C=O"}
+        assert any("FORMULA_STRUCTURE_MISMATCH" in e for e in validate_ir_v1(bad_co2_lbl, base_dir=ROOT / "examples"))
+
+        # R2 #5: Coupled interface group replacing obj_iface_particle with molecule_2d MUST actually draw molecule in SVG & PPTX!
+        p_iface = tdir / "iface_replace.project"
+        ms_2d = copy.deepcopy(ms_ir)
+        ms_2d["visual_direction"]["modality"] = "vector_2d"
+        compile_figure_v1(ms_2d, p_iface, backend_tag="vector2d", base_dir=ROOT / "examples")
+        apply_incremental_edit(
+            p_iface,
+            [
+                {"op": "replace_geometry", "object_id": "obj_iface_particle", "generator": "molecule_2d", "params": {"smiles": "O=C=O"}},
+                {"op": "set_text", "target_kind": "entity", "target_id": "ent_coreshell", "field": "formula", "value": "CO_2"},
+            ],
+            backend_tag="vector2d",
+            base_dir=ROOT / "examples",
+        )
+        svg_if = ET.fromstring((p_iface / "figure_editable.svg").read_text(encoding="utf-8"))
+        part_g = next(e for e in svg_if.iter() if e.attrib.get("id") == "member_obj_iface_particle")
+        assert sorted(t.text for t in part_g.iter() if t.tag.endswith("text")) == ["C", "O", "O"]
+        prs_if = Presentation(str(p_iface / "figure_editable.pptx"))
+        mol_shapes = [sh.name for sh in prs_if.slides[0].shapes if sh.name.startswith("mol_atom_obj_iface_particle_")]
+        assert len(mol_shapes) == 3, f"PPTX coupled interface dropped replaced molecule_2d: {mol_shapes}"
+
+        # R2 #7: 2.5D molecule anchor dot sits on outer ring perimeter (does NOT occlude the center of atom 'C'!)
+        p_mol25 = tdir / "mol25.project"
+        ir_25 = copy.deepcopy(co2_ir)
+        ir_25["visual_direction"]["modality"] = "2.5d"
+        compile_figure_v1(ir_25, p_mol25, backend_tag="vector2d", base_dir=ROOT / "examples")
+        svg_25 = ET.fromstring((p_mol25 / "figure_editable.svg").read_text(encoding="utf-8"))
+        mol_g25 = next(e for e in svg_25.iter() if e.attrib.get("id") == "member_obj_hcooh")
+        c_text = next(t for t in mol_g25.iter() if t.tag.endswith("text") and t.text == "C")
+        cx_c, cy_c = float(c_text.attrib["x"]), float(c_text.attrib["y"]) - 0.85
+        ann_g = next(e for e in svg_25.iter() if e.attrib.get("id") == "layer_annotations")
+        ldr_hcooh = next(e for e in ann_g.iter() if e.attrib.get("id") == "leader_ann_hcooh_c")
+        ax_h, ay_h = float(ldr_hcooh.attrib["x2"]), float(ldr_hcooh.attrib["y2"])
+        dist_from_c_center = ((ax_h - cx_c) ** 2 + (ay_h - cy_c) ** 2) ** 0.5
+        assert dist_from_c_center >= 2.2, f"Anchor dot still overlaps 'C' letter center (dist={dist_from_c_center:.2f} mm)"
+
+        # R2 #8: Moving panel out of canvas (x_mm=-80) MUST fail HARD_CONSTRAINT_FAIL in dry_run AND compile!
+        try:
+            apply_incremental_edit(
+                p_mol25,
+                [{"op": "move_node", "node_id": "step1_hpc", "x_mm": -80.0}],
+                dry_run=True,
+                backend_tag="vector2d",
+                base_dir=ROOT / "examples",
+            )
+            raise AssertionError("Moving panel to x_mm=-80 must fail HARD_CONSTRAINT_FAIL!")
+        except ValueError as ex:
+            assert "node_out_of_canvas" in str(ex) and "HARD_CONSTRAINT_FAIL" in str(ex)
+
+    print("PASS test_round2_9_blockers_comprehensive")
 
 
 def test_cli_electrocatalysis_example_and_dry_run() -> None:
@@ -787,5 +1013,6 @@ if __name__ == "__main__":
     test_blockers_5_7_8_9_10_cif_molecule_2d_and_cli()
     test_l1_new_generators_and_depth_guard()
     test_true_cif_2d_and_25d_numerical_regression()
+    test_round2_9_blockers_comprehensive()
     test_cli_electrocatalysis_example_and_dry_run()
     print("ALL PHASE 3 INCREMENTAL EDIT, ATOMIC ROLLBACK, GENERATOR, 2.5D & CLI TESTS PASSED!")

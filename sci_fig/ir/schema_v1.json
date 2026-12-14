@@ -237,6 +237,8 @@
           "group_id": { "type": "string", "minLength": 1 },
           "object_id": { "type": "string", "minLength": 1 },
           "local_3d": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+          "molecule_atom_index": { "type": "integer", "minimum": 0 },
+          "molecule_atom_symbol": { "type": "string", "minLength": 1 },
           "projected_uv": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
         }
       }

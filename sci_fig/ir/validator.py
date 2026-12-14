@@ -20,7 +20,11 @@ from typing import Any, Dict, List, Optional
 
 import jsonschema
 
-from sci_fig.backends.molecule_adapter import resolve_molecule_graph
+from sci_fig.backends.molecule_adapter import (
+    VALID_CHEMICAL_SYMBOLS,
+    resolve_molecule_anchor_atom,
+    resolve_molecule_graph,
+)
 from sci_fig.ir.ssot import (
     EVIDENCE_RANK,
     effective_group_evidence_tier,
@@ -30,6 +34,130 @@ from sci_fig.ir.ssot import (
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema_v1.json"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_DERIVED_GENERATORS = frozenset({"crystal_cif"})
+SUPPORTED_GENERATORS = frozenset(
+    {
+        "beaker_liquid",
+        "core_shell_cutaway",
+        "porous_sphere",
+        "hierarchical_porous",
+        "nanosheet_wrinkled",
+        "particle_array",
+        "molecule_2d",
+        "substrate_slab",
+        "sei_ring",
+        "electrolyte_slab",
+        "ion_cluster",
+        "crystal_cif",
+    }
+)
+_FORMULA_STOPWORDS = frozenset({"A", "I", "In", "At", "As", "No", "He", "Be", "Am", "Or", "So", "By", "To", "Of", "On", "Up"})
+_ELEM_TOKEN_RE = re.compile(r"([A-Z][a-z]?)(\d*)")
+
+
+def _extract_formula_elements(text: str) -> set[str]:
+    """Deterministically extract IUPAC element symbols from chemical formula tokens in a label/formula."""
+    if not isinstance(text, str) or not text.strip():
+        return set()
+    # Strip parenthetical notes like "(Fm-3m, 4.027 Å)" or "(proposed)"
+    cleaned = re.sub(r"\([^)]*\)", " ", text)
+    # Remove rich-text subscript/superscript markers and charge signs
+    cleaned = re.sub(r"[_^*+·•]", "", cleaned)
+    elems: set[str] = set()
+    for raw_tok in re.split(r"[\s/@,;:\-]+", cleaned):
+        tok = raw_tok.strip()
+        if not tok or tok in _FORMULA_STOPWORDS:
+            continue
+        pos = 0
+        tok_elems: List[str] = []
+        has_digit = False
+        valid = True
+        while pos < len(tok):
+            m = _ELEM_TOKEN_RE.match(tok, pos)
+            if not m:
+                valid = False
+                break
+            sym, digits = m.group(1), m.group(2)
+            if sym not in VALID_CHEMICAL_SYMBOLS:
+                valid = False
+                break
+            tok_elems.append(sym)
+            if digits:
+                has_digit = True
+            pos = m.end()
+        if not valid or not tok_elems:
+            continue
+        upper_count = sum(1 for ch in tok if ch.isupper())
+        if has_digit or upper_count >= 2 or (len(tok_elems) == 1 and len(tok) <= 2):
+            elems.update(tok_elems)
+    return elems
+
+
+def _is_pos_num(v: Any, allow_zero: bool = False) -> bool:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    fv = float(v)
+    if not math.isfinite(fv):
+        return False
+    return fv >= 0.0 if allow_zero else fv > 0.0
+
+
+def _is_int_in_range(v: Any, lo: int, hi: int) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
+
+
+def _validate_generator_params(oid: str, gen: str, params: Dict[str, Any], errors: List[str]) -> None:
+    if gen not in SUPPORTED_GENERATORS:
+        errors.append(f"UNSUPPORTED_GENERATOR node '{oid}' uses unknown generator '{gen}'")
+        return
+    if gen == "crystal_cif":
+        if "supercell" in params:
+            sc_param = params["supercell"]
+            if (
+                not isinstance(sc_param, list)
+                or len(sc_param) != 3
+                or any(not _is_int_in_range(v, 1, 12) for v in sc_param)
+            ):
+                errors.append(
+                    f"CRYSTAL_PARAM_INVALID crystal_cif node '{oid}' params.supercell={sc_param!r} "
+                    f"must be 3 positive integers in [1, 12]"
+                )
+    elif gen == "nanosheet_wrinkled":
+        if "layers" in params and not _is_int_in_range(params["layers"], 1, 6):
+            errors.append(
+                f"GENERATOR_PARAM_INVALID nanosheet_wrinkled node '{oid}' params.layers={params['layers']!r} "
+                f"must be an integer in [1, 6]"
+            )
+        if "alpha" in params:
+            a = params["alpha"]
+            if not _is_pos_num(a) or float(a) > 1.0:
+                errors.append(f"GENERATOR_PARAM_INVALID nanosheet_wrinkled node '{oid}' params.alpha={a!r} must be in (0, 1]")
+        for k in ("width", "depth", "thickness"):
+            if k in params and not _is_pos_num(params[k]):
+                errors.append(f"GENERATOR_PARAM_INVALID nanosheet_wrinkled node '{oid}' params.{k}={params[k]!r} must be > 0")
+        if "grid_n" in params and not _is_int_in_range(params["grid_n"], 8, 96):
+            errors.append(f"GENERATOR_PARAM_INVALID nanosheet_wrinkled node '{oid}' params.grid_n={params['grid_n']!r} must be int in [8, 96]")
+    elif gen == "particle_array":
+        if "grid" in params:
+            gr = params["grid"]
+            if not isinstance(gr, list) or len(gr) != 2 or any(not _is_int_in_range(v, 1, 20) for v in gr):
+                errors.append(f"GENERATOR_PARAM_INVALID particle_array node '{oid}' params.grid={gr!r} must be [int 1..20, int 1..20]")
+        if "shape" in params and params["shape"] not in ("sphere", "cylinder", "nanorod", "cube"):
+            errors.append(f"GENERATOR_PARAM_INVALID particle_array node '{oid}' params.shape={params['shape']!r} unsupported")
+        for k in ("radius", "spacing", "height"):
+            if k in params and not _is_pos_num(params[k]):
+                errors.append(f"GENERATOR_PARAM_INVALID particle_array node '{oid}' params.{k}={params[k]!r} must be > 0")
+    elif gen == "core_shell_cutaway":
+        if "core_radius" in params and not _is_pos_num(params["core_radius"]):
+            errors.append(f"GENERATOR_PARAM_INVALID core_shell_cutaway node '{oid}' core_radius must be > 0")
+        for k in ("shell_thickness", "outer_coating"):
+            if k in params and not _is_pos_num(params[k], allow_zero=True):
+                errors.append(f"GENERATOR_PARAM_INVALID core_shell_cutaway node '{oid}' {k} must be >= 0")
+    elif gen in ("porous_sphere", "hierarchical_porous"):
+        if "radius" in params and not _is_pos_num(params["radius"]):
+            errors.append(f"GENERATOR_PARAM_INVALID {gen} node '{oid}' radius must be > 0")
+        for k in ("pore_count", "macro_pores", "meso_pores"):
+            if k in params and not _is_int_in_range(params[k], 1, 200):
+                errors.append(f"GENERATOR_PARAM_INVALID {gen} node '{oid}' {k}={params[k]!r} must be int in [1, 200]")
 
 ALLOWED_SCIENTIFIC_DATA_EXTS = {
     ".cif", ".pdb", ".mmcif", ".xyz", ".poscar", ".vasp",
@@ -108,7 +236,12 @@ def _scan_non_finite_numbers(root: Any, errors: List[str]) -> None:
                 stack.append((depth + 1, f"{path}[{idx}]", item))
 
 
-def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[str]:
+def validate_ir_v1(
+    ir: Dict[str, Any],
+    base_dir: Optional[Path] = None,
+    *,
+    is_effective: bool = False,
+) -> List[str]:
     """Validate Figure IR v1 payload. Returns list of error strings (empty == PASS)."""
     errors: List[str] = []
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -166,8 +299,12 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
                                         f"EVIDENCE_HASH_MISMATCH '{ev_ref}': expected prefix {expected_sha}, got {actual_sha[:16]}"
                                     )
 
-    # 2. Geometry node <-> Entity monotonic evidence tier check + transform.scale > 0 + data-derived generator guard
+    # 2. Geometry node <-> Entity monotonic evidence tier check + generator params + scientific structure/label parity
     obj_map: Dict[str, Dict[str, Any]] = {}
+    node_expected_elements: Dict[str, set[str]] = {}
+    raw_overrides = ir.get("edit_state", {}).get("user_overrides", {}) if not is_effective else {}
+    if not isinstance(raw_overrides, dict):
+        raw_overrides = {}
     seen_editable_ids: Dict[str, str] = {}
 
     def _claim_editable_id(eid_val: str, namespace: str) -> None:
@@ -182,6 +319,8 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
         oid = node["object_id"]
         _claim_editable_id(oid, "geometry_nodes")
         obj_map[oid] = node
+        params = node.get("params", {})
+        _validate_generator_params(oid, node["generator"], params, errors)
         ent = entity_map.get(node["entity_id"])
         if ent is None:
             errors.append(f"ENTITY geometry node '{oid}' references unknown entity '{node['entity_id']}'")
@@ -198,7 +337,7 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
                     f"which does not consume evidence.data_file; cannot bind to data_derived evidence/entity '{ent['id']}'"
                 )
             if node["generator"] == "crystal_cif":
-                if "data_file" in node.get("params", {}):
+                if "data_file" in params:
                     errors.append(
                         f"BYPASS_FORBIDDEN crystal_cif node '{oid}' must not set params.data_file; "
                         f"bind data_file + sha256 strictly via evidence_ref"
@@ -207,20 +346,44 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
                     errors.append(
                         f"EVIDENCE crystal_cif node '{oid}' requires a data_derived entity with verified evidence_ref"
                     )
-                sc_param = node.get("params", {}).get("supercell")
-                if sc_param is not None:
-                    if (
-                        not isinstance(sc_param, list)
-                        or len(sc_param) != 3
-                        or any(isinstance(v, bool) or not isinstance(v, int) or v < 1 or v > 12 for v in sc_param)
-                    ):
-                        errors.append(
-                            f"CRYSTAL_PARAM_INVALID crystal_cif node '{oid}' params.supercell={sc_param!r} "
-                            f"must be 3 positive integers in [1, 12]"
-                        )
+                else:
+                    ev = evidence_map.get(ent["evidence_ref"], {})
+                    cif_path = resolve_scientific_data_file(ev.get("data_file", ""), base_dir=base_dir) if ev.get("data_file") else None
+                    if cif_path is not None:
+                        try:
+                            from ase.io import read as ase_read
+
+                            cif_atoms = ase_read(str(cif_path))
+                            cif_elems = set(cif_atoms.get_chemical_symbols())
+                            if cif_elems:
+                                node_expected_elements[oid] = cif_elems
+                                ent_elems = _extract_formula_elements(ent.get("formula", ""))
+                                if ent_elems and ent_elems != cif_elems:
+                                    errors.append(
+                                        f"FORMULA_DATA_MISMATCH entity '{ent['id']}' formula '{ent.get('formula')}' "
+                                        f"implies elements {sorted(ent_elems)} != CIF data elements {sorted(cif_elems)}"
+                                    )
+                        except Exception as cif_ex:
+                            errors.append(f"CRYSTAL_DATA_UNREADABLE node '{oid}': {cif_ex}")
             if node["generator"] == "molecule_2d":
                 try:
-                    resolve_molecule_graph(node.get("params", {}))
+                    mol_graph = resolve_molecule_graph(params)
+                    mol_elems = {a["symbol"] for a in mol_graph["atoms"]}
+                    if mol_elems:
+                        ov_entry = raw_overrides.get(oid)
+                        defer_to_effective = (
+                            not is_effective
+                            and isinstance(ov_entry, dict)
+                            and ("params" in ov_entry or "generator" in ov_entry)
+                        )
+                        if not defer_to_effective:
+                            node_expected_elements[oid] = mol_elems
+                            ent_elems = _extract_formula_elements(ent.get("formula", ""))
+                            if ent_elems and ent_elems != mol_elems:
+                                errors.append(
+                                    f"FORMULA_STRUCTURE_MISMATCH entity '{ent['id']}' formula '{ent.get('formula')}' "
+                                    f"implies elements {sorted(ent_elems)} != molecule_2d '{oid}' elements {sorted(mol_elems)}"
+                                )
                 except ValueError as mol_ex:
                     errors.append(f"MOLECULE node '{oid}': {mol_ex}")
         tr = node.get("transform")
@@ -320,7 +483,9 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
     for ann in ir.get("layout", {}).get("annotations", []):
         _claim_editable_id(ann["annotation_id"], "layout.annotations")
 
+    anchor_map: Dict[str, Dict[str, Any]] = {}
     for anc in ir.get("anchors", []):
+        anchor_map[anc["anchor_id"]] = anc
         if anc["group_id"] not in group_map:
             errors.append(f"ANCHOR '{anc['anchor_id']}' references unknown group '{anc['group_id']}'")
         if anc["object_id"] not in obj_map:
@@ -329,6 +494,38 @@ def validate_ir_v1(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> List[
             errors.append(
                 f"ANCHOR '{anc['anchor_id']}' object '{anc['object_id']}' is not a member of group '{anc['group_id']}'"
             )
+        elif anc["object_id"] in obj_map and obj_map[anc["object_id"]]["generator"] == "molecule_2d":
+            if "molecule_atom_symbol" in anc or "molecule_atom_index" in anc:
+                try:
+                    resolve_molecule_anchor_atom(obj_map[anc["object_id"]].get("params", {}), anc)
+                except ValueError as a_ex:
+                    errors.append(f"ANCHOR '{anc['anchor_id']}': {a_ex}")
+
+    # Check explicit layout sublabel & annotation formula consistency against crystal_cif / molecule_2d
+    for n in ir.get("layout", {}).get("nodes", []):
+        if n.get("kind") == "scene_group" and n.get("ref_id") in group_map and n.get("sublabel"):
+            members = group_map[n["ref_id"]].get("member_object_ids", [])
+            if len(members) == 1 and members[0] in node_expected_elements:
+                exp_el = node_expected_elements[members[0]]
+                sub_el = _extract_formula_elements(n["sublabel"])
+                foreign_el = sub_el - exp_el
+                is_mol = obj_map[members[0]]["generator"] == "molecule_2d"
+                if sub_el and (foreign_el or (is_mol and sub_el != exp_el) or (len(sub_el) >= 2 and sub_el != exp_el)):
+                    errors.append(
+                        f"FORMULA_STRUCTURE_MISMATCH layout node '{n['node_id']}' sublabel '{n['sublabel']}' "
+                        f"implies elements {sorted(sub_el)} != object '{members[0]}' elements {sorted(exp_el)}"
+                    )
+    for ann in ir.get("layout", {}).get("annotations", []):
+        anc = anchor_map.get(ann.get("anchor_id", ""))
+        if anc and anc["object_id"] in node_expected_elements:
+            exp_el = node_expected_elements[anc["object_id"]]
+            ann_el = _extract_formula_elements(ann.get("text", ""))
+            # Only reject if annotation asserts a multi-element chemical formula that disagrees with the structure
+            if len(ann_el) >= 2 and ann_el != exp_el:
+                errors.append(
+                    f"FORMULA_STRUCTURE_MISMATCH annotation '{ann['annotation_id']}' text '{ann['text']}' "
+                    f"implies elements {sorted(ann_el)} != object '{anc['object_id']}' elements {sorted(exp_el)}"
+                )
 
     # 6. Overclaim phrasing scan across hypothetical entities, relations, AND rendered texts
     hypo_entity_ids = {e["id"] for e in ir.get("scientific_entities", []) if e["evidence_type"] == "hypothetical"}

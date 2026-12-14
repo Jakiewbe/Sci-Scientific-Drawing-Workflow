@@ -197,8 +197,24 @@ def _from_rdkit_smiles(smiles: str, *, explicit_hydrogens: Optional[bool] = None
     conf = mol_k.GetConformer()
     atoms = []
     for atom in mol_k.GetAtoms():
+        sym = atom.GetSymbol()
+        if atom.GetAtomicNum() <= 0 or sym not in VALID_CHEMICAL_SYMBOLS:
+            raise ValueError(
+                f"MOLECULE_INVALID RDKit atom[{atom.GetIdx()}] symbol {sym!r} (Z={atom.GetAtomicNum()}) "
+                f"is not a valid IUPAC element symbol (wildcards '*' disallowed)"
+            )
+        if atom.GetFormalCharge() != 0:
+            raise ValueError(
+                f"MOLECULE_UNSUPPORTED_FEATURE RDKit atom[{atom.GetIdx()}] '{sym}' carries formal charge "
+                f"{atom.GetFormalCharge():+d}; formal charges cannot be silently dropped"
+            )
+        if atom.GetIsotope() != 0:
+            raise ValueError(
+                f"MOLECULE_UNSUPPORTED_FEATURE RDKit atom[{atom.GetIdx()}] '{sym}' carries explicit isotope "
+                f"{atom.GetIsotope()}; isotopes cannot be silently dropped"
+            )
         pos = conf.GetAtomPosition(atom.GetIdx())
-        atoms.append({"symbol": atom.GetSymbol(), "xy": [float(pos.x), float(pos.y)]})
+        atoms.append({"symbol": sym, "xy": [float(pos.x), float(pos.y)]})
     bonds = []
     for bond in mol_k.GetBonds():
         bt = bond.GetBondType()
@@ -250,6 +266,47 @@ def resolve_molecule_graph(params: Dict[str, Any]) -> Dict[str, Any]:
         ny = (a["xy"][1] - cy) / (span * 0.5)
         norm_atoms.append({"symbol": a["symbol"], "xy": [round(nx, 5), round(ny, 5)]})
     return {"atoms": norm_atoms, "bonds": graph["bonds"], "source": graph["source"]}
+
+
+def resolve_molecule_anchor_atom(params: Dict[str, Any], anchor: Dict[str, Any]) -> Dict[str, Any]:
+    """Resolve the target atom for an anchor on a molecule_2d node consistently across RDKit & builtin backends.
+
+    Priority:
+      1. `anchor.molecule_atom_symbol` (matches unique or first atom with that IUPAC symbol)
+      2. `anchor.molecule_atom_index` (exact index into resolved graph atoms)
+      3. Nearest atom to `anchor.local_3d` (scaled by `params.scale`)
+    """
+    graph = resolve_molecule_graph(params)
+    atoms = graph["atoms"]
+    if not atoms:
+        raise ValueError("MOLECULE_INVALID molecule_2d graph has zero atoms")
+    sym_sel = anchor.get("molecule_atom_symbol")
+    if isinstance(sym_sel, str) and sym_sel.strip():
+        matches = [a for a in atoms if a["symbol"] == sym_sel.strip()]
+        if not matches:
+            raise ValueError(f"ANCHOR_MOLECULE_MISMATCH anchor '{anchor.get('anchor_id')}' symbol '{sym_sel}' not in molecule")
+        return matches[0]
+    idx_sel = anchor.get("molecule_atom_index")
+    if isinstance(idx_sel, int) and not isinstance(idx_sel, bool):
+        if idx_sel < 0 or idx_sel >= len(atoms):
+            raise ValueError(
+                f"ANCHOR_MOLECULE_MISMATCH anchor '{anchor.get('anchor_id')}' molecule_atom_index={idx_sel} out of range [0, {len(atoms) - 1}]"
+            )
+        return atoms[idx_sel]
+    mol_scale = max(1e-4, float(params.get("scale", 0.78)))
+    lx, _, lz = anchor.get("local_3d", [0.0, 0.0, 0.0])
+    nx_t, nz_t = float(lx) / mol_scale, float(lz) / mol_scale
+    return min(atoms, key=lambda a: (a["xy"][0] - nx_t) ** 2 + (a["xy"][1] - nz_t) ** 2)
+
+
+def resolve_anchor_local_3d(anc: Dict[str, Any], obj: Dict[str, Any]) -> List[float]:
+    """Single Source of Truth for 3D anchor coordinates (dynamically resolves molecule_2d semantic/index anchors)."""
+    if obj.get("generator") == "molecule_2d" and ("molecule_atom_symbol" in anc or "molecule_atom_index" in anc):
+        p = obj.get("params", {})
+        atom = resolve_molecule_anchor_atom(p, anc)
+        mol_scale = float(p.get("scale", 0.78))
+        return [round(atom["xy"][0] * mol_scale, 5), 0.0, round(atom["xy"][1] * mol_scale, 5)]
+    return list(anc["local_3d"])
 
 
 def supported_builtin_smiles() -> Tuple[str, ...]:
