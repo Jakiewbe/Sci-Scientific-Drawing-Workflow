@@ -291,9 +291,14 @@ def _decode_png_data_uri(href: str) -> Optional[Tuple[int, int]]:
     return None
 
 
-def _path_has_implicit_lineto(d: str) -> bool:
-    """Per W3C SVG 2 §9.3.3, parse each M/m subpath independently with exact absolute/relative semantics."""
+def _path_has_implicit_lineto(d: str, has_fill: bool, has_stroke: bool, linecap: str) -> bool:
+    """Per W3C SVG 2 §9.3.3 + Painting/Linecap specs, parse each M/m subpath independently:
+    - Filled visibility requires non-zero enclosed Shoelace polygon area (>= 3 non-collinear points).
+    - Stroked visibility requires either a non-zero segment OR a zero-length segment with round/square linecap.
+    """
     tokens = re.findall(r"[A-Za-z]|[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", d)
+    subpaths: List[List[Tuple[float, float]]] = []
+    cur_pts: List[Tuple[float, float]] = []
     cmd = ""
     i = 0
     cur_x, cur_y = 0.0, 0.0
@@ -301,6 +306,9 @@ def _path_has_implicit_lineto(d: str) -> bool:
         tok = tokens[i]
         if tok.isalpha():
             cmd = tok
+            if cmd in ("M", "m") and cur_pts:
+                subpaths.append(cur_pts)
+                cur_pts = []
             i += 1
             continue
         if cmd in ("M", "m"):
@@ -314,24 +322,44 @@ def _path_has_implicit_lineto(d: str) -> bool:
             else:
                 cur_x, cur_y = cur_x + x, cur_y + y
                 cmd = "l"
+            cur_pts = [(cur_x, cur_y)]
         elif cmd == "L":
             if i + 1 >= len(tokens) or tokens[i + 1].isalpha():
                 break
             nx, ny = float(tokens[i]), float(tokens[i + 1])
             i += 2
-            if math.hypot(nx - cur_x, ny - cur_y) > 1e-6:
-                return True
             cur_x, cur_y = nx, ny
+            cur_pts.append((cur_x, cur_y))
         elif cmd == "l":
             if i + 1 >= len(tokens) or tokens[i + 1].isalpha():
                 break
             dx, dy = float(tokens[i]), float(tokens[i + 1])
             i += 2
-            if math.hypot(dx, dy) > 1e-6:
-                return True
             cur_x, cur_y = cur_x + dx, cur_y + dy
+            cur_pts.append((cur_x, cur_y))
         else:
             i += 1
+    if cur_pts:
+        subpaths.append(cur_pts)
+
+    for pts in subpaths:
+        if len(pts) < 2:
+            continue
+        has_nonzero_seg = any(
+            math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]) > 1e-6
+            for k in range(len(pts) - 1)
+        )
+        if has_stroke and (has_nonzero_seg or linecap in ("round", "square")):
+            return True
+        if has_fill and len(pts) >= 3:
+            area2 = 0.0
+            m = len(pts)
+            for k in range(m):
+                x1, y1 = pts[k]
+                x2, y2 = pts[(k + 1) % m]
+                area2 += x1 * y2 - x2 * y1
+            if abs(area2) * 0.5 > 1e-6:
+                return True
     return False
 
 
@@ -340,6 +368,7 @@ def _is_svg_primitive_visible(
     tag: str,
     has_fill: bool,
     has_stroke: bool,
+    linecap: str,
     vb_w: float,
     vb_h: float,
     vb_diag: float,
@@ -377,7 +406,7 @@ def _is_svg_primitive_visible(
             return True
         # Per W3C SVG 2 §9.3.3, subsequent coordinate pairs after M/m are implicit lineto commands
         if re.search(r"[Mm]", d):
-            return _path_has_implicit_lineto(d)
+            return _path_has_implicit_lineto(d, has_fill, has_stroke, linecap)
         return False
     if tag in ("polygon", "polyline"):
         nums = [float(x) for x in re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", el.get("points") or "")]
@@ -603,6 +632,7 @@ def audit_publication_compliance(
                     active_layer: Optional[str],
                     inherited_font_user: float,
                     paint_state: Tuple[str, str, float, float, float],
+                    inherited_linecap: str,
                 ) -> None:
                     nonlocal min_eff_ppi, observed_ppi_sources
                     if _is_svg_element_hidden(el):
@@ -619,6 +649,7 @@ def audit_publication_compliance(
 
                     has_fill, has_stroke, fill, stroke, sw, fop, sop = _is_svg_painted(el, *paint_state, vb_diag)
                     next_paint = (fill, stroke, sw, fop, sop)
+                    cur_linecap = _resolve_paint_prop(_get_svg_prop(el, "stroke-linecap"), inherited_linecap)
                     own_font_user = _parse_svg_font_size_user(_get_svg_prop(el, "font-size"), inherited_font_user)
                     cur_font_user = own_font_user if own_font_user is not None else inherited_font_user
 
@@ -685,7 +716,7 @@ def audit_publication_compliance(
                                                 "suggested_patch": {"target_id": img_id, "hint": "Increase rendered resolution or reduce print width"},
                                             }
                                         )
-                        elif _is_svg_primitive_visible(el, tag, has_fill, has_stroke, vb_w, vb_h, vb_diag):
+                        elif _is_svg_primitive_visible(el, tag, has_fill, has_stroke, cur_linecap, vb_w, vb_h, vb_diag):
                             if active_layer in layer_visible_primitives:
                                 layer_visible_primitives[active_layer] += 1
                         return
@@ -697,9 +728,9 @@ def audit_publication_compliance(
                         next_layer = active_layer
                         if el is root and _local_tag(child.tag) == "g" and child.get("id") in layer_visible_primitives:
                             next_layer = child.get("id")
-                        _walk_svg(child, cur_mat, next_layer, cur_font_user, next_paint)
+                        _walk_svg(child, cur_mat, next_layer, cur_font_user, next_paint, cur_linecap)
 
-                _walk_svg(root, (1.0, 0.0, 0.0, 1.0), None, _SVG_INITIAL_FONT_USER, ("black", "none", 1.0, 1.0, 1.0))
+                _walk_svg(root, (1.0, 0.0, 0.0, 1.0), None, _SVG_INITIAL_FONT_USER, ("black", "none", 1.0, 1.0, 1.0), "butt")
 
                 empty_layers = [lid for lid in _REQUIRED_SVG_LAYERS if lid in layer_els and layer_visible_primitives[lid] == 0]
                 if missing_layers or empty_layers or len(all_visible_texts) == 0:
