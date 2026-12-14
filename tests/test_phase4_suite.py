@@ -3,6 +3,7 @@ concurrency lock serialization & re-entrancy, zero host path leakage, CLI parity
 from __future__ import annotations
 
 import copy
+import io
 import json
 import os
 import re
@@ -20,6 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import sci_fig.mcp.server as mcp_server_mod
+import sci_fig.skills_catalog as skills_catalog_mod
 from sci_fig.compositor.atomic import project_exclusive_lock
 from sci_fig.mcp.sandbox import SandboxError, WorkspaceSandbox
 from sci_fig.skills_catalog import list_skills, read_schema_v1, read_skill
@@ -224,9 +227,26 @@ def test_mcp_protocol_lifecycle_and_resources() -> None:
             assert bad_json["error"]["code"] == -32700
             nan_json = c1.send_raw('{"jsonrpc":"2.0","id":999,"method":"ping","params":{"x":NaN}}')
             assert nan_json["error"]["code"] == -32700
+            inf_json = c1.send_raw('{"jsonrpc":"2.0","id":1000,"method":"ping","params":{"x":1e999}}')
+            assert inf_json["error"]["code"] == -32700
         finally:
             rc, err = c1.close()
             assert rc == 0, f"Unexpected MCP exit code {rc}: {err}"
+
+        # Exact MAX_LINE_BYTES boundary (excluding CRLF): exact limit succeeds, +1 byte fails -32700
+        exact_frame = b'{"jsonrpc":"2.0","id":1,"method":"ping","params":{"pad":"'
+        pad_len = 32
+        exact_frame += b"x" * pad_len + b'"}}'
+        limit = len(exact_frame)
+        over_frame = b'{"jsonrpc":"2.0","id":2,"method":"ping","params":{"pad":"' + b"x" * (pad_len + 1) + b'"}}'
+        in_buf = io.BytesIO(exact_frame + b"\r\n" + over_frame + b"\r\n")
+        out_buf = io.BytesIO()
+        with mock.patch.object(mcp_server_mod, "MAX_LINE_BYTES", limit):
+            mcp_server_mod.run_mcp_server(ws, in_stream=in_buf, out_stream=out_buf)
+        boundary_resps = [json.loads(line) for line in out_buf.getvalue().decode("utf-8").splitlines() if line.strip()]
+        assert len(boundary_resps) == 2
+        assert boundary_resps[0]["result"] == {} and boundary_resps[0]["id"] == 1
+        assert boundary_resps[1]["error"]["code"] == -32700
 
         # Test protocol negotiation on 2024-11-05 (no structuredContent)
         c2 = _McpStdioClient(ws)
@@ -622,12 +642,24 @@ def test_cli_mcp_parity_and_packaging() -> None:
         p_exe = subprocess.run([str(mcp_exe), "--help"], capture_output=True, text=True, check=True)
         assert "--workspace" in p_exe.stdout
 
-    # 3. skills_catalog SSOT + schema_v1.json + pyproject.toml console_scripts
+    # 3. skills_catalog SSOT + schema_v1.json + packaged _skills_data fallback + pyproject.toml console_scripts
+    assert (ROOT / "skills" / "__init__.py").is_file(), "skills/__init__.py required for Python <=3.11 wheel resources"
     skills = list_skills()
     assert {s["id"] for s in skills} == _EXPECTED_SKILLS
     for s in skills:
         assert read_skill(s["id"]).strip()
     assert json.loads(read_schema_v1())["$schema"].startswith("https://json-schema.org/draft/2020-12")
+
+    with tempfile.TemporaryDirectory() as td:
+        pkg_skills = Path(td) / "_skills_data"
+        shutil.copytree(ROOT / "skills", pkg_skills)
+        with mock.patch.object(skills_catalog_mod, "_repo_skills_dir", return_value=None), mock.patch.object(
+            skills_catalog_mod, "_packaged_skills_dir", return_value=pkg_skills
+        ):
+            pkg_listed = skills_catalog_mod.list_skills()
+            assert {s["id"] for s in pkg_listed} == _EXPECTED_SKILLS
+            assert "sci-fig-mcp" in skills_catalog_mod.read_skill("sci-fig-workflow")
+
     pyproj = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert 'sci-fig-mcp = "sci_fig.mcp.server:main"' in pyproj
     assert 'sci-fig = "sci_fig.cli:main"' in pyproj

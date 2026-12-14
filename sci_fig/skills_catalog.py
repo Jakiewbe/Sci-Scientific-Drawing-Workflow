@@ -38,6 +38,13 @@ def _repo_skills_dir() -> Optional[Path]:
     return None
 
 
+def _packaged_skills_dir() -> Optional[Path]:
+    cand = Path(__file__).resolve().parent / "_skills_data"
+    if cand.is_dir() and any(cand.glob("*/SKILL.md")):
+        return cand
+    return None
+
+
 def _shared_data_skills_dir() -> Optional[Path]:
     cand = Path(sys.prefix) / "share" / "sci-fig" / "skills"
     if cand.is_dir() and any(cand.glob("*/SKILL.md")):
@@ -49,8 +56,8 @@ def _iter_skill_entries() -> List[Dict[str, str]]:
     entries: List[Dict[str, str]] = []
     seen: set[str] = set()
 
-    # 1. Editable checkout / repository `skills/` (SSOT)
-    fs_root = _repo_skills_dir() or _shared_data_skills_dir()
+    # 1. Editable checkout (`skills/`), wheel site-packages (`sci_fig/_skills_data/`), or shared data
+    fs_root = _repo_skills_dir() or _packaged_skills_dir() or _shared_data_skills_dir()
     if fs_root is not None:
         for child in sorted(fs_root.iterdir(), key=lambda p: p.name):
             if not child.is_dir():
@@ -70,7 +77,7 @@ def _iter_skill_entries() -> List[Dict[str, str]]:
             )
         return entries
 
-    # 2. Installed wheel package data (`sci_fig._skills_data`)
+    # 2. Installed wheel package resources (`sci_fig._skills_data`, regular package via skills/__init__.py)
     try:
         pkg_root = importlib_resources.files("sci_fig._skills_data")
         for child in sorted(pkg_root.iterdir(), key=lambda p: p.name):
@@ -89,7 +96,7 @@ def _iter_skill_entries() -> List[Dict[str, str]]:
                     "uri": f"sci-fig://skills/{child.name}",
                 }
             )
-    except Exception:
+    except (ModuleNotFoundError, FileNotFoundError):
         pass
     return entries
 
@@ -104,7 +111,7 @@ def read_skill(skill_id: str) -> str:
     if not isinstance(skill_id, str) or not _SKILL_NAME_RE.match(skill_id):
         raise FileNotFoundError(f"Unknown skill '{skill_id}'")
 
-    fs_root = _repo_skills_dir() or _shared_data_skills_dir()
+    fs_root = _repo_skills_dir() or _packaged_skills_dir() or _shared_data_skills_dir()
     if fs_root is not None:
         md_path = fs_root / skill_id / "SKILL.md"
         if md_path.is_file():
@@ -114,7 +121,7 @@ def read_skill(skill_id: str) -> str:
         md_res = importlib_resources.files("sci_fig._skills_data").joinpath(skill_id, "SKILL.md")
         if md_res.is_file():
             return md_res.read_text(encoding="utf-8")
-    except Exception:
+    except (ModuleNotFoundError, FileNotFoundError):
         pass
     raise FileNotFoundError(f"Skill '{skill_id}' not found")
 

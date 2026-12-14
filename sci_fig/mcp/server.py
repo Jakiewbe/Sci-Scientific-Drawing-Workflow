@@ -6,6 +6,7 @@ import contextlib
 import copy
 import io
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any, BinaryIO, Dict, List, Optional, Tuple
@@ -38,8 +39,26 @@ def _reject_non_standard_json_constant(token: str) -> Any:
     raise ValueError(f"Non-standard JSON constant {token!r} is forbidden")
 
 
+def _strict_parse_float(token: str) -> float:
+    val = float(token)
+    if not math.isfinite(val):
+        raise ValueError(f"Non-finite JSON float {token!r} is forbidden")
+    return val
+
+
 def _strict_json_loads(raw_text: str) -> Any:
-    return json.loads(raw_text, parse_constant=_reject_non_standard_json_constant)
+    return json.loads(
+        raw_text,
+        parse_constant=_reject_non_standard_json_constant,
+        parse_float=_strict_parse_float,
+    )
+
+
+def _version_tuple(ver: str) -> Tuple[int, ...]:
+    try:
+        return tuple(int(p) for p in ver.split("-"))
+    except ValueError:
+        return (0, 0, 0)
 
 
 def _classify_error_code(exc: Exception) -> str:
@@ -551,7 +570,7 @@ class McpServer:
             "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
             "isError": is_error,
         }
-        if self.protocol_version >= "2025-06-18":
+        if _version_tuple(self.protocol_version) >= (2025, 6, 18):
             result["structuredContent"] = payload
         return result
 
@@ -733,10 +752,11 @@ def run_mcp_server(
         stdout_bin.flush()
 
     while True:
-        raw_line = stdin_bin.readline(MAX_LINE_BYTES + 1)
+        raw_line = stdin_bin.readline(MAX_LINE_BYTES + 3)
         if not raw_line:
             break
-        if len(raw_line) > MAX_LINE_BYTES:
+        payload_bytes = raw_line.rstrip(b"\r\n")
+        if len(payload_bytes) > MAX_LINE_BYTES:
             _emit(
                 {
                     "jsonrpc": "2.0",
@@ -751,7 +771,7 @@ def run_mcp_server(
                     break
                 raw_line = chunk
             continue
-        text = raw_line.decode("utf-8", errors="replace").strip()
+        text = payload_bytes.decode("utf-8", errors="replace").strip()
         if not text:
             continue
         try:
