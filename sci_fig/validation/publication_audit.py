@@ -291,6 +291,50 @@ def _decode_png_data_uri(href: str) -> Optional[Tuple[int, int]]:
     return None
 
 
+def _path_has_implicit_lineto(d: str) -> bool:
+    """Per W3C SVG 2 §9.3.3, parse each M/m subpath independently with exact absolute/relative semantics."""
+    tokens = re.findall(r"[A-Za-z]|[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", d)
+    cmd = ""
+    i = 0
+    cur_x, cur_y = 0.0, 0.0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok.isalpha():
+            cmd = tok
+            i += 1
+            continue
+        if cmd in ("M", "m"):
+            if i + 1 >= len(tokens) or tokens[i + 1].isalpha():
+                break
+            x, y = float(tokens[i]), float(tokens[i + 1])
+            i += 2
+            if cmd == "M":
+                cur_x, cur_y = x, y
+                cmd = "L"
+            else:
+                cur_x, cur_y = cur_x + x, cur_y + y
+                cmd = "l"
+        elif cmd == "L":
+            if i + 1 >= len(tokens) or tokens[i + 1].isalpha():
+                break
+            nx, ny = float(tokens[i]), float(tokens[i + 1])
+            i += 2
+            if math.hypot(nx - cur_x, ny - cur_y) > 1e-6:
+                return True
+            cur_x, cur_y = nx, ny
+        elif cmd == "l":
+            if i + 1 >= len(tokens) or tokens[i + 1].isalpha():
+                break
+            dx, dy = float(tokens[i]), float(tokens[i + 1])
+            i += 2
+            if math.hypot(dx, dy) > 1e-6:
+                return True
+            cur_x, cur_y = cur_x + dx, cur_y + dy
+        else:
+            i += 1
+    return False
+
+
 def _is_svg_primitive_visible(
     el: ET.Element,
     tag: str,
@@ -333,9 +377,7 @@ def _is_svg_primitive_visible(
             return True
         # Per W3C SVG 2 §9.3.3, subsequent coordinate pairs after M/m are implicit lineto commands
         if re.search(r"[Mm]", d):
-            nums = [float(x) for x in re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", d)]
-            pts = {(round(nums[i], 6), round(nums[i + 1], 6)) for i in range(0, len(nums) - 1, 2)}
-            return len(pts) >= 2
+            return _path_has_implicit_lineto(d)
         return False
     if tag in ("polygon", "polyline"):
         nums = [float(x) for x in re.findall(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", el.get("points") or "")]

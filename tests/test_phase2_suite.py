@@ -990,6 +990,7 @@ def test_round5_codex_blockers() -> None:
             ("pct_rect", '<rect x="0" y="0" width="50%" height="50%" fill="#EEE"/>'),
             ("neg_line", '<g transform="translate(20,20)"><line x1="-10" y1="0" x2="-2" y2="0" stroke="#000" stroke-width="0.5"/></g>'),
             ("implicit_m_lineto", '<path d="M10 10 40 10 40 40Z" fill="#C95B3C"/>'),
+            ("implicit_rel_m_lineto", '<path d="m10 10 10 10" stroke="#000" stroke-width="0.5" fill="none"/>'),
         ]:
             p_v = tdir / f"valid_{vname}"
             compile_figure_v1(ir, p_v, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
@@ -1003,6 +1004,8 @@ def test_round5_codex_blockers() -> None:
         for iname, p_in, l_in in [
             ("unstroked_line", '<line x1="0" y1="0" x2="10" y2="0"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
             ("moveto_only_path", '<path d="M 2 2" fill="#000"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
+            ("two_movetos_only", '<path d="M2 2 M8 8" stroke="#000" stroke-width="0.5" fill="none"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
+            ("zero_rel_moveto", '<path d="m10 10 0 0" stroke="#000" stroke-width="0.5" fill="none"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
             ("dup_polygon", '<polygon points="5,5 5,5 5,5" fill="#000"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
             ("scale0_rect", '<rect transform="scale(0)" width="10" height="10" fill="#000"/>', '<text x="10" y="10" font-size="2.47">OK</text>'),
             ("fill_inherit_none", '<rect width="10" height="10" fill="#000"/>', '<g fill="none"><text fill="inherit" font-size="2.47">Ghost</text></g>'),
