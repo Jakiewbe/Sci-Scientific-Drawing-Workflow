@@ -17,7 +17,7 @@ Use alongside `scientific-semantics`, `visual-narrative-composition`, `semantic-
 - **Ink:** `beaker_liquid` (`liquid_color_key`, radius ~0.7, height ~1.6, `liquid_fill` 0.55–0.70).
 - **Film:** `particle_array` (`shape: sphere`, 4×4–6×6 grid, `jitter` ~0.02, `base_slab: true`, `base_color_key` = substrate, `color_key` = film/absorber).
 - **Single particle:** `core_shell_cutaway` (`core_radius`, `shell_thickness`, `outer_coating`, `cut_octant: true`; `core_color_key`, `shell_color_key`).
-- **Crystal/interface:** `crystal_cif` from a verified CIF (for example `examples/data/lif_rocksalt.cif`); `supercell` is three ints in 1..12; `cation_color_key` / `anion_color_key` set the species colors. Bind the node to a `data_derived` entity and evidence; never set `params.data_file` (the file lives on the evidence record).
+- **Crystal/interface:** `crystal_cif` from a verified CIF whose cited record matches its lattice parameters (for example `examples/data/lif_rocksalt_cod9008667.cif`); `supercell` is three ints in 1..12; `cation_color_key` / `anion_color_key` set the species colors. Bind the node to a `data_derived` entity for the crystal structure itself (e.g. `LiF Crystal`), not to a proposed interface; keep the proposed interface relation `hypothetical`/dashed. Never set `params.data_file` (the file lives on the evidence record).
 - **Ligands:** use `molecule_2d` only with a valid atom/bond graph (built-in SMILES, RDKit, or explicit `atoms`/`bonds`). Do not invent a ligand graph for a generic ligand shell.
 - `substrate_slab` and `electrolyte_slab` render only inside coupled-interface groups; do not use them as standalone 2D panels.
 

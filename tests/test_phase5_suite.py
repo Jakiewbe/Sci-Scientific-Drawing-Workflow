@@ -5,10 +5,12 @@ from __future__ import annotations
 import copy
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from pptx import Presentation
 from unittest import mock
 from xml.etree import ElementTree as ET
 
@@ -46,6 +48,17 @@ def test_new_examples_validate_and_strict_vector_build_audit() -> None:
             ev_ids = {e["id"] for e in ir["evidence"]}
             used_ev = {e["evidence_ref"] for e in ir["scientific_entities"] if e.get("evidence_ref")}
             assert used_ev == ev_ids, f"{name} unreferenced evidence: {ev_ids - used_ev}"
+            if name == "perovskite_qd_solar_cell":
+                ent_lif = next(e for e in ir["scientific_entities"] if e["id"] == "ent_lif")
+                assert ent_lif["name"] == "LiF Crystal"
+                assert ent_lif["evidence_type"] == "data_derived"
+                rel_lif = next(r for r in ir["scientific_relations"] if r["id"] == "rel_qd_lif")
+                assert rel_lif["evidence_type"] == "hypothetical"
+                ev_lif = next(e for e in ir["evidence"] if e["id"] == "ev_lif_cif")
+                assert ev_lif["data_file"] == "examples/data/lif_rocksalt_cod9008667.cif"
+                cif_text = (ROOT / ev_lif["data_file"]).read_text(encoding="utf-8")
+                assert "9008667" in ev_lif["source"]
+                assert re.search(r"_cell_length_a\s+4\.0173", cif_text)
 
             project = out_root / f"{name}.project"
             build = subprocess.run(
@@ -94,6 +107,11 @@ def test_new_examples_validate_and_strict_vector_build_audit() -> None:
             assert report["overall_status"] == "PASS"
             assert report["summary"]["errors"] == 0
             assert report["summary"]["warnings"] == 0
+            core_node = next(n for n in ir["geometry_nodes"] if n["generator"] == "core_shell_cutaway")
+            prs = Presentation(str(project / "figure_editable.pptx"))
+            shape_names = {shape.name for slide in prs.slides for shape in slide.shapes}
+            assert f"cutaway_{core_node['object_id']}_vertical" in shape_names
+            assert f"cutaway_{core_node['object_id']}_horizontal" in shape_names
     print("PASS test_new_examples_validate_and_strict_vector_build_audit")
 
 
@@ -110,7 +128,10 @@ def test_membrane_bilayer_validation_2d_3d_and_anchor() -> None:
         ("n_lipids", True),
         ("n_rows", 9),
         ("width", -1.0),
+        ("head_radius", 0.30),
         ("head_radius", 0.4),
+        ("head_color_key", []),
+        ("tail_color_key", 7),
     ]
     for key, value in invalid_cases:
         bad = copy.deepcopy(ir)
@@ -126,7 +147,7 @@ def test_membrane_bilayer_validation_2d_3d_and_anchor() -> None:
         bad_node = next(n for n in bad["geometry_nodes"] if n["object_id"] == oid)
         bad_node["params"] = only_params
         errs = validate_ir_v1(bad, base_dir=ROOT / "examples")
-        assert any("thickness must exceed 2 * head_radius" in e for e in errs), (
+        assert any("head groups overlap" in e for e in errs), (
             f"Expected default-merged thickness/head_radius validation failure for {only_params!r}, got {errs}"
         )
 
@@ -165,6 +186,26 @@ def test_membrane_bilayer_validation_2d_3d_and_anchor() -> None:
     actual_anchor = next(a for a in ir["anchors"] if a["anchor_id"] == "anc_membrane_core")
     actual_uv = project_anchor_vector2d(actual_anchor, grp, {oid: node}, modality="2.5d")
     assert actual_uv == (0.5, 0.425), f"mRNA example membrane anchor projected to {actual_uv}, expected (0.5, 0.425)"
+
+    clamped = project_anchor_vector2d(
+        {
+            "anchor_id": "anc_out_of_bounds",
+            "group_id": grp["group_id"],
+            "object_id": oid,
+            "local_3d": [1.0, 0.0, 0.0],
+        },
+        grp,
+        {
+            oid: {
+                "object_id": oid,
+                "entity_id": node["entity_id"],
+                "generator": "membrane_bilayer",
+                "params": {"width": 1e-310},
+            }
+        },
+        modality="2.5d",
+    )
+    assert clamped == (0.85143, 0.425), f"Out-of-bounds anchor projected to {clamped}"
 
     obj_map = {n["object_id"]: n for n in ir["geometry_nodes"]}
     ent_map = {e["id"]: e for e in ir["scientific_entities"]}

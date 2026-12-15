@@ -494,7 +494,7 @@ def _build_node_parts(
         xs = np.linspace(-width * 0.5, width * 0.5, n_lipids) if n_lipids > 1 else np.array([0.0])
         ys = np.linspace(-depth * 0.5, depth * 0.5, n_rows) if n_rows > 1 else np.array([0.0])
         z_head = max(head_r * 0.65, thickness * 0.30)
-        tail_len = max(0.04, z_head - head_r * 0.55)
+        tail_len = max(0.0, z_head - head_r * 0.55)
         head_meshes = []
         tail_meshes = []
         for leaflet in (1.0, -1.0):

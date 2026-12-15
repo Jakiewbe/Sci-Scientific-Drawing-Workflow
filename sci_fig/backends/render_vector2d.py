@@ -347,16 +347,17 @@ def project_anchor_vector2d(
     if gen == "membrane_bilayer":
         raw_n = p.get("n_lipids", 7)
         n_lipids = raw_n if isinstance(raw_n, int) and not isinstance(raw_n, bool) and 2 <= raw_n <= 40 else 7
-        raw_width = p.get("width", 2.4)
-        width = float(raw_width) if isinstance(raw_width, (int, float)) and not isinstance(raw_width, bool) and raw_width > 0 else 2.4
-        raw_head_r = p.get("head_radius", 0.11)
-        head_r = float(raw_head_r) if isinstance(raw_head_r, (int, float)) and not isinstance(raw_head_r, bool) and raw_head_r > 0 else 0.11
-        raw_thickness = p.get("thickness", 0.64)
-        thickness = (
-            float(raw_thickness)
-            if isinstance(raw_thickness, (int, float)) and not isinstance(raw_thickness, bool) and raw_thickness > 0
-            else 0.64
-        )
+
+        def _positive_finite(name: str, default: float) -> float:
+            raw = p.get(name, default)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                return default
+            val = float(raw)
+            return val if math.isfinite(val) and val > 0 else default
+
+        width = _positive_finite("width", 2.4)
+        head_r = _positive_finite("head_radius", 0.11)
+        thickness = _positive_finite("thickness", 0.64)
         local = anchor.get("local_3d", [0.0, 0.0, 0.0])
         try:
             lx = float(local[0])
@@ -364,10 +365,22 @@ def project_anchor_vector2d(
         except (TypeError, ValueError, IndexError, KeyError):
             lx = 0.0
             lz = 0.0
+        if not math.isfinite(lx):
+            lx = 0.0
+        if not math.isfinite(lz):
+            lz = 0.0
+        half_w = width * 0.5
+        lx = max(-half_w, min(half_w, lx))
         if n_lipids > 1:
             step3d = width / (n_lipids - 1)
-            idx = int(round((lx + width * 0.5) / step3d)) if step3d > 0 else 0
-            idx = max(0, min(n_lipids - 1, idx))
+            if step3d > 0 and math.isfinite(step3d):
+                ratio = (lx + half_w) / step3d
+                if math.isfinite(ratio):
+                    idx = int(round(max(0.0, min(float(n_lipids - 1), ratio))))
+                else:
+                    idx = 0
+            else:
+                idx = 0
         else:
             idx = 0
         step2d = 0.82 / n_lipids
@@ -774,13 +787,16 @@ def render_pptx_vector2d(
         else:
             sh.line.fill.background()
 
-    def _line(x1, y1, x2, y2, stroke="#334155", sw=0.8, dashed=False):
+    def _line(x1, y1, x2, y2, stroke="#334155", sw=0.8, dashed=False, name=None):
         ln = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(x1), Mm(y1), Mm(x2), Mm(y2))
+        if name:
+            ln.name = name
         ln.line.color.rgb = RGBColor(*_hex_rgb(stroke))
         ln.line.width = Pt(sw)
         if dashed:
             ln_el = ln.line._get_or_add_ln()
             lxml_et.SubElement(ln_el, "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
+        return ln
 
     if is_25d:
         _ellipse(cx, y + h * 0.87, s * 0.34, s * 0.065, "#CBD5E1", None, alpha=0.45)
@@ -814,6 +830,25 @@ def render_pptx_vector2d(
             _oval(mcx, mcy, rmax * rc / tot, colors.get(p0.get("core_color_key", "core_material"), "#C95B3C"), "#7F1D1D")
             if is_25d:
                 _ellipse(mcx - rmax * 0.20, mcy - rmax * 0.24, rmax * 0.22, rmax * 0.12, "#FFFFFF", None, alpha=0.30)
+                shell_r = rmax * (rc + ts) / tot
+                _line(
+                    mcx,
+                    mcy - shell_r,
+                    mcx,
+                    mcy,
+                    "#F8FAFC",
+                    sw=0.7,
+                    name=f"cutaway_{node['object_id']}_vertical",
+                )
+                _line(
+                    mcx,
+                    mcy,
+                    mcx + shell_r,
+                    mcy,
+                    "#F8FAFC",
+                    sw=0.7,
+                    name=f"cutaway_{node['object_id']}_horizontal",
+                )
 
         elif gen in ("porous_sphere", "hierarchical_porous"):
             c_mat = colors.get(p0.get("matrix_color_key", "porous_matrix"), "#2A6F7F")

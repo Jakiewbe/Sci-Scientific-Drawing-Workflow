@@ -2,7 +2,7 @@
   "ir_version": "1.0.0",
   "meta": {
     "figure_id": "fig_perovskite_qd_solar_cell_v1",
-    "title": "Perovskite Quantum Dot Solar Cell: Ink, Film, Core-Shell QD and LiF Interface",
+    "title": "Perovskite Quantum Dot Solar Cell: Ink, Film, Core-Shell QD and LiF Crystal",
     "target_venue": "Nature Double-Column (183 mm)",
     "canvas_mm": {
       "width": 183.0,
@@ -37,9 +37,9 @@
     },
     {
       "id": "ent_lif",
-      "name": "LiF Interface",
+      "name": "LiF Crystal",
       "formula": "LiF",
-      "kind": "crystal_interface",
+      "kind": "crystal_structure",
       "evidence_type": "data_derived",
       "evidence_ref": "ev_lif_cif"
     }
@@ -83,9 +83,9 @@
     {
       "id": "ev_lif_cif",
       "tier": "data_derived",
-      "source": "Wyckoff, Crystal Structures Vol. 1 (1963) / COD 9008667",
-      "data_file": "examples/data/lif_rocksalt.cif",
-      "sha256": "94062fe21269510a4a13c2b308d3f85bd5e47fe73bf6eec3d98a71ee7aebb0a4"
+      "source": "Wyckoff, R. W. G., Crystal Structures Vol. 1 (2nd ed., 1963); COD 9008667 (a = 4.0173 Å)",
+      "data_file": "examples/data/lif_rocksalt_cod9008667.cif",
+      "sha256": "0c22a16b9d902f91e00412e469aee64cecd6eea7d14d5839e0cf8ee8dce9a98b"
     }
   ],
   "visual_direction": {
@@ -547,8 +547,8 @@
         }
       },
       "grp_lif": {
-        "hash": "3167f22dd3ee9d5e",
-        "png_rel_path": "assets/grp_lif_3167f22dd3ee9d5e.png",
+        "hash": "f1c808e486123ecf",
+        "png_rel_path": "assets/grp_lif_f1c808e486123ecf.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
@@ -558,8 +558,8 @@
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 4356.05,
-          "render_peak_rss_mb": 477.61,
+          "render_elapsed_ms": 7275.2,
+          "render_peak_rss_mb": 477.48,
           "probe_uvs": {
             "anc_lif_surface": [
               0.5,
