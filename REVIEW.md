@@ -1,15 +1,16 @@
-# REVIEW.md — Phase 4 Agent Ecosystem Review Criteria
+# REVIEW.md — Phase 5 Interdisciplinary Expansion Review Criteria
 
 ## Scope & Intent
-- Phase 4 deliverables only: zero-dependency MCP stdio server (`sci_fig/mcp/`), `project_exclusive_lock` re-entrancy & `restrict_data_file_root`, path-redacted `probe_capabilities`, `skills_catalog.py`, `sci-fig mcp` / `sci-fig-mcp` CLI & packaging (`pyproject.toml`), `docs/agent_contract.md`, `skills/sci-fig-workflow/`, and `tests/test_phase4_suite.py`.
-- Frozen `poc/` and `vendor/` MUST remain untouched.
+- Phase 5 deliverables: the `membrane_bilayer` generator (validator / 3D geometry / SVG+PPTX 2.5D / anchor projection / default color keys), two interdisciplinary examples (`perovskite_qd_solar_cell`, `mrna_lnp_delivery`) with their verified outputs and QA images, two domain Design Skills, MCP `-32603` loop fault isolation, agent-contract protected-path split, skill counts, and `tests/test_phase5_suite.py`.
+- Frozen `poc/` and `vendor/` MUST remain untouched. The baseline for this review is `f3cbe94`.
 
 ## High-Priority Review Focus
-1. **MCP Protocol Fidelity & Stdout Hygiene**: Valid JSON-RPC 2.0 stdio framing (`2025-06-18` / `2025-03-26` / `2024-11-05`), `NaN`/`Infinity` rejection, `tools/list` (8 tools, `additionalProperties: false`), `resources/list` + `resources/read`, and `redirect_stdout` protection so zero non-JSON lines leak to stdout.
-2. **Workspace Sandbox & Data-File Containment**: Reject `..`, outside paths, UNC, drive-relative paths, NUL, symlink escapes/writes, `.git` writes, root overwrites, protected deliverables (`audit.out`, `analyze-ref.out`), AND `REPO_ROOT` fallback bypass for `data_derived` `data_file`s.
-3. **Concurrency & Lock Safety**: Thread-local re-entrant `project_exclusive_lock`, cross-process serialization on `build`/`edit`/`lock`/`unlock`, `CONCURRENT_LOCK_TIMEOUT` handling, and no ghost `out_dir`/lockfile creation on invalid inputs.
-4. **Zero Host Path Leakage**: `probe` (`redact_paths=True`), tool payloads, and error messages must never expose host `C:\`/`D:\`/`/Users/`/`/home/` paths.
-5. **Cross-Device Packaging**: `pyproject.toml` exposes `sci-fig` + `sci-fig-mcp` and bundles `schema_v1.json` + `skills/*/SKILL.md` into wheels without duplicating markdown sources.
+1. **Generator Correctness**: `membrane_bilayer` validation (bounds, bool rejection, `thickness > 2 * head_radius`) must match 3D geometry, native SVG/PPTX 2D/2.5D rendering, anchor projection, and `GENERATOR_DEFAULT_COLOR_KEYS`. No unsupported-generator or crash paths; 3D part names and materials must stay deterministic.
+2. **Scientific Integrity of Examples**: CIF-derived evidence must remain bound to the real LiF file and its SHA-256; schematic vs hypothetical evidence must stay honest (dashed hypothetical connectors, no overclaim); entity/formula/relation/evidence consistency must hold; unknown or fabricated claims are blockers.
+3. **Render and Layout Quality**: Re-run strict audits and inspect the tracked QA images for clipping, overlap, text legibility and evidence badges. Verify the generator parameters used in both examples produce the intended bilayer, QD core/shell and LNP cutaway.
+4. **MCP Fault Isolation**: `run_mcp_server` must convert unexpected handler exceptions into JSON-RPC `-32603` for requests, stay silent for notifications, sanitize host paths, keep the loop alive, and never leak non-JSON stdout.
+5. **Contract, Skills, and Packaging Parity**: New skills must be discoverable through `skills_catalog`, MCP resources, wheel packaging and docs. Counts (10 bundled = workflow + 9 Design Skills) must be consistent across README, `docs/agent_contract.md`, workflow skill and tests; audit vs analyze-ref protected paths must be described per tool.
+6. **Regression Safety**: Existing generator validation, 2.5D/3D builds, strict audits, MCP sandbox/locks/packaging and Phase 1–4 suites must remain green.
 
 ## Noise Reduction
 - Skip pure code-style nitpicks. Merge findings sharing one root cause.

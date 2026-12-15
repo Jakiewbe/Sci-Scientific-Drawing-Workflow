@@ -1,6 +1,6 @@
 ---
 name: sci-fig-workflow
-description: Cross-agent entry skill for sci-fig — orchestrate the deterministic Figure IR v1 loop (probe -> analyze-ref -> validate -> build -> audit -> lock -> edit) via MCP (sci-fig-mcp) or CLI (sci-fig) alongside the 7 modular Design Skills.
+description: Cross-agent entry skill for sci-fig — orchestrate the deterministic Figure IR v1 loop (probe -> analyze-ref -> validate -> build -> audit -> lock -> edit) via MCP (sci-fig-mcp) or CLI (sci-fig) alongside the 9 modular Design Skills.
 ---
 
 # `sci-fig` Cross-Agent Workflow Skill
@@ -16,6 +16,6 @@ Use MCP tools when connected to `sci-fig-mcp`, or the identical `sci-fig <comman
 7. `edit`: Apply atomic, lock-preserving incremental edits (`set_param`, `set_color`, `set_camera`, `move_node`, `set_text`, `replace_geometry`, `set_modality`) with `dry_run` preview and automatic rollback on error.
 
 ## Authoring Rules
-- Read `sci-fig://schema/v1` (or `sci_fig/ir/schema_v1.json`) and load the relevant modular Design Skills (`scientific-semantics`, `visual-narrative-composition`, `semantic-color-lookdev`, `reference-analysis`, `typography-chem-notation`, `publication-compliance`, `figure-critique-compliance`) before drafting IR.
+- Read `sci-fig://schema/v1` (or `sci_fig/ir/schema_v1.json`) and load the relevant modular Design Skills (`scientific-semantics`, `visual-narrative-composition`, `semantic-color-lookdev`, `reference-analysis`, `typography-chem-notation`, `publication-compliance`, `figure-critique-compliance`, `optoelectronic-device-figures`, `biomedical-delivery-figures`) before drafting IR.
 - In MCP mode, keep all IRs, `data_file` inputs (`.cif`, `.pdb`, etc.), `out_dir`, and `project_dir` paths strictly inside the configured `--workspace` directory.
 - Never claim completion from `build` success alone; always run `audit` and visually inspect rendered SVG/PPTX outputs.

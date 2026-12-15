@@ -27,6 +27,19 @@ Same scientific `Figure IR v1` ([`examples/electrocatalysis_nanosheet.figure.jso
 
 ![Electrocatalysis 2.5D Vector Preview](examples/out_electrocatalysis_25d.project/qa_phase3_25d_ppt_and_chrome.jpg)
 
+### Cross-Discipline Examples (Phase 5: Optoelectronics & Biomedical Delivery, Nature Double-Column 183 mm, `--strict PASS`)
+**Optoelectronic process schematic** — [`examples/perovskite_qd_solar_cell.figure.json`](examples/perovskite_qd_solar_cell.figure.json) maps QD ink → spin-coated QD film → core-shell QD cutaway → LiF crystal interface (`crystal_cif` anchored to a real CIF with SHA-256). Compiled into **Hybrid 3D** and **2.5D Native Vector**:
+
+![Perovskite QD Solar Cell Hybrid 3D Preview](examples/out_perovskite_qd_3d.project/qa_phase5_opto_3d_ppt_and_chrome.jpg)
+
+![Perovskite QD Solar Cell 2.5D Vector Preview](examples/out_perovskite_qd_25d.project/qa_phase5_opto_25d_ppt_and_chrome.jpg)
+
+**Biomedical delivery schematic** — [`examples/mrna_lnp_delivery.figure.json`](examples/mrna_lnp_delivery.figure.json) maps lipid/mRNA mixing → LNP batch → loaded-LNP cutaway → endosomal membrane via the new `membrane_bilayer` generator, with an explicitly hypothetical escape relation:
+
+![mRNA-LNP Delivery Hybrid 3D Preview](examples/out_mrna_lnp_3d.project/qa_phase5_bio_3d_ppt_and_chrome.jpg)
+
+![mRNA-LNP Delivery 2.5D Vector Preview](examples/out_mrna_lnp_25d.project/qa_phase5_bio_25d_ppt_and_chrome.jpg)
+
 ---
 
 ## Core Architecture
@@ -54,7 +67,7 @@ User Prompt / Methods / CIF Data
 - **3-Tier Scientific Evidence SSOT**: Enforces monotonic evidence bounds (`data_derived > schematic > hypothetical`), SHA-256 checksum verification on scientific data files (`.cif`, etc.), automatic dashed arrows on `hypothetical` links, consistent SVG/PPTX badges (`Data` / `Schematic` / `Proposed`), and certainty-overclaim phrasing rejection.
 - **Exact 3D-to-2D Anchor Projection**: True `T_object` (`translate` / `rotate_deg` / `scale`) + Z-up camera projection verified against Blender's `world_to_camera_view` Oracle (`max_err = 0.000000` across all 4 anchors).
 - **Tamper-Resistant Incremental Builds**: Content-addressed asset cache (`assets/{group_id}_{hash}.png`), out-of-band `.locks.json` lock enforcement (`sci-fig unlock`), PNG `tEXt` host-path/timestamp stripping, and hard fail-fast layout checks (text overlap, leader-vs-badge & leader-vs-leader crossings, minimum font size).
-- **Modular Design Skills (7 modules)**:
+- **Modular Design Skills (9 Design Skills + workflow entry)**:
   - [`skills/sci-fig-workflow/SKILL.md`](skills/sci-fig-workflow/SKILL.md) (cross-agent MCP/CLI entry workflow)
   - [`skills/scientific-semantics/SKILL.md`](skills/scientific-semantics/SKILL.md)
   - [`skills/visual-narrative-composition/SKILL.md`](skills/visual-narrative-composition/SKILL.md)
@@ -63,9 +76,12 @@ User Prompt / Methods / CIF Data
   - [`skills/typography-chem-notation/SKILL.md`](skills/typography-chem-notation/SKILL.md)
   - [`skills/publication-compliance/SKILL.md`](skills/publication-compliance/SKILL.md)
   - [`skills/figure-critique-compliance/SKILL.md`](skills/figure-critique-compliance/SKILL.md)
+  - [`skills/optoelectronic-device-figures/SKILL.md`](skills/optoelectronic-device-figures/SKILL.md)
+  - [`skills/biomedical-delivery-figures/SKILL.md`](skills/biomedical-delivery-figures/SKILL.md)
 - **Deterministic L1–L5 Visual & Publication QA**: Machado 2009 Deuteranopia/Protanopia CVD collision checks, WCAG 2.2 AA contrast, pixel-level border-clip/exposure/alpha auditing, journal column presets (`nature_*`, `science_*`, `acs_*`, `ieee_*`), and quantitative reference figure grammar extraction (`sci-fig audit` / `sci-fig analyze-ref`).
 - **Atomic Incremental Editing & Expanded L1 Generators (Phase 3)**: Transactional `sci-fig edit` & `sci-fig lock` preserving `.locks.json`, non-destructive nested `user_overrides`, and `revision_log` rollback on error; expanded procedural L1 generators (`nanosheet_wrinkled`, `hierarchical_porous`, `particle_array`, `molecule_2d` with optional RDKit support), true ASE CIF 2D/2.5D crystal projection, and native `2.5d` depth-cued vector modality.
 - **Agent Ecosystem, MCP Server & Cross-Device Packaging (Phase 4)**: Zero-dependency stdio MCP server (`sci-fig-mcp` / `sci-fig mcp` / `python -m sci_fig.mcp`) exposing all 8 tools (`probe`, `validate`, `build`, `edit`, `lock`, `unlock`, `audit`, `analyze-ref`) + `sci-fig://schema/v1` and `sci-fig://skills/*` resources, strict `--workspace` & `data_file` path sandboxing, cross-process `project_exclusive_lock`, zero host absolute path leakage, and unified CLI/MCP contract ([`docs/agent_contract.md`](docs/agent_contract.md)).
+- **Interdisciplinary Expansion & Membrane Bilayer (Phase 5)**: Two cross-discipline Nature double-column examples (optoelectronics and mRNA-LNP delivery), a new procedural `membrane_bilayer` generator with 3D geometry and native SVG/PPTX 2.5D rendering, two domain Design Skills, and MCP stdio `-32603` fault isolation that keeps a failing request from terminating the session.
 
 ---
 
@@ -114,11 +130,17 @@ sci-fig edit examples/out_electrocatalysis_25d.project --set-modality 2.5d --bac
 sci-fig-mcp --workspace examples
 # (equivalent: `sci-fig mcp --workspace examples` or `python -m sci_fig.mcp --workspace examples`)
 
-# 11. Run Phase 1–4 regression suites (E1-E8, L1-L5 QA, MCP sandbox/locks/packaging)
+# 11. Build and strictly audit the Phase 5 optoelectronics example (2.5D native vector)
+sci-fig build examples/perovskite_qd_solar_cell.figure.json \
+  --out-dir examples/out_perovskite_qd_25d.project --modality 2.5d --backend vector2d
+sci-fig audit examples/out_perovskite_qd_25d.project --journal nature_double --strict --base-dir examples
+
+# 12. Run Phase 1–5 regression suites (E1-E8, L1-L5 QA, MCP sandbox/locks/packaging, Phase 5)
 python tests/test_phase1_suite.py
 python tests/test_phase2_suite.py
 python tests/test_phase3_suite.py
 python tests/test_phase4_suite.py
+python tests/test_phase5_suite.py
 ```
 
 ---
@@ -134,9 +156,10 @@ python tests/test_phase4_suite.py
 |---|---|---|
 | Phase 0 | Windows x64 CPU controlled PoC (T01–T07, E1–E8, Routes A–D) | Completed & Verified |
 | Phase 1 | Formal `sci_fig` package, Figure IR v1, multi-member `scene_group`, 4 Design Skills, CLI | Completed & Verified |
-| Phase 2 | L1–L5 Visual/CVD/Render/Publication QA engine, Reference Analyzer, 7 Design Skills, `sci-fig audit` | Completed & Verified |
+| Phase 2 | L1–L5 Visual/CVD/Render/Publication QA engine, Reference Analyzer, 7 initial Design Skills, `sci-fig audit` | Completed & Verified |
 | Phase 3 | Atomic incremental editing (`sci-fig edit`/`lock`, E1–E8), expanded L1 generators, true CIF 2D/2.5D projection, cross-discipline example | Completed & Verified |
 | Phase 4 | Agent ecosystem (zero-dep MCP server `sci-fig-mcp`, CLI/MCP/skills contract, cross-device wheel packaging) | Completed & Verified |
+| Phase 5 | Cross-discipline optoelectronics & biomedical delivery examples, `membrane_bilayer` generator, 2 domain Design Skills, MCP `-32603` guard | Completed & Verified |
 
 ---
 

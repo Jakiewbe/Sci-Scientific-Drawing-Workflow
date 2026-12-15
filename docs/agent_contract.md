@@ -26,10 +26,10 @@ The MCP server (`sci-fig-mcp --workspace <dir>` or `sci-fig mcp --workspace <dir
 
 ## 2. MCP Resources
 - `sci-fig://schema/v1` (`application/json`): Draft 2020-12 Figure IR v1 JSON Schema.
-- `sci-fig://skills/<skill_id>` (`text/markdown`): All 8 bundled skills (`sci-fig-workflow` + 7 Design Skills), served from repo `skills/` in editable checkouts or packaged `sci_fig._skills_data` in wheels.
+- `sci-fig://skills/<skill_id>` (`text/markdown`): All 10 bundled skills (`sci-fig-workflow` + 9 Design Skills), served from repo `skills/` in editable checkouts or packaged `sci_fig._skills_data` in wheels.
 
 ## 3. Sandbox, Locking & Zero Host Path Leakage
-- **Strict Workspace Boundary**: Every MCP path argument (`ir_file`, `out_dir`, `project_dir`, `base_dir`, `image_path`, `out`) is resolved inside `--workspace`. `..` traversal, UNC/network paths, drive-relative paths, NUL bytes, symlink escapes, symlink writes, root-directory overwrites, and `.git` writes are rejected. `audit.out` and `analyze-ref.out` forbid overwriting the target project's own deliverables/`assets/` (and input image / `.git`), while permitting report files elsewhere within `--workspace`.
+- **Strict Workspace Boundary**: Every MCP path argument (`ir_file`, `out_dir`, `project_dir`, `base_dir`, `image_path`, `out`) is resolved inside `--workspace`. `..` traversal, UNC/network paths, drive-relative paths, NUL bytes, symlink escapes, symlink writes, root-directory overwrites, and `.git` writes are rejected. `audit.out` forbids overwriting the target `project_dir` deliverables and `assets/` (and `.git`), while permitting report files elsewhere within `--workspace`. `analyze-ref.out` forbids overwriting the input image (and `.git`); it takes no `project_dir` and permits report files elsewhere within `--workspace`.
 - **`data_file` Isolation**: Inside MCP calls, `restrict_data_file_root(workspace)` disables the repo fallback for `data_derived` files (`.cif`, `.pdb`, etc.), ensuring isolated workspaces cannot read files outside `--workspace`.
 - **Concurrency Safety**: All MCP mutating tools serialize via cross-process `O_CREAT | O_EXCL` `.sci_fig.commit.lock` (thread-local re-entrant) and optimistic `figure_ir.json` SHA-256 verification with rollback.
 - **Zero Host Path Leakage**: MCP responses strip or replace host absolute paths (`<workspace>`, `<host>`, `<redacted-path>`), and compiled `figure.project/` PNGs strip `tEXt`/`iTXt`/`zTXt` metadata chunks.
@@ -50,7 +50,7 @@ The MCP server (`sci-fig-mcp --workspace <dir>` or `sci-fig mcp --workspace <dir
 If `sci-fig-mcp` is inside a virtual environment without global `PATH` activation, point `"command"` to `<venv>/bin/sci-fig-mcp` (Linux/macOS) or `<venv>\\Scripts\\sci-fig-mcp.exe` (Windows), or run `<venv_python> -m sci_fig.mcp --workspace <dir>`.
 
 ### CLI Fallback (Agents Without MCP)
-Use `sci-fig <subcommand>` directly and read `skills/sci-fig-workflow/SKILL.md` plus the 7 modular skills under `skills/`.
+Use `sci-fig <subcommand>` directly and read `skills/sci-fig-workflow/SKILL.md` plus the 9 modular skills under `skills/`.
 
 ## 5. Cross-Device Install & Verification
 ```bash
@@ -58,4 +58,5 @@ pip install -e .                  # editable checkout (or `pip install dist/*.wh
 sci-fig probe --redact-paths      # verify local geometry/render/QA capabilities
 sci-fig-mcp --help                # verify MCP console entrypoint
 python tests/test_phase4_suite.py # verify MCP protocol, sandbox, locks, and packaging
+python tests/test_phase5_suite.py # verify cross-discipline examples, membrane_bilayer, MCP -32603 guard, and domain skills
 ```

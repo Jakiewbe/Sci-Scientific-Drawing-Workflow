@@ -786,7 +786,25 @@ def run_mcp_server(
             )
             continue
 
-        resp = server.handle_message(req)
+        try:
+            resp = server.handle_message(req)
+        except Exception as exc:
+            # A malformed or failed request must never take down the stdio session.
+            # Notifications (requests without an id) get no JSON-RPC response.
+            if isinstance(req, dict) and "id" not in req:
+                continue
+            req_id = req.get("id") if isinstance(req, dict) else None
+            _emit(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {
+                        "code": -32603,
+                        "message": f"Internal error: {server.sandbox.sanitize_text(str(exc))}",
+                    },
+                }
+            )
+            continue
         if resp is not None:
             _emit(resp)
     return 0

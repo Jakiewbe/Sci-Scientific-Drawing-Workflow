@@ -1,0 +1,478 @@
+{
+  "ir_version": "1.0.0",
+  "meta": {
+    "figure_id": "fig_perovskite_qd_solar_cell_v1",
+    "title": "Perovskite Quantum Dot Solar Cell: Ink, Film, Core-Shell QD and LiF Interface",
+    "target_venue": "Nature Double-Column (183 mm)",
+    "canvas_mm": {
+      "width": 183.0,
+      "height": 96.0
+    },
+    "dpi": 300
+  },
+  "scientific_entities": [
+    {
+      "id": "ent_qd_ink",
+      "name": "QD Ink",
+      "formula": "CsPbBr_3 ink",
+      "kind": "colloidal_ink",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_schematic"
+    },
+    {
+      "id": "ent_qd_film",
+      "name": "QD Film",
+      "formula": "CsPbBr_3 film",
+      "kind": "nanocrystal_film",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_schematic"
+    },
+    {
+      "id": "ent_qd_shell",
+      "name": "Core-Shell QD",
+      "formula": "CsPbBr_3 @ ligand shell",
+      "kind": "core_shell_quantum_dot",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_schematic"
+    },
+    {
+      "id": "ent_lif",
+      "name": "LiF Interface",
+      "formula": "LiF",
+      "kind": "crystal_interface",
+      "evidence_type": "data_derived",
+      "evidence_ref": "ev_lif_cif"
+    }
+  ],
+  "scientific_relations": [
+    {
+      "id": "rel_ink_film",
+      "source_id": "ent_qd_ink",
+      "target_id": "ent_qd_film",
+      "relation_type": "spin_coating",
+      "label": "Spin-coat",
+      "conditions": "2000 rpm",
+      "evidence_type": "schematic"
+    },
+    {
+      "id": "rel_film_qd",
+      "source_id": "ent_qd_film",
+      "target_id": "ent_qd_shell",
+      "relation_type": "single_particle_zoom",
+      "label": "Single QD",
+      "conditions": "Cutaway",
+      "evidence_type": "schematic"
+    },
+    {
+      "id": "rel_qd_lif",
+      "source_id": "ent_qd_shell",
+      "target_id": "ent_lif",
+      "relation_type": "proposed_interface_passivation",
+      "label": "LiF?",
+      "conditions": "Proposed",
+      "evidence_type": "hypothetical"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev_schematic",
+      "tier": "schematic",
+      "source": "Procedural schematic geometry of QD ink, film assembly, and core-shell QD architecture.",
+      "disclaimer": "Geometry, particle counts, and ligand shell thickness are schematic; not to scale."
+    },
+    {
+      "id": "ev_hypo_interface",
+      "tier": "hypothetical",
+      "source": "Proposed LiF interfacial passivation motif for perovskite QD films.",
+      "disclaimer": "Hypothetical interface passivation motif; not directly observed in this figure."
+    },
+    {
+      "id": "ev_lif_cif",
+      "tier": "data_derived",
+      "source": "Wyckoff, Crystal Structures Vol. 1 (1963) / COD 9008667",
+      "data_file": "examples/data/lif_rocksalt.cif",
+      "sha256": "94062fe21269510a4a13c2b308d3f85bd5e47fe73bf6eec3d98a71ee7aebb0a4"
+    }
+  ],
+  "visual_direction": {
+    "modality": "2.5d",
+    "narrative_flow": "left_to_right_4_stage_qd_solar_cell",
+    "abstraction_level": "multiscale_3d_to_crystal_lattice",
+    "color_semantics": {
+      "qd_ink": "#0072B2",
+      "qd_film": "#009E73",
+      "qd_core": "#A35F00",
+      "qd_shell": "#CC79A7",
+      "substrate": "#595959",
+      "lif_li": "#8F3300",
+      "lif_f": "#56B4E9"
+    },
+    "lookdev": {
+      "studio": "soft_scientific_white",
+      "camera_style": "35mm_low_distortion"
+    }
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_qd_ink",
+      "entity_id": "ent_qd_ink",
+      "generator": "beaker_liquid",
+      "params": {
+        "radius": 0.7,
+        "height": 1.6,
+        "wall_thickness": 0.06,
+        "liquid_fill": 0.6,
+        "liquid_color_key": "qd_ink"
+      },
+      "seed": 11,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_qd_film",
+      "entity_id": "ent_qd_film",
+      "generator": "particle_array",
+      "params": {
+        "shape": "sphere",
+        "grid": [
+          5,
+          5
+        ],
+        "spacing": 0.28,
+        "radius": 0.075,
+        "jitter": 0.02,
+        "base_slab": true,
+        "base_thickness": 0.12,
+        "color_key": "qd_film",
+        "base_color_key": "substrate"
+      },
+      "seed": 22,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_qd_shell",
+      "entity_id": "ent_qd_shell",
+      "generator": "core_shell_cutaway",
+      "params": {
+        "core_radius": 0.55,
+        "shell_thickness": 0.3,
+        "outer_coating": 0.12,
+        "cut_octant": true,
+        "core_color_key": "qd_core",
+        "shell_color_key": "qd_shell"
+      },
+      "seed": 33,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_lif",
+      "entity_id": "ent_lif",
+      "generator": "crystal_cif",
+      "params": {
+        "supercell": [
+          2,
+          2,
+          2
+        ],
+        "cation_color_key": "lif_li",
+        "anion_color_key": "lif_f"
+      },
+      "seed": 44,
+      "evidence_type": "data_derived",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "auto"
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_ink",
+      "render_granularity": "asset",
+      "member_object_ids": [
+        "obj_qd_ink"
+      ],
+      "shadow_catcher_z": 0.0,
+      "camera": {
+        "eye": [
+          2.6,
+          -2.8,
+          1.9
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.8
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 32.0,
+        "resolution": [
+          512,
+          512
+        ]
+      }
+    },
+    {
+      "group_id": "grp_film",
+      "render_granularity": "asset",
+      "member_object_ids": [
+        "obj_qd_film"
+      ],
+      "shadow_catcher_z": 0.0,
+      "camera": {
+        "eye": [
+          2.85,
+          -2.75,
+          2.15
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.1
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 33.0,
+        "resolution": [
+          512,
+          512
+        ]
+      }
+    },
+    {
+      "group_id": "grp_qd_shell",
+      "render_granularity": "asset",
+      "member_object_ids": [
+        "obj_qd_shell"
+      ],
+      "shadow_catcher_z": -1.2,
+      "camera": {
+        "eye": [
+          2.8,
+          -2.8,
+          2.05
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 35.0,
+        "resolution": [
+          512,
+          512
+        ]
+      }
+    },
+    {
+      "group_id": "grp_lif",
+      "render_granularity": "asset",
+      "member_object_ids": [
+        "obj_lif"
+      ],
+      "shadow_catcher_z": -1.1,
+      "camera": {
+        "eye": [
+          3.65,
+          -3.55,
+          2.55
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 32.0,
+        "resolution": [
+          512,
+          512
+        ]
+      }
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "node_id": "step1_ink",
+        "kind": "scene_group",
+        "ref_id": "grp_ink",
+        "entity_id": "ent_qd_ink",
+        "x_mm": 4.0,
+        "y_mm": 15.0,
+        "w_mm": 33.5,
+        "h_mm": 57.0
+      },
+      {
+        "node_id": "step2_film",
+        "kind": "scene_group",
+        "ref_id": "grp_film",
+        "entity_id": "ent_qd_film",
+        "x_mm": 51.0,
+        "y_mm": 15.0,
+        "w_mm": 33.5,
+        "h_mm": 57.0
+      },
+      {
+        "node_id": "step3_qd_shell",
+        "kind": "scene_group",
+        "ref_id": "grp_qd_shell",
+        "entity_id": "ent_qd_shell",
+        "x_mm": 98.0,
+        "y_mm": 15.0,
+        "w_mm": 33.5,
+        "h_mm": 57.0
+      },
+      {
+        "node_id": "step4_lif",
+        "kind": "scene_group",
+        "ref_id": "grp_lif",
+        "entity_id": "ent_lif",
+        "x_mm": 145.0,
+        "y_mm": 15.0,
+        "w_mm": 33.5,
+        "h_mm": 57.0
+      },
+      {
+        "node_id": "legend_bar",
+        "kind": "legend",
+        "x_mm": 4.0,
+        "y_mm": 79.0,
+        "w_mm": 174.5,
+        "h_mm": 11.0
+      }
+    ],
+    "connectors": [
+      {
+        "connector_id": "conn_ink_film",
+        "relation_id": "rel_ink_film",
+        "from_node_id": "step1_ink",
+        "to_node_id": "step2_film",
+        "from_port": "right",
+        "to_port": "left",
+        "style": "auto"
+      },
+      {
+        "connector_id": "conn_film_qd",
+        "relation_id": "rel_film_qd",
+        "from_node_id": "step2_film",
+        "to_node_id": "step3_qd_shell",
+        "from_port": "right",
+        "to_port": "left",
+        "style": "auto"
+      },
+      {
+        "connector_id": "conn_qd_lif",
+        "relation_id": "rel_qd_lif",
+        "from_node_id": "step3_qd_shell",
+        "to_node_id": "step4_lif",
+        "from_port": "right",
+        "to_port": "left",
+        "style": "auto"
+      }
+    ],
+    "annotations": [
+      {
+        "annotation_id": "ann_qd_core",
+        "anchor_id": "anc_qd_core",
+        "text": "QD core",
+        "offset_mm": [
+          2.0,
+          14.0
+        ],
+        "semantic_color_key": "qd_core"
+      },
+      {
+        "annotation_id": "ann_lif",
+        "anchor_id": "anc_lif_surface",
+        "text": "LiF",
+        "offset_mm": [
+          4.0,
+          11.0
+        ],
+        "semantic_color_key": "lif_li"
+      }
+    ]
+  },
+  "anchors": [
+    {
+      "anchor_id": "anc_qd_core",
+      "group_id": "grp_qd_shell",
+      "object_id": "obj_qd_shell",
+      "local_3d": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "projected_uv": [
+        0.5,
+        0.52
+      ]
+    },
+    {
+      "anchor_id": "anc_lif_surface",
+      "group_id": "grp_lif",
+      "object_id": "obj_lif",
+      "local_3d": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "projected_uv": [
+        0.49913,
+        0.481
+      ]
+    }
+  ],
+  "constraints": {
+    "hard": {
+      "min_font_pt": 7.0,
+      "forbid_text_overlap": true,
+      "require_evidence_tagging": true,
+      "forbid_hypothetical_overclaim": true
+    },
+    "soft": {
+      "palette_style": "cvd_safe_optoelectronic_contrast"
+    }
+  },
+  "provenance": {
+    "engine_version": "sci-fig-0.3.0",
+    "upstream_commits": {
+      "sculta": "e6abfe43",
+      "jolteon": "211fdc43",
+      "blender": "4.3.2"
+    },
+    "seeds": {
+      "obj_qd_ink": 11,
+      "obj_qd_film": 22,
+      "obj_qd_shell": 33,
+      "obj_lif": 44
+    },
+    "journal_ai_policy_notice": "Procedural geometry generated deterministically via Python Mesh + Blender CPU / native vector backends. Verify target journal policy before submission."
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {},
+    "revision_log": []
+  }
+}

@@ -344,6 +344,13 @@ def project_anchor_vector2d(
         v_fit = float(np.clip(0.52 + (v_raw - vc) * (0.68 / span), 0.08, 0.92))
         return (round(u_fit, 5), round(v_fit, 5))
 
+    if gen == "membrane_bilayer":
+        if "tail" in aid or "core" in aid:
+            return (0.34, 0.46)
+        if "head" in aid or "phosphate" in aid:
+            return (0.34, 0.38)
+        return (0.5, 0.44)
+
     return (0.5, 0.52)
 
 
@@ -476,6 +483,59 @@ def _render_svg_single_member(
                 g.append(_el("circle", {"data-particle": "1", "cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{pr:.2f}", "fill": col, "stroke": _darken_hex(col, 0.65), "stroke-width": "0.32"}))
                 if is_25d:
                     g.append(_el("circle", {"cx": f"{px-pr*0.28:.2f}", "cy": f"{py-pr*0.28:.2f}", "r": f"{pr*0.30:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.45"}))
+
+    elif gen == "membrane_bilayer":
+        raw_n = p0.get("n_lipids", 7)
+        if isinstance(raw_n, bool) or not isinstance(raw_n, int) or not (2 <= raw_n <= 40):
+            raise ValueError(f"GENERATOR_PARAM_INVALID membrane_bilayer n_lipids={raw_n!r} must be int in [2, 40]")
+        n_lipids = raw_n
+        head_col = colors.get(p0.get("head_color_key", "membrane_head"), "#E6A8C8")
+        tail_col = colors.get(p0.get("tail_color_key", "membrane_tail"), "#B7798B")
+        span = w * 0.82
+        step = span / n_lipids
+        x0 = cx - span * 0.5 + step * 0.5
+        hr = max(0.55, min(s * 0.052, step * 0.32))
+        y_top = y + h * 0.27
+        y_bot = y + h * 0.58
+        mid = (y_top + y_bot) * 0.5
+        if is_25d:
+            g.append(_el("ellipse", {"cx": f"{cx:.2f}", "cy": f"{y + h * 0.80:.2f}", "rx": f"{w * 0.38:.2f}", "ry": f"{h * 0.045:.2f}", "fill": "#CBD5E1", "fill-opacity": "0.35"}))
+        sw = max(0.30, step * 0.075)
+        for i in range(n_lipids):
+            hx = x0 + i * step
+            for hy, y_from in ((y_top, y_top + hr * 0.70), (y_bot, y_bot - hr * 0.70)):
+                for off in (-hr * 0.30, hr * 0.30):
+                    g.append(
+                        _el(
+                            "line",
+                            {
+                                "data-membrane-tail": "1",
+                                "x1": f"{hx + off:.2f}",
+                                "y1": f"{y_from:.2f}",
+                                "x2": f"{hx + off:.2f}",
+                                "y2": f"{mid:.2f}",
+                                "stroke": tail_col,
+                                "stroke-width": f"{sw:.2f}",
+                                "stroke-linecap": "round",
+                            },
+                        )
+                    )
+                g.append(
+                    _el(
+                        "circle",
+                        {
+                            "data-membrane-head": "1",
+                            "cx": f"{hx:.2f}",
+                            "cy": f"{hy:.2f}",
+                            "r": f"{hr:.2f}",
+                            "fill": head_col,
+                            "stroke": _darken_hex(head_col, 0.45),
+                            "stroke-width": "0.28",
+                        },
+                    )
+                )
+                if is_25d:
+                    g.append(_el("circle", {"cx": f"{hx - hr * 0.28:.2f}", "cy": f"{hy - hr * 0.28:.2f}", "r": f"{hr * 0.30:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.40"}))
 
     elif gen == "molecule_2d":
         graph = resolve_molecule_graph(p0)
@@ -781,6 +841,32 @@ def render_pptx_vector2d(
                     _rect(px - pr, py - pr, pr * 2, pr * 2, col, _darken_hex(col, 0.65), sw=0.45)
                 else:
                     _oval(px, py, pr, col, _darken_hex(col, 0.65), sw=0.45)
+
+        elif gen == "membrane_bilayer":
+            raw_n = p0.get("n_lipids", 7)
+            if isinstance(raw_n, bool) or not isinstance(raw_n, int) or not (2 <= raw_n <= 40):
+                raise ValueError(f"GENERATOR_PARAM_INVALID membrane_bilayer n_lipids={raw_n!r} must be int in [2, 40]")
+            n_lipids = raw_n
+            head_col = colors.get(p0.get("head_color_key", "membrane_head"), "#E6A8C8")
+            tail_col = colors.get(p0.get("tail_color_key", "membrane_tail"), "#B7798B")
+            span = mw * 0.82
+            step = span / n_lipids
+            x0 = mcx - span * 0.5 + step * 0.5
+            hr = max(0.55, min(ms * 0.052, step * 0.32))
+            y_top = my + mh * 0.27
+            y_bot = my + mh * 0.58
+            mid = (y_top + y_bot) * 0.5
+            if is_25d:
+                _ellipse(mcx, my + mh * 0.80, mw * 0.38, mh * 0.045, "#CBD5E1", None, alpha=0.35)
+            sw = max(0.30, step * 0.075)
+            for i in range(n_lipids):
+                hx = x0 + i * step
+                for hy, y_from in ((y_top, y_top + hr * 0.70), (y_bot, y_bot - hr * 0.70)):
+                    for off in (-hr * 0.30, hr * 0.30):
+                        _line(hx + off, y_from, hx + off, mid, tail_col, sw=sw)
+                    _oval(hx, hy, hr, head_col, _darken_hex(head_col, 0.45), sw=0.28)
+                    if is_25d:
+                        _oval(hx - hr * 0.28, hy - hr * 0.28, hr * 0.30, "#FFFFFF", None, alpha=0.40)
 
         elif gen == "molecule_2d":
             graph = resolve_molecule_graph(p0)

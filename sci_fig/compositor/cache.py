@@ -12,7 +12,7 @@ from PIL import Image
 from sci_fig.backends.molecule_adapter import resolve_molecule_graph
 from sci_fig.compositor.atomic import atomic_commit_files, file_sha256, project_exclusive_lock
 
-COMPILER_VERSION = "1.3.2"
+COMPILER_VERSION = "1.3.3"
 
 GENERATOR_DEFAULT_COLOR_KEYS: Dict[str, List[str]] = {
     "beaker_liquid": ["precursor_liquid"],
@@ -27,6 +27,7 @@ GENERATOR_DEFAULT_COLOR_KEYS: Dict[str, List[str]] = {
     "electrolyte_slab": ["electrolyte"],
     "ion_cluster": ["li_ion"],
     "crystal_cif": ["li_ion", "sei_layer"],
+    "membrane_bilayer": ["membrane_head", "membrane_tail"],
 }
 
 _PROTECTED_ID_KEYS = frozenset({"object_id", "node_id", "group_id", "connector_id", "annotation_id"})

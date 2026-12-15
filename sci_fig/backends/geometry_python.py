@@ -481,6 +481,47 @@ def _build_node_parts(
         parts.append(("array_particles", _make_pbr_mesh(trimesh.util.concatenate(elem_meshes), "array_particles", col, 0.38, 0.24, 1.0), False))
         return parts
 
+    if gen == "membrane_bilayer":
+        n_lipids = int(p.get("n_lipids", 7))
+        n_rows = int(p.get("n_rows", 2))
+        width = float(p.get("width", 2.4))
+        depth = float(p.get("depth", 1.2))
+        thickness = float(p.get("thickness", 0.64))
+        head_r = float(p.get("head_radius", 0.11))
+        tail_r = float(p.get("tail_radius", 0.036))
+        head_col = colors.get(p.get("head_color_key", "membrane_head"), "#E6A8C8")
+        tail_col = colors.get(p.get("tail_color_key", "membrane_tail"), "#B7798B")
+        xs = np.linspace(-width * 0.5, width * 0.5, n_lipids) if n_lipids > 1 else np.array([0.0])
+        ys = np.linspace(-depth * 0.5, depth * 0.5, n_rows) if n_rows > 1 else np.array([0.0])
+        z_head = max(head_r * 0.65, thickness * 0.30)
+        tail_len = max(0.04, z_head - head_r * 0.55)
+        head_meshes = []
+        tail_meshes = []
+        for leaflet in (1.0, -1.0):
+            for xx in xs:
+                for yy in ys:
+                    hc = trimesh.creation.icosphere(subdivisions=2, radius=head_r)
+                    hc.apply_translation([float(xx), float(yy), leaflet * z_head])
+                    head_meshes.append(hc)
+                    for off in (-tail_r * 1.55, tail_r * 1.55):
+                        tl = trimesh.creation.cylinder(radius=tail_r, height=tail_len, sections=10)
+                        tl.apply_translation(
+                            [float(xx) + off, float(yy), leaflet * (z_head - head_r * 0.55 - tail_len * 0.5)]
+                        )
+                        tail_meshes.append(tl)
+        return [
+            (
+                "membrane_heads",
+                _make_pbr_mesh(trimesh.util.concatenate(head_meshes), "membrane_heads", head_col, 0.05, 0.35, 1.0),
+                False,
+            ),
+            (
+                "membrane_tails",
+                _make_pbr_mesh(trimesh.util.concatenate(tail_meshes), "membrane_tails", tail_col, 0.05, 0.45, 1.0),
+                False,
+            ),
+        ]
+
     if gen == "molecule_2d":
         graph = resolve_molecule_graph(p)
         mol_scale = float(p.get("scale", 0.78))

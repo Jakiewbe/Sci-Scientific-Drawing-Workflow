@@ -47,6 +47,8 @@ _EXPECTED_SKILLS = {
     "typography-chem-notation",
     "publication-compliance",
     "figure-critique-compliance",
+    "optoelectronic-device-figures",
+    "biomedical-delivery-figures",
 }
 
 _LEAK_PATTERNS = [

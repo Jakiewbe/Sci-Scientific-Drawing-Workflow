@@ -1,0 +1,471 @@
+{
+  "ir_version": "1.0.0",
+  "meta": {
+    "figure_id": "fig_mrna_lnp_delivery_v1",
+    "title": "mRNA-LNP Delivery: Mixing, LNP Batch, Core-Shell LNP and Endosomal Membrane",
+    "target_venue": "Nature Double-Column (183 mm)",
+    "canvas_mm": {
+      "width": 183.0,
+      "height": 96.0
+    },
+    "dpi": 300
+  },
+  "scientific_entities": [
+    {
+      "id": "ent_mix",
+      "name": "Lipid / mRNA Mix",
+      "formula": "Lipid-EtOH + mRNA",
+      "kind": "mixing_stream",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_schematic"
+    },
+    {
+      "id": "ent_lnp_batch",
+      "name": "mRNA-LNP Batch",
+      "formula": "mRNA-LNP",
+      "kind": "particle_population",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_schematic"
+    },
+    {
+      "id": "ent_lnp",
+      "name": "mRNA-Loaded LNP",
+      "formula": "Lipid shell + mRNA",
+      "kind": "core_shell_nanoparticle",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_schematic"
+    },
+    {
+      "id": "ent_endosome",
+      "name": "Endosomal Membrane",
+      "formula": "Phospholipid bilayer",
+      "kind": "membrane_barrier",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_schematic"
+    }
+  ],
+  "scientific_relations": [
+    {
+      "id": "rel_mix_batch",
+      "source_id": "ent_mix",
+      "target_id": "ent_lnp_batch",
+      "relation_type": "microfluidic_self_assembly",
+      "label": "Mix",
+      "conditions": "Flow",
+      "evidence_type": "schematic"
+    },
+    {
+      "id": "rel_batch_lnp",
+      "source_id": "ent_lnp_batch",
+      "target_id": "ent_lnp",
+      "relation_type": "single_particle_zoom",
+      "label": "Single",
+      "conditions": "Cutaway",
+      "evidence_type": "schematic"
+    },
+    {
+      "id": "rel_lnp_endosome",
+      "source_id": "ent_lnp",
+      "target_id": "ent_endosome",
+      "relation_type": "proposed_endosomal_escape",
+      "label": "Escape?",
+      "conditions": "Hypo",
+      "evidence_type": "hypothetical"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev_schematic",
+      "tier": "schematic",
+      "source": "Procedural schematic geometry of lipid/mRNA mixing, LNP batch, single LNP cutaway, and endosomal membrane.",
+      "disclaimer": "Particle counts, sizes, and molecular packing are schematic; not to scale."
+    },
+    {
+      "id": "ev_hypo_escape",
+      "tier": "hypothetical",
+      "source": "Proposed endosomal escape and cytosolic release pathway for mRNA-LNP.",
+      "disclaimer": "Hypothetical endosomal escape step; not directly observed in this figure."
+    }
+  ],
+  "visual_direction": {
+    "modality": "2.5d",
+    "narrative_flow": "left_to_right_4_stage_mrna_lnp_delivery",
+    "abstraction_level": "multiscale_3d_to_membrane_structure",
+    "color_semantics": {
+      "lipid_mix": "#56B4E9",
+      "lnp_lipid": "#CC79A7",
+      "mrna_cargo": "#A63A00",
+      "membrane_head": "#0072B2",
+      "membrane_tail": "#009E73"
+    },
+    "lookdev": {
+      "studio": "soft_scientific_white",
+      "camera_style": "35mm_low_distortion"
+    }
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_mix",
+      "entity_id": "ent_mix",
+      "generator": "beaker_liquid",
+      "params": {
+        "radius": 0.7,
+        "height": 1.6,
+        "wall_thickness": 0.06,
+        "liquid_fill": 0.62,
+        "liquid_color_key": "lipid_mix"
+      },
+      "seed": 55,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_lnp_batch",
+      "entity_id": "ent_lnp_batch",
+      "generator": "particle_array",
+      "params": {
+        "shape": "sphere",
+        "grid": [
+          4,
+          4
+        ],
+        "spacing": 0.34,
+        "radius": 0.085,
+        "jitter": 0.02,
+        "base_slab": false,
+        "base_thickness": 0.1,
+        "color_key": "lnp_lipid",
+        "base_color_key": "lnp_lipid"
+      },
+      "seed": 66,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_lnp_cutaway",
+      "entity_id": "ent_lnp",
+      "generator": "core_shell_cutaway",
+      "params": {
+        "core_radius": 0.54,
+        "shell_thickness": 0.26,
+        "outer_coating": 0.14,
+        "cut_octant": true,
+        "core_color_key": "mrna_cargo",
+        "shell_color_key": "lnp_lipid"
+      },
+      "seed": 77,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "auto"
+    },
+    {
+      "object_id": "obj_membrane",
+      "entity_id": "ent_endosome",
+      "generator": "membrane_bilayer",
+      "params": {
+        "n_lipids": 7,
+        "n_rows": 2,
+        "width": 2.4,
+        "depth": 1.2,
+        "thickness": 0.64,
+        "head_radius": 0.11,
+        "tail_radius": 0.036,
+        "head_color_key": "membrane_head",
+        "tail_color_key": "membrane_tail"
+      },
+      "seed": 88,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "auto"
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_mix",
+      "render_granularity": "asset",
+      "member_object_ids": [
+        "obj_mix"
+      ],
+      "shadow_catcher_z": 0.0,
+      "camera": {
+        "eye": [
+          2.6,
+          -2.8,
+          1.9
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.8
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 32.0,
+        "resolution": [
+          512,
+          512
+        ]
+      }
+    },
+    {
+      "group_id": "grp_batch",
+      "render_granularity": "asset",
+      "member_object_ids": [
+        "obj_lnp_batch"
+      ],
+      "shadow_catcher_z": -0.1,
+      "camera": {
+        "eye": [
+          2.8,
+          -2.8,
+          1.9
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 32.0,
+        "resolution": [
+          512,
+          512
+        ]
+      }
+    },
+    {
+      "group_id": "grp_lnp",
+      "render_granularity": "asset",
+      "member_object_ids": [
+        "obj_lnp_cutaway"
+      ],
+      "shadow_catcher_z": -0.9,
+      "camera": {
+        "eye": [
+          2.2,
+          -2.2,
+          1.6
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 32.0,
+        "resolution": [
+          512,
+          512
+        ]
+      }
+    },
+    {
+      "group_id": "grp_membrane",
+      "render_granularity": "asset",
+      "member_object_ids": [
+        "obj_membrane"
+      ],
+      "shadow_catcher_z": -0.6,
+      "camera": {
+        "eye": [
+          3.2,
+          -3.75,
+          2.0
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 35.0,
+        "resolution": [
+          512,
+          512
+        ]
+      }
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "node_id": "step1_mix",
+        "kind": "scene_group",
+        "ref_id": "grp_mix",
+        "entity_id": "ent_mix",
+        "x_mm": 4.0,
+        "y_mm": 15.0,
+        "w_mm": 33.5,
+        "h_mm": 57.0
+      },
+      {
+        "node_id": "step2_batch",
+        "kind": "scene_group",
+        "ref_id": "grp_batch",
+        "entity_id": "ent_lnp_batch",
+        "x_mm": 51.0,
+        "y_mm": 15.0,
+        "w_mm": 33.5,
+        "h_mm": 57.0
+      },
+      {
+        "node_id": "step3_lnp",
+        "kind": "scene_group",
+        "ref_id": "grp_lnp",
+        "entity_id": "ent_lnp",
+        "x_mm": 98.0,
+        "y_mm": 15.0,
+        "w_mm": 33.5,
+        "h_mm": 57.0
+      },
+      {
+        "node_id": "step4_membrane",
+        "kind": "scene_group",
+        "ref_id": "grp_membrane",
+        "entity_id": "ent_endosome",
+        "x_mm": 145.0,
+        "y_mm": 15.0,
+        "w_mm": 33.5,
+        "h_mm": 57.0
+      },
+      {
+        "node_id": "legend_bar",
+        "kind": "legend",
+        "x_mm": 4.0,
+        "y_mm": 79.0,
+        "w_mm": 174.5,
+        "h_mm": 11.0
+      }
+    ],
+    "connectors": [
+      {
+        "connector_id": "conn_mix_batch",
+        "relation_id": "rel_mix_batch",
+        "from_node_id": "step1_mix",
+        "to_node_id": "step2_batch",
+        "from_port": "right",
+        "to_port": "left",
+        "style": "auto"
+      },
+      {
+        "connector_id": "conn_batch_lnp",
+        "relation_id": "rel_batch_lnp",
+        "from_node_id": "step2_batch",
+        "to_node_id": "step3_lnp",
+        "from_port": "right",
+        "to_port": "left",
+        "style": "auto"
+      },
+      {
+        "connector_id": "conn_lnp_endosome",
+        "relation_id": "rel_lnp_endosome",
+        "from_node_id": "step3_lnp",
+        "to_node_id": "step4_membrane",
+        "from_port": "right",
+        "to_port": "left",
+        "style": "auto"
+      }
+    ],
+    "annotations": [
+      {
+        "annotation_id": "ann_mrna",
+        "anchor_id": "anc_lnp_core",
+        "text": "mRNA",
+        "offset_mm": [
+          3.0,
+          14.0
+        ],
+        "semantic_color_key": "mrna_cargo"
+      },
+      {
+        "annotation_id": "ann_bilayer",
+        "anchor_id": "anc_membrane_head",
+        "text": "Lipid bilayer",
+        "offset_mm": [
+          2.0,
+          11.0
+        ],
+        "semantic_color_key": "membrane_head"
+      }
+    ]
+  },
+  "anchors": [
+    {
+      "anchor_id": "anc_lnp_core",
+      "group_id": "grp_lnp",
+      "object_id": "obj_lnp_cutaway",
+      "local_3d": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "projected_uv": [
+        0.5,
+        0.52
+      ]
+    },
+    {
+      "anchor_id": "anc_membrane_head",
+      "group_id": "grp_membrane",
+      "object_id": "obj_membrane",
+      "local_3d": [
+        0.0,
+        0.3,
+        0.192
+      ],
+      "projected_uv": [
+        0.34,
+        0.38
+      ]
+    }
+  ],
+  "constraints": {
+    "hard": {
+      "min_font_pt": 7.0,
+      "forbid_text_overlap": true,
+      "require_evidence_tagging": true,
+      "forbid_hypothetical_overclaim": true
+    },
+    "soft": {
+      "palette_style": "cvd_safe_biomedical_contrast"
+    }
+  },
+  "provenance": {
+    "engine_version": "sci-fig-0.3.0",
+    "upstream_commits": {
+      "sculta": "e6abfe43",
+      "jolteon": "211fdc43",
+      "blender": "4.3.2"
+    },
+    "seeds": {
+      "obj_mix": 55,
+      "obj_lnp_batch": 66,
+      "obj_lnp_cutaway": 77,
+      "obj_membrane": 88
+    },
+    "journal_ai_policy_notice": "Procedural geometry generated deterministically via Python Mesh + Blender CPU / native vector backends. Verify target journal policy before submission."
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {},
+    "revision_log": []
+  }
+}

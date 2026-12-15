@@ -50,6 +50,7 @@ SUPPORTED_GENERATORS = frozenset(
         "electrolyte_slab",
         "ion_cluster",
         "crystal_cif",
+        "membrane_bilayer",
     }
 )
 _FORMULA_STOPWORDS = frozenset({"A", "I", "In", "At", "As", "No", "He", "Be", "Am", "Or", "So", "By", "To", "Of", "On", "Up"})
@@ -160,6 +161,26 @@ def _validate_generator_params(oid: str, gen: str, params: Dict[str, Any], error
         for k in ("pore_count", "macro_pores", "meso_pores"):
             if k in params and not _is_int_in_range(params[k], 1, 200):
                 errors.append(f"GENERATOR_PARAM_INVALID {gen} node '{oid}' {k}={params[k]!r} must be int in [1, 200]")
+    elif gen == "membrane_bilayer":
+        if "n_lipids" in params and not _is_int_in_range(params["n_lipids"], 2, 40):
+            errors.append(
+                f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' params.n_lipids={params['n_lipids']!r} "
+                f"must be int in [2, 40]"
+            )
+        if "n_rows" in params and not _is_int_in_range(params["n_rows"], 1, 8):
+            errors.append(
+                f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' params.n_rows={params['n_rows']!r} "
+                f"must be int in [1, 8]"
+            )
+        for k in ("width", "depth", "thickness", "head_radius", "tail_radius"):
+            if k in params and not _is_pos_num(params[k]):
+                errors.append(f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' params.{k}={params[k]!r} must be > 0")
+        if "thickness" in params and "head_radius" in params:
+            if _is_pos_num(params["thickness"]) and _is_pos_num(params["head_radius"]):
+                if float(params["thickness"]) <= 2.0 * float(params["head_radius"]):
+                    errors.append(
+                        f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' thickness must exceed 2 * head_radius"
+                    )
 
 ALLOWED_SCIENTIFIC_DATA_EXTS = {
     ".cif", ".pdb", ".mmcif", ".xyz", ".poscar", ".vasp",
