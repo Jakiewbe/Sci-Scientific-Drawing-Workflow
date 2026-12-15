@@ -126,8 +126,10 @@ def _particle_array_2d_layout(
     slab_w = max(0.8, (nx - 1) * spacing_3d + 2.0 * rad + 0.36) if base_slab else 0.0
     world_w = max((nx - 1) * spacing_3d + 2.0 * rad, slab_w)
     # Rows are laid out at true 1:1 depth spacing on screen (no foreshortening) so the validated
-    # 3D neighbour spacing also keeps rows disjoint in the 2D schematic.
-    depth_world = (ny - 1) * spacing_3d
+    # 3D neighbour spacing also keeps rows disjoint in the 2D schematic. Tall nanorods get a
+    # row pitch of at least their rod height so adjacent rows never overlap vertically either.
+    row_pitch = max(spacing_3d, height if shape in ("cylinder", "nanorod") else 0.0)
+    depth_world = (ny - 1) * row_pitch
     world_h = particle_h + depth_world + (base_th if base_slab else 0.0)
     avail_w = w * 0.72
     scales = [avail_w / max(world_w, 1e-9), (h * 0.60) / max(world_h, 1e-9)]
@@ -141,14 +143,16 @@ def _particle_array_2d_layout(
     depth_px = depth_world * scale
 
     items: List[Dict[str, float]] = []
-    for iy in range(ny):
-        row_base_y = base_y - iy * spacing_3d * scale
+    # Painter's order: deepest (back) row first so front rows draw on top.
+    for iy in reversed(range(ny)):
+        row_base_y = base_y - iy * row_pitch * scale
         for ix in range(nx):
             l3_x = (ix - (nx - 1) * 0.5) * spacing_3d
             l3_y = (iy - (ny - 1) * 0.5) * spacing_3d
             px = cx + l3_x * scale
             if shape in ("cylinder", "nanorod"):
                 py = row_base_y
+                # Anchors target the rod tip (top face) just like the 3D tip coordinate.
                 tip_y = row_base_y - rod_h
             elif shape == "cube":
                 py = row_base_y - pr
@@ -250,6 +254,7 @@ def _extract_cif_2d_projection(
 
     from ase.data import atomic_numbers, covalent_radii
     from ase.io import read as ase_read
+    from scipy.spatial import cKDTree
 
     p = node.get("params", {})
     rep_raw = p.get("supercell", [2, 2, 2])
@@ -273,6 +278,12 @@ def _extract_cif_2d_projection(
     max_cell = float(np.max(cell_norms)) if has_valid_cell else float(np.max(np.ptp(positions, axis=0)) or 1.0)
     scale = 1.6 / max_cell
     pos_s = (positions - center) * scale
+    if len(pos_s) > 1:
+        nn3_d, _ = cKDTree(pos_s).query(pos_s, k=2)
+        dmin3_world = float(max(np.min(nn3_d[:, 1]), 0.0))
+        r_cap_world: Optional[float] = 0.45 * dmin3_world
+    else:
+        r_cap_world = None
 
     unique_syms = sorted(set(symbols), key=lambda s: atomic_numbers.get(s, 999))
     fallback_cycle = ["#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#8B5CF6", "#14B8A6"]
@@ -300,6 +311,9 @@ def _extract_cif_2d_projection(
             r_vis = 0.085
         elif len(unique_syms) == 2 and sym == "F":
             r_vis = 0.118
+        if r_cap_world is not None:
+            # Dense supercells shrink atom spheres in world space instead of intersecting in 3D.
+            r_vis = max(1e-4, min(r_vis, r_cap_world))
         proj_atoms.append({"idx": idx, "symbol": sym, "u": u, "v": v, "depth": depth, "r_vis": r_vis, "color": sym_color[sym]})
 
     proj_bonds: List[Tuple[float, float, float, float, float]] = []
@@ -337,6 +351,16 @@ def _extract_cif_2d_projection(
 
     for a in proj_atoms:
         a["u"], a["v"] = _fit(a["u"], a["v"])
+        # Per-atom projected radius in panel-fraction units: exact pinhole scale at that atom's
+        # camera depth (`r_vis * 0.5 / (z_cam * tan(fov/2) * aspect)`), then mapped through the
+        # same `0.68 / span` fit as positions. Perspective-correct and physically proportional to
+        # the projected lattice, so dense supercells shrink instead of overlapping while
+        # depth-aligned atoms simply occlude back-to-front (painter's order below).
+        tan_half = math.tan(math.radians(float(camera["fov_deg"])) * 0.5)
+        res = camera.get("resolution", [1, 1])
+        aspect = float(res[0]) / float(max(1e-9, float(res[1])))
+        depth_cam = max(float(a["depth"]), 1e-6)
+        a["r_uv"] = a["r_vis"] * 0.5 / (depth_cam * tan_half * aspect) * (0.68 / span)
     fitted_bonds = []
     for d_avg, u_a, v_a, u_b, v_b in proj_bonds:
         fa = _fit(u_a, v_a)
@@ -348,15 +372,6 @@ def _extract_cif_2d_projection(
         fb = _fit(u_b, v_b)
         fitted_edges.append((fa[0], fa[1], fb[0], fb[1]))
 
-    from scipy.spatial import cKDTree
-
-    if len(proj_atoms) > 1:
-        uv_arr = np.array([[a["u"], a["v"]] for a in proj_atoms], dtype=np.float64)
-        nn_d, _ = cKDTree(uv_arr).query(uv_arr, k=2)
-        min_pair_uv: Optional[float] = float(np.min(nn_d[:, 1]))
-    else:
-        min_pair_uv = None
-
     proj_atoms.sort(key=lambda a: a["depth"], reverse=True)
     fitted_bonds.sort(key=lambda b: b[0], reverse=True)
     return {
@@ -364,7 +379,6 @@ def _extract_cif_2d_projection(
         "bonds": fitted_bonds,
         "cell_edges": fitted_edges,
         "fit_params": (uc, vc, span),
-        "min_pair_uv": min_pair_uv,
     }
 
 
@@ -379,7 +393,11 @@ def project_anchor_vector2d(
     base_dir: Optional[Path] = None,
     annotation_offset_mm: Optional[Tuple[float, float]] = None,
 ) -> Tuple[float, float]:
-    """Return normalized (u, v) in [0, 1]^2 matching exact drawn feature locations in vector_2d / 2.5d modalities."""
+    """Return normalized (u, v) in [0, 1]^2 matching exact drawn feature locations in vector_2d / 2.5d modalities.
+
+    Layout helpers assume the square scene-group panel (`img_side`) used by the compositor; pass
+    square (w, h) when calling the renderers directly so anchors and drawn shapes stay in sync.
+    """
     obj = obj_map[anchor["object_id"]]
     gen = obj["generator"]
     p = obj.get("params", {})
@@ -708,9 +726,7 @@ def _render_svg_single_member(
         for _, u1, v1, u2, v2 in proj["bonds"]:
             g.append(_el("line", {"x1": f"{x+u1*w:.2f}", "y1": f"{y+v1*h:.2f}", "x2": f"{x+u2*w:.2f}", "y2": f"{y+v2*h:.2f}", "stroke": "#94A3B8", "stroke-width": "0.42"}))
         for a in proj["atoms"]:
-            ar = max(1.15, a["r_vis"] * s * 0.42)
-            if proj.get("min_pair_uv"):
-                ar = min(ar, 0.45 * proj["min_pair_uv"] * s)
+            ar = max(0.05, a["r_uv"] * s)
             ax, ay = x + a["u"] * w, y + a["v"] * h
             g.append(_el("circle", {"data-atom-sym": a["symbol"], "cx": f"{ax:.2f}", "cy": f"{ay:.2f}", "r": f"{ar:.2f}", "fill": a["color"], "stroke": "#1E293B", "stroke-width": "0.24"}))
             if is_25d:
@@ -1091,9 +1107,7 @@ def render_pptx_vector2d(
             for _, u1, v1, u2, v2 in proj["bonds"]:
                 _line(mx + u1 * mw, my + v1 * mh, mx + u2 * mw, my + v2 * mh, "#94A3B8", sw=0.75)
             for a in proj["atoms"]:
-                ar = max(1.15, a["r_vis"] * ms * 0.42)
-                if proj.get("min_pair_uv"):
-                    ar = min(ar, 0.45 * proj["min_pair_uv"] * ms)
+                ar = max(0.05, a["r_uv"] * ms)
                 _oval(mx + a["u"] * mw, my + a["v"] * mh, ar, a["color"], "#1E293B", sw=0.35)
 
         elif gen == "ion_cluster":

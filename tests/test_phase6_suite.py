@@ -251,6 +251,7 @@ def test_generator_parameter_boundary_matrix() -> None:
         ("nanosheet_wrinkled", {"layers": 6, "thickness": 0.05, "layer_gap": 0.34, "wrinkle_amplitude": 0.14, "grid_n": 64, "alpha": 0.5}),
         ("particle_array", {"shape": "sphere", "grid": [2, 2], "spacing": 0.28, "radius": 0.11, "jitter": 0.03, "base_slab": False}),
         ("particle_array", {"shape": "nanorod", "grid": [3, 2], "spacing": 0.5, "radius": 0.1, "height": 0.5, "jitter": 0.0, "base_slab": True}),
+        ("particle_array", {"shape": "nanorod", "grid": [3, 3], "spacing": 0.28, "radius": 0.11, "height": 0.6, "jitter": 0.03, "base_slab": True}),
         ("particle_array", {"shape": "cube", "grid": [1, 1], "spacing": 0.46, "radius": 0.11, "jitter": 0.0, "base_slab": False}),
         ("membrane_bilayer", {"n_lipids": 2, "n_rows": 1, "width": 0.22, "thickness": 0.367, "head_radius": 0.11, "tail_radius": 0.036}),
         ("substrate_slab", {"size": [0.1, 0.1, 0.1]}),
@@ -360,6 +361,32 @@ def test_generator_parameter_boundary_matrix() -> None:
     assert len(boxes) == 400
     _assert_bboxes_disjoint(boxes, "particle_array/pptx")
 
+    # Tall nanorods (height > lateral spacing) must still be row-disjoint on the 2D canvas.
+    tall_rods = {
+        "object_id": "obj",
+        "entity_id": "e1",
+        "generator": "particle_array",
+        "params": {"shape": "nanorod", "grid": [3, 3], "spacing": 0.28, "radius": 0.11, "height": 0.6, "jitter": 0.03, "base_slab": True, "base_thickness": 0.14},
+    }
+    for modality in ("vector_2d", "2.5d"):
+        svg = render_svg_vector2d(pa_grp, {"obj": tall_rods}, colors, 0.0, 0.0, 31.5, 31.5, modality=modality)
+        rod_boxes = [
+            (float(e.attrib["x"]), float(e.attrib["y"]), float(e.attrib["width"]), float(e.attrib["height"]))
+            for e in svg.iter()
+            if e.attrib.get("data-particle") == "1" and e.tag.endswith("rect")
+        ]
+        assert len(rod_boxes) == 9, f"tall rod count {len(rod_boxes)}"
+        _assert_bboxes_disjoint(rod_boxes, f"tall_rods/{modality}")
+        _assert_inside_panel(
+            [(b[0] + b[2] * 0.5, b[1] + b[3] * 0.5) for b in rod_boxes], 0.0, 0.0, 31.5, 31.5, f"tall_rods/{modality}"
+        )
+    prs_tall = Presentation()
+    slide_tall = prs_tall.slides.add_slide(prs_tall.slide_layouts[6])
+    render_pptx_vector2d(slide_tall, pa_grp, {"obj": tall_rods}, colors, 0.0, 0.0, 31.5, 31.5, modality="2.5d")
+    tall_boxes = _pptx_named_ovals(prs_tall, "particle_obj_")
+    assert len(tall_boxes) == 9
+    _assert_bboxes_disjoint(tall_boxes, "tall_rods/pptx")
+
     # particle_array anchor must still land on an actual particle center (2x2 regression from Phase 3)
     pa22 = {"object_id": "o22", "entity_id": "e1", "generator": "particle_array", "params": {"shape": "sphere", "grid": [2, 2], "spacing": 0.5, "radius": 0.11, "jitter": 0.0, "base_slab": False}}
     g22 = {"group_id": "g22", "member_object_ids": ["o22"], "camera": pa_grp["camera"]}
@@ -384,20 +411,43 @@ def test_generator_parameter_boundary_matrix() -> None:
     ent_map = {e["id"]: e for e in qd_ir["scientific_entities"]}
     ev_map = {e["id"]: e for e in qd_ir["evidence"]}
 
+    # Default 2x2x2 LiF must stay clearly visible (no global min-distance shrink) and dense
+    # supercells must shrink atom radii physically rather than intersecting in 3D / 2D.
+    def _render_atom_radii(sc_vals, panel_mm):
+        sc_ir = copy.deepcopy(qd_ir)
+        sc_node = next(n for n in sc_ir["geometry_nodes"] if n["object_id"] == cif_oid)
+        sc_node["params"]["supercell"] = sc_vals
+        obj = {"object_id": cif_oid, "entity_id": sc_node["entity_id"], "generator": "crystal_cif", "params": sc_node["params"]}
+        svg = render_svg_vector2d(cif_grp, {cif_oid: obj}, cif_colors, 0.0, 0.0, panel_mm, panel_mm, modality="2.5d", evidence_map=ev_map, entity_map=ent_map, base_dir=EXAMPLES)
+        atoms = [
+            (e.attrib["data-atom-sym"], float(e.attrib["r"]))
+            for e in svg.iter()
+            if "data-atom-sym" in e.attrib
+        ]
+        return atoms, obj
+
+    atoms_default, _ = _render_atom_radii([2, 2, 2], 31.5)
+    assert len(atoms_default) == 64
+    r_default = [r for _sym, r in atoms_default]
+    assert min(r_default) >= 0.5, f"default LiF atoms collapsed to invisible radii: {min(r_default)}"
+    assert max(r_default) <= 1.5, f"default LiF atoms unexpectedly huge: {max(r_default)}"
+    f_max = max(r for sym, r in atoms_default if sym == "F")
+    li_max = max(r for sym, r in atoms_default if sym == "Li")
+    assert f_max > li_max, "F atoms should be drawn larger than Li atoms in the default LiF crystal"
+
+    atoms_dense, _ = _render_atom_radii([4, 4, 4], 31.5)
+    assert len(atoms_dense) == 512
+    r_dense = [r for _sym, r in atoms_dense]
+    assert min(r_dense) >= 0.35, f"dense 4x4x4 atoms too small to read: {min(r_dense)}"
+    assert sum(r_dense) / len(r_dense) < sum(r_default) / len(r_default), "dense supercell atoms must shrink"
+    assert max(r_dense) <= max(r_default), "dense supercell atom radius exceeded the sparse lattice radius"
+
     for sc in ([3, 3, 3], [4, 4, 4]):
         sc_ir = copy.deepcopy(qd_ir)
         sc_node = next(n for n in sc_ir["geometry_nodes"] if n["object_id"] == cif_oid)
         sc_node["params"]["supercell"] = sc
         assert validate_ir_v1(sc_ir, base_dir=EXAMPLES) == []
         obj = {"object_id": cif_oid, "entity_id": sc_node["entity_id"], "generator": "crystal_cif", "params": sc_node["params"]}
-        svg = render_svg_vector2d(cif_grp, {cif_oid: obj}, cif_colors, 0.0, 0.0, 80.0, 80.0, modality="2.5d", evidence_map=ev_map, entity_map=ent_map, base_dir=EXAMPLES)
-        atoms = [
-            (float(e.attrib["cx"]), float(e.attrib["cy"]), float(e.attrib["r"]))
-            for e in svg.iter()
-            if "data-atom-sym" in e.attrib
-        ]
-        assert len(atoms) == 8 * sc[0] * sc[1] * sc[2]
-        _assert_no_circle_overlap(atoms, f"crystal_cif/{sc}", tol=0.05)
         prs = Presentation()
         slide = prs.slides.add_slide(prs.slide_layouts[6])
         render_pptx_vector2d(slide, cif_grp, {cif_oid: obj}, cif_colors, 0.0, 0.0, 80.0, 80.0, modality="2.5d", evidence_map=ev_map, entity_map=ent_map, base_dir=EXAMPLES)

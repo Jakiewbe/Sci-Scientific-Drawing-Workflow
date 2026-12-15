@@ -25,7 +25,6 @@ python-dateutil==4.0.0
 python-pptx==1.0.2
 referencing==0.37.0
 rpds-py==2026.9.1
-sci-fig==0.1.0
 scikit-image==0.26.0
 scipy==1.18.1
 tifffile==2026.12.12

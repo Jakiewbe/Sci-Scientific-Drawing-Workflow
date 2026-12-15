@@ -296,10 +296,12 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
         if "grid_n" in params and not (_is_int(params["grid_n"]) and 12 <= params["grid_n"] <= 64):
             errs.append(f"params.grid_n={params['grid_n']!r} must be int in [12, 64]")
         eff = nanosheet_effective_params(params)
-        if eff["layers"] > 1 and eff["layer_gap"] < eff["thickness"] + 2.0 * eff["wrinkle_amplitude"] - 1e-9:
+        # 3D geometry clamps sheet thickness to >= 0.015 world units; validate against the same value.
+        eff_thickness = max(0.015, float(eff["thickness"]))
+        if eff["layers"] > 1 and eff["layer_gap"] < eff_thickness + 2.0 * eff["wrinkle_amplitude"] - 1e-9:
             errs.append(
-                f"layers overlap; layer_gap must be >= thickness + 2 * wrinkle_amplitude "
-                f"(effective layer_gap={eff['layer_gap']!r}, thickness={eff['thickness']!r}, "
+                f"layers overlap; layer_gap must be >= max(0.015, thickness) + 2 * wrinkle_amplitude "
+                f"(effective layer_gap={eff['layer_gap']!r}, thickness={eff_thickness!r}, "
                 f"wrinkle_amplitude={eff['wrinkle_amplitude']!r})"
             )
 
