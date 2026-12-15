@@ -1,0 +1,92 @@
+"""Unified regression entry for sci-fig (one command = Phase 1-6 suites + real-machine QA).
+
+Usage:
+    python tests/run_regression.py                # everything (Phase 1-6 + PowerPoint/Chrome QA)
+    python tests/run_regression.py --skip-qa      # skip real-machine PowerPoint COM + Chrome QA
+    python tests/run_regression.py --only phase6  # run selected stages (comma separated)
+    python tests/run_regression.py --list         # list available stages
+    python tests/run_regression.py --python .venv/Scripts/python.exe   # run with another interpreter
+"""
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import List, Tuple
+
+ROOT = Path(__file__).resolve().parents[1]
+TESTS = ROOT / "tests"
+
+# (stage name, script filename, needs real PowerPoint COM / Chrome, description)
+STAGES: List[Tuple[str, str, bool, str]] = [
+    ("phase1", "test_phase1_suite.py", False, "IR/validator, T_object projection, locks, badges, leader guards"),
+    ("phase2", "test_phase2_suite.py", False, "L1-L5 QA, CVD/contrast, render/publication audit, reference analyzer"),
+    ("phase3", "test_phase3_suite.py", False, "incremental editing, atomic rollback, generators, 2.5D, CLI"),
+    ("phase4", "test_phase4_suite.py", False, "MCP server, sandbox, locks, CLI parity, packaging"),
+    ("phase5", "test_phase5_suite.py", False, "cross-discipline examples, membrane_bilayer, MCP -32603 guard"),
+    ("phase6", "test_phase6_suite.py", False, "generator boundaries, 2D overlap guards, text contrast, git attributes, env"),
+    ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export of all 8 examples"),
+]
+
+
+def _select(only: str | None, skip_qa: bool) -> List[Tuple[str, str, bool, str]]:
+    chosen = list(STAGES)
+    if only:
+        wanted = {s.strip().lower() for s in only.split(",") if s.strip()}
+        unknown = wanted - {s[0] for s in chosen}
+        if unknown:
+            raise SystemExit(f"Unknown stage(s): {sorted(unknown)}; available: {[s[0] for s in chosen]}")
+        chosen = [s for s in chosen if s[0] in wanted]
+    if skip_qa:
+        chosen = [s for s in chosen if not s[2]]
+    return chosen
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Unified sci-fig regression runner")
+    ap.add_argument("--only", default=None, help="Comma-separated stage names (phase1..phase6,qa)")
+    ap.add_argument("--skip-qa", action="store_true", help="Skip real-machine PowerPoint/Chrome QA stage")
+    ap.add_argument("--list", action="store_true", help="List stages and exit")
+    ap.add_argument("--python", default=None, help="Interpreter to run suites with (default: this interpreter)")
+    args = ap.parse_args(argv)
+
+    if args.list:
+        for name, script, needs_qa, desc in STAGES:
+            print(f"{name:8s} {script:28s} qa={'yes' if needs_qa else 'no ':3s} {desc}")
+        return 0
+
+    py = args.python or sys.executable
+    selected = _select(args.only, args.skip_qa)
+    if not selected:
+        print("No stages selected.")
+        return 0
+
+    results: List[Tuple[str, bool, float, str]] = []
+    t_all = time.perf_counter()
+    for name, script, _needs_qa, _desc in selected:
+        script_path = TESTS / script
+        if not script_path.is_file():
+            results.append((name, False, 0.0, f"missing test script {script_path}"))
+            print(f"[{name}] FAILED: missing {script_path}")
+            continue
+        print(f"\n===== [{name}] {script} =====", flush=True)
+        t0 = time.perf_counter()
+        proc = subprocess.run([py, str(script_path)], cwd=str(ROOT))
+        dt = time.perf_counter() - t0
+        results.append((name, proc.returncode == 0, dt, f"exit={proc.returncode}"))
+    total = time.perf_counter() - t_all
+
+    print("\n================ REGRESSION SUMMARY ================")
+    failed = 0
+    for name, ok, dt, note in results:
+        print(f"{'PASS' if ok else 'FAIL'}  {name:8s} {dt:7.1f}s  {note}")
+        if not ok:
+            failed += 1
+    print(f"Stages: {len(results) - failed}/{len(results)} passed in {total:.1f}s")
+    return 0 if failed == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

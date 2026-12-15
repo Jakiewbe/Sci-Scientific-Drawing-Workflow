@@ -22,6 +22,10 @@ from typing import Any, Dict, Iterator, List, Optional
 
 import jsonschema
 
+from sci_fig.backends.generator_constraints import (
+    crystal_atom_count_errors,
+    generator_param_errors,
+)
 from sci_fig.backends.molecule_adapter import (
     VALID_CHEMICAL_SYMBOLS,
     resolve_molecule_anchor_atom,
@@ -124,107 +128,11 @@ def _validate_generator_params(oid: str, gen: str, params: Dict[str, Any], error
                     f"CRYSTAL_PARAM_INVALID crystal_cif node '{oid}' params.supercell={sc_param!r} "
                     f"must be 3 positive integers in [1, 12]"
                 )
-    elif gen == "nanosheet_wrinkled":
-        if "layers" in params and not _is_int_in_range(params["layers"], 1, 6):
-            errors.append(
-                f"GENERATOR_PARAM_INVALID nanosheet_wrinkled node '{oid}' params.layers={params['layers']!r} "
-                f"must be an integer in [1, 6]"
-            )
-        if "alpha" in params:
-            a = params["alpha"]
-            if not _is_pos_num(a) or float(a) > 1.0:
-                errors.append(f"GENERATOR_PARAM_INVALID nanosheet_wrinkled node '{oid}' params.alpha={a!r} must be in (0, 1]")
-        for k in ("width", "depth", "thickness"):
-            if k in params and not _is_pos_num(params[k]):
-                errors.append(f"GENERATOR_PARAM_INVALID nanosheet_wrinkled node '{oid}' params.{k}={params[k]!r} must be > 0")
-        if "grid_n" in params and not _is_int_in_range(params["grid_n"], 8, 96):
-            errors.append(f"GENERATOR_PARAM_INVALID nanosheet_wrinkled node '{oid}' params.grid_n={params['grid_n']!r} must be int in [8, 96]")
-    elif gen == "particle_array":
-        if "grid" in params:
-            gr = params["grid"]
-            if not isinstance(gr, list) or len(gr) != 2 or any(not _is_int_in_range(v, 1, 20) for v in gr):
-                errors.append(f"GENERATOR_PARAM_INVALID particle_array node '{oid}' params.grid={gr!r} must be [int 1..20, int 1..20]")
-        if "shape" in params and params["shape"] not in ("sphere", "cylinder", "nanorod", "cube"):
-            errors.append(f"GENERATOR_PARAM_INVALID particle_array node '{oid}' params.shape={params['shape']!r} unsupported")
-        for k in ("radius", "spacing", "height"):
-            if k in params and not _is_pos_num(params[k]):
-                errors.append(f"GENERATOR_PARAM_INVALID particle_array node '{oid}' params.{k}={params[k]!r} must be > 0")
-    elif gen == "core_shell_cutaway":
-        if "core_radius" in params and not _is_pos_num(params["core_radius"]):
-            errors.append(f"GENERATOR_PARAM_INVALID core_shell_cutaway node '{oid}' core_radius must be > 0")
-        for k in ("shell_thickness", "outer_coating"):
-            if k in params and not _is_pos_num(params[k], allow_zero=True):
-                errors.append(f"GENERATOR_PARAM_INVALID core_shell_cutaway node '{oid}' {k} must be >= 0")
-    elif gen in ("porous_sphere", "hierarchical_porous"):
-        if "radius" in params and not _is_pos_num(params["radius"]):
-            errors.append(f"GENERATOR_PARAM_INVALID {gen} node '{oid}' radius must be > 0")
-        for k in ("pore_count", "macro_pores", "meso_pores"):
-            if k in params and not _is_int_in_range(params[k], 1, 200):
-                errors.append(f"GENERATOR_PARAM_INVALID {gen} node '{oid}' {k}={params[k]!r} must be int in [1, 200]")
-    elif gen == "membrane_bilayer":
-        if "n_lipids" in params and not _is_int_in_range(params["n_lipids"], 2, 40):
-            errors.append(
-                f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' params.n_lipids={params['n_lipids']!r} "
-                f"must be int in [2, 40]"
-            )
-        if "n_rows" in params and not _is_int_in_range(params["n_rows"], 1, 8):
-            errors.append(
-                f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' params.n_rows={params['n_rows']!r} "
-                f"must be int in [1, 8]"
-            )
-        for k in ("width", "depth", "thickness", "head_radius", "tail_radius"):
-            if k in params and not _is_pos_num(params[k]):
-                errors.append(f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' params.{k}={params[k]!r} must be > 0")
-        for k in ("head_color_key", "tail_color_key"):
-            if k in params and (not isinstance(params[k], str) or not params[k]):
-                errors.append(
-                    f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' params.{k}={params[k]!r} "
-                    f"must be a non-empty color-key string"
-                )
-        # Effective leaflet geometry, including generator defaults when only some
-        # fields are overridden. Head centers sit on a regular grid:
-        # x = linspace(-width/2, width/2, n_lipids),
-        # y = linspace(-depth/2, depth/2, n_rows),
-        # z = +/-max(0.65 * head_radius, 0.30 * thickness).
-        eff_n_lipids = params.get("n_lipids", 7)
-        eff_n_rows = params.get("n_rows", 2)
-        eff_width = params.get("width", 2.4)
-        eff_depth = params.get("depth", 1.2)
-        eff_thickness = params.get("thickness", 0.64)
-        eff_head_radius = params.get("head_radius", 0.11)
-        if _is_pos_num(eff_head_radius):
-            head_radius = float(eff_head_radius)
-            tolerance = 1.0 - 1e-9
-            if _is_pos_num(eff_thickness):
-                z_head = max(0.65 * head_radius, 0.30 * float(eff_thickness))
-                if z_head < head_radius * tolerance:
-                    errors.append(
-                        f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' head groups overlap; "
-                        f"thickness must be >= 10/3 * head_radius "
-                        f"(effective thickness={eff_thickness!r}, head_radius={eff_head_radius!r})"
-                    )
-            if _is_int_in_range(eff_n_lipids, 2, 40) and _is_pos_num(eff_width):
-                x_step = float(eff_width) / (eff_n_lipids - 1)
-                if x_step < 2.0 * head_radius * tolerance:
-                    errors.append(
-                        f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' head groups overlap along x; "
-                        f"width / (n_lipids - 1) must be >= 2 * head_radius "
-                        f"(effective width={eff_width!r}, n_lipids={eff_n_lipids!r}, "
-                        f"head_radius={eff_head_radius!r})"
-                    )
-            if (
-                _is_int_in_range(eff_n_rows, 1, 8)
-                and eff_n_rows > 1
-                and _is_pos_num(eff_depth)
-            ):
-                y_step = float(eff_depth) / (eff_n_rows - 1)
-                if y_step < 2.0 * head_radius * tolerance:
-                    errors.append(
-                        f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' head groups overlap along y; "
-                        f"depth / (n_rows - 1) must be >= 2 * head_radius "
-                        f"(effective depth={eff_depth!r}, n_rows={eff_n_rows!r}, "
-                        f"head_radius={eff_head_radius!r})"
-                    )
+        return
+    # All remaining generators share one constraint SSOT with the 3D/2D backends so a
+    # parameter set accepted here can never render into silent geometric overlap.
+    for msg in generator_param_errors(gen, params):
+        errors.append(f"GENERATOR_PARAM_INVALID {gen} node '{oid}' {msg}")
 
 ALLOWED_SCIENTIFIC_DATA_EXTS = {
     ".cif", ".pdb", ".mmcif", ".xyz", ".poscar", ".vasp",
@@ -469,6 +377,10 @@ def validate_ir_v1(
                             from ase.io import read as ase_read
 
                             cif_atoms = ase_read(str(cif_path))
+                            for sc_msg in crystal_atom_count_errors(
+                                len(cif_atoms), params.get("supercell", [2, 2, 2])
+                            ):
+                                errors.append(f"CRYSTAL_TOO_LARGE crystal_cif node '{oid}' {sc_msg}")
                             cif_elems = set(cif_atoms.get_chemical_symbols())
                             if cif_elems:
                                 node_expected_elements[oid] = cif_elems

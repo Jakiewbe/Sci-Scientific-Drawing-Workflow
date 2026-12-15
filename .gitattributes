@@ -1,0 +1,15 @@
+# Pin scientific data files to byte-exact checkouts.
+# evidence.sha256 hashes are computed over the raw bytes of these files; Git EOL
+# conversion on Windows (core.autocrlf=true) would turn LF into CRLF and break
+# EVIDENCE_HASH_MISMATCH on fresh clones.
+*.cif -text
+*.mmcif -text
+*.pdb -text
+*.xyz -text
+*.poscar -text
+*.vasp -text
+*.vtk -text
+*.vtu -text
+*.nc -text
+*.h5 -text
+*.hdf5 -text

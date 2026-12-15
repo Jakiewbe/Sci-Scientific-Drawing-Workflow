@@ -19,4 +19,5 @@ Use explicit markup in `scientific_entities[].formula` and `layout.annotations[]
 
 ## Contrast & Legibility (W3C WCAG 2.2 AA)
 - 7 pt bold callout text is normal-size text (not large text >= 14 pt bold): maintain **WCAG 2.2 AA `>= 4.5:1`** contrast against white `#FFFFFF` background (contrast `< 2.0:1` is rejected as an error; `2.0–4.5:1` raises a contrast warning).
+- Keep object and text colours separate when needed: `annotation.semantic_color_key` colours the leader/dot and object identity, while optional `annotation.text_color` (`#RRGGBB`) darkens only the label text so the same scientific object can stay light while its callout passes `>= 4.5:1`.
 - Verify all text shapes remain native editable text in PPTX (never rasterized).

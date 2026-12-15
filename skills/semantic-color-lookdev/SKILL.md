@@ -6,7 +6,7 @@ description: L2 Semantic Color & Scientific Lookdev Skill — establish meaning-
 # L2 · Semantic Color & Scientific Lookdev Skill
 
 ## Hard vs Soft Constraints
-- **Hard**: Every color in `visual_direction.color_semantics` must represent a consistent physical/chemical identity across all panels and legend swatches; text-on-background contrast must remain legible (`>= 4.5:1` for annotations).
+- **Hard**: Every color in `visual_direction.color_semantics` must represent a consistent physical/chemical identity across all panels and legend swatches; text-on-background contrast must remain legible (`>= 4.5:1` for annotations). When a semantic object colour is too light for 7 pt text, keep the object colour and set a darker `annotation.text_color` instead of distorting the palette.
 - **Soft (Agent-decided per paper)**: Hue family, saturation level, material sheen, and background tone. Do **not** blindly enforce one fixed palette (e.g., NPG or Morandi) as if it were a universal journal rule.
 
 ## Color Semantics Rules

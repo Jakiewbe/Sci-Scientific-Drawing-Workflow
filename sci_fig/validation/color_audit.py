@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -200,11 +200,34 @@ def audit_color_semantics(ir: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dic
                         }
                     )
 
-    # Check callout annotation text legibility against white (#FFFFFF) per W3C WCAG 2.2 AA normal text (>= 4.5:1 for 7pt bold)
+    # Check callout annotation text legibility against white (#FFFFFF) per W3C WCAG 2.2 AA normal text (>= 4.5:1 for 7pt bold).
+    # Annotations may override the object's semantic colour with a darker `text_color` (leader/dot keep semantic colour).
     for ann in ir.get("layout", {}).get("annotations", []):
         ck = ann.get("semantic_color_key")
-        if ck and ck in valid_keys:
-            ratio = wcag_contrast_ratio(colors[ck], "#FFFFFF")
+        text_override = ann.get("text_color")
+        text_hex: Optional[str] = None
+        source = ""
+        if isinstance(text_override, str):
+            try:
+                hex_to_srgb01(text_override)
+                text_hex = text_override
+                source = f"text_color {text_override}"
+            except Exception:
+                issues.append(
+                    {
+                        "layer": "L2_COLOR_CVD",
+                        "code": "INVALID_HEX_COLOR",
+                        "severity": "error",
+                        "target_id": ann["annotation_id"],
+                        "message": f"Callout '{ann['annotation_id']}' text_color '{text_override}' is not a valid #RRGGBB hex colour.",
+                        "suggested_patch": {"annotation_id": ann["annotation_id"], "hint": "Use #RRGGBB hex format or remove text_color"},
+                    }
+                )
+        if text_hex is None and ck and ck in valid_keys:
+            text_hex = colors[ck]
+            source = f"'{ck}' ({colors[ck]})"
+        if text_hex is not None:
+            ratio = wcag_contrast_ratio(text_hex, "#FFFFFF")
             if ratio < 2.0:
                 issues.append(
                     {
@@ -212,8 +235,8 @@ def audit_color_semantics(ir: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dic
                         "code": "CALLOUT_CONTRAST_FAIL",
                         "severity": "error",
                         "target_id": ann["annotation_id"],
-                        "message": f"Callout '{ann['annotation_id']}' uses '{ck}' ({colors[ck]}) with contrast {ratio:.2f}:1 on white (< 2.0 illegible).",
-                        "suggested_patch": {"color_key": ck, "hint": "Darken callout color to achieve >= 4.5:1 WCAG 2.2 AA contrast on white"},
+                        "message": f"Callout '{ann['annotation_id']}' text colour {source} has contrast {ratio:.2f}:1 on white (< 2.0 illegible).",
+                        "suggested_patch": {"color_key": ck or "text_color", "hint": "Darken callout text colour to achieve >= 4.5:1 WCAG 2.2 AA contrast on white"},
                     }
                 )
             elif ratio < 4.5:
@@ -223,8 +246,8 @@ def audit_color_semantics(ir: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dic
                         "code": "CALLOUT_CONTRAST_LOW",
                         "severity": "warning",
                         "target_id": ann["annotation_id"],
-                        "message": f"Callout '{ann['annotation_id']}' uses '{ck}' ({colors[ck]}) with contrast {ratio:.2f}:1 on white (< 4.5 WCAG 2.2 AA for 7 pt text).",
-                        "suggested_patch": {"color_key": ck, "hint": "Darken text tone to achieve >= 4.5:1 contrast on white"},
+                        "message": f"Callout '{ann['annotation_id']}' text colour {source} has contrast {ratio:.2f}:1 on white (< 4.5 WCAG 2.2 AA for 7 pt text).",
+                        "suggested_patch": {"color_key": ck or "text_color", "hint": "Darken text tone (or add annotation text_color) to achieve >= 4.5:1 contrast on white"},
                     }
                 )
 

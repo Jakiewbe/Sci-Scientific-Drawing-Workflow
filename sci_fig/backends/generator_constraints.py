@@ -1,0 +1,408 @@
+"""Single source of truth for procedural generator parameter bounds & geometric invariants.
+
+Figure IR validation, the 3D geometry backend and the 2D/2.5D vector backends all call into
+this module. A parameter set that is rejected at `validate` time can therefore never slip
+through a renderer and produce silently overlapping geometry (e.g. membrane head groups,
+particle arrays, stacked nanosheets or oversized crystal supercells).
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional
+
+MAX_CRYSTAL_ATOMS = 4096
+
+MEMBRANE_DEFAULTS: Dict[str, Any] = {
+    "n_lipids": 7,
+    "n_rows": 2,
+    "width": 2.4,
+    "depth": 1.2,
+    "thickness": 0.64,
+    "head_radius": 0.11,
+    "tail_radius": 0.036,
+}
+PARTICLE_ARRAY_DEFAULTS: Dict[str, Any] = {
+    "shape": "sphere",
+    "grid": [3, 3],
+    "spacing": 0.46,
+    "radius": 0.11,
+    "height": 0.36,
+    "jitter": 0.03,
+    "base_slab": True,
+    "base_thickness": 0.14,
+}
+NANOSHEET_DEFAULTS: Dict[str, Any] = {
+    "width": 1.85,
+    "depth": 1.55,
+    "thickness": 0.055,
+    "layers": 2,
+    "layer_gap": 0.34,
+    "wrinkle_amplitude": 0.14,
+    "wrinkle_freq": 2.8,
+    "grid_n": 34,
+    "alpha": 1.0,
+}
+BEAKER_DEFAULTS: Dict[str, Any] = {
+    "radius": 0.72,
+    "height": 1.65,
+    "wall_thickness": 0.06,
+    "liquid_fill": 0.62,
+}
+POROUS_SPHERE_DEFAULTS: Dict[str, Any] = {"radius": 0.85, "pore_radius": 0.19, "pore_count": 28}
+HIERARCHICAL_POROUS_DEFAULTS: Dict[str, Any] = {
+    "radius": 0.88,
+    "macro_radius": 0.21,
+    "meso_radius": 0.085,
+    "macro_pores": 16,
+    "meso_pores": 38,
+    "res": 80,
+}
+SEI_RING_DEFAULTS: Dict[str, Any] = {"r_min": 0.28, "r_max": 0.52, "height": 0.06}
+SUBSTRATE_SLAB_DEFAULTS: Dict[str, Any] = {"size": [2.2, 1.5, 0.28]}
+ELECTROLYTE_SLAB_DEFAULTS: Dict[str, Any] = {"size": [2.12, 1.44, 0.72]}
+ION_CLUSTER_DEFAULTS: Dict[str, Any] = {"radius": 0.082}
+
+
+def _is_finite_number(v: Any) -> bool:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    return math.isfinite(float(v))
+
+
+def _is_int(v: Any) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _is_pos_num(v: Any, allow_zero: bool = False) -> bool:
+    if not _is_finite_number(v):
+        return False
+    return float(v) >= 0.0 if allow_zero else float(v) > 0.0
+
+
+def _merged(defaults: Dict[str, Any], params: Dict[str, Any], kinds: Dict[str, str]) -> Dict[str, Any]:
+    """Merge caller params over generator defaults, ignoring values of the wrong type."""
+    eff = dict(defaults)
+    for k, kind in kinds.items():
+        if k not in params:
+            continue
+        v = params[k]
+        if kind == "int" and _is_int(v):
+            eff[k] = int(v)
+        elif kind == "pos" and _is_num_any(v):
+            eff[k] = float(v)
+        elif kind == "size3" and isinstance(v, list) and len(v) == 3 and all(_is_pos_num(x) for x in v):
+            eff[k] = [float(x) for x in v]
+        elif kind == "bool" and isinstance(v, bool):
+            eff[k] = v
+        elif kind == "str" and isinstance(v, str):
+            eff[k] = v
+    return eff
+
+
+def _is_num_any(v: Any) -> bool:
+    return _is_finite_number(v)
+
+
+def membrane_effective_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    eff = _merged(
+        MEMBRANE_DEFAULTS,
+        params,
+        {
+            "n_lipids": "int",
+            "n_rows": "int",
+            "width": "pos",
+            "depth": "pos",
+            "thickness": "pos",
+            "head_radius": "pos",
+            "tail_radius": "pos",
+        },
+    )
+    return eff
+
+
+def membrane_head_z(head_radius: float, thickness: float) -> float:
+    """Z offset of leaflet head centres in world units (shared by 3D geometry and 2D layout)."""
+    return max(0.65 * head_radius, 0.30 * thickness)
+
+
+def particle_array_effective_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    eff = _merged(
+        PARTICLE_ARRAY_DEFAULTS,
+        params,
+        {
+            "shape": "str",
+            "grid": "size3",
+            "spacing": "pos",
+            "radius": "pos",
+            "height": "pos",
+            "jitter": "pos",
+            "base_slab": "bool",
+            "base_thickness": "pos",
+        },
+    )
+    gr = params.get("grid")
+    if isinstance(gr, list) and len(gr) == 2 and all(_is_int(v) for v in gr):
+        eff["grid"] = [int(gr[0]), int(gr[1])]
+    for k in ("spacing", "radius", "height", "jitter", "base_thickness"):
+        if k in params and _is_finite_number(params[k]):
+            eff[k] = float(params[k])
+    return eff
+
+
+def nanosheet_effective_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    eff = _merged(
+        NANOSHEET_DEFAULTS,
+        params,
+        {
+            "width": "pos",
+            "depth": "pos",
+            "thickness": "pos",
+            "layers": "int",
+            "layer_gap": "pos",
+            "wrinkle_amplitude": "pos",
+            "wrinkle_freq": "pos",
+            "grid_n": "int",
+            "alpha": "pos",
+        },
+    )
+    return eff
+
+
+def beaker_effective_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    return _merged(
+        BEAKER_DEFAULTS,
+        params,
+        {"radius": "pos", "height": "pos", "wall_thickness": "pos", "liquid_fill": "pos"},
+    )
+
+
+def porous_sphere_effective_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    eff = _merged(POROUS_SPHERE_DEFAULTS, params, {"radius": "pos", "pore_radius": "pos", "pore_count": "int"})
+    return eff
+
+
+def hierarchical_porous_effective_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    return _merged(
+        HIERARCHICAL_POROUS_DEFAULTS,
+        params,
+        {
+            "radius": "pos",
+            "macro_radius": "pos",
+            "meso_radius": "pos",
+            "macro_pores": "int",
+            "meso_pores": "int",
+            "res": "int",
+        },
+    )
+
+
+def sei_ring_effective_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    return _merged(SEI_RING_DEFAULTS, params, {"r_min": "pos", "r_max": "pos", "height": "pos"})
+
+
+def ion_cluster_effective_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    return _merged(ION_CLUSTER_DEFAULTS, params, {"radius": "pos"})
+
+
+def crystal_supercell(params: Dict[str, Any]) -> Optional[List[int]]:
+    sc = params.get("supercell", [2, 2, 2])
+    if not isinstance(sc, list) or len(sc) != 3:
+        return None
+    if any(not (_is_int(v) and 1 <= v <= 12) for v in sc):
+        return None
+    return [int(v) for v in sc]
+
+
+def crystal_atom_count_errors(unit_atom_count: int, supercell: Any) -> List[str]:
+    if not isinstance(supercell, list) or len(supercell) != 3 or any(not _is_int(v) or v < 1 for v in supercell):
+        return []
+    total = int(unit_atom_count) * int(supercell[0]) * int(supercell[1]) * int(supercell[2])
+    if total > MAX_CRYSTAL_ATOMS:
+        return [
+            f"supercell={supercell!r} would draw {total} atoms (> {MAX_CRYSTAL_ATOMS} deterministic render budget); "
+            f"reduce supercell"
+        ]
+    return []
+
+
+def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
+    """Return ordered parameter/invariant error messages (without the `GENERATOR_PARAM_INVALID` prefix)."""
+    if not isinstance(params, dict):
+        return []
+    errs: List[str] = []
+
+    if gen == "beaker_liquid":
+        for k in ("radius", "height", "wall_thickness"):
+            if k in params and not _is_pos_num(params[k]):
+                errs.append(f"params.{k}={params[k]!r} must be > 0")
+        if "liquid_fill" in params and not (_is_pos_num(params["liquid_fill"], allow_zero=True) and float(params["liquid_fill"]) <= 1.0):
+            errs.append(f"params.liquid_fill={params['liquid_fill']!r} must be in [0, 1]")
+        eff = beaker_effective_params(params)
+        if eff["wall_thickness"] >= eff["radius"]:
+            errs.append(
+                f"wall_thickness must be < radius (effective wall_thickness={eff['wall_thickness']!r}, radius={eff['radius']!r})"
+            )
+        if eff["height"] < eff["wall_thickness"] + 0.15:
+            errs.append(
+                f"height must be >= wall_thickness + 0.15 (effective height={eff['height']!r}, wall_thickness={eff['wall_thickness']!r})"
+            )
+
+    elif gen == "core_shell_cutaway":
+        if "core_radius" in params and not _is_pos_num(params["core_radius"]):
+            errs.append("core_radius must be > 0")
+        for k in ("shell_thickness", "outer_coating"):
+            if k in params and not _is_pos_num(params[k], allow_zero=True):
+                errs.append(f"{k}={params[k]!r} must be >= 0")
+        if "cut_octant" in params and not isinstance(params["cut_octant"], bool):
+            errs.append(f"cut_octant={params['cut_octant']!r} must be bool")
+
+    elif gen in ("porous_sphere", "hierarchical_porous"):
+        if "radius" in params and not _is_pos_num(params["radius"]):
+            errs.append(f"params.radius={params['radius']!r} must be > 0")
+        for k in ("pore_count", "macro_pores", "meso_pores"):
+            if k in params and not (_is_int(params[k]) and 1 <= params[k] <= 200):
+                errs.append(f"params.{k}={params[k]!r} must be int in [1, 200]")
+        if gen == "porous_sphere":
+            if "pore_radius" in params and not _is_pos_num(params["pore_radius"]):
+                errs.append(f"params.pore_radius={params['pore_radius']!r} must be > 0")
+            eff = porous_sphere_effective_params(params)
+            if eff["pore_radius"] >= eff["radius"]:
+                errs.append(
+                    f"pore_radius must be < radius (effective pore_radius={eff['pore_radius']!r}, radius={eff['radius']!r})"
+                )
+        else:
+            for k in ("macro_radius", "meso_radius"):
+                if k in params and not _is_pos_num(params[k]):
+                    errs.append(f"params.{k}={params[k]!r} must be > 0")
+            if "res" in params and not (_is_int(params["res"]) and 56 <= params["res"] <= 100):
+                errs.append(f"params.res={params['res']!r} must be int in [56, 100]")
+            eff = hierarchical_porous_effective_params(params)
+            for k in ("macro_radius", "meso_radius"):
+                if eff[k] >= eff["radius"]:
+                    errs.append(f"{k} must be < radius (effective {k}={eff[k]!r}, radius={eff['radius']!r})")
+
+    elif gen == "nanosheet_wrinkled":
+        if "layers" in params and not (_is_int(params["layers"]) and 1 <= params["layers"] <= 6):
+            errs.append(f"params.layers={params['layers']!r} must be an integer in [1, 6]")
+        if "alpha" in params:
+            a = params["alpha"]
+            if not _is_pos_num(a) or float(a) > 1.0:
+                errs.append(f"params.alpha={a!r} must be in (0, 1]")
+        for k in ("width", "depth", "thickness", "layer_gap", "wrinkle_freq"):
+            if k in params and not _is_pos_num(params[k]):
+                errs.append(f"params.{k}={params[k]!r} must be > 0")
+        if "wrinkle_amplitude" in params and not _is_pos_num(params["wrinkle_amplitude"], allow_zero=True):
+            errs.append(f"params.wrinkle_amplitude={params['wrinkle_amplitude']!r} must be >= 0")
+        if "grid_n" in params and not (_is_int(params["grid_n"]) and 12 <= params["grid_n"] <= 64):
+            errs.append(f"params.grid_n={params['grid_n']!r} must be int in [12, 64]")
+        eff = nanosheet_effective_params(params)
+        if eff["layers"] > 1 and eff["layer_gap"] < eff["thickness"] + 2.0 * eff["wrinkle_amplitude"] - 1e-9:
+            errs.append(
+                f"layers overlap; layer_gap must be >= thickness + 2 * wrinkle_amplitude "
+                f"(effective layer_gap={eff['layer_gap']!r}, thickness={eff['thickness']!r}, "
+                f"wrinkle_amplitude={eff['wrinkle_amplitude']!r})"
+            )
+
+    elif gen == "particle_array":
+        if "grid" in params:
+            gr = params["grid"]
+            if not isinstance(gr, list) or len(gr) != 2 or any(not (_is_int(v) and 1 <= v <= 20) for v in gr):
+                errs.append(f"params.grid={gr!r} must be [int 1..20, int 1..20]")
+        if "shape" in params and params["shape"] not in ("sphere", "cylinder", "nanorod", "cube"):
+            errs.append(f"params.shape={params['shape']!r} unsupported")
+        if "base_slab" in params and not isinstance(params["base_slab"], bool):
+            errs.append(f"params.base_slab={params['base_slab']!r} must be bool")
+        for k in ("radius", "spacing", "height", "base_thickness"):
+            if k in params and not _is_pos_num(params[k]):
+                errs.append(f"params.{k}={params[k]!r} must be > 0")
+        if "jitter" in params and not _is_pos_num(params["jitter"], allow_zero=True):
+            errs.append(f"params.jitter={params['jitter']!r} must be >= 0")
+        eff = particle_array_effective_params(params)
+        needed = 2.0 * eff["radius"] + 2.0 * eff["jitter"]
+        if eff["spacing"] < needed * (1.0 - 1e-9):
+            errs.append(
+                f"particles overlap; spacing must be >= 2*radius + 2*jitter "
+                f"(effective spacing={eff['spacing']!r}, radius={eff['radius']!r}, jitter={eff['jitter']!r})"
+            )
+
+    elif gen == "membrane_bilayer":
+        if "n_lipids" in params and not (_is_int(params["n_lipids"]) and 2 <= params["n_lipids"] <= 40):
+            errs.append(f"params.n_lipids={params['n_lipids']!r} must be int in [2, 40]")
+        if "n_rows" in params and not (_is_int(params["n_rows"]) and 1 <= params["n_rows"] <= 8):
+            errs.append(f"params.n_rows={params['n_rows']!r} must be int in [1, 8]")
+        for k in ("width", "depth", "thickness", "head_radius", "tail_radius"):
+            if k in params and not _is_pos_num(params[k]):
+                errs.append(f"params.{k}={params[k]!r} must be > 0")
+        for k in ("head_color_key", "tail_color_key"):
+            if k in params and (not isinstance(params[k], str) or not params[k]):
+                errs.append(f"params.{k}={params[k]!r} must be a non-empty color-key string")
+        eff = membrane_effective_params(params)
+        hr = float(eff["head_radius"])
+        tolerance = 1.0 - 1e-9
+        z_head = membrane_head_z(hr, float(eff["thickness"]))
+        if z_head < hr * tolerance:
+            errs.append(
+                f"head groups overlap; thickness must be >= 10/3 * head_radius "
+                f"(effective thickness={eff['thickness']!r}, head_radius={eff['head_radius']!r})"
+            )
+        steps: List[tuple] = []
+        if eff["n_lipids"] > 1:
+            x_step = float(eff["width"]) / (eff["n_lipids"] - 1)
+            steps.append(("x", x_step))
+            if x_step < 2.0 * hr * tolerance:
+                errs.append(
+                    f"head groups overlap along x; width / (n_lipids - 1) must be >= 2 * head_radius "
+                    f"(effective width={eff['width']!r}, n_lipids={eff['n_lipids']!r}, head_radius={eff['head_radius']!r})"
+                )
+        if eff["n_rows"] > 1:
+            y_step = float(eff["depth"]) / (eff["n_rows"] - 1)
+            steps.append(("y", y_step))
+            if y_step < 2.0 * hr * tolerance:
+                errs.append(
+                    f"head groups overlap along y; depth / (n_rows - 1) must be >= 2 * head_radius "
+                    f"(effective depth={eff['depth']!r}, n_rows={eff['n_rows']!r}, head_radius={eff['head_radius']!r})"
+                )
+        for axis, step in steps:
+            if step < 2.0 * hr * tolerance:
+                continue
+            if 2.55 * float(eff["tail_radius"]) > (step - hr) * (1.0 + 1e-9):
+                errs.append(
+                    f"tails overlap neighbouring head groups along {axis}; 2.55 * tail_radius must be <= step - head_radius "
+                    f"(effective tail_radius={eff['tail_radius']!r}, step={step!r}, head_radius={eff['head_radius']!r})"
+                )
+
+    elif gen in ("substrate_slab", "electrolyte_slab"):
+        if "size" in params:
+            sz = params["size"]
+            if not isinstance(sz, list) or len(sz) != 3 or any(not _is_pos_num(v) for v in sz):
+                errs.append(f"params.size={sz!r} must be a list of 3 positive numbers")
+
+    elif gen == "sei_ring":
+        for k in ("r_min", "r_max", "height"):
+            if k in params and not _is_pos_num(params[k]):
+                errs.append(f"params.{k}={params[k]!r} must be > 0")
+        eff = sei_ring_effective_params(params)
+        if eff["r_max"] <= eff["r_min"]:
+            errs.append(f"r_max must be > r_min (effective r_min={eff['r_min']!r}, r_max={eff['r_max']!r})")
+
+    elif gen == "ion_cluster":
+        if "radius" in params and not _is_pos_num(params["radius"]):
+            errs.append(f"params.radius={params['radius']!r} must be > 0")
+        if "coords" in params:
+            coords = params["coords"]
+            ok = (
+                isinstance(coords, list)
+                and len(coords) > 0
+                and all(isinstance(c, list) and len(c) == 3 and all(_is_finite_number(x) for x in c) for c in coords)
+            )
+            if not ok:
+                errs.append(f"params.coords={coords!r} must be a non-empty list of [x, y, z] finite numbers")
+
+    return errs
+
+
+def assert_generator_valid(gen: str, params: Dict[str, Any]) -> None:
+    """Fail-fast guard used by 3D geometry and 2D/2.5D vector backends."""
+    errs = generator_param_errors(gen, params)
+    if errs:
+        raise ValueError(f"GENERATOR_PARAM_INVALID {gen} {errs[0]}")

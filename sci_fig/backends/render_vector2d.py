@@ -21,6 +21,12 @@ from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Mm, Pt
 
+from sci_fig.backends.generator_constraints import (
+    assert_generator_valid,
+    membrane_effective_params,
+    membrane_head_z,
+    particle_array_effective_params,
+)
 from sci_fig.backends.molecule_adapter import (
     ELEMENT_COLORS,
     resolve_molecule_anchor_atom,
@@ -99,33 +105,63 @@ def _particle_array_2d_layout(
     h: float,
     is_25d: bool,
 ) -> Dict[str, Any]:
-    """Single Source of Truth for particle_array 2D/2.5D coordinates across SVG, PPTX, and anchor projection."""
-    s = min(w, h)
-    grid = params.get("grid", [3, 3])
-    nx = max(1, int(grid[0]))
-    ny = max(1, int(grid[1]))
-    spacing_3d = float(params.get("spacing", 0.46))
-    shape = str(params.get("shape", "sphere"))
-    base_slab = bool(params.get("base_slab", True))
-    pr = max(s * 0.015, min(s * 0.085, (s * 0.62) / (max(nx, ny) * 2.3)))
-    rod_h = pr * 2.4 if shape in ("cylinder", "nanorod") else 0.0
+    """Single Source of Truth for particle_array 2D/2.5D coordinates across SVG, PPTX, and anchor projection.
+
+    Drawn radius / rod height derive from the 3D world parameters (radius, spacing, height,
+    base_thickness) through one uniform scale, so the validated 3D spacing invariant
+    (`spacing >= 2*radius + 2*jitter`) also guarantees non-overlapping particles on the 2D canvas
+    at any panel size.
+    """
+    assert_generator_valid("particle_array", params)
+    eff = particle_array_effective_params(params)
+    nx, ny = int(eff["grid"][0]), int(eff["grid"][1])
+    spacing_3d = float(eff["spacing"])
+    rad = float(eff["radius"])
+    height = float(eff["height"])
+    base_slab = bool(eff["base_slab"])
+    base_th = float(eff["base_thickness"])
+    shape = str(eff["shape"])
+
+    particle_h = height if shape in ("cylinder", "nanorod") else (1.8 * rad if shape == "cube" else 2.0 * rad)
+    slab_w = max(0.8, (nx - 1) * spacing_3d + 2.0 * rad + 0.36) if base_slab else 0.0
+    world_w = max((nx - 1) * spacing_3d + 2.0 * rad, slab_w)
+    # Rows are laid out at true 1:1 depth spacing on screen (no foreshortening) so the validated
+    # 3D neighbour spacing also keeps rows disjoint in the 2D schematic.
+    depth_world = (ny - 1) * spacing_3d
+    world_h = particle_h + depth_world + (base_th if base_slab else 0.0)
+    avail_w = w * 0.72
+    scales = [avail_w / max(world_w, 1e-9), (h * 0.60) / max(world_h, 1e-9)]
+    if base_slab:
+        scales.append((h * 0.16) / max(base_th, 1e-9))
+    scale = min(scales)
+    cx = x + w * 0.5
+    base_y = y + h * 0.80
+    pr = rad * scale
+    rod_h = height * scale if shape in ("cylinder", "nanorod") else (1.8 * rad * scale if shape == "cube" else 0.0)
+    depth_px = depth_world * scale
 
     items: List[Dict[str, float]] = []
     for iy in range(ny):
+        row_base_y = base_y - iy * spacing_3d * scale
         for ix in range(nx):
-            fx = (ix + 0.5) / nx
-            fy = (iy + 0.5) / ny
-            if is_25d:
-                px = x + s * 0.14 + fx * (w - s * 0.30) + (1.0 - fy) * s * 0.07
-                py = y + h * 0.50 + fy * (h * 0.22)
-            else:
-                px = x + s * 0.14 + fx * (w - s * 0.28)
-                py = y + h * 0.24 + fy * (h * 0.42)
-            # Match 3D local coordinates from geometry_python.py for accurate anchor lookup
             l3_x = (ix - (nx - 1) * 0.5) * spacing_3d
             l3_y = (iy - (ny - 1) * 0.5) * spacing_3d
-            tip_y = (py - rod_h) if shape in ("cylinder", "nanorod") else py
+            px = cx + l3_x * scale
+            if shape in ("cylinder", "nanorod"):
+                py = row_base_y
+                tip_y = row_base_y - rod_h
+            elif shape == "cube":
+                py = row_base_y - pr
+                tip_y = row_base_y - 2.0 * pr
+            else:
+                py = row_base_y - pr
+                tip_y = py
             items.append({"ix": ix, "iy": iy, "px": px, "py": py, "tip_y": tip_y, "l3_x": l3_x, "l3_y": l3_y})
+    slab = (
+        {"x": cx - slab_w * scale * 0.5, "y": base_y - depth_px, "w": slab_w * scale, "h": depth_px + base_th * scale}
+        if base_slab
+        else None
+    )
     return {
         "nx": nx,
         "ny": ny,
@@ -133,7 +169,58 @@ def _particle_array_2d_layout(
         "base_slab": base_slab,
         "pr": pr,
         "rod_h": rod_h,
+        "scale": scale,
+        "cx": cx,
+        "base_y": base_y,
+        "slab": slab,
         "items": items,
+    }
+
+
+def _membrane_2d_layout(params: Dict[str, Any], x: float, y: float, w: float, h: float) -> Dict[str, Any]:
+    """SSOT side-view layout for membrane_bilayer shared by SVG, PPTX and anchor projection.
+
+    Drawn as a true-scale cross-section of the 3D leaflet geometry: head centres at
+    x = linspace(-width/2, width/2, n_lipids) and z = +/-max(0.65*head_radius, 0.30*thickness),
+    so the validated 3D spacing invariants guarantee drawn head groups never overlap.
+    """
+    assert_generator_valid("membrane_bilayer", params)
+    eff = membrane_effective_params(params)
+    n_lipids = int(eff["n_lipids"])
+    width = float(eff["width"])
+    thickness = float(eff["thickness"])
+    head_r3 = float(eff["head_radius"])
+    tail_r3 = float(eff["tail_radius"])
+    z_head = membrane_head_z(head_r3, thickness)
+    world_w = width + 2.0 * head_r3
+    world_h = 2.0 * (z_head + head_r3)
+    scale = min((w * 0.82) / world_w, (h * 0.36) / world_h)
+    cx = x + w * 0.5
+    mid_y = y + h * 0.425
+    if n_lipids > 1:
+        local_xs = [-width * 0.5 + i * (width / (n_lipids - 1)) for i in range(n_lipids)]
+    else:
+        local_xs = [0.0]
+    centers = [cx + xv * scale for xv in local_xs]
+    tail_offset = (z_head - head_r3 * 0.55) * scale
+    tr = tail_r3 * scale
+    return {
+        "eff": eff,
+        "n_lipids": n_lipids,
+        "head_r": head_r3 * scale,
+        "tail_r": tr,
+        "tail_stroke": max(0.12, 2.0 * tr),
+        "scale": scale,
+        "cx": cx,
+        "mid_y": mid_y,
+        "centers": centers,
+        "local_xs": local_xs,
+        "y_top": mid_y - z_head * scale,
+        "y_bot": mid_y + z_head * scale,
+        "y_tail_top": mid_y - tail_offset,
+        "y_tail_bot": mid_y + tail_offset,
+        "tail_offsets": (-1.55 * tr, 1.55 * tr),
+        "z_head": z_head,
     }
 
 
@@ -261,9 +348,24 @@ def _extract_cif_2d_projection(
         fb = _fit(u_b, v_b)
         fitted_edges.append((fa[0], fa[1], fb[0], fb[1]))
 
+    from scipy.spatial import cKDTree
+
+    if len(proj_atoms) > 1:
+        uv_arr = np.array([[a["u"], a["v"]] for a in proj_atoms], dtype=np.float64)
+        nn_d, _ = cKDTree(uv_arr).query(uv_arr, k=2)
+        min_pair_uv: Optional[float] = float(np.min(nn_d[:, 1]))
+    else:
+        min_pair_uv = None
+
     proj_atoms.sort(key=lambda a: a["depth"], reverse=True)
     fitted_bonds.sort(key=lambda b: b[0], reverse=True)
-    return {"atoms": proj_atoms, "bonds": fitted_bonds, "cell_edges": fitted_edges, "fit_params": (uc, vc, span)}
+    return {
+        "atoms": proj_atoms,
+        "bonds": fitted_bonds,
+        "cell_edges": fitted_edges,
+        "fit_params": (uc, vc, span),
+        "min_pair_uv": min_pair_uv,
+    }
 
 
 def project_anchor_vector2d(
@@ -370,19 +472,9 @@ def project_anchor_vector2d(
         return (round(u_fit, 5), round(v_fit, 5))
 
     if gen == "membrane_bilayer":
-        raw_n = p.get("n_lipids", 7)
-        n_lipids = raw_n if isinstance(raw_n, int) and not isinstance(raw_n, bool) and 2 <= raw_n <= 40 else 7
-
-        def _positive_finite(name: str, default: float) -> float:
-            raw = p.get(name, default)
-            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-                return default
-            val = float(raw)
-            return val if math.isfinite(val) and val > 0 else default
-
-        width = _positive_finite("width", 2.4)
-        head_r = _positive_finite("head_radius", 0.11)
-        thickness = _positive_finite("thickness", 0.64)
+        layout = _membrane_2d_layout(p, 0.0, 0.0, 1.0, 1.0)
+        n_lipids = layout["n_lipids"]
+        width = float(layout["eff"]["width"])
         local = anchor.get("local_3d", [0.0, 0.0, 0.0])
         try:
             lx = float(local[0])
@@ -394,25 +486,12 @@ def project_anchor_vector2d(
             lx = 0.0
         if not math.isfinite(lz):
             lz = 0.0
-        if n_lipids > 1:
-            try:
-                ratio = lx / width + 0.5
-            except OverflowError:
-                ratio = float("inf") if lx > 0 else (-float("inf") if lx < 0 else 0.5)
-            if not math.isfinite(ratio):
-                ratio = 1.0 if lx > 0 else (0.0 if lx < 0 else 0.5)
-            ratio = max(0.0, min(1.0, ratio))
-            idx = int(round(ratio * (n_lipids - 1)))
-        else:
-            idx = 0
-        step2d = 0.82 / n_lipids
-        u = 0.09 + (idx + 0.5) * step2d
-        z_head = max(head_r * 0.65, thickness * 0.30)
-        frac = min(1.0, abs(lz) / z_head) if z_head > 0 else 0.0
-        if lz >= 0:
-            v = 0.27 + (1.0 - frac) * (0.425 - 0.27)
-        else:
-            v = 0.58 - (1.0 - frac) * (0.58 - 0.425)
+        ratio = max(0.0, min(1.0, lx / width + 0.5))
+        idx = int(round(ratio * (n_lipids - 1))) if n_lipids > 1 else 0
+        u = layout["centers"][idx]
+        z_head = float(layout["z_head"])
+        lz_clamped = max(-z_head, min(z_head, lz))
+        v = layout["mid_y"] - lz_clamped * layout["scale"]
         return (round(u, 5), round(v, 5))
 
     return (0.5, 0.52)
@@ -442,6 +521,7 @@ def _render_svg_single_member(
 ) -> None:
     gen = node["generator"]
     p0 = node.get("params", {})
+    assert_generator_valid(gen, p0)
     cx, cy, s = x + w * 0.5, y + h * 0.52, min(w, h)
 
     if gen == "beaker_liquid":
@@ -525,23 +605,26 @@ def _render_svg_single_member(
         col = colors.get(p0.get("color_key", "catalyst_particle"), "#D97706")
         base_col = colors.get(p0.get("base_color_key", "substrate"), "#475569")
         layout = _particle_array_2d_layout(p0, x, y, w, h, is_25d)
-        if layout["base_slab"]:
+        slab = layout["slab"]
+        if slab is not None:
             if is_25d:
-                pts_top = f"{x+s*0.16:.2f},{y+h*0.58:.2f} {x+w-s*0.08:.2f},{y+h*0.58:.2f} {x+w-s*0.16:.2f},{y+h*0.76:.2f} {x+s*0.08:.2f},{y+h*0.76:.2f}"
+                skew = min(slab["w"] * 0.06, slab["h"] * 0.5)
+                pts_top = (
+                    f"{slab['x'] + skew:.2f},{slab['y']:.2f} {slab['x'] + slab['w']:.2f},{slab['y']:.2f} "
+                    f"{slab['x'] + slab['w'] - skew:.2f},{slab['y'] + slab['h']:.2f} {slab['x']:.2f},{slab['y'] + slab['h']:.2f}"
+                )
                 g.append(_el("polygon", {"points": pts_top, "fill": _lighten_hex(base_col, 0.18), "stroke": "#1E293B", "stroke-width": "0.42"}))
-                pts_side = f"{x+s*0.08:.2f},{y+h*0.76:.2f} {x+w-s*0.16:.2f},{y+h*0.76:.2f} {x+w-s*0.16:.2f},{y+h*0.83:.2f} {x+s*0.08:.2f},{y+h*0.83:.2f}"
-                g.append(_el("polygon", {"points": pts_side, "fill": _darken_hex(base_col, 0.72), "stroke": "#1E293B", "stroke-width": "0.42"}))
             else:
-                g.append(_el("rect", {"x": f"{x+s*0.10:.2f}", "y": f"{y+h*0.68:.2f}", "width": f"{w-s*0.20:.2f}", "height": f"{h*0.14:.2f}", "rx": "1.2", "fill": base_col, "stroke": "#1E293B", "stroke-width": "0.45"}))
+                g.append(_el("rect", {"x": f"{slab['x']:.2f}", "y": f"{slab['y']:.2f}", "width": f"{slab['w']:.2f}", "height": f"{slab['h']:.2f}", "rx": "0.8", "fill": base_col, "stroke": "#1E293B", "stroke-width": "0.45"}))
         pr = layout["pr"]
         rh = layout["rod_h"]
         shape = layout["shape"]
         for it in layout["items"]:
             px, py = it["px"], it["py"]
             if shape in ("cylinder", "nanorod"):
-                g.append(_el("rect", {"data-particle": "1", "x": f"{px-pr*0.75:.2f}", "y": f"{py-rh:.2f}", "width": f"{pr*1.5:.2f}", "height": f"{rh:.2f}", "rx": "0.5", "fill": col, "stroke": _darken_hex(col, 0.65), "stroke-width": "0.32"}))
+                g.append(_el("rect", {"data-particle": "1", "x": f"{px-pr:.2f}", "y": f"{py-rh:.2f}", "width": f"{pr*2:.2f}", "height": f"{rh:.2f}", "rx": "0.4", "fill": col, "stroke": _darken_hex(col, 0.65), "stroke-width": "0.32"}))
                 if is_25d:
-                    g.append(_el("ellipse", {"cx": f"{px:.2f}", "cy": f"{py-rh:.2f}", "rx": f"{pr*0.75:.2f}", "ry": f"{pr*0.32:.2f}", "fill": _lighten_hex(col, 0.30), "stroke": _darken_hex(col, 0.65), "stroke-width": "0.25"}))
+                    g.append(_el("ellipse", {"cx": f"{px:.2f}", "cy": f"{py-rh:.2f}", "rx": f"{pr:.2f}", "ry": f"{pr*0.35:.2f}", "fill": _lighten_hex(col, 0.30), "stroke": _darken_hex(col, 0.65), "stroke-width": "0.25"}))
             elif shape == "cube":
                 g.append(_el("rect", {"data-particle": "1", "x": f"{px-pr:.2f}", "y": f"{py-pr:.2f}", "width": f"{pr*2:.2f}", "height": f"{pr*2:.2f}", "fill": col, "stroke": _darken_hex(col, 0.65), "stroke-width": "0.32"}))
             else:
@@ -550,26 +633,19 @@ def _render_svg_single_member(
                     g.append(_el("circle", {"cx": f"{px-pr*0.28:.2f}", "cy": f"{py-pr*0.28:.2f}", "r": f"{pr*0.30:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.45"}))
 
     elif gen == "membrane_bilayer":
-        raw_n = p0.get("n_lipids", 7)
-        if isinstance(raw_n, bool) or not isinstance(raw_n, int) or not (2 <= raw_n <= 40):
-            raise ValueError(f"GENERATOR_PARAM_INVALID membrane_bilayer n_lipids={raw_n!r} must be int in [2, 40]")
-        n_lipids = raw_n
+        layout = _membrane_2d_layout(p0, x, y, w, h)
+        n_lipids = layout["n_lipids"]
         head_col = colors.get(p0.get("head_color_key", "membrane_head"), "#E6A8C8")
         tail_col = colors.get(p0.get("tail_color_key", "membrane_tail"), "#B7798B")
-        span = w * 0.82
-        step = span / n_lipids
-        x0 = cx - span * 0.5 + step * 0.5
-        hr = max(0.55, min(s * 0.052, step * 0.32))
-        y_top = y + h * 0.27
-        y_bot = y + h * 0.58
-        mid = (y_top + y_bot) * 0.5
+        hr = layout["head_r"]
+        sw = layout["tail_stroke"]
+        mid = layout["mid_y"]
         if is_25d:
             g.append(_el("ellipse", {"cx": f"{cx:.2f}", "cy": f"{y + h * 0.80:.2f}", "rx": f"{w * 0.38:.2f}", "ry": f"{h * 0.045:.2f}", "fill": "#CBD5E1", "fill-opacity": "0.35"}))
-        sw = max(0.30, step * 0.075)
         for i in range(n_lipids):
-            hx = x0 + i * step
-            for hy, y_from in ((y_top, y_top + hr * 0.70), (y_bot, y_bot - hr * 0.70)):
-                for off in (-hr * 0.30, hr * 0.30):
+            hx = layout["centers"][i]
+            for hy, y_from in ((layout["y_top"], layout["y_tail_top"]), (layout["y_bot"], layout["y_tail_bot"])):
+                for off in layout["tail_offsets"]:
                     g.append(
                         _el(
                             "line",
@@ -633,6 +709,8 @@ def _render_svg_single_member(
             g.append(_el("line", {"x1": f"{x+u1*w:.2f}", "y1": f"{y+v1*h:.2f}", "x2": f"{x+u2*w:.2f}", "y2": f"{y+v2*h:.2f}", "stroke": "#94A3B8", "stroke-width": "0.42"}))
         for a in proj["atoms"]:
             ar = max(1.15, a["r_vis"] * s * 0.42)
+            if proj.get("min_pair_uv"):
+                ar = min(ar, 0.45 * proj["min_pair_uv"] * s)
             ax, ay = x + a["u"] * w, y + a["v"] * h
             g.append(_el("circle", {"data-atom-sym": a["symbol"], "cx": f"{ax:.2f}", "cy": f"{ay:.2f}", "r": f"{ar:.2f}", "fill": a["color"], "stroke": "#1E293B", "stroke-width": "0.24"}))
             if is_25d:
@@ -771,8 +849,10 @@ def render_pptx_vector2d(
     is_25d = modality == "2.5d"
     cx, cy, s = x + w * 0.5, y + h * 0.52, min(w, h)
 
-    def _rect(rx, ry, rw, rh, fill, stroke=None, alpha=1.0, rounded=False, sw=0.6):
+    def _rect(rx, ry, rw, rh, fill, stroke=None, alpha=1.0, rounded=False, sw=0.6, name=None):
         sh = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE if rounded else MSO_SHAPE.RECTANGLE, Mm(rx), Mm(ry), Mm(rw), Mm(rh))
+        if name:
+            sh.name = name
         strip_pptx_shadow(sh)
         sh.fill.solid()
         sh.fill.fore_color.rgb = RGBColor(*_hex_rgb(fill))
@@ -784,8 +864,10 @@ def render_pptx_vector2d(
         else:
             sh.line.fill.background()
 
-    def _oval(ocx, ocy, rad, fill, stroke=None, alpha=1.0, sw=0.6):
+    def _oval(ocx, ocy, rad, fill, stroke=None, alpha=1.0, sw=0.6, name=None):
         sh = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(ocx - rad), Mm(ocy - rad), Mm(2 * rad), Mm(2 * rad))
+        if name:
+            sh.name = name
         strip_pptx_shadow(sh)
         sh.fill.solid()
         sh.fill.fore_color.rgb = RGBColor(*_hex_rgb(fill))
@@ -828,6 +910,7 @@ def render_pptx_vector2d(
         mcx, mcy, ms = mx + mw * 0.5, my + mh * 0.52, min(mw, mh)
         gen = node["generator"]
         p0 = node.get("params", {})
+        assert_generator_valid(gen, p0)
 
         if gen == "beaker_liquid":
             c_liq = colors.get(p0.get("liquid_color_key", "precursor_liquid"), "#4C9BE8")
@@ -910,49 +993,58 @@ def render_pptx_vector2d(
             col = colors.get(p0.get("color_key", "catalyst_particle"), "#D97706")
             base_col = colors.get(p0.get("base_color_key", "substrate"), "#475569")
             layout = _particle_array_2d_layout(p0, mx, my, mw, mh, is_25d)
-            if layout["base_slab"]:
+            slab = layout["slab"]
+            if slab is not None:
                 if is_25d:
-                    _rect(mx + ms * 0.14, my + mh * 0.62, mw - ms * 0.24, mh * 0.13, _lighten_hex(base_col, 0.18), "#1E293B", rounded=True, sw=0.55)
-                    _rect(mx + ms * 0.10, my + mh * 0.72, mw - ms * 0.24, mh * 0.07, _darken_hex(base_col, 0.72), "#1E293B", sw=0.55)
+                    top = slide.shapes.add_shape(
+                        MSO_SHAPE.PARALLELOGRAM,
+                        Mm(slab["x"]), Mm(slab["y"]), Mm(slab["w"]), Mm(slab["h"]),
+                    )
+                    top.name = f"slab_{node['object_id']}"
+                    strip_pptx_shadow(top)
+                    top.fill.solid()
+                    top.fill.fore_color.rgb = RGBColor(*_hex_rgb(_lighten_hex(base_col, 0.18)))
+                    top.line.color.rgb = RGBColor(*_hex_rgb("#1E293B"))
+                    top.line.width = Pt(0.55)
                 else:
-                    _rect(mx + ms * 0.10, my + mh * 0.68, mw - ms * 0.20, mh * 0.14, base_col, "#1E293B", rounded=True, sw=0.6)
+                    _rect(slab["x"], slab["y"], slab["w"], slab["h"], base_col, "#1E293B", rounded=True, sw=0.6, name=f"slab_{node['object_id']}")
             pr = layout["pr"]
             rh = layout["rod_h"]
             shape = layout["shape"]
             for it in layout["items"]:
                 px, py = it["px"], it["py"]
+                pname = f"particle_{node['object_id']}_{it['ix']}_{it['iy']}"
                 if shape in ("cylinder", "nanorod"):
-                    _rect(px - pr * 0.75, py - rh, pr * 1.5, rh, col, _darken_hex(col, 0.65), rounded=True, sw=0.45)
+                    _rect(px - pr, py - rh, pr * 2, rh, col, _darken_hex(col, 0.65), rounded=True, sw=0.45, name=pname)
                     if is_25d:
-                        _ellipse(px, py - rh, pr * 0.75, pr * 0.32, _lighten_hex(col, 0.30), _darken_hex(col, 0.65), sw=0.4)
+                        _ellipse(px, py - rh, pr, pr * 0.35, _lighten_hex(col, 0.30), _darken_hex(col, 0.65), sw=0.4)
                 elif shape == "cube":
-                    _rect(px - pr, py - pr, pr * 2, pr * 2, col, _darken_hex(col, 0.65), sw=0.45)
+                    _rect(px - pr, py - pr, pr * 2, pr * 2, col, _darken_hex(col, 0.65), sw=0.45, name=pname)
                 else:
-                    _oval(px, py, pr, col, _darken_hex(col, 0.65), sw=0.45)
+                    _oval(px, py, pr, col, _darken_hex(col, 0.65), sw=0.45, name=pname)
 
         elif gen == "membrane_bilayer":
-            raw_n = p0.get("n_lipids", 7)
-            if isinstance(raw_n, bool) or not isinstance(raw_n, int) or not (2 <= raw_n <= 40):
-                raise ValueError(f"GENERATOR_PARAM_INVALID membrane_bilayer n_lipids={raw_n!r} must be int in [2, 40]")
-            n_lipids = raw_n
+            layout = _membrane_2d_layout(p0, mx, my, mw, mh)
+            n_lipids = layout["n_lipids"]
             head_col = colors.get(p0.get("head_color_key", "membrane_head"), "#E6A8C8")
             tail_col = colors.get(p0.get("tail_color_key", "membrane_tail"), "#B7798B")
-            span = mw * 0.82
-            step = span / n_lipids
-            x0 = mcx - span * 0.5 + step * 0.5
-            hr = max(0.55, min(ms * 0.052, step * 0.32))
-            y_top = my + mh * 0.27
-            y_bot = my + mh * 0.58
-            mid = (y_top + y_bot) * 0.5
+            hr = layout["head_r"]
+            sw = layout["tail_stroke"]
+            mid = layout["mid_y"]
             if is_25d:
                 _ellipse(mcx, my + mh * 0.80, mw * 0.38, mh * 0.045, "#CBD5E1", None, alpha=0.35)
-            sw = max(0.30, step * 0.075)
             for i in range(n_lipids):
-                hx = x0 + i * step
-                for hy, y_from in ((y_top, y_top + hr * 0.70), (y_bot, y_bot - hr * 0.70)):
-                    for off in (-hr * 0.30, hr * 0.30):
+                hx = layout["centers"][i]
+                for leaflet, hy, y_from in (
+                    ("top", layout["y_top"], layout["y_tail_top"]),
+                    ("bot", layout["y_bot"], layout["y_tail_bot"]),
+                ):
+                    for off in layout["tail_offsets"]:
                         _line(hx + off, y_from, hx + off, mid, tail_col, sw=sw)
-                    _oval(hx, hy, hr, head_col, _darken_hex(head_col, 0.45), sw=0.28)
+                    _oval(
+                        hx, hy, hr, head_col, _darken_hex(head_col, 0.45), sw=0.28,
+                        name=f"membrane_head_{node['object_id']}_{i}_{leaflet}",
+                    )
                     if is_25d:
                         _oval(hx - hr * 0.28, hy - hr * 0.28, hr * 0.30, "#FFFFFF", None, alpha=0.40)
 
@@ -1000,6 +1092,8 @@ def render_pptx_vector2d(
                 _line(mx + u1 * mw, my + v1 * mh, mx + u2 * mw, my + v2 * mh, "#94A3B8", sw=0.75)
             for a in proj["atoms"]:
                 ar = max(1.15, a["r_vis"] * ms * 0.42)
+                if proj.get("min_pair_uv"):
+                    ar = min(ar, 0.45 * proj["min_pair_uv"] * ms)
                 _oval(mx + a["u"] * mw, my + a["v"] * mh, ar, a["color"], "#1E293B", sw=0.35)
 
         elif gen == "ion_cluster":

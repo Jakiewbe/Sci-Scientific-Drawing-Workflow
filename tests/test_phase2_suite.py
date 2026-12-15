@@ -78,13 +78,20 @@ def test_cvd_unconditional_and_wcag_22_aa_audit() -> None:
         f"Unconditional CVD check missed #83DDB8/#9DD5BA: {gap_issues}"
     )
 
-    # 3. Blocker #7: 7pt bold callouts follow W3C WCAG 2.2 AA (>= 4.5:1), so #C95B3C (4.16:1) MUST emit warning!
+    # 3. Blocker #7: 7pt bold callouts follow W3C WCAG 2.2 AA (>= 4.5:1). The shipped example now separates
+    #    object colour (unchanged) from darker annotation text_color, so it must be clean; stripping text_color
+    #    must re-expose #C95B3C (4.16:1) and #E6A817 (2.10:1) warnings.
     ex_issues, _ = audit_color_semantics(ir)
-    low_targets = {i["target_id"] for i in ex_issues if i["code"] == "CALLOUT_CONTRAST_LOW"}
+    assert not [i for i in ex_issues if i["code"].startswith("CALLOUT_CONTRAST")], ex_issues
+    ir_no_text = copy.deepcopy(ir)
+    for ann in ir_no_text["layout"]["annotations"]:
+        ann.pop("text_color", None)
+    low_issues, _ = audit_color_semantics(ir_no_text)
+    low_targets = {i["target_id"] for i in low_issues if i["code"] == "CALLOUT_CONTRAST_LOW"}
     assert {"ann_core", "ann_iface_core", "ann_ion"}.issubset(low_targets), f"Expected 4.5:1 AA warnings, got {low_targets}"
 
     # 4. Near-duplicate + illegible callout (< 2.0) + invalid hex handled gracefully without crashing
-    bad_ir = copy.deepcopy(ir)
+    bad_ir = copy.deepcopy(ir_no_text)
     bad_ir["visual_direction"]["color_semantics"]["dup_a"] = "#5A7D18"
     bad_ir["visual_direction"]["color_semantics"]["dup_b"] = "#5C7E19"
     bad_ir["visual_direction"]["color_semantics"]["li_ion"] = "#F5EC99"
@@ -223,7 +230,8 @@ def test_security_effective_ir_staleness_and_cli_overwrite_guards() -> None:
         compile_figure_v1(ir, p_ov, render_group_fn=_make_clean_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
         ir_ov = json.loads((p_ov / "figure_ir.json").read_text(encoding="utf-8"))
         ir_ov["edit_state"]["user_overrides"] = {
-            "ann_ion": {"semantic_color_key": "electrolyte"},  # contrast 1.58 < 2.0 -> CALLOUT_CONTRAST_FAIL!
+            # Override both the semantic key and the explicit text_color: contrast 1.58 < 2.0 -> CALLOUT_CONTRAST_FAIL!
+            "ann_ion": {"semantic_color_key": "electrolyte", "text_color": "#A8D5E5"},
             "node_step1": {"x_mm": 500.0},                     # out of canvas -> NODE_OUT_OF_CANVAS!
             "node_step3": {"label": "Experimentally verified"}, # hypothetical overclaim -> OVERCLAIM!
         }

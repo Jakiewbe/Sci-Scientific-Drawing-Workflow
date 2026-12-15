@@ -579,7 +579,8 @@
           -4.5,
           -21.0
         ],
-        "semantic_color_key": "core_material"
+        "semantic_color_key": "core_material",
+        "text_color": "#7C2D12"
       },
       {
         "annotation_id": "ann_shell",
@@ -589,7 +590,8 @@
           11.5,
           -24.5
         ],
-        "semantic_color_key": "carbon_shell"
+        "semantic_color_key": "carbon_shell",
+        "text_color": "#3D5A80"
       },
       {
         "annotation_id": "ann_iface_core",
@@ -599,7 +601,8 @@
           0.5,
           -21.5
         ],
-        "semantic_color_key": "core_material"
+        "semantic_color_key": "core_material",
+        "text_color": "#7C2D12"
       },
       {
         "annotation_id": "ann_ion",
@@ -609,7 +612,8 @@
           -4.5,
           -17.5
         ],
-        "semantic_color_key": "li_ion"
+        "semantic_color_key": "li_ion",
+        "text_color": "#92400E"
       }
     ]
   },

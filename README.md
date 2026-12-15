@@ -82,17 +82,21 @@ User Prompt / Methods / CIF Data
 - **Atomic Incremental Editing & Expanded L1 Generators (Phase 3)**: Transactional `sci-fig edit` & `sci-fig lock` preserving `.locks.json`, non-destructive nested `user_overrides`, and `revision_log` rollback on error; expanded procedural L1 generators (`nanosheet_wrinkled`, `hierarchical_porous`, `particle_array`, `molecule_2d` with optional RDKit support), true ASE CIF 2D/2.5D crystal projection, and native `2.5d` depth-cued vector modality.
 - **Agent Ecosystem, MCP Server & Cross-Device Packaging (Phase 4)**: Zero-dependency stdio MCP server (`sci-fig-mcp` / `sci-fig mcp` / `python -m sci_fig.mcp`) exposing all 8 tools (`probe`, `validate`, `build`, `edit`, `lock`, `unlock`, `audit`, `analyze-ref`) + `sci-fig://schema/v1` and `sci-fig://skills/*` resources, strict `--workspace` & `data_file` path sandboxing, cross-process `project_exclusive_lock`, zero host absolute path leakage, and unified CLI/MCP contract ([`docs/agent_contract.md`](docs/agent_contract.md)).
 - **Interdisciplinary Expansion & Membrane Bilayer (Phase 5)**: Two cross-discipline Nature double-column examples (optoelectronics and mRNA-LNP delivery), a new procedural `membrane_bilayer` generator with 3D geometry and native SVG/PPTX 2.5D rendering, two domain Design Skills, and MCP stdio `-32603` fault isolation that keeps a failing request from terminating the session.
+- **Quality Reliability & Engineering Close-out (Phase 6)**: Single-source generator constraint module (`sci_fig/backends/generator_constraints.py`) shared by validator, 3D geometry and 2D/2.5D renderers; `membrane_bilayer` and `particle_array` 2D/2.5D layouts are drawn as true-scale projections of the 3D parameters so validated spacing invariants guarantee non-overlapping SVG/PPTX shapes at any panel size (the `n_lipids=40, width=10` overlap repro is regression-locked); dense `crystal_cif` supercells shrink atom radii and an explicit `CRYSTAL_TOO_LARGE` atom budget fails fast; annotations support an optional darker `text_color` so object colours stay unchanged while all 4 examples pass strict WCAG 2.2 AA callout contrast; `.gitattributes` pins CIF bytes against Windows CRLF checkout drift; an independent formal `.venv` + `requirements-lock.txt` replaces borrowing `poc/.venv`; `tests/run_regression.py` runs Phase 1–6 plus real-machine PowerPoint COM + Chrome QA over all 8 example projects in one command.
 
 ---
 
 ## Quickstart
 
+Create an independent formal environment first (Python >= 3.10; verified on CPython 3.12; `requirements-lock.txt` pins the verified dependency versions), then activate it (`.venv\Scripts\activate` on Windows, `source .venv/bin/activate` on Linux/macOS) or prefix the remaining commands with `.venv/Scripts/python.exe -m sci_fig.cli`:
+
 ```bash
-# 1. Install in editable mode (Python >= 3.10)
-pip install -e .
+# 1. Create the venv and install in editable mode
+py -3.12 -m venv .venv            # Linux/macOS: python3.12 -m venv .venv
+.venv/Scripts/python.exe -m pip install -e .
 
 # 2. Probe local render & geometry capabilities
-sci-fig probe
+.venv/Scripts/python.exe -m sci_fig.cli probe
 
 # 3. Validate a Figure IR v1 specification
 sci-fig validate examples/fe3o4_lif_multiscale.figure.json
@@ -135,12 +139,10 @@ sci-fig build examples/perovskite_qd_solar_cell.figure.json \
   --out-dir examples/out_perovskite_qd_25d.project --modality 2.5d --backend vector2d
 sci-fig audit examples/out_perovskite_qd_25d.project --journal nature_double --strict --base-dir examples
 
-# 12. Run Phase 1–5 regression suites (E1-E8, L1-L5 QA, MCP sandbox/locks/packaging, Phase 5)
-python tests/test_phase1_suite.py
-python tests/test_phase2_suite.py
-python tests/test_phase3_suite.py
-python tests/test_phase4_suite.py
-python tests/test_phase5_suite.py
+# 12. Unified regression entry (one command = Phase 1-6 suites + real-machine PowerPoint COM + Chrome QA)
+.venv/Scripts/python.exe tests/run_regression.py            # full run incl. real-machine QA
+.venv/Scripts/python.exe tests/run_regression.py --skip-qa  # skip PowerPoint/Chrome QA
+.venv/Scripts/python.exe tests/run_regression.py --only phase6 --list
 ```
 
 ---
@@ -160,6 +162,7 @@ python tests/test_phase5_suite.py
 | Phase 3 | Atomic incremental editing (`sci-fig edit`/`lock`, E1–E8), expanded L1 generators, true CIF 2D/2.5D projection, cross-discipline example | Completed & Verified |
 | Phase 4 | Agent ecosystem (zero-dep MCP server `sci-fig-mcp`, CLI/MCP/skills contract, cross-device wheel packaging) | Completed & Verified |
 | Phase 5 | Cross-discipline optoelectronics & biomedical delivery examples, `membrane_bilayer` generator, 2 domain Design Skills, MCP `-32603` guard | Completed & Verified |
+| Phase 6 | Generator constraint SSOT, 2D/2.5D true-scale overlap-free layouts, annotation `text_color` contrast, CIF `.gitattributes` pinning, formal `.venv` + lock, real-machine QA for all 8 examples, unified `tests/run_regression.py` | Completed & Verified |
 
 ---
 

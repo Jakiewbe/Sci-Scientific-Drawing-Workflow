@@ -633,11 +633,12 @@ def compile_figure_v1(
         ox, oy = ann["offset_mm"]
         tx, ty = ax + ox, ay + oy
         col = colors.get(ann.get("semantic_color_key", ""), "#1E293B")
+        text_col = ann.get("text_color") or col
         ET.SubElement(g_ann, "line", {"id": f"leader_{ann['annotation_id']}", "x1": f"{tx:.2f}", "y1": f"{ty:.2f}", "x2": f"{ax:.2f}", "y2": f"{ay:.2f}", "stroke": col, "stroke-width": "0.4"})
         leader_segments.append((f"leader_{ann['annotation_id']}", (tx, ty, ax, ay)))
         ET.SubElement(g_ann, "circle", {"cx": f"{ax:.2f}", "cy": f"{ay:.2f}", "r": "0.8", "fill": col, "stroke": "#FFFFFF", "stroke-width": "0.25"})
         al = "start" if ox >= 0 else "end"
-        append_svg_rich_text(g_ann, tx + (0.6 if ox >= 0 else -0.6), ty + 0.8, ann["text"], 7.0, font_sizes_seen, fill=col, anchor=al, weight="bold")
+        append_svg_rich_text(g_ann, tx + (0.6 if ox >= 0 else -0.6), ty + 0.8, ann["text"], 7.0, font_sizes_seen, fill=text_col, anchor=al, weight="bold")
         text_bboxes.append((ann["annotation_id"], estimate_text_bbox_mm(tx, ty + 0.8, ann["text"], 7.0, anchor=al)))
 
     # 6. Build Native Editable PPTX (matching SVG z-order, dashed arrows, evidence badges, and native 2D shapes)
@@ -782,6 +783,7 @@ def compile_figure_v1(
         ox, oy = ann["offset_mm"]
         tx, ty = ax + ox, ay + oy
         col_hex = colors.get(ann.get("semantic_color_key", ""), "#1E293B")
+        text_hex = ann.get("text_color") or col_hex
         rgb = RGBColor(*hex_to_rgb(col_hex))
         ldr = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(tx), Mm(ty), Mm(ax), Mm(ay))
         ldr.name = f"leader_{ann['annotation_id']}"
@@ -798,7 +800,7 @@ def compile_figure_v1(
         atb.text_frame.margin_left = atb.text_frame.margin_right = Mm(0.3)
         atb.text_frame.margin_top = atb.text_frame.margin_bottom = Mm(0.2)
         atb.text_frame.word_wrap = False
-        add_pptx_rich_text(atb.text_frame, ann["text"], 7.0, font_sizes_seen, color_hex=col_hex, bold=True, align=PP_ALIGN.LEFT if ox >= 0 else PP_ALIGN.RIGHT)
+        add_pptx_rich_text(atb.text_frame, ann["text"], 7.0, font_sizes_seen, color_hex=text_hex, bold=True, align=PP_ALIGN.LEFT if ox >= 0 else PP_ALIGN.RIGHT)
 
     # 7. Hard layout, canvas bounds & leader-vs-badge intersection check (FAIL-FAST!)
     min_font_req = float(eff["constraints"]["hard"].get("min_font_pt", 7.0))

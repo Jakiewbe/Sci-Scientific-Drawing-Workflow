@@ -220,7 +220,8 @@
               "anchor_id": { "type": "string", "minLength": 1 },
               "text": { "type": "string", "minLength": 1 },
               "offset_mm": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
-              "semantic_color_key": { "type": "string" }
+              "semantic_color_key": { "type": "string" },
+              "text_color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
             }
           }
         }

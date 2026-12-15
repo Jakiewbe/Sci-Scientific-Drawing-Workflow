@@ -14,6 +14,11 @@ import trimesh
 from ase.io import read as ase_read
 from skimage.measure import marching_cubes
 
+from sci_fig.backends.generator_constraints import (
+    assert_generator_valid,
+    crystal_atom_count_errors,
+    crystal_supercell,
+)
 from sci_fig.backends.molecule_adapter import ELEMENT_COLORS, resolve_molecule_graph
 from sci_fig.ir.validator import resolve_scientific_data_file
 from sci_fig.projection import build_object_transform_matrix
@@ -86,6 +91,7 @@ def _build_node_parts(
     """Build local-space (name, mesh, is_transparent) parts for one geometry_node."""
     gen = node["generator"]
     p = node.get("params", {})
+    assert_generator_valid(gen, p)
     seed = int(node.get("seed", 42))
 
     if gen == "beaker_liquid":
@@ -142,8 +148,9 @@ def _build_node_parts(
         c_shell = colors.get(p.get("shell_color_key", "carbon_shell"), "#3D5A80")
         parts: List[Tuple[str, trimesh.Trimesh, bool]] = [
             ("core_fe3o4", _make_pbr_mesh(trimesh.creation.icosphere(subdivisions=4, radius=rc), "core_fe3o4", c_core, 0.35, 0.28, 1.0), False),
-            ("shell_carbon", _make_pbr_mesh(_shell_cutaway(rc + 0.008, rm, cut, 80, ext), "shell_carbon", c_shell, 0.15, 0.42, 1.0), False),
         ]
+        if ts > 1e-4:
+            parts.append(("shell_carbon", _make_pbr_mesh(_shell_cutaway(rc + 0.008, rm, cut, 80, ext), "shell_carbon", c_shell, 0.15, 0.42, 1.0), False))
         if to > 1e-4:
             parts.append(("outer_coating", _make_pbr_mesh(_shell_cutaway(rm + 0.008, ro, cut, 80, ext), "outer_coating", "#A7D3F5", 0.0, 0.08, 0.42), True))
         return parts
@@ -246,10 +253,19 @@ def _build_node_parts(
         if cif_path is None:
             raise FileNotFoundError(f"CIF file not found or disallowed: {cif_ref}")
         from ase.data import atomic_numbers, covalent_radii
+        from scipy.spatial import cKDTree
 
         atoms = ase_read(str(cif_path))
-        rep = tuple(p.get("supercell", [2, 2, 2]))
-        sc = atoms.repeat(rep)
+        rep_eff = crystal_supercell(p)
+        if rep_eff is None:
+            raise ValueError(
+                f"CRYSTAL_PARAM_INVALID crystal_cif '{node['object_id']}' params.supercell={p.get('supercell', [2, 2, 2])!r} "
+                f"must be 3 positive integers in [1, 12]"
+            )
+        too_large = crystal_atom_count_errors(len(atoms), rep_eff)
+        if too_large:
+            raise ValueError(f"CRYSTAL_TOO_LARGE crystal_cif '{node['object_id']}' {too_large[0]}")
+        sc = atoms.repeat(tuple(rep_eff))
         positions = sc.get_positions()
         symbols = sc.get_chemical_symbols()
         if len(positions) == 0:
@@ -261,6 +277,12 @@ def _build_node_parts(
         max_cell = float(np.max(cell_norms)) if has_valid_cell else float(np.max(np.ptp(positions, axis=0)) or 1.0)
         scale = 1.6 / max_cell
         pos_s = (positions - center) * scale
+        if len(pos_s) > 1:
+            nn_d, _ = cKDTree(pos_s).query(pos_s, k=2)
+            dmin_scaled = float(max(np.min(nn_d[:, 1]), 0.0))
+        else:
+            dmin_scaled = None
+        r_cap = 0.45 * dmin_scaled if dmin_scaled is not None else None
 
         # Group atoms dynamically by actual chemical element (supports arbitrary single- or multi-element CIFs)
         unique_syms = sorted(set(symbols), key=lambda s: atomic_numbers.get(s, 999))
@@ -293,6 +315,9 @@ def _build_node_parts(
                 r_vis = 0.085
             elif len(unique_syms) == 2 and sym == "F":
                 r_vis = 0.118
+            if r_cap is not None:
+                # Dense supercells must shrink atoms instead of overlapping neighbours.
+                r_vis = max(1e-4, min(r_vis, r_cap))
             sp = trimesh.creation.icosphere(subdivisions=2, radius=r_vis)
             sp.apply_translation(pos)
             by_sym[sym].append(sp)

@@ -54,9 +54,11 @@ Use `sci-fig <subcommand>` directly and read `skills/sci-fig-workflow/SKILL.md` 
 
 ## 5. Cross-Device Install & Verification
 ```bash
-pip install -e .                  # editable checkout (or `pip install dist/*.whl`)
-sci-fig probe --redact-paths      # verify local geometry/render/QA capabilities
-sci-fig-mcp --help                # verify MCP console entrypoint
-python tests/test_phase4_suite.py # verify MCP protocol, sandbox, locks, and packaging
-python tests/test_phase5_suite.py # verify cross-discipline examples, membrane_bilayer, MCP -32603 guard, and domain skills
+py -3.12 -m venv .venv             # independent formal env (Python >= 3.10); never reuse poc/.venv
+.venv/Scripts/python.exe -m pip install -e .   # or `pip install dist/*.whl`
+.venv/Scripts/python.exe -m sci_fig.cli probe --redact-paths   # verify local geometry/render/QA capabilities
+.venv/Scripts/python.exe -m sci_fig.mcp --help                 # verify MCP entrypoint
+.venv/Scripts/python.exe tests/run_regression.py               # Phase 1-6 + real-machine PowerPoint/Chrome QA
+.venv/Scripts/python.exe tests/run_regression.py --skip-qa     # headless-only stages
 ```
+Pinned dependency versions of the verified environment live in `requirements-lock.txt`; `.gitattributes` disables EOL conversion for scientific data files (`*.cif` etc.) so `evidence.sha256` stays byte-exact on Windows checkouts.

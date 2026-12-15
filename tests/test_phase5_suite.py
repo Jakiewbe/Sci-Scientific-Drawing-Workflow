@@ -237,10 +237,10 @@ def test_membrane_bilayer_validation_2d_3d_and_anchor() -> None:
     assert len([e for e in default_svg.iter() if e.attrib.get("data-membrane-head") == "1"]) == 14
 
     for anchor_id, local_3d, expected in (
-        ("anc_head", [0.0, -0.6, 0.192], (0.5, 0.27)),
-        ("anc_neg_head", [-0.4, 0.6, -0.192], (0.38286, 0.58)),
+        ("anc_head", [0.0, -0.6, 0.192], (0.5, 0.36491)),
+        ("anc_neg_head", [-0.4, 0.6, -0.192], (0.37481, 0.48509)),
         ("anc_tail", [0.0, 0.0, 0.0], (0.5, 0.425)),
-        ("anc_tail_top", [0.0, 0.0, 0.1], (0.5, 0.34427)),
+        ("anc_tail_top", [0.0, 0.0, 0.1], (0.5, 0.3937)),
     ):
         got = project_anchor_vector2d(
             {"anchor_id": anchor_id, "group_id": grp["group_id"], "object_id": oid, "local_3d": local_3d},
@@ -254,46 +254,50 @@ def test_membrane_bilayer_validation_2d_3d_and_anchor() -> None:
     actual_uv = project_anchor_vector2d(actual_anchor, grp, {oid: node}, modality="2.5d")
     assert actual_uv == (0.5, 0.425), f"mRNA example membrane anchor projected to {actual_uv}, expected (0.5, 0.425)"
 
+    # Out-of-range local x clamps to the outermost head centre of the true-scale 2D layout.
     clamped = project_anchor_vector2d(
         {
             "anchor_id": "anc_out_of_bounds",
             "group_id": grp["group_id"],
             "object_id": oid,
-            "local_3d": [1.0, 0.0, 0.0],
+            "local_3d": [1.0, 0.0, 0.25],
         },
         grp,
-        {
+        {oid: node},
+        modality="2.5d",
+    )
+    assert clamped == (0.87557, 0.36491), f"Out-of-bounds anchor projected to {clamped}"
+
+    # Subnormal/degenerate widths would overlap head groups, so BOTH anchor projection and 2D
+    # rendering must fail-fast instead of emitting silently overlapping heads.
+    for subnormal_width in (1e-310, 5e-324):
+        bad_obj = {
             oid: {
                 "object_id": oid,
                 "entity_id": node["entity_id"],
                 "generator": "membrane_bilayer",
-                "params": {"width": 1e-310},
+                "params": {"width": subnormal_width},
             }
-        },
-        modality="2.5d",
-    )
-    assert clamped == (0.85143, 0.425), f"Out-of-bounds anchor projected to {clamped}"
-
-    for lx, expected_u in ((-1.0, 0.14857), (1.0, 0.85143)):
-        subnormal = project_anchor_vector2d(
-            {
-                "anchor_id": "anc_subnormal_width",
-                "group_id": grp["group_id"],
-                "object_id": oid,
-                "local_3d": [lx, 0.0, 0.0],
-            },
-            grp,
-            {
-                oid: {
+        }
+        for fn in (
+            lambda: project_anchor_vector2d(
+                {
+                    "anchor_id": "anc_subnormal_width",
+                    "group_id": grp["group_id"],
                     "object_id": oid,
-                    "entity_id": node["entity_id"],
-                    "generator": "membrane_bilayer",
-                    "params": {"width": 5e-324},
-                }
-            },
-            modality="2.5d",
-        )
-        assert subnormal == (expected_u, 0.425), f"Subnormal-width anchor {lx} projected to {subnormal}"
+                    "local_3d": [1.0, 0.0, 0.0],
+                },
+                grp,
+                bad_obj,
+                modality="2.5d",
+            ),
+            lambda: render_svg_vector2d(grp, bad_obj, colors, 0.0, 0.0, 80.0, 80.0, modality="2.5d"),
+        ):
+            try:
+                fn()
+                raise AssertionError(f"Degenerate membrane width={subnormal_width} must be rejected")
+            except ValueError as ex:
+                assert "GENERATOR_PARAM_INVALID membrane_bilayer" in str(ex), str(ex)
 
     coupled_grp = {
         **grp,
@@ -320,7 +324,7 @@ def test_membrane_bilayer_validation_2d_3d_and_anchor() -> None:
         coupled_obj_map,
         modality="2.5d",
     )
-    assert coupled_uv == (0.71789, 0.317), f"Coupled active-zone anchor projected to {coupled_uv}"
+    assert coupled_uv == (0.73285, 0.37584), f"Coupled active-zone anchor projected to {coupled_uv}"
 
     obj_map = {n["object_id"]: n for n in ir["geometry_nodes"]}
     ent_map = {e["id"]: e for e in ir["scientific_entities"]}

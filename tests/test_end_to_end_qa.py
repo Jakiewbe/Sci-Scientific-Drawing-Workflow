@@ -1,8 +1,10 @@
-"""Phase 1 end-to-end verification: multi-point Blender world_to_camera_view oracle + PowerPoint COM + Chrome SVG QA."""
+"""End-to-end real-machine verification: multi-point Blender world_to_camera_view oracle +
+PowerPoint COM export + headless Chrome SVG QA across all 8 tracked example projects."""
 from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 from pathlib import Path
 
 from PIL import Image
@@ -11,6 +13,18 @@ ROOT = Path(__file__).resolve().parents[1]
 P3_DIR = ROOT / "examples" / "out_multiscale_3d.project"
 P2_DIR = ROOT / "examples" / "out_multiscale_2d.project"
 CHROME_BIN = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+
+# (project dir, has_svg_chrome_preview, tracked preview filename)
+PROJECTS = [
+    ("out_multiscale_3d.project", True, "qa_phase1_ppt_and_chrome.jpg"),
+    ("out_multiscale_2d.project", False, "qa_phase1_2d_ppt.jpg"),
+    ("out_electrocatalysis_3d.project", True, "qa_phase3_3d_ppt_and_chrome.jpg"),
+    ("out_electrocatalysis_25d.project", True, "qa_phase3_25d_ppt_and_chrome.jpg"),
+    ("out_perovskite_qd_3d.project", True, "qa_phase5_opto_3d_ppt_and_chrome.jpg"),
+    ("out_perovskite_qd_25d.project", True, "qa_phase5_opto_25d_ppt_and_chrome.jpg"),
+    ("out_mrna_lnp_3d.project", True, "qa_phase5_bio_3d_ppt_and_chrome.jpg"),
+    ("out_mrna_lnp_25d.project", True, "qa_phase5_bio_25d_ppt_and_chrome.jpg"),
+]
 
 
 def verify_multi_point_oracle() -> None:
@@ -50,8 +64,9 @@ def export_ppts_batch(pairs: list[tuple[Path, Path]]) -> None:
         + "\n".join(body)
         + "\n} finally {\n    $pp.Quit()\n}\n"
     )
-    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=90)
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=180)
     assert r.returncode == 0 and all(out_png.exists() for _, out_png in pairs), f"PowerPoint export failed: {r.stderr}"
+    print(f"PASS PowerPoint COM exported {len(pairs)} PPTX deliverables")
 
 
 def render_chrome_svg(svg_path: Path, out_png: Path) -> None:
@@ -102,32 +117,73 @@ def verify_asset_hygiene() -> None:
     print("PASS verify_asset_hygiene (zero .tmp.* files, zero pre/post-IDAT PNG tEXt or host-path leaks)")
 
 
-def main() -> None:
-    verify_multi_point_oracle()
-    verify_asset_hygiene()
+def _assert_rendered_nonblank(png_path: Path, label: str) -> Image.Image:
+    with Image.open(png_path) as raw:
+        im = raw.convert("RGB")
+    assert im.width >= 800 and im.height >= 400, f"{label}: suspiciously small render {im.size}"
+    small = im.copy()
+    small.thumbnail((400, 400), Image.Resampling.BILINEAR)
+    raw_bytes = small.tobytes()
+    n_pix = len(raw_bytes) // 3
+    non_white = sum(
+        1
+        for i in range(0, len(raw_bytes), 3)
+        if raw_bytes[i] < 245 or raw_bytes[i + 1] < 245 or raw_bytes[i + 2] < 245
+    )
+    frac = non_white / float(max(1, n_pix))
+    assert 0.02 <= frac <= 0.98, f"{label}: rendered image looks blank/fully filled (non-white fraction={frac:.3f})"
+    return im
 
-    ppt_3d = P3_DIR / "qa_powerpoint_3d.png"
-    svg_3d = P3_DIR / "qa_chrome_svg_3d.png"
-    ppt_2d = P2_DIR / "qa_powerpoint_2d.png"
 
-    export_ppts_batch([(P3_DIR / "figure_editable.pptx", ppt_3d), (P2_DIR / "figure_editable.pptx", ppt_2d)])
-    render_chrome_svg(P3_DIR / "figure_editable.svg", svg_3d)
-
-    im1 = Image.open(ppt_3d).convert("RGB")
-    im2 = Image.open(svg_3d).convert("RGB")
+def _compose_two(top: Image.Image, bottom: Image.Image, out_jpg: Path) -> tuple[int, int]:
+    im1, im2 = top.copy(), bottom.copy()
     im1.thumbnail((1024, 540), Image.Resampling.LANCZOS)
     im2.thumbnail((1024, 540), Image.Resampling.LANCZOS)
     combo = Image.new("RGB", (max(im1.width, im2.width), im1.height + im2.height + 12), (226, 232, 240))
     combo.paste(im1, (0, 0))
     combo.paste(im2, (0, im1.height + 12))
-    out_jpg = P3_DIR / "qa_phase1_ppt_and_chrome.jpg"
     combo.save(out_jpg, "JPEG", quality=80)
+    return combo.size
 
-    im_2d = Image.open(ppt_2d).convert("RGB")
-    im_2d.thumbnail((1024, 540), Image.Resampling.LANCZOS)
-    out_2d_jpg = P2_DIR / "qa_phase1_2d_ppt.jpg"
-    im_2d.save(out_2d_jpg, "JPEG", quality=80)
-    print(f"PASS dual QA previews saved: {out_jpg} ({combo.size}) & {out_2d_jpg} ({im_2d.size})")
+
+def main() -> None:
+    verify_multi_point_oracle()
+    verify_asset_hygiene()
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        ppt_jobs = []
+        for proj_name, _has_svg, _jpg in PROJECTS:
+            pptx = ROOT / "examples" / proj_name / "figure_editable.pptx"
+            assert pptx.is_file(), f"Missing deliverable {pptx}"
+            ppt_jobs.append((pptx, tmp / f"{proj_name}.ppt.png"))
+        export_ppts_batch(ppt_jobs)
+
+        chrome_jobs = 0
+        for proj_name, has_svg, _jpg in PROJECTS:
+            if not has_svg:
+                continue
+            svg = ROOT / "examples" / proj_name / "figure_editable.svg"
+            render_chrome_svg(svg, tmp / f"{proj_name}.chrome.png")
+            chrome_jobs += 1
+        print(f"PASS headless Chrome rendered {chrome_jobs} SVG deliverables")
+
+        # Real-machine re-export refreshes the tracked preview JPGs and proves each render is non-blank.
+        for proj_name, has_svg, jpg_name in PROJECTS:
+            proj_dir = ROOT / "examples" / proj_name
+            ppt_im = _assert_rendered_nonblank(tmp / f"{proj_name}.ppt.png", f"{proj_name}/pptx")
+            out_jpg = proj_dir / jpg_name
+            if has_svg:
+                chrome_im = _assert_rendered_nonblank(tmp / f"{proj_name}.chrome.png", f"{proj_name}/chrome")
+                size = _compose_two(ppt_im, chrome_im, out_jpg)
+            else:
+                thumb = ppt_im.copy()
+                thumb.thumbnail((1024, 540), Image.Resampling.LANCZOS)
+                thumb.save(out_jpg, "JPEG", quality=80)
+                size = thumb.size
+            print(f"  QA {proj_name}: {jpg_name} {size}")
+
+    print("PASS all 8 example projects exported via PowerPoint COM + Chrome and previews refreshed")
 
 
 if __name__ == "__main__":

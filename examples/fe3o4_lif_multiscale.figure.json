@@ -380,28 +380,32 @@
         "anchor_id": "anc_core_exposed",
         "text": "Fe_3O_4 core",
         "offset_mm": [-4.5, -21.0],
-        "semantic_color_key": "core_material"
+        "semantic_color_key": "core_material",
+        "text_color": "#7C2D12"
       },
       {
         "annotation_id": "ann_shell",
         "anchor_id": "anc_shell_left",
         "text": "C shell",
         "offset_mm": [11.5, -24.5],
-        "semantic_color_key": "carbon_shell"
+        "semantic_color_key": "carbon_shell",
+        "text_color": "#3D5A80"
       },
       {
         "annotation_id": "ann_iface_core",
         "anchor_id": "anc_iface_particle_core",
         "text": "Active core",
         "offset_mm": [0.5, -21.5],
-        "semantic_color_key": "core_material"
+        "semantic_color_key": "core_material",
+        "text_color": "#7C2D12"
       },
       {
         "annotation_id": "ann_ion",
         "anchor_id": "anc_iface_ion",
         "text": "Li^+ flux",
         "offset_mm": [-4.5, -17.5],
-        "semantic_color_key": "li_ion"
+        "semantic_color_key": "li_ion",
+        "text_color": "#92400E"
       }
     ]
   },

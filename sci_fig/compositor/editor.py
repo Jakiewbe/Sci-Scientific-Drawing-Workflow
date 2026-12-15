@@ -38,7 +38,7 @@ _VALID_TEXT_FIELDS = {
     "entity": frozenset({"name", "formula", "kind"}),
     "relation": frozenset({"label", "conditions", "relation_type"}),
     "node": frozenset({"label", "sublabel"}),
-    "annotation": frozenset({"text", "semantic_color_key"}),
+    "annotation": frozenset({"text", "semantic_color_key", "text_color"}),
     "title": frozenset({"title"}),
 }
 
