@@ -43,6 +43,9 @@ def test_new_examples_validate_and_strict_vector_build_audit() -> None:
             assert len(ir["scene_groups"]) == 4
             assert all(len(g["member_object_ids"]) == 1 for g in ir["scene_groups"])
             assert any(n["generator"] == marker_generator for n in ir["geometry_nodes"])
+            ev_ids = {e["id"] for e in ir["evidence"]}
+            used_ev = {e["evidence_ref"] for e in ir["scientific_entities"] if e.get("evidence_ref")}
+            assert used_ev == ev_ids, f"{name} unreferenced evidence: {ev_ids - used_ev}"
 
             project = out_root / f"{name}.project"
             build = subprocess.run(
@@ -118,6 +121,15 @@ def test_membrane_bilayer_validation_2d_3d_and_anchor() -> None:
             f"Expected membrane_bilayer validation failure for {key}={value!r}, got {errs}"
         )
 
+    for only_params in ({"head_radius": 0.4}, {"thickness": 0.1}):
+        bad = copy.deepcopy(ir)
+        bad_node = next(n for n in bad["geometry_nodes"] if n["object_id"] == oid)
+        bad_node["params"] = only_params
+        errs = validate_ir_v1(bad, base_dir=ROOT / "examples")
+        assert any("thickness must exceed 2 * head_radius" in e for e in errs), (
+            f"Expected default-merged thickness/head_radius validation failure for {only_params!r}, got {errs}"
+        )
+
     svg = render_svg_vector2d(grp, {oid: node}, colors, 0.0, 0.0, 80.0, 80.0, modality="2.5d")
     heads = [e for e in svg.iter() if e.attrib.get("data-membrane-head") == "1"]
     tails = [e for e in svg.iter() if e.attrib.get("data-membrane-tail") == "1"]
@@ -136,18 +148,23 @@ def test_membrane_bilayer_validation_2d_3d_and_anchor() -> None:
     )
     assert len([e for e in default_svg.iter() if e.attrib.get("data-membrane-head") == "1"]) == 14
 
-    for anchor_id, expected in (
-        ("anc_head", (0.34, 0.38)),
-        ("anc_tail", (0.34, 0.46)),
-        ("anc_front", (0.5, 0.44)),
+    for anchor_id, local_3d, expected in (
+        ("anc_head", [0.0, -0.6, 0.192], (0.5, 0.27)),
+        ("anc_neg_head", [-0.4, 0.6, -0.192], (0.38286, 0.58)),
+        ("anc_tail", [0.0, 0.0, 0.0], (0.5, 0.425)),
+        ("anc_tail_top", [0.0, 0.0, 0.1], (0.5, 0.34427)),
     ):
         got = project_anchor_vector2d(
-            {"anchor_id": anchor_id, "group_id": grp["group_id"], "object_id": oid, "local_3d": [0.0, 0.0, 0.0]},
+            {"anchor_id": anchor_id, "group_id": grp["group_id"], "object_id": oid, "local_3d": local_3d},
             grp,
             {oid: node},
             modality="vector_2d",
         )
         assert got == expected, f"Anchor {anchor_id} projected to {got}, expected {expected}"
+
+    actual_anchor = next(a for a in ir["anchors"] if a["anchor_id"] == "anc_membrane_core")
+    actual_uv = project_anchor_vector2d(actual_anchor, grp, {oid: node}, modality="2.5d")
+    assert actual_uv == (0.5, 0.425), f"mRNA example membrane anchor projected to {actual_uv}, expected (0.5, 0.425)"
 
     obj_map = {n["object_id"]: n for n in ir["geometry_nodes"]}
     ent_map = {e["id"]: e for e in ir["scientific_entities"]}

@@ -81,12 +81,6 @@
       "disclaimer": "Geometry, particle counts, and ligand shell thickness are schematic; not to scale."
     },
     {
-      "id": "ev_hypo_interface",
-      "tier": "hypothetical",
-      "source": "Proposed LiF interfacial passivation motif for perovskite QD films.",
-      "disclaimer": "Hypothetical interface passivation motif; not directly observed in this figure."
-    },
-    {
       "id": "ev_lif_cif",
       "tier": "data_derived",
       "source": "Wyckoff, Crystal Structures Vol. 1 (1963) / COD 9008667",

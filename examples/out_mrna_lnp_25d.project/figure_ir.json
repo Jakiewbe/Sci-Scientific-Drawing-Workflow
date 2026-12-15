@@ -79,12 +79,6 @@
       "tier": "schematic",
       "source": "Procedural schematic geometry of lipid/mRNA mixing, LNP batch, single LNP cutaway, and endosomal membrane.",
       "disclaimer": "Particle counts, sizes, and molecular packing are schematic; not to scale."
-    },
-    {
-      "id": "ev_hypo_escape",
-      "tier": "hypothetical",
-      "source": "Proposed endosomal escape and cytosolic release pathway for mRNA-LNP.",
-      "disclaimer": "Hypothetical endosomal escape step; not directly observed in this figure."
     }
   ],
   "visual_direction": {
@@ -396,7 +390,7 @@
       },
       {
         "annotation_id": "ann_bilayer",
-        "anchor_id": "anc_membrane_head",
+        "anchor_id": "anc_membrane_core",
         "text": "Lipid bilayer",
         "offset_mm": [
           2.0,
@@ -422,17 +416,17 @@
       ]
     },
     {
-      "anchor_id": "anc_membrane_head",
+      "anchor_id": "anc_membrane_core",
       "group_id": "grp_membrane",
       "object_id": "obj_membrane",
       "local_3d": [
-        0.0,
-        0.3,
-        0.192
+        0.0558,
+        -0.6,
+        0.0
       ],
       "projected_uv": [
-        0.34,
-        0.38
+        0.5,
+        0.425
       ]
     }
   ],

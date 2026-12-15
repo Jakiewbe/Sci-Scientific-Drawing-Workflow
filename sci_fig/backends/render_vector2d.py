@@ -345,11 +345,40 @@ def project_anchor_vector2d(
         return (round(u_fit, 5), round(v_fit, 5))
 
     if gen == "membrane_bilayer":
-        if "tail" in aid or "core" in aid:
-            return (0.34, 0.46)
-        if "head" in aid or "phosphate" in aid:
-            return (0.34, 0.38)
-        return (0.5, 0.44)
+        raw_n = p.get("n_lipids", 7)
+        n_lipids = raw_n if isinstance(raw_n, int) and not isinstance(raw_n, bool) and 2 <= raw_n <= 40 else 7
+        raw_width = p.get("width", 2.4)
+        width = float(raw_width) if isinstance(raw_width, (int, float)) and not isinstance(raw_width, bool) and raw_width > 0 else 2.4
+        raw_head_r = p.get("head_radius", 0.11)
+        head_r = float(raw_head_r) if isinstance(raw_head_r, (int, float)) and not isinstance(raw_head_r, bool) and raw_head_r > 0 else 0.11
+        raw_thickness = p.get("thickness", 0.64)
+        thickness = (
+            float(raw_thickness)
+            if isinstance(raw_thickness, (int, float)) and not isinstance(raw_thickness, bool) and raw_thickness > 0
+            else 0.64
+        )
+        local = anchor.get("local_3d", [0.0, 0.0, 0.0])
+        try:
+            lx = float(local[0])
+            lz = float(local[2])
+        except (TypeError, ValueError, IndexError, KeyError):
+            lx = 0.0
+            lz = 0.0
+        if n_lipids > 1:
+            step3d = width / (n_lipids - 1)
+            idx = int(round((lx + width * 0.5) / step3d)) if step3d > 0 else 0
+            idx = max(0, min(n_lipids - 1, idx))
+        else:
+            idx = 0
+        step2d = 0.82 / n_lipids
+        u = 0.09 + (idx + 0.5) * step2d
+        z_head = max(head_r * 0.65, thickness * 0.30)
+        frac = min(1.0, abs(lz) / z_head) if z_head > 0 else 0.0
+        if lz >= 0:
+            v = 0.27 + (1.0 - frac) * (0.425 - 0.27)
+        else:
+            v = 0.58 - (1.0 - frac) * (0.58 - 0.425)
+        return (round(u, 5), round(v, 5))
 
     return (0.5, 0.52)
 

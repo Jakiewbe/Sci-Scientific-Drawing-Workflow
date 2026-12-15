@@ -175,12 +175,15 @@ def _validate_generator_params(oid: str, gen: str, params: Dict[str, Any], error
         for k in ("width", "depth", "thickness", "head_radius", "tail_radius"):
             if k in params and not _is_pos_num(params[k]):
                 errors.append(f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' params.{k}={params[k]!r} must be > 0")
-        if "thickness" in params and "head_radius" in params:
-            if _is_pos_num(params["thickness"]) and _is_pos_num(params["head_radius"]):
-                if float(params["thickness"]) <= 2.0 * float(params["head_radius"]):
-                    errors.append(
-                        f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' thickness must exceed 2 * head_radius"
-                    )
+        # Check the effective thickness/head_radius pair, including generator
+        # defaults when only one of the two parameters is overridden.
+        eff_thickness = params.get("thickness", 0.64)
+        eff_head_radius = params.get("head_radius", 0.11)
+        if _is_pos_num(eff_thickness) and _is_pos_num(eff_head_radius):
+            if float(eff_thickness) <= 2.0 * float(eff_head_radius):
+                errors.append(
+                    f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' thickness must exceed 2 * head_radius"
+                )
 
 ALLOWED_SCIENTIFIC_DATA_EXTS = {
     ".cif", ".pdb", ".mmcif", ".xyz", ".poscar", ".vasp",
