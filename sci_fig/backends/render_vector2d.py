@@ -82,6 +82,15 @@ def _is_coupled_interface_group(group: Dict[str, Any], obj_map: Dict[str, Dict[s
     return "substrate_slab" in gens or "electrolyte_slab" in gens
 
 
+def _coupled_active_zone(x: float, y: float, w: float, h: float) -> Tuple[float, float, float]:
+    """Shared active-member drawing rectangle for coupled interface groups."""
+    s = min(w, h)
+    cx = x + w * 0.5
+    y_sub = y + h * 0.72
+    zone_s = s * 0.62
+    return cx - zone_s * 0.5, y_sub - zone_s * 0.92, zone_s
+
+
 def _particle_array_2d_layout(
     params: Dict[str, Any],
     x: float,
@@ -276,14 +285,30 @@ def project_anchor_vector2d(
     is_25d = modality == "2.5d"
 
     if _is_coupled_interface_group(group, obj_map):
-        if gen == "ion_cluster" or "ion" in aid:
+        if gen == "ion_cluster":
             return (0.46, 0.38)
-        if gen == "sei_ring" or "sei" in aid or "front" in aid:
+        if gen == "sei_ring":
             return (0.5, 0.70)
         if gen == "core_shell_cutaway":
             return (0.5, 0.55)
-        # Replaced active member sits in interface active zone centered around (0.5, 0.50)
-        return (0.5, 0.50)
+        if gen in ("substrate_slab", "electrolyte_slab"):
+            return (0.5, 0.50)
+        local_group = {**group, "member_object_ids": [anchor["object_id"]]}
+        u_local, v_local = project_anchor_vector2d(
+            anchor,
+            local_group,
+            obj_map,
+            modality=modality,
+            evidence_map=evidence_map,
+            entity_map=entity_map,
+            base_dir=base_dir,
+            annotation_offset_mm=annotation_offset_mm,
+        )
+        zone_x, zone_y, zone_scale = _coupled_active_zone(0.0, 0.0, 1.0, 1.0)
+        return (
+            round(zone_x + zone_scale * u_local, 5),
+            round(zone_y + zone_scale * v_local, 5),
+        )
 
     if gen == "core_shell_cutaway":
         rc = float(p.get("core_radius", 0.52))
@@ -369,18 +394,15 @@ def project_anchor_vector2d(
             lx = 0.0
         if not math.isfinite(lz):
             lz = 0.0
-        half_w = width * 0.5
-        lx = max(-half_w, min(half_w, lx))
         if n_lipids > 1:
-            step3d = width / (n_lipids - 1)
-            if step3d > 0 and math.isfinite(step3d):
-                ratio = (lx + half_w) / step3d
-                if math.isfinite(ratio):
-                    idx = int(round(max(0.0, min(float(n_lipids - 1), ratio))))
-                else:
-                    idx = 0
-            else:
-                idx = 0
+            try:
+                ratio = lx / width + 0.5
+            except OverflowError:
+                ratio = float("inf") if lx > 0 else (-float("inf") if lx < 0 else 0.5)
+            if not math.isfinite(ratio):
+                ratio = 1.0 if lx > 0 else (0.0 if lx < 0 else 0.5)
+            ratio = max(0.0, min(1.0, ratio))
+            idx = int(round(ratio * (n_lipids - 1)))
         else:
             idx = 0
         step2d = 0.82 / n_lipids
@@ -451,7 +473,8 @@ def _render_svg_single_member(
         g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{cy:.2f}", "r": f"{rmax * rc / tot:.2f}", "fill": c_core, "stroke": "#7F1D1D", "stroke-width": "0.45"}))
         if is_25d:
             g.append(_el("ellipse", {"cx": f"{cx - rmax*0.20:.2f}", "cy": f"{cy - rmax*0.24:.2f}", "rx": f"{rmax*0.22:.2f}", "ry": f"{rmax*0.12:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.30"}))
-            g.append(_el("path", {"d": f"M {cx:.2f},{cy - rmax*(rc+ts)/tot:.2f} L {cx:.2f},{cy:.2f} L {cx + rmax*(rc+ts)/tot:.2f},{cy:.2f}", "fill": "none", "stroke": "#F8FAFC", "stroke-width": "0.45", "stroke-opacity": "0.85"}))
+            if bool(p0.get("cut_octant", True)):
+                g.append(_el("path", {"data-cutaway": node["object_id"], "d": f"M {cx:.2f},{cy - rmax*(rc+ts)/tot:.2f} L {cx:.2f},{cy:.2f} L {cx + rmax*(rc+ts)/tot:.2f},{cy:.2f}", "fill": "none", "stroke": "#F8FAFC", "stroke-width": "0.45", "stroke-opacity": "0.85"}))
 
     elif gen in ("porous_sphere", "hierarchical_porous"):
         c_mat = colors.get(p0.get("matrix_color_key", "porous_matrix"), "#2A6F7F")
@@ -665,6 +688,7 @@ def render_svg_vector2d(
 
     if coupled:
         y_sub = y + h * 0.72
+        zone_x, zone_y, zone_s = _coupled_active_zone(x, y, w, h)
         # Render actual members in interface layer order so replaced members (e.g. molecule_2d) are NEVER dropped!
         members = [obj_map[oid] for oid in group["member_object_ids"]]
         # 1. Background electrolyte & substrate slabs
@@ -692,10 +716,9 @@ def render_svg_vector2d(
                 member_g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{y_sub-pr*0.85:.2f}", "r": f"{pr:.2f}", "fill": colors.get(mp.get("shell_color_key", "carbon_shell"), "#3D5A80"), "stroke": "#1E293B", "stroke-width": "0.4"}))
                 member_g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{y_sub-pr*0.85:.2f}", "r": f"{pr*0.65:.2f}", "fill": colors.get(mp.get("core_color_key", "core_material"), "#C95B3C")}))
             else:
-                zone_s = s * 0.62
                 _render_svg_single_member(
                     member_g, m, group["camera"], colors,
-                    cx - zone_s * 0.5, y_sub - zone_s * 0.92, zone_s, zone_s,
+                    zone_x, zone_y, zone_s, zone_s,
                     is_25d=is_25d, evidence_map=evidence_map, entity_map=entity_map, base_dir=base_dir,
                 )
             g.append(member_g)
@@ -830,25 +853,26 @@ def render_pptx_vector2d(
             _oval(mcx, mcy, rmax * rc / tot, colors.get(p0.get("core_color_key", "core_material"), "#C95B3C"), "#7F1D1D")
             if is_25d:
                 _ellipse(mcx - rmax * 0.20, mcy - rmax * 0.24, rmax * 0.22, rmax * 0.12, "#FFFFFF", None, alpha=0.30)
-                shell_r = rmax * (rc + ts) / tot
-                _line(
-                    mcx,
-                    mcy - shell_r,
-                    mcx,
-                    mcy,
-                    "#F8FAFC",
-                    sw=0.7,
-                    name=f"cutaway_{node['object_id']}_vertical",
-                )
-                _line(
-                    mcx,
-                    mcy,
-                    mcx + shell_r,
-                    mcy,
-                    "#F8FAFC",
-                    sw=0.7,
-                    name=f"cutaway_{node['object_id']}_horizontal",
-                )
+                if bool(p0.get("cut_octant", True)):
+                    shell_r = rmax * (rc + ts) / tot
+                    _line(
+                        mcx,
+                        mcy - shell_r,
+                        mcx,
+                        mcy,
+                        "#F8FAFC",
+                        sw=0.7,
+                        name=f"cutaway_{node['object_id']}_vertical",
+                    )
+                    _line(
+                        mcx,
+                        mcy,
+                        mcx + shell_r,
+                        mcy,
+                        "#F8FAFC",
+                        sw=0.7,
+                        name=f"cutaway_{node['object_id']}_horizontal",
+                    )
 
         elif gen in ("porous_sphere", "hierarchical_porous"):
             c_mat = colors.get(p0.get("matrix_color_key", "porous_matrix"), "#2A6F7F")
@@ -992,6 +1016,7 @@ def render_pptx_vector2d(
 
     if _is_coupled_interface_group(group, obj_map):
         y_sub = y + h * 0.72
+        zone_x, zone_y, zone_s = _coupled_active_zone(x, y, w, h)
         members = [obj_map[oid] for oid in group["member_object_ids"]]
         for m in members:
             if m["generator"] == "electrolyte_slab":
@@ -1011,8 +1036,7 @@ def render_pptx_vector2d(
                 _oval(cx, y_sub - pr * 0.85, pr, colors.get(mp.get("shell_color_key", "carbon_shell"), "#3D5A80"), "#1E293B")
                 _oval(cx, y_sub - pr * 0.85, pr * 0.65, colors.get(mp.get("core_color_key", "core_material"), "#C95B3C"), None)
             else:
-                zone_s = s * 0.62
-                _render_pptx_member(m, cx - zone_s * 0.5, y_sub - zone_s * 0.92, zone_s, zone_s)
+                _render_pptx_member(m, zone_x, zone_y, zone_s, zone_s)
         for m in members:
             if m["generator"] == "ion_cluster":
                 ic = colors.get(m.get("params", {}).get("color_key", "li_ion"), "#E6A817")

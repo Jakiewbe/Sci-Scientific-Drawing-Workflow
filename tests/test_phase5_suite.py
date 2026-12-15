@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
 
 import sci_fig.mcp.server as mcp_server
 from sci_fig.backends.geometry_python import build_scene_group_glb
-from sci_fig.backends.render_vector2d import project_anchor_vector2d, render_svg_vector2d
+from sci_fig.backends.render_vector2d import project_anchor_vector2d, render_pptx_vector2d, render_svg_vector2d
 from sci_fig.ir.validator import validate_ir_v1
 from sci_fig.skills_catalog import list_skills, read_skill
 
@@ -115,6 +115,67 @@ def test_new_examples_validate_and_strict_vector_build_audit() -> None:
     print("PASS test_new_examples_validate_and_strict_vector_build_audit")
 
 
+def test_core_shell_cutaway_honors_cut_octant() -> None:
+    ir = _load_ir("perovskite_qd_solar_cell")
+    node = next(n for n in ir["geometry_nodes"] if n["generator"] == "core_shell_cutaway")
+    oid = node["object_id"]
+    grp = next(g for g in ir["scene_groups"] if oid in g["member_object_ids"])
+    colors = ir["visual_direction"]["color_semantics"]
+    params = node["params"]
+    rc = float(params.get("core_radius", 0.52))
+    ts = float(params.get("shell_thickness", 0.24))
+    to = float(params.get("outer_coating", 0.12))
+    tot = max(1e-6, rc + ts + to)
+    size = 80.0
+    cx = size * 0.5
+    cy = size * 0.52
+    shell_r = size * 0.36 * (rc + ts) / tot
+
+    for cut_octant in (True, False):
+        varied = copy.deepcopy(node)
+        varied["params"]["cut_octant"] = cut_octant
+        obj_map = {oid: varied}
+        svg = render_svg_vector2d(grp, obj_map, colors, 0.0, 0.0, size, size, modality="2.5d")
+        cutaways = [e for e in svg.iter() if e.attrib.get("data-cutaway") == oid]
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        render_pptx_vector2d(slide, grp, obj_map, colors, 0.0, 0.0, size, size, modality="2.5d")
+        shapes = {shape.name: shape for shape in slide.shapes}
+        vertical = f"cutaway_{oid}_vertical"
+        horizontal = f"cutaway_{oid}_horizontal"
+        if cut_octant:
+            assert len(cutaways) == 1
+            expected_d = (
+                f"M {cx:.2f},{cy - shell_r:.2f} "
+                f"L {cx:.2f},{cy:.2f} "
+                f"L {cx + shell_r:.2f},{cy:.2f}"
+            )
+            assert cutaways[0].attrib["d"] == expected_d
+            assert vertical in shapes and horizontal in shapes
+            assert [
+                round(v / 36000.0, 2)
+                for v in (
+                    shapes[vertical].begin_x,
+                    shapes[vertical].begin_y,
+                    shapes[vertical].end_x,
+                    shapes[vertical].end_y,
+                )
+            ] == [round(cx, 2), round(cy - shell_r, 2), round(cx, 2), round(cy, 2)]
+            assert [
+                round(v / 36000.0, 2)
+                for v in (
+                    shapes[horizontal].begin_x,
+                    shapes[horizontal].begin_y,
+                    shapes[horizontal].end_x,
+                    shapes[horizontal].end_y,
+                )
+            ] == [round(cx, 2), round(cy, 2), round(cx + shell_r, 2), round(cy, 2)]
+        else:
+            assert cutaways == []
+            assert vertical not in shapes and horizontal not in shapes
+    print("PASS test_core_shell_cutaway_honors_cut_octant")
+
+
 def test_membrane_bilayer_validation_2d_3d_and_anchor() -> None:
     ir = _load_ir("mrna_lnp_delivery")
     assert validate_ir_v1(ir, base_dir=ROOT / "examples") == []
@@ -142,13 +203,19 @@ def test_membrane_bilayer_validation_2d_3d_and_anchor() -> None:
             f"Expected membrane_bilayer validation failure for {key}={value!r}, got {errs}"
         )
 
-    for only_params in ({"head_radius": 0.4}, {"thickness": 0.1}):
+    for only_params in (
+        {"head_radius": 0.4},
+        {"thickness": 0.1},
+        {"n_lipids": 40},
+        {"n_rows": 8},
+        {"head_radius": 1e-13, "thickness": 1e-13},
+    ):
         bad = copy.deepcopy(ir)
         bad_node = next(n for n in bad["geometry_nodes"] if n["object_id"] == oid)
         bad_node["params"] = only_params
         errs = validate_ir_v1(bad, base_dir=ROOT / "examples")
         assert any("head groups overlap" in e for e in errs), (
-            f"Expected default-merged thickness/head_radius validation failure for {only_params!r}, got {errs}"
+            f"Expected default-merged membrane geometry validation failure for {only_params!r}, got {errs}"
         )
 
     svg = render_svg_vector2d(grp, {oid: node}, colors, 0.0, 0.0, 80.0, 80.0, modality="2.5d")
@@ -207,6 +274,54 @@ def test_membrane_bilayer_validation_2d_3d_and_anchor() -> None:
     )
     assert clamped == (0.85143, 0.425), f"Out-of-bounds anchor projected to {clamped}"
 
+    for lx, expected_u in ((-1.0, 0.14857), (1.0, 0.85143)):
+        subnormal = project_anchor_vector2d(
+            {
+                "anchor_id": "anc_subnormal_width",
+                "group_id": grp["group_id"],
+                "object_id": oid,
+                "local_3d": [lx, 0.0, 0.0],
+            },
+            grp,
+            {
+                oid: {
+                    "object_id": oid,
+                    "entity_id": node["entity_id"],
+                    "generator": "membrane_bilayer",
+                    "params": {"width": 5e-324},
+                }
+            },
+            modality="2.5d",
+        )
+        assert subnormal == (expected_u, 0.425), f"Subnormal-width anchor {lx} projected to {subnormal}"
+
+    coupled_grp = {
+        **grp,
+        "group_id": grp["group_id"] + "_coupled_roi",
+        "member_object_ids": [oid, "obj_test_substrate"],
+    }
+    coupled_obj_map = {
+        oid: node,
+        "obj_test_substrate": {
+            "object_id": "obj_test_substrate",
+            "entity_id": node["entity_id"],
+            "generator": "substrate_slab",
+            "params": {},
+        },
+    }
+    coupled_uv = project_anchor_vector2d(
+        {
+            "anchor_id": "anc_coupled_site",
+            "group_id": coupled_grp["group_id"],
+            "object_id": oid,
+            "local_3d": [1.2, 0.0, 0.192],
+        },
+        coupled_grp,
+        coupled_obj_map,
+        modality="2.5d",
+    )
+    assert coupled_uv == (0.71789, 0.317), f"Coupled active-zone anchor projected to {coupled_uv}"
+
     obj_map = {n["object_id"]: n for n in ir["geometry_nodes"]}
     ent_map = {e["id"]: e for e in ir["scientific_entities"]}
     ev_map = {e["id"]: e for e in ir["evidence"]}
@@ -259,6 +374,49 @@ def test_mcp_loop_returns_32603_and_survives_notification_errors() -> None:
     print("PASS test_mcp_loop_returns_32603_and_survives_notification_errors")
 
 
+def test_mcp_repo_root_workspace_validates_and_builds_example() -> None:
+    server = mcp_server.McpServer(workspace_root=ROOT)
+
+    def _call(call_id: int, name: str, arguments: dict):
+        resp = server.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": call_id,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments},
+            }
+        )
+        result = resp["result"]
+        return json.loads(result["content"][0]["text"]), bool(result.get("isError"))
+
+    payload, is_error = _call(
+        1, "validate", {"ir_file": "examples/perovskite_qd_solar_cell.figure.json"}
+    )
+    assert not is_error and payload["ok"] is True and payload["errors"] == [], payload
+    bio_payload, bio_error = _call(
+        2, "validate", {"ir_file": "examples/mrna_lnp_delivery.figure.json"}
+    )
+    assert not bio_error and bio_payload["ok"] is True, bio_payload
+
+    with tempfile.TemporaryDirectory(dir=ROOT / "examples") as td:
+        project = Path(td) / "project"
+        out_rel = project.relative_to(ROOT).as_posix()
+        build_payload, build_error = _call(
+            3,
+            "build",
+            {
+                "ir_file": "examples/perovskite_qd_solar_cell.figure.json",
+                "out_dir": out_rel,
+                "modality": "2.5d",
+                "backend": "vector2d",
+            },
+        )
+        assert not build_error and build_payload["ok"] is True, build_payload
+        for filename in ("figure_editable.svg", "figure_editable.pptx", "figure_ir.json"):
+            assert (project / filename).is_file(), f"Missing MCP-built {filename}"
+    print("PASS test_mcp_repo_root_workspace_validates_and_builds_example")
+
+
 def test_domain_skills_are_catalogued_and_served_as_mcp_resources() -> None:
     skills = {s["id"] for s in list_skills()}
     expected = {
@@ -301,7 +459,9 @@ def test_domain_skills_are_catalogued_and_served_as_mcp_resources() -> None:
 
 if __name__ == "__main__":
     test_new_examples_validate_and_strict_vector_build_audit()
+    test_core_shell_cutaway_honors_cut_octant()
     test_membrane_bilayer_validation_2d_3d_and_anchor()
     test_mcp_loop_returns_32603_and_survives_notification_errors()
+    test_mcp_repo_root_workspace_validates_and_builds_example()
     test_domain_skills_are_catalogued_and_served_as_mcp_resources()
     print("ALL PHASE 5 CROSS-DISCIPLINE, GENERATOR, MCP GUARD & SKILL TESTS PASSED!")

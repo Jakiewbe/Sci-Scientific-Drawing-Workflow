@@ -126,9 +126,9 @@ sci-fig edit examples/out_multiscale_3d.project \
 sci-fig lock examples/out_electrocatalysis_25d.project obj_ng --base-dir examples
 sci-fig edit examples/out_electrocatalysis_25d.project --set-modality 2.5d --backend vector2d --base-dir examples
 
-# 10. Start the lightweight MCP stdio server confined to a workspace directory
-sci-fig-mcp --workspace examples
-# (equivalent: `sci-fig mcp --workspace examples` or `python -m sci_fig.mcp --workspace examples`)
+# 10. Start the lightweight MCP stdio server confined to the repository workspace
+sci-fig-mcp --workspace .
+# (equivalent: `sci-fig mcp --workspace .` or `python -m sci_fig.mcp --workspace .`; example IRs use examples/data/... paths)
 
 # 11. Build and strictly audit the Phase 5 optoelectronics example (2.5D native vector)
 sci-fig build examples/perovskite_qd_solar_cell.figure.json \

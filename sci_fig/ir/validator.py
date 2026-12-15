@@ -181,19 +181,50 @@ def _validate_generator_params(oid: str, gen: str, params: Dict[str, Any], error
                     f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' params.{k}={params[k]!r} "
                     f"must be a non-empty color-key string"
                 )
-        # Effective leaflet geometry, including generator defaults when only one
-        # of thickness/head_radius is overridden: head centers sit at
-        # +/-max(0.65 * head_radius, 0.30 * thickness). They must not overlap.
+        # Effective leaflet geometry, including generator defaults when only some
+        # fields are overridden. Head centers sit on a regular grid:
+        # x = linspace(-width/2, width/2, n_lipids),
+        # y = linspace(-depth/2, depth/2, n_rows),
+        # z = +/-max(0.65 * head_radius, 0.30 * thickness).
+        eff_n_lipids = params.get("n_lipids", 7)
+        eff_n_rows = params.get("n_rows", 2)
+        eff_width = params.get("width", 2.4)
+        eff_depth = params.get("depth", 1.2)
         eff_thickness = params.get("thickness", 0.64)
         eff_head_radius = params.get("head_radius", 0.11)
-        if _is_pos_num(eff_thickness) and _is_pos_num(eff_head_radius):
-            z_head = max(0.65 * float(eff_head_radius), 0.30 * float(eff_thickness))
-            if z_head + 1e-12 < float(eff_head_radius):
-                errors.append(
-                    f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' head groups overlap; "
-                    f"thickness must be >= 10/3 * head_radius "
-                    f"(effective thickness={eff_thickness!r}, head_radius={eff_head_radius!r})"
-                )
+        if _is_pos_num(eff_head_radius):
+            head_radius = float(eff_head_radius)
+            tolerance = 1.0 - 1e-9
+            if _is_pos_num(eff_thickness):
+                z_head = max(0.65 * head_radius, 0.30 * float(eff_thickness))
+                if z_head < head_radius * tolerance:
+                    errors.append(
+                        f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' head groups overlap; "
+                        f"thickness must be >= 10/3 * head_radius "
+                        f"(effective thickness={eff_thickness!r}, head_radius={eff_head_radius!r})"
+                    )
+            if _is_int_in_range(eff_n_lipids, 2, 40) and _is_pos_num(eff_width):
+                x_step = float(eff_width) / (eff_n_lipids - 1)
+                if x_step < 2.0 * head_radius * tolerance:
+                    errors.append(
+                        f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' head groups overlap along x; "
+                        f"width / (n_lipids - 1) must be >= 2 * head_radius "
+                        f"(effective width={eff_width!r}, n_lipids={eff_n_lipids!r}, "
+                        f"head_radius={eff_head_radius!r})"
+                    )
+            if (
+                _is_int_in_range(eff_n_rows, 1, 8)
+                and eff_n_rows > 1
+                and _is_pos_num(eff_depth)
+            ):
+                y_step = float(eff_depth) / (eff_n_rows - 1)
+                if y_step < 2.0 * head_radius * tolerance:
+                    errors.append(
+                        f"GENERATOR_PARAM_INVALID membrane_bilayer node '{oid}' head groups overlap along y; "
+                        f"depth / (n_rows - 1) must be >= 2 * head_radius "
+                        f"(effective depth={eff_depth!r}, n_rows={eff_n_rows!r}, "
+                        f"head_radius={eff_head_radius!r})"
+                    )
 
 ALLOWED_SCIENTIFIC_DATA_EXTS = {
     ".cif", ".pdb", ".mmcif", ".xyz", ".poscar", ".vasp",
