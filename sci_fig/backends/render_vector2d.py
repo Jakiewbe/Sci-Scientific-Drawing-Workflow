@@ -23,6 +23,8 @@ from pptx.util import Mm, Pt
 
 from sci_fig.backends.generator_constraints import (
     assert_generator_valid,
+    crystal_atom_count_errors,
+    crystal_supercell,
     membrane_effective_params,
     membrane_head_z,
     particle_array_effective_params,
@@ -257,15 +259,17 @@ def _extract_cif_2d_projection(
     from scipy.spatial import cKDTree
 
     p = node.get("params", {})
-    rep_raw = p.get("supercell", [2, 2, 2])
-    if (
-        not isinstance(rep_raw, list)
-        or len(rep_raw) != 3
-        or any(isinstance(v, bool) or not isinstance(v, int) or v < 1 for v in rep_raw)
-    ):
-        raise ValueError(f"CRYSTAL_CIF_PROJECTION_FAILED node '{oid}' invalid supercell={rep_raw!r}")
+    rep_eff = crystal_supercell(p)
+    if rep_eff is None:
+        raise ValueError(
+            f"CRYSTAL_CIF_PROJECTION_FAILED node '{oid}' CRYSTAL_PARAM_INVALID crystal_cif "
+            f"params.supercell={p.get('supercell', [2, 2, 2])!r} must be 3 positive integers in [1, 12]"
+        )
     atoms = ase_read(str(cif_path))
-    sc = atoms.repeat(tuple(rep_raw))
+    too_large = crystal_atom_count_errors(len(atoms), rep_eff)
+    if too_large:
+        raise ValueError(f"CRYSTAL_CIF_PROJECTION_FAILED node '{oid}' CRYSTAL_TOO_LARGE {too_large[0]}")
+    sc = atoms.repeat(tuple(rep_eff))
     positions = sc.get_positions()
     symbols = sc.get_chemical_symbols()
     if len(positions) == 0:
@@ -458,9 +462,12 @@ def project_anchor_vector2d(
         return (0.50, 0.52)
 
     if gen == "particle_array":
-        if "base" in aid or "sub" in aid:
-            return (0.50, 0.74)
         layout = _particle_array_2d_layout(p, 0.0, 0.0, 1.0, 1.0, is_25d)
+        if "base" in aid or "sub" in aid:
+            slab = layout["slab"]
+            if slab is not None:
+                return (round(layout["cx"], 5), round(slab["y"] + slab["h"] * 0.5, 5))
+            return (round(layout["cx"], 5), round(layout["base_y"], 5))
         lx, ly, _ = anchor.get("local_3d", [0.0, 0.0, 0.0])
         best = min(
             layout["items"],
@@ -1056,7 +1063,8 @@ def render_pptx_vector2d(
                     ("bot", layout["y_bot"], layout["y_tail_bot"]),
                 ):
                     for off in layout["tail_offsets"]:
-                        _line(hx + off, y_from, hx + off, mid, tail_col, sw=sw)
+                        # SVG stroke widths are mm; PPTX line.width is pt -> convert for parity.
+                        _line(hx + off, y_from, hx + off, mid, tail_col, sw=sw * 72.0 / 25.4)
                     _oval(
                         hx, hy, hr, head_col, _darken_hex(head_col, 0.45), sw=0.28,
                         name=f"membrane_head_{node['object_id']}_{i}_{leaflet}",

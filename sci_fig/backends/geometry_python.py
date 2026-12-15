@@ -99,7 +99,11 @@ def _build_node_parts(
         h = float(p.get("height", 1.65))
         wall = float(p.get("wall_thickness", 0.06))
         r_in = r_out - wall
-        liq_h = wall + float(p.get("liquid_fill", 0.62)) * (h - wall - 0.15)
+        fill = float(p.get("liquid_fill", 0.62))
+        has_liquid = fill > 1e-6
+        # Empty beaker (fill=0) renders glass only; any positive fill gets at least a hairline
+        # liquid body so the lathe profile stays non-inverted for very low fill levels.
+        liq_h = max(wall + fill * (h - wall - 0.15), wall + 0.006) if has_liquid else wall
         liq_color = colors.get(p.get("liquid_color_key", "precursor_liquid"), "#4C9BE8")
         eps = 0.004
         glass = _lathe([
@@ -108,8 +112,6 @@ def _build_node_parts(
             (r_in, h - 0.03), (r_in, wall + 0.03), (r_in - 0.03, wall), (eps, wall),
         ], 72)
         r_liq = r_in - 0.008
-        meniscus = [(eps + (k / 11.0) * (r_liq - eps), liq_h + 0.065 * ((k / 11.0) ** 4)) for k in range(12)]
-        liq = _lathe([(eps, wall + 0.006), (r_liq, wall + 0.006)] + list(reversed(meniscus)), 64)
         ticks = []
         for k in range(5):
             zk = wall + 0.28 + k * 0.24
@@ -119,23 +121,31 @@ def _build_node_parts(
                 d = trimesh.creation.box(extents=[0.022, 0.022, 0.016])
                 d.apply_translation([(r_out + 0.008) * math.cos(ang), (r_out + 0.008) * math.sin(ang), zk])
                 ticks.append(d)
-        rng = np.random.default_rng(seed)
         clusters = []
-        for _ in range(9):
-            rr, aa, zz = rng.uniform(0.08, r_liq * 0.65), rng.uniform(0, 2 * math.pi), rng.uniform(wall + 0.22, liq_h - 0.14)
-            c = trimesh.creation.icosphere(subdivisions=2, radius=rng.uniform(0.032, 0.052))
-            c.apply_translation([rr * math.cos(aa), rr * math.sin(aa), zz])
-            clusters.append(c)
+        # Precursor clusters only fit when the liquid column is tall enough; low-fill / empty
+        # beakers skip them instead of crashing on an inverted uniform() range.
+        if has_liquid and (liq_h - 0.14) > (wall + 0.22) + 1e-9:
+            rng = np.random.default_rng(seed)
+            for _ in range(9):
+                rr, aa, zz = rng.uniform(0.08, r_liq * 0.65), rng.uniform(0, 2 * math.pi), rng.uniform(wall + 0.22, liq_h - 0.14)
+                c = trimesh.creation.icosphere(subdivisions=2, radius=rng.uniform(0.032, 0.052))
+                c.apply_translation([rr * math.cos(aa), rr * math.sin(aa), zz])
+                clusters.append(c)
         stir = trimesh.creation.capsule(height=0.44, radius=0.06, count=[16, 16])
         stir.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2.0, [0, 1, 0]))
         stir.apply_translation([0.0, 0.0, wall + 0.075])
-        return [
+        parts: List[Tuple[str, trimesh.Trimesh, bool]] = [
             ("beaker_glass", _make_pbr_mesh(glass, "beaker_glass", "#E6F4FF", 0.0, 0.03, 0.24), True),
-            ("precursor_liquid", _make_pbr_mesh(liq, "precursor_liquid", liq_color, 0.0, 0.06, 0.72), True),
-            ("beaker_graduations", _make_pbr_mesh(trimesh.util.concatenate(ticks), "beaker_graduations", "#FFFFFF", 0.0, 0.35, 1.0), False),
-            ("precursor_clusters", _make_pbr_mesh(trimesh.util.concatenate(clusters), "precursor_clusters", "#1D4E89", 0.1, 0.25, 0.9), True),
-            ("stir_bar", _make_pbr_mesh(stir, "stir_bar", "#F8FAFC", 0.0, 0.20, 1.0), False),
         ]
+        if has_liquid:
+            meniscus = [(eps + (k / 11.0) * (r_liq - eps), liq_h + 0.065 * ((k / 11.0) ** 4)) for k in range(12)]
+            liq = _lathe([(eps, wall + 0.006), (r_liq, wall + 0.006)] + list(reversed(meniscus)), 64)
+            parts.append(("precursor_liquid", _make_pbr_mesh(liq, "precursor_liquid", liq_color, 0.0, 0.06, 0.72), True))
+        parts.append(("beaker_graduations", _make_pbr_mesh(trimesh.util.concatenate(ticks), "beaker_graduations", "#FFFFFF", 0.0, 0.35, 1.0), False))
+        if clusters:
+            parts.append(("precursor_clusters", _make_pbr_mesh(trimesh.util.concatenate(clusters), "precursor_clusters", "#1D4E89", 0.1, 0.25, 0.9), True))
+        parts.append(("stir_bar", _make_pbr_mesh(stir, "stir_bar", "#F8FAFC", 0.0, 0.20, 1.0), False))
+        return parts
 
     if gen == "core_shell_cutaway":
         rc = float(p.get("core_radius", 0.52))
@@ -149,10 +159,14 @@ def _build_node_parts(
         parts: List[Tuple[str, trimesh.Trimesh, bool]] = [
             ("core_fe3o4", _make_pbr_mesh(trimesh.creation.icosphere(subdivisions=4, radius=rc), "core_fe3o4", c_core, 0.35, 0.28, 1.0), False),
         ]
+        # Keep the marching-cubes band strictly positive even for thin shells (validator enforces
+        # a meshable minimum; the min() keeps direct calls from ever building r_in >= r_out).
         if ts > 1e-4:
-            parts.append(("shell_carbon", _make_pbr_mesh(_shell_cutaway(rc + 0.008, rm, cut, 80, ext), "shell_carbon", c_shell, 0.15, 0.42, 1.0), False))
+            shell_in = rc + min(0.008, 0.25 * ts)
+            parts.append(("shell_carbon", _make_pbr_mesh(_shell_cutaway(shell_in, rm, cut, 80, ext), "shell_carbon", c_shell, 0.15, 0.42, 1.0), False))
         if to > 1e-4:
-            parts.append(("outer_coating", _make_pbr_mesh(_shell_cutaway(rm + 0.008, ro, cut, 80, ext), "outer_coating", "#A7D3F5", 0.0, 0.08, 0.42), True))
+            coat_in = rm + min(0.008, 0.25 * to)
+            parts.append(("outer_coating", _make_pbr_mesh(_shell_cutaway(coat_in, ro, cut, 80, ext), "outer_coating", "#A7D3F5", 0.0, 0.08, 0.42), True))
         return parts
 
     if gen == "porous_sphere":

@@ -61,6 +61,7 @@ SEI_RING_DEFAULTS: Dict[str, Any] = {"r_min": 0.28, "r_max": 0.52, "height": 0.0
 SUBSTRATE_SLAB_DEFAULTS: Dict[str, Any] = {"size": [2.2, 1.5, 0.28]}
 ELECTROLYTE_SLAB_DEFAULTS: Dict[str, Any] = {"size": [2.12, 1.44, 0.72]}
 ION_CLUSTER_DEFAULTS: Dict[str, Any] = {"radius": 0.082}
+CORE_SHELL_DEFAULTS: Dict[str, Any] = {"core_radius": 0.52, "shell_thickness": 0.24, "outer_coating": 0.12}
 
 
 def _is_finite_number(v: Any) -> bool:
@@ -204,6 +205,14 @@ def ion_cluster_effective_params(params: Dict[str, Any]) -> Dict[str, Any]:
     return _merged(ION_CLUSTER_DEFAULTS, params, {"radius": "pos"})
 
 
+def core_shell_effective_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    return _merged(
+        CORE_SHELL_DEFAULTS,
+        params,
+        {"core_radius": "pos", "shell_thickness": "pos", "outer_coating": "pos"},
+    )
+
+
 def crystal_supercell(params: Dict[str, Any]) -> Optional[List[int]]:
     sc = params.get("supercell", [2, 2, 2])
     if not isinstance(sc, list) or len(sc) != 3:
@@ -255,6 +264,18 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                 errs.append(f"{k}={params[k]!r} must be >= 0")
         if "cut_octant" in params and not isinstance(params["cut_octant"], bool):
             errs.append(f"cut_octant={params['cut_octant']!r} must be bool")
+        eff = core_shell_effective_params(params)
+        ro = eff["core_radius"] + eff["shell_thickness"] + eff["outer_coating"]
+        # A radial band must be 0 (disabled) or meshable on the 80^3 marching-cubes shell grid:
+        # at least 0.02 world units AND >= 10% of the outer radius (~3 voxels across the band).
+        min_shell = max(0.02, 0.10 * ro)
+        for k in ("shell_thickness", "outer_coating"):
+            val = eff[k]
+            if val > 0.0 and val < min_shell * (1.0 - 1e-9):
+                errs.append(
+                    f"{k} must be 0 (disabled) or >= max(0.02, 10% of outer radius) "
+                    f"(effective {k}={val!r}, required minimum={min_shell:.6g}, outer radius={ro:.6g})"
+                )
 
     elif gen in ("porous_sphere", "hierarchical_porous"):
         if "radius" in params and not _is_pos_num(params["radius"]):
@@ -271,6 +292,11 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                     f"pore_radius must be < radius (effective pore_radius={eff['pore_radius']!r}, radius={eff['radius']!r})"
                 )
         else:
+            # Geometry clamps macro_pores >= 4 and meso_pores >= 6; validator uses the same floors
+            # so requested pore counts always match what is rendered.
+            for k, lo in (("macro_pores", 4), ("meso_pores", 6)):
+                if k in params and not (_is_int(params[k]) and lo <= params[k] <= 200):
+                    errs.append(f"params.{k}={params[k]!r} must be int in [{lo}, 200]")
             for k in ("macro_radius", "meso_radius"):
                 if k in params and not _is_pos_num(params[k]):
                     errs.append(f"params.{k}={params[k]!r} must be > 0")
@@ -371,6 +397,11 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                 errs.append(
                     f"tails overlap neighbouring head groups along {axis}; 2.55 * tail_radius must be <= step - head_radius "
                     f"(effective tail_radius={eff['tail_radius']!r}, step={step!r}, head_radius={eff['head_radius']!r})"
+                )
+            if 5.1 * float(eff["tail_radius"]) > step * (1.0 + 1e-9):
+                errs.append(
+                    f"tails overlap neighbouring tails along {axis}; 5.1 * tail_radius must be <= step "
+                    f"(effective tail_radius={eff['tail_radius']!r}, step={step!r})"
                 )
 
     elif gen in ("substrate_slab", "electrolyte_slab"):

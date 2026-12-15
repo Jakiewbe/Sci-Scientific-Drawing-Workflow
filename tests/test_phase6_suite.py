@@ -121,7 +121,7 @@ def test_membrane_bilayer_2d_overlap_boundary_matrix() -> None:
         ),
         ("minimum", {**base_params, "n_lipids": 2, "width": 0.22, "n_rows": 1, "depth": 0.5}),
         ("thickness_floor", {**base_params, "thickness": 10.0 / 3.0 * 0.11 + 1e-6}),
-        ("tail_boundary", {**base_params, "tail_radius": (0.4 - 0.11) / 2.55 * 0.999}),
+        ("tail_boundary", {**base_params, "tail_radius": (0.4 / 5.1) * 0.999}),
     ]
 
     for case_name, params in valid_cases:
@@ -243,10 +243,13 @@ def test_generator_parameter_boundary_matrix() -> None:
     }
     valid_cases = [
         ("beaker_liquid", {"radius": 0.5, "height": 1.0, "wall_thickness": 0.05, "liquid_fill": 0.0}),
+        ("beaker_liquid", {"radius": 0.5, "height": 1.0, "wall_thickness": 0.05, "liquid_fill": 0.05}),
         ("beaker_liquid", {"radius": 0.7, "height": 1.6, "wall_thickness": 0.06, "liquid_fill": 1.0}),
         ("core_shell_cutaway", {"core_radius": 0.3, "shell_thickness": 0.0, "outer_coating": 0.0, "cut_octant": False}),
+        ("core_shell_cutaway", {"core_radius": 0.52, "shell_thickness": 0.06, "outer_coating": 0.0, "cut_octant": True}),
+        ("core_shell_cutaway", {"core_radius": 0.05, "shell_thickness": 0.02, "outer_coating": 0.0, "cut_octant": True}),
         ("porous_sphere", {"radius": 0.5, "pore_radius": 0.42, "pore_count": 1}),
-        ("hierarchical_porous", {"radius": 0.88, "macro_radius": 0.6, "meso_radius": 0.5, "macro_pores": 1, "meso_pores": 1, "res": 56}),
+        ("hierarchical_porous", {"radius": 0.88, "macro_radius": 0.6, "meso_radius": 0.5, "macro_pores": 4, "meso_pores": 6, "res": 56}),
         ("nanosheet_wrinkled", {"layers": 1, "layer_gap": 0.01, "wrinkle_amplitude": 0.0, "grid_n": 12, "alpha": 1.0}),
         ("nanosheet_wrinkled", {"layers": 6, "thickness": 0.05, "layer_gap": 0.34, "wrinkle_amplitude": 0.14, "grid_n": 64, "alpha": 0.5}),
         ("particle_array", {"shape": "sphere", "grid": [2, 2], "spacing": 0.28, "radius": 0.11, "jitter": 0.03, "base_slab": False}),
@@ -254,6 +257,7 @@ def test_generator_parameter_boundary_matrix() -> None:
         ("particle_array", {"shape": "nanorod", "grid": [3, 3], "spacing": 0.28, "radius": 0.11, "height": 0.6, "jitter": 0.03, "base_slab": True}),
         ("particle_array", {"shape": "cube", "grid": [1, 1], "spacing": 0.46, "radius": 0.11, "jitter": 0.0, "base_slab": False}),
         ("membrane_bilayer", {"n_lipids": 2, "n_rows": 1, "width": 0.22, "thickness": 0.367, "head_radius": 0.11, "tail_radius": 0.036}),
+        ("membrane_bilayer", {"n_lipids": 7, "n_rows": 2, "width": 2.4, "thickness": 0.64, "head_radius": 0.02, "tail_radius": 0.078}),
         ("substrate_slab", {"size": [0.1, 0.1, 0.1]}),
         ("electrolyte_slab", {"size": [3.0, 2.0, 1.0]}),
         ("sei_ring", {"r_min": 0.1, "r_max": 0.11, "height": 0.01}),
@@ -266,10 +270,14 @@ def test_generator_parameter_boundary_matrix() -> None:
         ("core_shell_cutaway", {"core_radius": 0.0}),
         ("core_shell_cutaway", {"shell_thickness": -0.1}),
         ("core_shell_cutaway", {"cut_octant": 1}),
+        ("core_shell_cutaway", {"shell_thickness": 0.005}),
+        ("core_shell_cutaway", {"outer_coating": 0.05}),
         ("porous_sphere", {"pore_radius": 0.9}),
         ("porous_sphere", {"pore_count": 201}),
         ("hierarchical_porous", {"macro_radius": 0.9}),
         ("hierarchical_porous", {"meso_radius": 0.9}),
+        ("hierarchical_porous", {"macro_pores": 2}),
+        ("hierarchical_porous", {"meso_pores": 3}),
         ("hierarchical_porous", {"res": 10}),
         ("nanosheet_wrinkled", {"layer_gap": 0.05}),
         ("nanosheet_wrinkled", {"wrinkle_freq": 0.0}),
@@ -283,6 +291,7 @@ def test_generator_parameter_boundary_matrix() -> None:
         ("particle_array", {"grid": [0, 2]}),
         ("particle_array", {"base_slab": "yes"}),
         ("membrane_bilayer", {"tail_radius": 0.12}),
+        ("membrane_bilayer", {"head_radius": 0.02, "tail_radius": 0.09, "thickness": 0.64}),
         ("sei_ring", {"r_min": 0.3, "r_max": 0.2}),
         ("sei_ring", {"height": 0.0}),
         ("substrate_slab", {"size": [1.0, 2.0]}),
@@ -308,28 +317,39 @@ def test_generator_parameter_boundary_matrix() -> None:
             render_pptx_vector2d(slide, grp, {"obj": obj}, colors, 0.0, 0.0, w, w, modality=modality)
             assert len(slide.shapes) > 0
 
-        if gen in ("core_shell_cutaway", "porous_sphere", "hierarchical_porous"):
-            with tempfile.TemporaryDirectory() as td:
-                meta = build_scene_group_glb(
-                    grp, {"obj": obj}, {"e1": {"id": "e1", "evidence_type": "schematic"}},
-                    {}, colors, Path(td) / "g.glb", base_dir=ROOT,
+        # Every accepted boundary must also build in the 3D backend (no accepted-but-crashing params).
+        with tempfile.TemporaryDirectory() as td:
+            meta = build_scene_group_glb(
+                grp, {"obj": obj}, {"e1": {"id": "e1", "evidence_type": "schematic"}},
+                {}, colors, Path(td) / "g.glb", base_dir=ROOT,
+            )
+            assert meta["vertices"] > 0 and meta["faces"] > 0, f"empty 3D build for {gen} {params}"
+            if gen == "beaker_liquid" and params.get("liquid_fill") == 0.0:
+                assert all(not pn.endswith("__precursor_liquid") for pn in meta["part_names"]), (
+                    f"empty beaker must not build a liquid mesh: {meta['part_names']}"
                 )
-                assert meta["vertices"] > 0 and meta["faces"] > 0
 
     for gen, params in invalid_cases:
         errs = generator_param_errors(gen, params)
         assert errs, f"invalid params accepted for {gen} {params}"
         if gen in ("substrate_slab", "electrolyte_slab"):
             continue
+        bad_grp = {"group_id": "g_bad", "member_object_ids": ["obj"], "camera": {"eye": [3, -3, 2], "target": [0, 0, 0], "up": [0, 0, 1], "fov_deg": 35, "resolution": [512, 512]}}
+        bad_obj = {"object_id": "obj", "entity_id": "e1", "generator": gen, "params": params}
         try:
-            render_svg_vector2d(
-                {"group_id": "g_bad", "member_object_ids": ["obj"], "camera": {"eye": [3, -3, 2], "target": [0, 0, 0], "up": [0, 0, 1], "fov_deg": 35, "resolution": [512, 512]}},
-                {"obj": {"object_id": "obj", "entity_id": "e1", "generator": gen, "params": params}},
-                colors, 0.0, 0.0, 60.0, 60.0, modality="vector_2d",
-            )
+            render_svg_vector2d(bad_grp, {"obj": bad_obj}, colors, 0.0, 0.0, 60.0, 60.0, modality="vector_2d")
             raise AssertionError(f"renderer accepted invalid {gen} params {params}")
         except ValueError as ex:
             assert "GENERATOR_PARAM_INVALID" in str(ex), str(ex)
+        with tempfile.TemporaryDirectory() as td:
+            try:
+                build_scene_group_glb(
+                    bad_grp, {"obj": bad_obj}, {"e1": {"id": "e1", "evidence_type": "schematic"}},
+                    {}, colors, Path(td) / "bad.glb", base_dir=ROOT,
+                )
+                raise AssertionError(f"3D backend accepted invalid {gen} params {params}")
+            except ValueError as ex:
+                assert "GENERATOR_PARAM_INVALID" in str(ex), str(ex)
 
     # particle_array: dense 20x20 grid at exact spacing boundary renders without overlap in SVG & PPTX
     pa_params = {
@@ -463,6 +483,18 @@ def test_generator_parameter_boundary_matrix() -> None:
     next(n for n in too_big["geometry_nodes"] if n["object_id"] == cif_oid)["params"]["supercell"] = [12, 12, 12]
     errs = validate_ir_v1(too_big, base_dir=EXAMPLES)
     assert any("CRYSTAL_TOO_LARGE" in e for e in errs), errs
+    # Direct 2D render/API calls must enforce the same atom budget (no bypassing validator).
+    too_big_obj = {
+        "object_id": cif_oid,
+        "entity_id": cif_node["entity_id"],
+        "generator": "crystal_cif",
+        "params": dict(cif_node["params"], supercell=[12, 12, 12]),
+    }
+    try:
+        render_svg_vector2d(cif_grp, {cif_oid: too_big_obj}, cif_colors, 0.0, 0.0, 80.0, 80.0, modality="2.5d", evidence_map=ev_map, entity_map=ent_map, base_dir=EXAMPLES)
+        raise AssertionError("2D renderer accepted an oversized crystal supercell")
+    except ValueError as ex:
+        assert "CRYSTAL_TOO_LARGE" in str(ex), str(ex)
     bad_sc = copy.deepcopy(qd_ir)
     next(n for n in bad_sc["geometry_nodes"] if n["object_id"] == cif_oid)["params"]["supercell"] = [0, 2, 2]
     assert any("CRYSTAL_PARAM_INVALID" in e for e in validate_ir_v1(bad_sc, base_dir=EXAMPLES))
