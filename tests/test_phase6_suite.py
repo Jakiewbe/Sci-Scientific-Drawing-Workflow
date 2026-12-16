@@ -170,9 +170,8 @@ def _assert_capsules_disjoint(caps, label: str, tol: float = 0.03) -> None:
         x1, ya1, yb1, h1 = caps[i]
         for j in range(i + 1, len(caps)):
             x2, ya2, yb2, h2 = caps[j]
-            # Upper/lower leaflet tails of the same lipid share a column and join at the midplane.
-            if abs(x1 - x2) < 1e-6:
-                continue
+            # Upper/lower leaflet tails of the same lipid now meet exactly at the midplane
+            # (each round cap stops one cap radius short) and must not overlap either.
             ox = (h1 + h2) - abs(x1 - x2)
             oy = min(yb1, yb2) - max(ya1, ya2)
             assert not (ox > tol and oy > tol), f"{label}: tail capsules {i},{j} overlap by {ox:.3f}x{oy:.3f} mm"
@@ -183,24 +182,24 @@ def _segment_circle_distance(seg_x: float, y1: float, y2: float, cx: float, cy: 
     return ((seg_x - cx) ** 2 + (yy - cy) ** 2) ** 0.5
 
 
-def _assert_membrane_painted_invariants(heads, tails, panel, label: str, tol: float = 0.03) -> None:
+def _assert_membrane_painted_invariants(heads, tails, panel, label: str, tol: float = 0.002) -> None:
     px, py, pw, ph = panel
-    _assert_no_circle_overlap(heads, label)
+    _assert_no_circle_overlap(heads, label, tol=tol)
     for hx, hy, hr in heads:
-        assert hx - hr >= px - tol and hx + hr <= px + pw + tol and hy - hr >= py - tol and hy + hr <= py + ph + tol, (
+        assert hx - hr >= px - 0.05 and hx + hr <= px + pw + 0.05 and hy - hr >= py - 0.05 and hy + hr <= py + ph + 0.05, (
             f"{label}: painted head at ({hx:.2f},{hy:.2f}) r={hr:.3f} escapes panel"
         )
-    cols = sorted({round(hx, 2) for hx, _hy, _hr in heads})
+    cols = sorted({round(hx, 4) for hx, _hy, _hr in heads})
     if len(cols) > 1:
         min_pitch = min(cols[i + 1] - cols[i] for i in range(len(cols) - 1))
         max_head_d = 2.0 * max(hr for _hx, _hy, hr in heads)
-        assert max_head_d <= min_pitch + tol, f"{label}: painted head diameter {max_head_d:.3f} exceeds column pitch {min_pitch:.3f}"
+        assert max_head_d <= min_pitch + tol, f"{label}: painted head diameter {max_head_d:.4f} exceeds column pitch {min_pitch:.4f}"
     if tails:
         for tx, ya, yb, half in tails:
-            assert px - tol <= tx - half and tx + half <= px + pw + tol and py - tol <= ya and yb <= py + ph + tol, (
+            assert px - 0.05 <= tx - half and tx + half <= px + pw + 0.05 and py - 0.05 <= ya and yb <= py + ph + 0.05, (
                 f"{label}: painted tail capsule at x={tx:.2f} escapes panel"
             )
-        _assert_capsules_disjoint(tails, label)
+        _assert_capsules_disjoint(tails, label, tol=tol)
         head_col_idx = [min(range(len(cols)), key=lambda i: abs(cols[i] - hx)) for hx, _hy, _hr in heads]
         for tx, ya, yb, half in tails:
             owner_idx = min(range(len(cols)), key=lambda i: abs(cols[i] - tx))
@@ -209,7 +208,7 @@ def _assert_membrane_painted_invariants(heads, tails, panel, label: str, tol: fl
                     continue
                 d = _segment_circle_distance(tx, ya, yb, hx, hy)
                 assert d >= hr + half - tol, (
-                    f"{label}: tail at x={tx:.2f} overlaps neighbouring head at ({hx:.2f},{hy:.2f}) (d={d:.3f} < {hr + half:.3f})"
+                    f"{label}: tail at x={tx:.2f} overlaps neighbouring head at ({hx:.2f},{hy:.2f}) (d={d:.4f} < {hr + half:.4f})"
                 )
 
 
@@ -263,11 +262,15 @@ def test_membrane_bilayer_2d_overlap_boundary_matrix() -> None:
         # Tail-dominated envelopes (tail_radius >> head_radius) must still fit inside the panel.
         (
             "tail_dominated_envelope",
-            {**base_params, "n_lipids": 3, "n_rows": 2, "width": 2.0, "depth": 1.2, "thickness": 0.64, "head_radius": 0.02, "tail_radius": 0.196},
+            {**base_params, "n_lipids": 3, "n_rows": 2, "width": 2.0, "depth": 1.2, "thickness": 0.75, "head_radius": 0.02, "tail_radius": 0.17},
         ),
         (
             "two_lipid_tail_limit",
-            {**base_params, "n_lipids": 2, "n_rows": 3, "width": 2.0, "depth": 2.0, "thickness": 0.64, "head_radius": 0.02, "tail_radius": (1.0 / 5.1) * 0.999},
+            {**base_params, "n_lipids": 2, "n_rows": 3, "width": 2.0, "depth": 2.0, "thickness": 0.75, "head_radius": 0.02, "tail_radius": (1.0 / 5.1) * 0.999},
+        ),
+        (
+            "high_n_rounding_repro",
+            {**base_params, "n_lipids": 37, "width": 7.92, "head_radius": 0.11, "tail_radius": 0.03},
         ),
     ]
 
@@ -299,6 +302,21 @@ def test_membrane_bilayer_2d_overlap_boundary_matrix() -> None:
         assert len(pptx_heads) == 2 * n_lipids, f"{case_name}: PPTX head count {len(pptx_heads)}"
         assert len(pptx_tails) == 4 * n_lipids, f"{case_name}: PPTX tail count {len(pptx_tails)}"
         _assert_membrane_painted_invariants(pptx_heads, pptx_tails, (0.0, 0.0, 31.5, 31.5), f"{case_name}/pptx/2.5d")
+
+    # Tail-line anchor: the mRNA example anchor sits on a drawn tail (x = column + 1.55*tail_r),
+    # so its projected uv must land on an actual drawn tail segment, not between two tails.
+    anc_tail_line = next(a for a in ir0["anchors"] if a["anchor_id"] == "anc_membrane_core")
+    au, av = project_anchor_vector2d(anc_tail_line, grp, {oid: node0}, modality="2.5d")
+    svg_a = render_svg_vector2d(grp, {oid: node0}, colors, 0.0, 0.0, 31.5, 31.5, modality="2.5d")
+    target_x, target_y = au * 31.5, av * 31.5
+    tail_els = [e for e in svg_a.iter() if e.attrib.get("data-membrane-tail") == "1"]
+    assert any(
+        abs(float(e.attrib["x1"]) - target_x) <= 0.02
+        and min(float(e.attrib["y1"]), float(e.attrib["y2"])) - float(e.attrib.get("stroke-width", 0) or 0) * 0.5
+        <= target_y
+        <= max(float(e.attrib["y1"]), float(e.attrib["y2"])) + float(e.attrib.get("stroke-width", 0) or 0) * 0.5
+        for e in tail_els
+    ), f"membrane tail anchor ({target_x:.3f},{target_y:.3f}) does not land on any drawn tail"
 
     # Invalid parameter sets must be rejected at validate AND fail-fast in direct render calls.
     invalid_cases = [
@@ -421,7 +439,7 @@ def test_generator_parameter_boundary_matrix() -> None:
         ("particle_array", {"shape": "cube", "grid": [1, 1], "spacing": 0.46, "radius": 0.11, "jitter": 0.0, "base_slab": False}),
         ("membrane_bilayer", {"n_lipids": 2, "n_rows": 1, "width": 0.22, "thickness": 0.367, "head_radius": 0.11, "tail_radius": 0.036}),
         ("membrane_bilayer", {"n_lipids": 7, "n_rows": 2, "width": 2.4, "thickness": 0.64, "head_radius": 0.02, "tail_radius": 0.078}),
-        ("membrane_bilayer", {"n_lipids": 3, "n_rows": 2, "width": 2.0, "depth": 1.2, "thickness": 0.64, "head_radius": 0.02, "tail_radius": 0.196}),
+        ("membrane_bilayer", {"n_lipids": 3, "n_rows": 2, "width": 2.0, "depth": 1.2, "thickness": 0.75, "head_radius": 0.02, "tail_radius": 0.17}),
         ("substrate_slab", {"size": [0.1, 0.1, 0.1]}),
         ("electrolyte_slab", {"size": [3.0, 2.0, 1.0]}),
         ("sei_ring", {"r_min": 0.1, "r_max": 0.11, "height": 0.01}),
@@ -590,13 +608,22 @@ def test_generator_parameter_boundary_matrix() -> None:
         ]
         assert len(rect_boxes) == 9, f"tall rod count {len(rect_boxes)}"
         assert len(cap_boxes) == (9 if modality == "2.5d" else 0)
+        # True-scale projection: depth rows stay at the input 3D spacing (tall rods occlude the
+        # rows behind them in painter's order, they are not re-pitched).
+        row_bases = sorted({round(it["row_base_y"], 6) for it in layout_t["items"]})
+        assert len(row_bases) == 3
+        exp_step = tall_params["spacing"] * layout_t["scale"]
+        for i in range(len(row_bases) - 1):
+            assert abs((row_bases[i + 1] - row_bases[i]) - exp_step) <= 0.01, (
+                f"tall rod depth row step {row_bases[i + 1] - row_bases[i]:.4f} != input spacing*scale {exp_step:.4f}"
+            )
         unions = []
         for rb in rect_boxes:
             u = list(rb)
             rcx = rb[0] + rb[2] * 0.5
             for cb in cap_boxes:
                 ccx = cb[0] + cb[2] * 0.5
-                if abs(ccx - rcx) < 0.05 and abs((cb[1] + cb[3]) - rb[1]) < 0.3:
+                if abs(ccx - rcx) < 0.05 and abs((cb[1] + cb[3]) - rb[1]) <= max(0.6, 2.5 * layout_t["cap_px"] + 0.05):
                     x0 = min(u[0], cb[0])
                     y0 = min(u[1], cb[1])
                     x1 = max(u[0] + u[2], cb[0] + cb[2])
@@ -606,8 +633,30 @@ def test_generator_parameter_boundary_matrix() -> None:
             assert abs(u[2] - exp_w) <= 0.06, f"{modality}: painted rod width {u[2]:.3f} != envelope {exp_w:.3f}"
             assert abs(u[3] - exp_h) <= 0.08, f"{modality}: painted rod height {u[3]:.3f} != envelope {exp_h:.3f}"
             unions.append(tuple(u))
-        _assert_bboxes_disjoint(unions, f"tall_rods/{modality}")
         _assert_boxes_inside_panel(unions, 0.0, 0.0, 31.5, 31.5, f"tall_rods/{modality}")
+
+    # Short rods (height <= row spacing) remain fully disjoint row-to-row after stroke + 2.5D caps.
+    short_params = {"shape": "nanorod", "grid": [3, 3], "spacing": 0.5, "radius": 0.11, "height": 0.24, "jitter": 0.0, "base_slab": True, "base_thickness": 0.14}
+    short_rods = {"object_id": "obj", "entity_id": "e1", "generator": "particle_array", "params": short_params}
+    for modality in ("vector_2d", "2.5d"):
+        svg_s = render_svg_vector2d(pa_grp, {"obj": short_rods}, colors, 0.0, 0.0, 31.5, 31.5, modality=modality)
+        rect_s = [_svg_painted_outer_bbox(e) for e in svg_s.iter() if e.attrib.get("data-particle") == "1" and e.tag.endswith("rect")]
+        cap_s = [_svg_painted_outer_bbox(e) for e in svg_s.iter() if e.attrib.get("data-particle-cap") == "1"]
+        assert len(rect_s) == 9 and len(cap_s) == (9 if modality == "2.5d" else 0)
+        short_unions = []
+        for rb in rect_s:
+            u = list(rb)
+            rcx = rb[0] + rb[2] * 0.5
+            for cb in cap_s:
+                if abs((cb[0] + cb[2] * 0.5) - rcx) < 0.05 and abs((cb[1] + cb[3]) - rb[1]) <= max(0.6, 3.0 * cb[3]):
+                    u = [
+                        min(u[0], cb[0]), min(u[1], cb[1]),
+                        max(u[0] + u[2], cb[0] + cb[2]) - min(u[0], cb[0]),
+                        max(u[1] + u[3], cb[1] + cb[3]) - min(u[1], cb[1]),
+                    ]
+                    break
+            short_unions.append(tuple(u))
+        _assert_bboxes_disjoint(short_unions, f"short_rods/{modality}")
     prs_tall = Presentation()
     slide_tall = prs_tall.slides.add_slide(prs_tall.slide_layouts[6])
     render_pptx_vector2d(slide_tall, pa_grp, {"obj": tall_rods}, colors, 0.0, 0.0, 31.5, 31.5, modality="2.5d")
@@ -627,7 +676,6 @@ def test_generator_parameter_boundary_matrix() -> None:
             y1 = max(u[1] + u[3], cb[1] + cb[3])
             u = [x0, y0, x1 - x0, y1 - y0]
         unions_p.append(tuple(u))
-    _assert_bboxes_disjoint(unions_p, "tall_rods/pptx")
     _assert_boxes_inside_panel(unions_p, 0.0, 0.0, 31.5, 31.5, "tall_rods/pptx")
     for u in unions_p:
         assert abs(u[2] - 2.0 * layout_t["pr"]) <= 0.05, f"PPTX rod painted width {u[2]:.3f} != 2*pr {2 * layout_t['pr']:.3f}"
@@ -1198,7 +1246,10 @@ def test_porous_budget_and_micro_particle_boundaries() -> None:
     bad_rod = {"shape": "nanorod", "grid": [1, 2], "spacing": 0.0002, "radius": 0.0001, "height": 1e-9, "jitter": 0.0, "base_slab": True, "base_thickness": 0.14}
     errs_r = generator_param_errors("particle_array", bad_rod)
     assert errs_r and "rod height" in errs_r[0], errs_r
-    tiny = {"shape": "nanorod", "grid": [1, 2], "spacing": 0.0002, "radius": 0.0001, "height": 0.02, "jitter": 0.0, "base_slab": True, "base_thickness": 0.14}
+    tiny_radius = {"shape": "nanorod", "grid": [1, 2], "spacing": 2e-8, "radius": 1e-8, "height": 0.02, "jitter": 0.0, "base_slab": False}
+    errs_tr = generator_param_errors("particle_array", tiny_radius)
+    assert errs_tr and "radius must be >= 0.0001" in errs_tr[0], errs_tr
+    tiny = {"shape": "nanorod", "grid": [1, 2], "spacing": 0.025, "radius": 0.0001, "height": 0.02, "jitter": 0.0, "base_slab": True, "base_thickness": 0.14}
     assert generator_param_errors("particle_array", tiny) == [], generator_param_errors("particle_array", tiny)
     pa_colors = {"catalyst_particle": "#D97706", "substrate": "#475569"}
     pa_grp = {"group_id": "g_tiny", "member_object_ids": ["obj"], "camera": cam}

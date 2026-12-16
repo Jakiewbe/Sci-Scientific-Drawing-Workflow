@@ -252,9 +252,9 @@ def test_membrane_bilayer_validation_2d_3d_and_anchor() -> None:
 
     actual_anchor = next(a for a in ir["anchors"] if a["anchor_id"] == "anc_membrane_core")
     actual_uv = project_anchor_vector2d(actual_anchor, grp, {oid: node}, modality="2.5d")
-    assert actual_uv == (0.5, 0.425), f"mRNA example membrane anchor projected to {actual_uv}, expected (0.5, 0.425)"
+    assert actual_uv == (0.51746, 0.425), f"mRNA example membrane anchor projected to {actual_uv}, expected (0.51746, 0.425)"
 
-    # Out-of-range local x clamps to the outermost head centre of the true-scale 2D layout.
+    # Out-of-range local x clamps to the outermost membrane extent (width/2), not a snapped head column.
     clamped = project_anchor_vector2d(
         {
             "anchor_id": "anc_out_of_bounds",
@@ -266,7 +266,7 @@ def test_membrane_bilayer_validation_2d_3d_and_anchor() -> None:
         {oid: node},
         modality="2.5d",
     )
-    assert clamped == (0.87557, 0.36491), f"Out-of-bounds anchor projected to {clamped}"
+    assert clamped == (0.81298, 0.36491), f"Out-of-bounds anchor projected to {clamped}"
 
     # Subnormal/degenerate widths would overlap head groups, so BOTH anchor projection and 2D
     # rendering must fail-fast instead of emitting silently overlapping heads.

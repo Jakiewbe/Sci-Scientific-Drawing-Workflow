@@ -91,9 +91,10 @@ User Prompt / Methods / CIF Data
 Create an independent formal environment first (Python >= 3.10; verified on CPython 3.12; `requirements-lock.txt` pins the verified dependency versions), then activate it (`.venv\Scripts\activate` on Windows, `source .venv/bin/activate` on Linux/macOS) or prefix the remaining commands with `.venv/Scripts/python.exe -m sci_fig.cli`:
 
 ```bash
-# 1. Create the venv and install in editable mode
+# 1. Create the venv and install exact locked deps, then the package itself without re-resolving
 py -3.12 -m venv .venv            # Linux/macOS: python3.12 -m venv .venv
-.venv/Scripts/python.exe -m pip install -e .
+.venv/Scripts/python.exe -m pip install -r requirements-lock.txt
+.venv/Scripts/python.exe -m pip install -e . --no-deps
 
 # 2. Probe local render & geometry capabilities
 .venv/Scripts/python.exe -m sci_fig.cli probe

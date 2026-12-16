@@ -461,8 +461,8 @@
     "user_overrides": {},
     "render_cache": {
       "grp_mix": {
-        "hash": "e9d4171a67e3ec6e",
-        "png_rel_path": "assets/grp_mix_e9d4171a67e3ec6e.png",
+        "hash": "4cd882f54d81de11",
+        "png_rel_path": "assets/grp_mix_4cd882f54d81de11.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
@@ -472,19 +472,19 @@
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 7079.54,
-          "render_peak_rss_mb": 471.94,
+          "render_elapsed_ms": 6888.34,
+          "render_peak_rss_mb": 472.15,
           "probe_uvs": {},
           "mesh_members_count": 1,
           "mesh_parts_count": 5,
-          "mesh_vertices": 3724,
-          "mesh_faces": 7248,
+          "mesh_vertices": 3660,
+          "mesh_faces": 7152,
           "mesh_has_transparent_materials": true
         }
       },
       "grp_batch": {
-        "hash": "a00fa6819c72204e",
-        "png_rel_path": "assets/grp_batch_a00fa6819c72204e.png",
+        "hash": "ebc38108c0f562fc",
+        "png_rel_path": "assets/grp_batch_ebc38108c0f562fc.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
@@ -494,8 +494,8 @@
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 3906.52,
-          "render_peak_rss_mb": 474.23,
+          "render_elapsed_ms": 4070.93,
+          "render_peak_rss_mb": 474.97,
           "probe_uvs": {},
           "mesh_members_count": 1,
           "mesh_parts_count": 1,
@@ -505,8 +505,8 @@
         }
       },
       "grp_lnp": {
-        "hash": "95ae67c6556cd329",
-        "png_rel_path": "assets/grp_lnp_95ae67c6556cd329.png",
+        "hash": "96dba9cfdd6f4202",
+        "png_rel_path": "assets/grp_lnp_96dba9cfdd6f4202.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
@@ -516,8 +516,8 @@
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 8002.63,
-          "render_peak_rss_mb": 508.33,
+          "render_elapsed_ms": 7184.55,
+          "render_peak_rss_mb": 508.38,
           "probe_uvs": {
             "anc_lnp_core": [
               0.5,
@@ -540,8 +540,8 @@
         }
       },
       "grp_membrane": {
-        "hash": "e4e4a5303a40668b",
-        "png_rel_path": "assets/grp_membrane_e4e4a5303a40668b.png",
+        "hash": "bcee1d0e62e8c6bb",
+        "png_rel_path": "assets/grp_membrane_bcee1d0e62e8c6bb.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
@@ -551,13 +551,27 @@
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 3924.43,
-          "render_peak_rss_mb": 471.88,
+          "render_elapsed_ms": 3594.18,
+          "render_peak_rss_mb": 472.1,
+          "probe_uvs": {
+            "anc_membrane_core": [
+              0.38685,
+              0.56039,
+              4.86351
+            ]
+          },
           "mesh_members_count": 1,
           "mesh_parts_count": 2,
           "mesh_vertices": 5768,
           "mesh_faces": 11200,
-          "mesh_has_transparent_materials": false
+          "mesh_has_transparent_materials": false,
+          "probe_world_coords": {
+            "anc_membrane_core": [
+              0.0558,
+              -0.6,
+              0.0
+            ]
+          }
         }
       }
     },

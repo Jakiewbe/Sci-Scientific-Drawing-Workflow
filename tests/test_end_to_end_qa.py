@@ -18,7 +18,7 @@ CHROME_BIN = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 # (project dir, has_svg_chrome_preview, tracked preview filename)
 PROJECTS = [
     ("out_multiscale_3d.project", True, "qa_phase1_ppt_and_chrome.jpg"),
-    ("out_multiscale_2d.project", False, "qa_phase1_2d_ppt.jpg"),
+    ("out_multiscale_2d.project", True, "qa_phase1_2d_ppt.jpg"),
     ("out_electrocatalysis_3d.project", True, "qa_phase3_3d_ppt_and_chrome.jpg"),
     ("out_electrocatalysis_25d.project", True, "qa_phase3_25d_ppt_and_chrome.jpg"),
     ("out_perovskite_qd_3d.project", True, "qa_phase5_opto_3d_ppt_and_chrome.jpg"),
@@ -26,6 +26,40 @@ PROJECTS = [
     ("out_mrna_lnp_3d.project", True, "qa_phase5_bio_3d_ppt_and_chrome.jpg"),
     ("out_mrna_lnp_25d.project", True, "qa_phase5_bio_25d_ppt_and_chrome.jpg"),
 ]
+
+# (project dir, figure json stem, modality, backend) - QA rebuilds any project whose gitignored
+# 3D assets are absent (e.g. on a clean checkout) so strict audits/export never depend on
+# uncommitted cache files.
+BUILD_SPECS = [
+    ("out_multiscale_3d.project", "fe3o4_lif_multiscale", "hybrid_3d", "blender"),
+    ("out_multiscale_2d.project", "fe3o4_lif_multiscale", "vector_2d", "vector2d"),
+    ("out_electrocatalysis_3d.project", "electrocatalysis_nanosheet", "hybrid_3d", "blender"),
+    ("out_electrocatalysis_25d.project", "electrocatalysis_nanosheet", "2.5d", "vector2d"),
+    ("out_perovskite_qd_3d.project", "perovskite_qd_solar_cell", "hybrid_3d", "blender"),
+    ("out_perovskite_qd_25d.project", "perovskite_qd_solar_cell", "2.5d", "vector2d"),
+    ("out_mrna_lnp_3d.project", "mrna_lnp_delivery", "hybrid_3d", "blender"),
+    ("out_mrna_lnp_25d.project", "mrna_lnp_delivery", "2.5d", "vector2d"),
+]
+
+
+def ensure_example_builds() -> None:
+    built = 0
+    for proj_name, fig_stem, modality, backend in BUILD_SPECS:
+        pdir = ROOT / "examples" / proj_name
+        missing = not all((pdir / f).is_file() for f in ("figure_ir.json", "figure_editable.pptx", "figure_editable.svg"))
+        if "3d" in proj_name:
+            assets = pdir / "assets"
+            if (not assets.is_dir()) or not list(assets.glob("*.png")):
+                missing = True
+        if missing:
+            r = subprocess.run(
+                [sys.executable, "-m", "sci_fig.cli", "build", f"examples/{fig_stem}.figure.json",
+                 "--out-dir", f"examples/{proj_name}", "--modality", modality, "--backend", backend],
+                cwd=str(ROOT), capture_output=True, text=True, timeout=1500,
+            )
+            assert r.returncode == 0, f"QA rebuild failed for {proj_name}: {r.stdout[-1500:]} {r.stderr[-800:]}"
+            built += 1
+    print(f"PASS ensure_example_builds ({built} rebuilt from missing deliverables/assets, {len(BUILD_SPECS) - built} present)")
 
 
 def verify_multi_point_oracle() -> None:
@@ -191,6 +225,7 @@ def _compose_two(top: Image.Image, bottom: Image.Image, out_jpg: Path) -> tuple[
 
 
 def main() -> None:
+    ensure_example_builds()
     verify_multi_point_oracle()
     verify_asset_hygiene()
     verify_strict_audits()
@@ -206,29 +241,24 @@ def main() -> None:
 
         chrome_jobs = 0
         for proj_name, has_svg, _jpg in PROJECTS:
-            if not has_svg:
-                continue
+            assert has_svg, f"{proj_name} must be Chrome-verified"
             svg = ROOT / "examples" / proj_name / "figure_editable.svg"
+            assert svg.is_file(), f"Missing SVG deliverable {svg}"
             render_chrome_svg(svg, tmp / f"{proj_name}.chrome.png")
             chrome_jobs += 1
+        assert chrome_jobs == len(PROJECTS), f"Chrome jobs {chrome_jobs} != {len(PROJECTS)}"
         print(f"PASS headless Chrome rendered {chrome_jobs} SVG deliverables")
 
         # Real-machine re-export refreshes the tracked preview JPGs and proves each render is non-blank.
         for proj_name, has_svg, jpg_name in PROJECTS:
             proj_dir = ROOT / "examples" / proj_name
             ppt_im = _assert_rendered_nonblank(tmp / f"{proj_name}.ppt.png", f"{proj_name}/pptx")
+            chrome_im = _assert_rendered_nonblank(tmp / f"{proj_name}.chrome.png", f"{proj_name}/chrome")
             out_jpg = proj_dir / jpg_name
-            if has_svg:
-                chrome_im = _assert_rendered_nonblank(tmp / f"{proj_name}.chrome.png", f"{proj_name}/chrome")
-                size = _compose_two(ppt_im, chrome_im, out_jpg)
-            else:
-                thumb = ppt_im.copy()
-                thumb.thumbnail((1024, 540), Image.Resampling.LANCZOS)
-                thumb.save(out_jpg, "JPEG", quality=80)
-                size = thumb.size
+            size = _compose_two(ppt_im, chrome_im, out_jpg)
             print(f"  QA {proj_name}: {jpg_name} {size}")
 
-    print("PASS all 8 example projects exported via PowerPoint COM + Chrome and previews refreshed")
+    print(f"PASS all {len(PROJECTS)} example projects exported via PowerPoint COM + Chrome and previews refreshed")
 
 
 if __name__ == "__main__":

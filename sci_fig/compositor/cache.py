@@ -12,7 +12,7 @@ from PIL import Image
 from sci_fig.backends.molecule_adapter import resolve_molecule_graph
 from sci_fig.compositor.atomic import atomic_commit_files, file_sha256, project_exclusive_lock
 
-COMPILER_VERSION = "1.3.3"
+COMPILER_VERSION = "1.4.0"
 
 GENERATOR_DEFAULT_COLOR_KEYS: Dict[str, List[str]] = {
     "beaker_liquid": ["precursor_liquid"],

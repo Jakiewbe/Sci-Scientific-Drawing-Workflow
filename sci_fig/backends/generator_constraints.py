@@ -292,25 +292,38 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
         for k in ("pore_count", "macro_pores", "meso_pores"):
             if k in params and not (_is_int(params[k]) and 1 <= params[k] <= 200):
                 errs.append(f"params.{k}={params[k]!r} must be int in [1, 200]")
+        eff_any = (
+            porous_sphere_effective_params(params)
+            if gen == "porous_sphere"
+            else hierarchical_porous_effective_params(params)
+        )
+        rad_val = float(eff_any["radius"])
+        radius_bounded = 0.02 - 1e-12 <= rad_val <= 100.0 + 1e-12
+        if not radius_bounded:
+            errs.append(
+                f"params.radius={eff_any['radius']!r} must be in [0.02, 100] so the marching-cubes grid "
+                f"resolves the sphere and pore-volume budgets cannot overflow"
+            )
         if gen == "porous_sphere":
             if "pore_radius" in params and not _is_pos_num(params["pore_radius"]):
                 errs.append(f"params.pore_radius={params['pore_radius']!r} must be > 0")
-            eff = porous_sphere_effective_params(params)
+            eff = eff_any
             if eff["pore_radius"] >= eff["radius"]:
                 errs.append(
                     f"pore_radius must be < radius (effective pore_radius={eff['pore_radius']!r}, radius={eff['radius']!r})"
                 )
-            # Carved pore budget: the geometry carves up to 1.15*pore_radius per pore. Extreme
-            # over-carving (summed pore volume > 6x sphere) is rejected; borderline cases are
-            # still guaranteed meshable by the backend's solid fallback in `_marching_sdf_mesh`.
-            pore_budget = eff["pore_count"] * (1.15 * eff["pore_radius"]) ** 3
-            pore_limit = 6.0 * eff["radius"] ** 3
-            if pore_budget > pore_limit + 1e-12:
-                errs.append(
-                    f"pore coverage too high: pore_count*(1.15*pore_radius)^3={pore_budget:.6g} "
-                    f"must be <= 6 * radius^3={pore_limit:.6g} (pore_count={eff['pore_count']}, "
-                    f"pore_radius={eff['pore_radius']!r}, radius={eff['radius']!r})"
-                )
+            elif radius_bounded:
+                # Carved pore budget: the geometry carves up to 1.15*pore_radius per pore. Extreme
+                # over-carving (summed pore volume > 6x sphere) is rejected; borderline cases are
+                # still guaranteed meshable by the backend's solid fallback in `_marching_sdf_mesh`.
+                pore_budget = eff["pore_count"] * (1.15 * eff["pore_radius"]) ** 3
+                pore_limit = 6.0 * eff["radius"] ** 3
+                if pore_budget > pore_limit + 1e-12:
+                    errs.append(
+                        f"pore coverage too high: pore_count*(1.15*pore_radius)^3={pore_budget:.6g} "
+                        f"must be <= 6 * radius^3={pore_limit:.6g} (pore_count={eff['pore_count']}, "
+                        f"pore_radius={eff['pore_radius']!r}, radius={eff['radius']!r})"
+                    )
         else:
             # Geometry clamps macro_pores >= 4 and meso_pores >= 6; validator uses the same floors
             # so requested pore counts always match what is rendered.
@@ -322,24 +335,27 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                     errs.append(f"params.{k}={params[k]!r} must be > 0")
             if "res" in params and not (_is_int(params["res"]) and 56 <= params["res"] <= 100):
                 errs.append(f"params.res={params['res']!r} must be int in [56, 100]")
-            eff = hierarchical_porous_effective_params(params)
+            eff = eff_any
+            radii_ok = radius_bounded
             for k in ("macro_radius", "meso_radius"):
                 if eff[k] >= eff["radius"]:
                     errs.append(f"{k} must be < radius (effective {k}={eff[k]!r}, radius={eff['radius']!r})")
-            # Macro (incl. channels) + meso carved pore budget: reject extreme over-carving
-            # (> 8x sphere); accepted borderline sets are meshable via `_marching_sdf_mesh`.
-            carve_budget = (
-                1.2 * eff["macro_pores"] * (1.12 * eff["macro_radius"]) ** 3
-                + eff["meso_pores"] * (1.18 * eff["meso_radius"]) ** 3
-            )
-            carve_limit = 8.0 * eff["radius"] ** 3
-            if carve_budget > carve_limit + 1e-12:
-                errs.append(
-                    f"pore coverage too high: 1.2*macro_pores*(1.12*macro_radius)^3 + "
-                    f"meso_pores*(1.18*meso_radius)^3={carve_budget:.6g} must be <= 8 * radius^3="
-                    f"{carve_limit:.6g} (macro_pores={eff['macro_pores']}, macro_radius={eff['macro_radius']!r}, "
-                    f"meso_pores={eff['meso_pores']}, meso_radius={eff['meso_radius']!r}, radius={eff['radius']!r})"
+                    radii_ok = False
+            if radii_ok:
+                # Macro (incl. channels) + meso carved pore budget: reject extreme over-carving
+                # (> 8x sphere); accepted borderline sets are meshable via `_marching_sdf_mesh`.
+                carve_budget = (
+                    1.2 * eff["macro_pores"] * (1.12 * eff["macro_radius"]) ** 3
+                    + eff["meso_pores"] * (1.18 * eff["meso_radius"]) ** 3
                 )
+                carve_limit = 8.0 * eff["radius"] ** 3
+                if carve_budget > carve_limit + 1e-12:
+                    errs.append(
+                        f"pore coverage too high: 1.2*macro_pores*(1.12*macro_radius)^3 + "
+                        f"meso_pores*(1.18*meso_radius)^3={carve_budget:.6g} must be <= 8 * radius^3="
+                        f"{carve_limit:.6g} (macro_pores={eff['macro_pores']}, macro_radius={eff['macro_radius']!r}, "
+                        f"meso_pores={eff['meso_pores']}, meso_radius={eff['meso_radius']!r}, radius={eff['radius']!r})"
+                    )
 
     elif gen == "nanosheet_wrinkled":
         if "layers" in params and not (_is_int(params["layers"]) and 1 <= params["layers"] <= 6):
@@ -391,6 +407,11 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                 f"rod height must be >= 0.02 so the 2D/2.5D rod body and cap stay renderable "
                 f"(effective height={eff['height']!r}, shape={eff['shape']!r})"
             )
+        if eff["radius"] < 1e-4 - 1e-15:
+            errs.append(
+                f"radius must be >= 0.0001 so particles/rods remain renderable in SVG/PPTX physical units "
+                f"(effective radius={eff['radius']!r})"
+            )
 
     elif gen == "membrane_bilayer":
         if "n_lipids" in params and not (_is_int(params["n_lipids"]) and 2 <= params["n_lipids"] <= 40):
@@ -411,6 +432,14 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
             errs.append(
                 f"head groups overlap; thickness must be >= 10/3 * head_radius "
                 f"(effective thickness={eff['thickness']!r}, head_radius={eff['head_radius']!r})"
+            )
+        tail_r_val = float(eff["tail_radius"])
+        tail_len_val = z_head - hr * 0.55
+        if tail_len_val < 1.05 * tail_r_val * tolerance:
+            errs.append(
+                f"tails too short for a continuous 2D/3D tail segment; z_head - 0.55*head_radius must be "
+                f">= 1.05*tail_radius (tail length={tail_len_val!r}, tail_radius={eff['tail_radius']!r}, "
+                f"head_radius={eff['head_radius']!r}, thickness={eff['thickness']!r})"
             )
         steps: List[tuple] = []
         if eff["n_lipids"] > 1:

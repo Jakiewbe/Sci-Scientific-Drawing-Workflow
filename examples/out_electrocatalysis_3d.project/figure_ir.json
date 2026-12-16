@@ -467,8 +467,8 @@
     "user_overrides": {},
     "render_cache": {
       "grp_hpc": {
-        "hash": "e36db951ee528a43",
-        "png_rel_path": "assets/grp_hpc_e36db951ee528a43.png",
+        "hash": "148dc7a7d13f4166",
+        "png_rel_path": "assets/grp_hpc_148dc7a7d13f4166.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
@@ -478,8 +478,8 @@
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 4403.29,
-          "render_peak_rss_mb": 497.08,
+          "render_elapsed_ms": 4441.49,
+          "render_peak_rss_mb": 496.11,
           "probe_uvs": {},
           "mesh_members_count": 1,
           "mesh_parts_count": 1,
@@ -489,8 +489,8 @@
         }
       },
       "grp_ng": {
-        "hash": "d5c77d27d7081807",
-        "png_rel_path": "assets/grp_ng_d5c77d27d7081807.png",
+        "hash": "2e3697b92e781a58",
+        "png_rel_path": "assets/grp_ng_2e3697b92e781a58.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
@@ -500,8 +500,8 @@
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 4360.47,
-          "render_peak_rss_mb": 470.61,
+          "render_elapsed_ms": 4069.32,
+          "render_peak_rss_mb": 470.52,
           "probe_uvs": {},
           "mesh_members_count": 1,
           "mesh_parts_count": 2,
@@ -511,8 +511,8 @@
         }
       },
       "grp_cu_array": {
-        "hash": "88fa134e9f8395ef",
-        "png_rel_path": "assets/grp_cu_array_88fa134e9f8395ef.png",
+        "hash": "6950560ebaf34035",
+        "png_rel_path": "assets/grp_cu_array_6950560ebaf34035.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
@@ -522,8 +522,8 @@
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 3479.25,
-          "render_peak_rss_mb": 468.35,
+          "render_elapsed_ms": 3702.34,
+          "render_peak_rss_mb": 468.62,
           "probe_uvs": {
             "anc_cu_site": [
               0.5,
@@ -546,8 +546,8 @@
         }
       },
       "grp_hcooh": {
-        "hash": "2e40b2fbdf4606db",
-        "png_rel_path": "assets/grp_hcooh_2e40b2fbdf4606db.png",
+        "hash": "70ec696c0fafeaae",
+        "png_rel_path": "assets/grp_hcooh_70ec696c0fafeaae.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
@@ -557,8 +557,8 @@
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 1995.11,
-          "render_peak_rss_mb": 455.67,
+          "render_elapsed_ms": 2149.94,
+          "render_peak_rss_mb": 455.73,
           "probe_uvs": {
             "anc_hcooh_carbonyl": [
               0.39503,

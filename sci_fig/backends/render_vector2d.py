@@ -190,9 +190,12 @@ def _particle_array_2d_layout(
     is_cube = shape == "cube"
 
     particle_h = height if is_rod else (1.8 * rad if is_cube else 2.0 * rad)
-    # 2.5D rods draw an elliptical top face protruding 0.35*radius above the rod tip.
-    cap_world = (0.35 * rad) if (is_25d and is_rod) else 0.0
-    row_pitch = max(spacing_3d, (height + cap_world) if is_rod else 0.0)
+    # 2.5D rods draw an elliptical top face whose painted vertical half-extent protrudes above
+    # the rod tip; clamp it to half the rod height so short rods never spill below their base.
+    cap_world = min(0.35 * rad, 0.5 * height) if (is_25d and is_rod) else 0.0
+    # Depth rows always advance by the input 3D spacing (true-scale projection, matching 3D
+    # geometry and lateral spacing); taller rods simply occlude rows behind them.
+    row_pitch = spacing_3d
     slab_w = max(0.8, (nx - 1) * spacing_3d + 2.0 * rad + 0.36) if base_slab else 0.0
     rows_depth = (ny - 1) * row_pitch if ny > 1 else 0.0
     slab_d = max(0.8, rows_depth + 2.0 * rad + 0.36) if base_slab else 0.0
@@ -221,7 +224,7 @@ def _particle_array_2d_layout(
     # Stroke widths (mm) live in the shared layout and are painted inside the physical envelope.
     base_stroke = min(0.28, max(0.05, 0.35 * pr), 0.8 * pr) if pr > 0 else 0.05
     rect_stroke = min(base_stroke, 0.4 * rod_h) if is_rod else min(base_stroke, 0.8 * pr)
-    cap_stroke = min(base_stroke, 0.49 * pr) if is_rod else 0.0
+    cap_stroke = min(base_stroke, 0.49 * pr, 0.8 * cap_px) if (is_rod and cap_px > 0) else 0.0
     items: List[Dict[str, float]] = []
     # Painter's order: deepest (back) row first so front rows draw on top.
     for iy in reversed(range(ny)):
@@ -352,6 +355,10 @@ def _membrane_2d_layout(params: Dict[str, Any], x: float, y: float, w: float, h:
         "y_bot": mid_y + z_head * scale,
         "y_tail_top": mid_y - tail_offset,
         "y_tail_bot": mid_y + tail_offset,
+        # Each leaflet's round-capped tail line stops one cap radius before the midplane so the
+        # two leaflets touch at z=0 without their painted caps overlapping across the midplane.
+        "y_tail_top_end": mid_y - tr,
+        "y_tail_bot_end": mid_y + tr,
         "tail_offsets": (-1.55 * tr, 1.55 * tr),
         "z_head": z_head,
     }
@@ -641,7 +648,10 @@ def project_anchor_vector2d(
             lz = 0.0
         ratio = max(0.0, min(1.0, lx / width + 0.5))
         idx = int(round(ratio * (n_lipids - 1))) if n_lipids > 1 else 0
-        u = layout["centers"][idx]
+        # Continuous x projection: anchors taken from tail lines (x = column +/- 1.55*tail_r)
+        # land on the drawn tail, not snapped to the head-centre column gap between tails.
+        lx_clamped = max(-0.5 * width, min(0.5 * width, lx))
+        u = layout["cx"] + lx_clamped * layout["scale"]
         z_head = float(layout["z_head"])
         lz_clamped = max(-z_head, min(z_head, lz))
         v = layout["mid_y"] - lz_clamped * layout["scale"]
@@ -819,19 +829,22 @@ def _render_svg_single_member(
             g.append(_el("ellipse", {"cx": f"{cx:.2f}", "cy": f"{y + h * 0.80:.2f}", "rx": f"{w * 0.38:.2f}", "ry": f"{h * 0.045:.2f}", "fill": "#CBD5E1", "fill-opacity": "0.35"}))
         for i in range(n_lipids):
             hx = layout["centers"][i]
-            for hy, y_from in ((layout["y_top"], layout["y_tail_top"]), (layout["y_bot"], layout["y_tail_bot"])):
+            for hy, y_from, y_end in (
+                (layout["y_top"], layout["y_tail_top"], layout["y_tail_top_end"]),
+                (layout["y_bot"], layout["y_tail_bot"], layout["y_tail_bot_end"]),
+            ):
                 for off in layout["tail_offsets"]:
                     g.append(
                         _el(
                             "line",
                             {
                                 "data-membrane-tail": "1",
-                                "x1": f"{hx + off:.2f}",
-                                "y1": f"{y_from:.2f}",
-                                "x2": f"{hx + off:.2f}",
-                                "y2": f"{mid:.2f}",
+                                "x1": f"{hx + off:.4f}",
+                                "y1": f"{y_from:.4f}",
+                                "x2": f"{hx + off:.4f}",
+                                "y2": f"{y_end:.4f}",
                                 "stroke": tail_col,
-                                "stroke-width": f"{sw:.2f}",
+                                "stroke-width": f"{sw:.4f}",
                                 "stroke-linecap": "round",
                             },
                         )
@@ -841,12 +854,12 @@ def _render_svg_single_member(
                         "circle",
                         {
                             "data-membrane-head": "1",
-                            "cx": f"{hx:.2f}",
-                            "cy": f"{hy:.2f}",
-                            "r": f"{hr:.2f}",
+                            "cx": f"{hx:.4f}",
+                            "cy": f"{hy:.4f}",
+                            "r": f"{hr:.4f}",
                             "fill": head_col,
                             "stroke": _darken_hex(head_col, 0.45),
-                            "stroke-width": f"{h_sw:.3f}",
+                            "stroke-width": f"{h_sw:.4f}",
                         },
                     )
                 )
@@ -1253,14 +1266,14 @@ def render_pptx_vector2d(
                 _ellipse(mcx, my + mh * 0.80, mw * 0.38, mh * 0.045, "#CBD5E1", None, alpha=0.35)
             for i in range(n_lipids):
                 hx = layout["centers"][i]
-                for leaflet, hy, y_from in (
-                    ("top", layout["y_top"], layout["y_tail_top"]),
-                    ("bot", layout["y_bot"], layout["y_tail_bot"]),
+                for leaflet, hy, y_from, y_end in (
+                    ("top", layout["y_top"], layout["y_tail_top"], layout["y_tail_top_end"]),
+                    ("bot", layout["y_bot"], layout["y_tail_bot"], layout["y_tail_bot_end"]),
                 ):
                     for t_idx, off in enumerate(layout["tail_offsets"]):
                         # SVG stroke widths are mm; PPTX line.width is pt -> convert for parity.
                         _line(
-                            hx + off, y_from, hx + off, mid, tail_col,
+                            hx + off, y_from, hx + off, y_end, tail_col,
                             sw=sw * 72.0 / 25.4,
                             name=f"membrane_tail_{node['object_id']}_{i}_{leaflet}_{t_idx}",
                         )
