@@ -6,7 +6,7 @@ SVG and native editable PPTX shapes/text, and can be embedded directly inside
   1. `band_alignment`: Open-continuum semiconductor/metal energy-band alignment diagram
      (CB fades upward, VB fades downward, metallic Fermi seas fade below E_F, hν + e-/h+ cascade).
   2. `energy_profile`: Gibbs free-energy / reaction coordinate step profile
-     (multi-pathway solid/dashed comparison + ΔΔG barrier callout + direct inline legend).
+     (multi-pathway solid/dashed comparison + direct inline legend).
 """
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def _default_band_layers() -> List[Dict[str, Any]]:
     return [
         {"name": "ITO", "kind": "metal", "ef": -4.7, "color": "#2B7A9E", "fill_color": "#7EC4E0"},
         {"name": "SnO_2", "kind": "semiconductor", "cb": -4.2, "vb": -7.8, "color": "#2B7A9E"},
-        {"name": "CsPbI_3", "kind": "semiconductor", "cb": -3.8, "vb": -5.5, "color": "#B8381E", "highlight": True, "eg_label": "1.72 eV"},
+        {"name": "CsPbI_3", "kind": "semiconductor", "cb": -3.78, "vb": -5.50, "color": "#B8381E", "highlight": True, "eg_label": "1.72 eV"},
         {"name": "Spiro", "kind": "semiconductor", "cb": -2.2, "vb": -5.2, "color": "#3D4B6E"},
         {"name": "Au", "kind": "metal", "ef": -5.1, "color": "#B7831B", "fill_color": "#E6B442"},
     ]
@@ -467,7 +467,12 @@ def render_svg_energy_profile(
         parent.append(_el("line", {"x1": f"{px0 - 1.1:.2f}", "y1": f"{yy:.2f}", "x2": f"{px0:.2f}", "y2": f"{yy:.2f}", "stroke": "#0F172A", "stroke-width": "0.28"}))
         if abs(v_cur) < 1e-6:
             parent.append(_el("line", {"x1": f"{px0:.2f}", "y1": f"{yy:.2f}", "x2": f"{px1:.2f}", "y2": f"{yy:.2f}", "stroke": "#CBD5E1", "stroke-width": "0.22"}))
-        append_svg_rich_text(parent, px0 - 1.9, yy + 0.72, f"{v_cur:.1f}", 5.8, fs_seen, fill="#1E293B", anchor="end", font_family=ff)
+            v_lbl = "0.0"
+        elif v_cur < 0.0:
+            v_lbl = f"−{abs(v_cur):.1f}"
+        else:
+            v_lbl = f"{v_cur:.1f}"
+        append_svg_rich_text(parent, px0 - 1.9, yy + 0.72, v_lbl, 5.8, fs_seen, fill="#1E293B", anchor="end", font_family=ff)
         v_cur += step_v
 
     ymid = (py0 + py1) * 0.5

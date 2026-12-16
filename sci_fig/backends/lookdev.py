@@ -487,7 +487,7 @@ def resolve_lookdev(
         },
     ]
 
-    return {
+    payload_std: Dict[str, Any] = {
         "preset": preset_name,
         "rig": rig,
         "exposure": round(exposure, 4),
@@ -499,3 +499,6 @@ def resolve_lookdev(
         "material_defaults": {k: round(float(v), 5) for k, v in mat_defs.items()},
         "materials": ld.get("materials") if isinstance(ld.get("materials"), dict) else {},
     }
+    if base.get("flat_angle_deg") is not None:
+        payload_std["flat_angle_deg"] = float(base["flat_angle_deg"])
+    return payload_std

@@ -43,6 +43,24 @@ SCHEMA_PATH = Path(__file__).resolve().parent / "schema_v1.json"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_DERIVED_GENERATORS = frozenset({"crystal_cif"})
 PURE_VECTOR_2D_GENERATORS = frozenset({"band_alignment", "energy_profile"})
+
+
+def is_vector_group(
+    group: Dict[str, Any],
+    obj_map: Dict[str, Dict[str, Any]],
+    global_modality: Optional[str] = None,
+) -> bool:
+    """Single SSOT predicate: True if a scene_group renders natively as 2D vector (including inside hybrid_3d)."""
+    if global_modality in ("vector_2d", "2.5d"):
+        return True
+    members = group.get("member_object_ids", [])
+    if not members or not all(oid in obj_map for oid in members):
+        return False
+    return all(
+        (obj_map[oid].get("generator") in PURE_VECTOR_2D_GENERATORS)
+        or (obj_map[oid].get("preferred_render_backend") == "vector2d")
+        for oid in members
+    )
 SUPPORTED_GENERATORS = frozenset(
     {
         "beaker_liquid",
@@ -584,7 +602,12 @@ def validate_ir_v1(
                         f"({cam_res}) but resolves asset_fit='{nst['asset_fit']}' (set style.asset_fit='fill' or a non-legacy style_profile)"
                     )
                 ntier = effective_node_evidence_tier(n, group_map, obj_map, entity_map)
-                if ntier == "hypothetical" and nst["evidence_display"] == "glyph" and not has_legend_node:
+                if ntier == "hypothetical" and nst["evidence_display"] == "none":
+                    errors.append(
+                        f"EVIDENCE_VISIBILITY hypothetical node '{nid}' cannot use evidence_display='none'; "
+                        f"set style.evidence_display to 'stamp', 'chip', or 'glyph' (with a legend node)"
+                    )
+                elif ntier == "hypothetical" and nst["evidence_display"] == "glyph" and not has_legend_node:
                     errors.append(
                         f"EVIDENCE_GLYPH_NO_LEGEND hypothetical node '{nid}' cannot use evidence_display='glyph' without a legend node"
                     )
@@ -632,8 +655,8 @@ def validate_ir_v1(
                 pid_p = npatch.get("parent_id")
                 if pid_p is not None and (pid_p == nid_p or pid_p not in layout_node_map or layout_node_map[pid_p].get("kind") != "panel"):
                     errors.append(f"MODALITY_OVERRIDE '{mkey}' node '{nid_p}' invalid parent_id '{pid_p}'")
-                # Validate effective asset_fit on non-square 3D cameras when modality_overrides changes node style
-                if nid_p in layout_node_map and mkey in ("3d", "hybrid_3d", "full_3d"):
+                # Validate effective style invariants when modality_overrides changes node style
+                if nid_p in layout_node_map:
                     base_n = layout_node_map[nid_p]
                     if base_n.get("kind") == "scene_group" and base_n.get("ref_id") in group_map:
                         merged_n = dict(base_n)
@@ -642,19 +665,31 @@ def validate_ir_v1(
                             merged_st.update(npatch["style"])
                         merged_n["style"] = merged_st
                         eff_nst = resolve_node_style(merged_n, style_profile)
-                        cam_res = group_map[base_n["ref_id"]].get("camera", {}).get("resolution", [0, 0])
-                        if (
-                            isinstance(cam_res, list)
-                            and len(cam_res) == 2
-                            and cam_res[0] > 0
-                            and cam_res[1] > 0
-                            and cam_res[0] != cam_res[1]
-                            and eff_nst["asset_fit"] != "fill"
-                        ):
+                        ntier_ov = effective_node_evidence_tier(merged_n, group_map, obj_map, entity_map)
+                        if ntier_ov == "hypothetical" and eff_nst["evidence_display"] == "none":
                             errors.append(
-                                f"CAMERA_ASPECT_REQUIRES_FILL modality_override '{mkey}' node '{nid_p}' binds non-square "
-                                f"scene_group '{base_n['ref_id']}' ({cam_res}) with asset_fit='{eff_nst['asset_fit']}'"
+                                f"EVIDENCE_VISIBILITY modality_override '{mkey}' hypothetical node '{nid_p}' "
+                                f"cannot use evidence_display='none'"
                             )
+                        elif ntier_ov == "hypothetical" and eff_nst["evidence_display"] == "glyph" and not has_legend_node:
+                            errors.append(
+                                f"EVIDENCE_GLYPH_NO_LEGEND modality_override '{mkey}' hypothetical node '{nid_p}' "
+                                f"cannot use evidence_display='glyph' without a legend node"
+                            )
+                        if mkey in ("3d", "hybrid_3d", "full_3d"):
+                            cam_res = group_map[base_n["ref_id"]].get("camera", {}).get("resolution", [0, 0])
+                            if (
+                                isinstance(cam_res, list)
+                                and len(cam_res) == 2
+                                and cam_res[0] > 0
+                                and cam_res[1] > 0
+                                and cam_res[0] != cam_res[1]
+                                and eff_nst["asset_fit"] != "fill"
+                            ):
+                                errors.append(
+                                    f"CAMERA_ASPECT_REQUIRES_FILL modality_override '{mkey}' node '{nid_p}' binds non-square "
+                                    f"scene_group '{base_n['ref_id']}' ({cam_res}) with asset_fit='{eff_nst['asset_fit']}'"
+                                )
             for cpatch in mpatch.get("connectors", []):
                 cid_p = cpatch.get("connector_id")
                 if cid_p not in conn_ids:

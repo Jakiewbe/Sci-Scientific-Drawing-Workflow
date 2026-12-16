@@ -339,7 +339,7 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
         )
         cache = {}
 
-    from sci_fig.ir.validator import PURE_VECTOR_2D_GENERATORS
+    from sci_fig.ir.validator import is_vector_group
 
     obj_map = {o["object_id"]: o for o in ir.get("geometry_nodes", [])}
     group_map = {g["group_id"]: g for g in ir.get("scene_groups", [])}
@@ -347,12 +347,7 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
 
     for grp in ir.get("scene_groups", []):
         gid = grp["group_id"]
-        members = grp.get("member_object_ids", [])
-        if members and all(
-            (obj_map.get(oid, {}).get("generator") in PURE_VECTOR_2D_GENERATORS)
-            or (obj_map.get(oid, {}).get("preferred_render_backend") == "vector2d")
-            for oid in members
-        ):
+        if is_vector_group(grp, obj_map):
             vector_group_ids.add(gid)
             continue
         entry = cache.get(gid)

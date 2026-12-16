@@ -74,6 +74,18 @@ def test_p91_editorial_profiles_loupe_and_evidence_none() -> None:
         assert "conn_zoom_ray1" in names and "conn_zoom_ray2" in names, names
         loupe_sh = next(sh for sh in prs.slides[0].shapes if sh.name == "node_loupe")
         assert loupe_sh._element.nvSpPr.cNvPr.get("descr") == "evidence-tier:schematic"
+
+    # 3. RED TEST (Blocker 2 guard): hypothetical node MUST NOT silently pass with evidence_display='none'
+    hyp_ir = copy.deepcopy(_load_example("perovskite_materials_v3"))
+    hyp_ir["evidence"][0]["tier"] = "hypothetical"
+    hyp_ir["scientific_entities"][0]["evidence_type"] = "hypothetical"
+    hyp_ir["geometry_nodes"][0]["evidence_type"] = "hypothetical"
+    hyp_ir["scientific_relations"][0]["evidence_type"] = "hypothetical"
+    hyp_errs = validate_ir_v1(hyp_ir, base_dir=EXAMPLES)
+    assert any("EVIDENCE_VISIBILITY" in e for e in hyp_errs), hyp_errs
+    # Explicit visible evidence_display='chip' resolves the guard cleanly
+    hyp_ir["layout"]["nodes"][0].setdefault("style", {})["evidence_display"] = "chip"
+    assert validate_ir_v1(hyp_ir, base_dir=EXAMPLES) == []
     print("PASS test_p91_editorial_profiles_loupe_and_evidence_none")
 
 
@@ -174,22 +186,34 @@ def test_p93_non_templated_presets_and_physics_plots_svg_pptx() -> None:
             {"group_id": "g_ba", "member_object_ids": ["o_ba"], "render_granularity": "asset", "camera": {"eye": [0, -2, 0], "target": [0, 0, 0], "up": [0, 0, 1], "fov_deg": 32, "resolution": [600, 400]}},
             {"group_id": "g_ep", "member_object_ids": ["o_ep"], "render_granularity": "asset", "camera": {"eye": [0, -2, 0], "target": [0, 0, 0], "up": [0, 0, 1], "fov_deg": 32, "resolution": [600, 400]}},
         ],
-        "anchors": [],
+        "anchors": [
+            {"anchor_id": "anc_ba_eg", "group_id": "g_ba", "object_id": "o_ba", "local_3d": [0.52, 0.45, 0.0]},
+            {"anchor_id": "anc_ep_ts", "group_id": "g_ep", "object_id": "o_ep", "local_3d": [0.40, 0.35, 0.0]},
+        ],
         "layout": {
             "nodes": [
                 {"node_id": "n_ba", "kind": "scene_group", "ref_id": "g_ba", "x_mm": 4.0, "y_mm": 4.0, "w_mm": 86.0, "h_mm": 64.0},
                 {"node_id": "n_ep", "kind": "scene_group", "ref_id": "g_ep", "x_mm": 94.0, "y_mm": 4.0, "w_mm": 85.0, "h_mm": 64.0},
             ],
             "connectors": [],
-            "annotations": [],
+            "annotations": [
+                {"annotation_id": "ann_ba", "anchor_id": "anc_ba_eg", "text": "Eg", "offset_mm": [10.0, -8.0]},
+                {"annotation_id": "ann_ep", "anchor_id": "anc_ep_ts", "text": "TS", "offset_mm": [10.0, -8.0]},
+            ],
         },
         "constraints": {"hard": {"min_font_pt": 7.0, "forbid_text_overlap": True, "require_evidence_tagging": True, "forbid_hypothetical_overclaim": True}, "soft": {}},
         "provenance": {"engine_version": "0.2.0", "journal_ai_policy_notice": "test"},
         "edit_state": {"locked_objects": [], "user_overrides": {}, "render_cache": {}},
     }
+    # RED TEST: band_alignment rejects inverted cb <= vb
+    bad_band = copy.deepcopy(ir)
+    bad_band["geometry_nodes"][0]["params"] = {"layers": [{"name": "Bad", "kind": "semiconductor", "cb": -6.0, "vb": -4.0}]}
+    assert any("cb" in e and "vb" in e for e in validate_ir_v1(bad_band)), validate_ir_v1(bad_band)
+
     with tempfile.TemporaryDirectory(prefix="scifig_p93_") as td:
         pdir = Path(td) / "plots"
-        compile_figure_v1(ir, pdir, backend_tag="vector2d")
+        res = compile_figure_v1(ir, pdir, backend_tag="vector2d")
+        assert "anc_ba_eg" in res["anchor_canvas_mm"] and "anc_ep_ts" in res["anchor_canvas_mm"]
         svg_txt = (pdir / "figure_editable.svg").read_text(encoding="utf-8")
         assert "linearGradient" in svg_txt and "Energy (eV)" in svg_txt and "Reaction coordinate" in svg_txt
         prs = Presentation(str(pdir / "figure_editable.pptx"))
@@ -259,6 +283,10 @@ def _assert_flagship_project(proj: Path) -> None:
             descrs[sh.name] = c_nv.get("descr")
     for expected_name in ("badge_node_hero", "badge_node_loupe", "badge_node_bands", "asset_grp_device", "node_loupe"):
         assert descrs.get(expected_name) == "evidence-tier:schematic", (expected_name, descrs)
+    # Verify PPTX loupe picture carries native ellipse clipping (matches SVG clipPath)
+    loupe_pic = next(sh for sh in prs.slides[0].shapes if sh.name == "asset_grp_crystal")
+    prst_el = loupe_pic._element.spPr.find("{http://schemas.openxmlformats.org/drawingml/2006/main}prstGeom")
+    assert prst_el is not None and prst_el.get("prst") == "ellipse", "PPTX loupe picture must clip as ellipse"
 
 
 if __name__ == "__main__":

@@ -724,8 +724,15 @@ def project_anchor_vector2d(
         return (round(u, 5), round(v, 5))
 
     if gen in ("band_alignment", "energy_profile"):
-        if isinstance(raw, list) and len(raw) >= 2:
-            return (round(max(0.0, min(1.0, float(raw[0]))), 5), round(max(0.0, min(1.0, float(raw[1]))), 5))
+        local = anchor.get("local_3d")
+        if isinstance(local, (list, tuple)) and len(local) >= 2:
+            try:
+                u_val = float(local[0])
+                v_val = float(local[1])
+                if math.isfinite(u_val) and math.isfinite(v_val):
+                    return (round(max(0.0, min(1.0, u_val)), 5), round(max(0.0, min(1.0, v_val)), 5))
+            except (TypeError, ValueError):
+                pass
         return (0.5, 0.5)
 
     return (0.5, 0.52)

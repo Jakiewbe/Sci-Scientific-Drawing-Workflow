@@ -153,7 +153,7 @@
           {
             "name": "CsPbI_3",
             "kind": "semiconductor",
-            "cb": -3.8,
+            "cb": -3.78,
             "vb": -5.5,
             "color": "#B8381E",
             "highlight": true,

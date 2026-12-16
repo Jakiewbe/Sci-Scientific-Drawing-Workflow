@@ -66,7 +66,7 @@ from sci_fig.compositor.layout_guard import (
     estimate_text_bbox_mm,
 )
 from sci_fig.ir.ssot import EVIDENCE_BADGE_STYLE, effective_node_evidence_tier, resolve_ssot_layout
-from sci_fig.ir.validator import PURE_VECTOR_2D_GENERATORS, validate_ir_v1
+from sci_fig.ir.validator import is_vector_group as _is_vector_group, validate_ir_v1
 from sci_fig.projection import project_anchor_to_uv
 
 
@@ -221,21 +221,6 @@ def _compute_legend_items_layout(
     return out
 
 
-def _is_vector_group(group: Dict[str, Any], obj_map: Dict[str, Dict[str, Any]], global_modality: str) -> bool:
-    """Return True if a scene_group should render as native 2D SVG/PPTX vector (supports hybrid 3D + 2D plots)."""
-    if global_modality in VECTOR_MODALITIES:
-        return True
-    members = group.get("member_object_ids", [])
-    if not members:
-        return False
-    return all(
-        (obj_map[oid].get("generator") in PURE_VECTOR_2D_GENERATORS)
-        or (obj_map[oid].get("preferred_render_backend") == "vector2d")
-        for oid in members
-        if oid in obj_map
-    )
-
-
 def _circle_tangent_point(px: float, py: float, cx: float, cy: float, r: float, upper: bool) -> Tuple[float, float]:
     """Exact geometric tangent point from exterior point (px, py) to circle (cx, cy, r)."""
     dx, dy = px - cx, py - cy
@@ -244,8 +229,9 @@ def _circle_tangent_point(px: float, py: float, cx: float, cy: float, r: float, 
         return (cx - r, cy - r * 0.5 if upper else cy + r * 0.5)
     a = math.atan2(dy, dx)
     b = math.acos(max(-0.999, min(0.999, r / d)))
-    ang = a + b if upper else a - b
-    return (cx + r * math.cos(ang), cy + r * math.sin(ang))
+    t1 = (cx + r * math.cos(a + b), cy + r * math.sin(a + b))
+    t2 = (cx + r * math.cos(a - b), cy + r * math.sin(a - b))
+    return t1 if ((t1[1] <= t2[1]) == upper) else t2
 
 
 def _resolve_group_preferred_backend(group: Dict[str, Any], obj_map: Dict[str, Dict[str, Any]], global_backend: str) -> str:
@@ -1065,14 +1051,15 @@ def compile_figure_v1(
             )
             if is_loupe_tgt:
                 lcx, lcy, lr = tn_ch["loupe_circle"]
-                t_top = _circle_tangent_point(bx1, by0, lcx, lcy, lr, upper=True)
-                t_bot = _circle_tangent_point(bx1, by1, lcx, lcy, lr, upper=False)
+                bx_edge = bx0 if lcx < (bx0 + bx1) * 0.5 else bx1
+                t_top = _circle_tangent_point(bx_edge, by0, lcx, lcy, lr, upper=True)
+                t_bot = _circle_tangent_point(bx_edge, by1, lcx, lcy, lr, upper=False)
                 ET.SubElement(
                     g_conns, "polygon",
-                    {"id": f"{conn['connector_id']}_frustum", "points": f"{bx1:.2f},{by0:.2f} {t_top[0]:.2f},{t_top[1]:.2f} {t_bot[0]:.2f},{t_bot[1]:.2f} {bx1:.2f},{by1:.2f}", "fill": z_stroke, "fill-opacity": "0.08", "stroke": "none"},
+                    {"id": f"{conn['connector_id']}_frustum", "points": f"{bx_edge:.2f},{by0:.2f} {t_top[0]:.2f},{t_top[1]:.2f} {t_bot[0]:.2f},{t_bot[1]:.2f} {bx_edge:.2f},{by1:.2f}", "fill": z_stroke, "fill-opacity": "0.08", "stroke": "none"},
                 )
-                ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray1", "x1": f"{bx1:.2f}", "y1": f"{by0:.2f}", "x2": f"{t_top[0]:.2f}", "y2": f"{t_top[1]:.2f}", "stroke": z_stroke, "stroke-width": "0.26", "stroke-dasharray": "1.3,1.0", "opacity": "0.68"})
-                ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray2", "x1": f"{bx1:.2f}", "y1": f"{by1:.2f}", "x2": f"{t_bot[0]:.2f}", "y2": f"{t_bot[1]:.2f}", "stroke": z_stroke, "stroke-width": "0.26", "stroke-dasharray": "1.3,1.0", "opacity": "0.68"})
+                ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray1", "x1": f"{bx_edge:.2f}", "y1": f"{by0:.2f}", "x2": f"{t_top[0]:.2f}", "y2": f"{t_top[1]:.2f}", "stroke": z_stroke, "stroke-width": "0.26", "stroke-dasharray": "1.3,1.0", "opacity": "0.68"})
+                ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray2", "x1": f"{bx_edge:.2f}", "y1": f"{by1:.2f}", "x2": f"{t_bot[0]:.2f}", "y2": f"{t_bot[1]:.2f}", "stroke": z_stroke, "stroke-width": "0.26", "stroke-dasharray": "1.3,1.0", "opacity": "0.68"})
             else:
                 if tn_ch and tn_ch["chrome"] == "none":
                     tx0, ty0, tw0, th0 = tn_ch["img_rect"]
@@ -1218,6 +1205,18 @@ def compile_figure_v1(
                 pic = slide.shapes.add_picture(str(group_pngs[gid]), Mm(img_x), Mm(img_y), width=Mm(img_w), height=Mm(img_h))
                 pic.name = f"asset_{gid}"
                 pic._element.nvPicPr.cNvPr.set("descr", f"evidence-tier:{tier}")
+                if chrome_kind == "loupe" and ch.get("loupe_circle") is not None:
+                    # Clip raster loupe picture natively to an ellipse in PowerPoint (matches SVG clipPath)
+                    prst = pic._element.spPr.find("{http://schemas.openxmlformats.org/drawingml/2006/main}prstGeom")
+                    if prst is not None:
+                        prst.set("prst", "ellipse")
+                    else:
+                        pg = lxml_et.SubElement(
+                            pic._element.spPr,
+                            "{http://schemas.openxmlformats.org/drawingml/2006/main}prstGeom",
+                            {"prst": "ellipse"},
+                        )
+                        lxml_et.SubElement(pg, "{http://schemas.openxmlformats.org/drawingml/2006/main}avLst")
             else:
                 vec_start_idx = len(slide.shapes)
                 render_pptx_vector2d(
@@ -1412,9 +1411,10 @@ def compile_figure_v1(
                 lxml_et.SubElement(zbox.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
             if is_loupe_tgt:
                 lcx, lcy, lr = tn_ch["loupe_circle"]
-                t_top = _circle_tangent_point(bx1, by0, lcx, lcy, lr, upper=True)
-                t_bot = _circle_tangent_point(bx1, by1, lcx, lcy, lr, upper=False)
-                ray_pairs = ((bx1, by0, t_top[0], t_top[1]), (bx1, by1, t_bot[0], t_bot[1]))
+                bx_edge = bx0 if lcx < (bx0 + bx1) * 0.5 else bx1
+                t_top = _circle_tangent_point(bx_edge, by0, lcx, lcy, lr, upper=True)
+                t_bot = _circle_tangent_point(bx_edge, by1, lcx, lcy, lr, upper=False)
+                ray_pairs = ((bx_edge, by0, t_top[0], t_top[1]), (bx_edge, by1, t_bot[0], t_bot[1]))
             else:
                 if tn_ch and tn_ch["chrome"] == "none":
                     tx0, ty0, tw0, th0 = tn_ch["img_rect"]

@@ -522,6 +522,19 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                 for i, lyr in enumerate(layers):
                     if not isinstance(lyr, dict) or not lyr.get("name"):
                         errs.append(f"params.layers[{i}] must be an object with non-empty 'name'")
+                        continue
+                    lkind = str(lyr.get("kind", "semiconductor")).lower()
+                    if lkind == "metal":
+                        if "ef" in lyr and not _is_finite_number(lyr["ef"]):
+                            errs.append(f"params.layers[{i}].ef={lyr['ef']!r} must be a finite number")
+                    else:
+                        cb_v, vb_v = lyr.get("cb"), lyr.get("vb")
+                        if cb_v is not None and not _is_finite_number(cb_v):
+                            errs.append(f"params.layers[{i}].cb={cb_v!r} must be a finite number")
+                        if vb_v is not None and not _is_finite_number(vb_v):
+                            errs.append(f"params.layers[{i}].vb={vb_v!r} must be a finite number")
+                        if _is_finite_number(cb_v) and _is_finite_number(vb_v) and float(cb_v) <= float(vb_v):
+                            errs.append(f"params.layers[{i}] requires cb ({cb_v}) > vb ({vb_v})")
         y_rng = params.get("y_range")
         if y_rng is not None:
             if not (isinstance(y_rng, list) and len(y_rng) == 2 and all(_is_finite_number(v) for v in y_rng) and float(y_rng[0]) > float(y_rng[1])):
