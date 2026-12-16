@@ -31,6 +31,7 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase8", "test_phase8_suite.py", False, "Arial/TNR font whitelist, non-square aspect framing, 2D/3D modality layout decoupling"),
     ("phase9", "test_phase9_suite.py", False, "advanced_materials/loupe/evidence=none, studio_dome/flat-normals/luminance QA, physics plots & native Materials v3"),
     ("phase10", "test_phase10_suite.py", False, "catalytic_cycle, energy_profile PPTX ticks/ΔΔG, Sculta CSG+.sculta adapter, molecular_satin & Nature 2D/3D flagships"),
+    ("phase11", "test_phase11_suite.py", False, "bpy official module discovery, persistent Cycles worker, draft/publication split & decoupled geometry cache"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export of all 8 examples"),
 ]
 

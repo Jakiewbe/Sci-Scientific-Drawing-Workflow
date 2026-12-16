@@ -36,7 +36,11 @@ from sci_fig.backends.capabilities import probe_capabilities, select_render_back
 from sci_fig.backends.geometry_python import build_scene_group_glb
 from sci_fig.backends.lookdev import resolve_lookdev
 from sci_fig.backends.molecule_adapter import resolve_anchor_local_3d
-from sci_fig.backends.render_engines import render_with_blender_cpu, render_with_jolteon_cpu
+from sci_fig.backends.render_engines import (
+    RENDER_QUALITY_PRESETS,
+    render_with_blender_cpu,
+    render_with_jolteon_cpu,
+)
 from sci_fig.backends.render_vector2d import (
     project_anchor_vector2d,
     render_pptx_vector2d,
@@ -45,6 +49,7 @@ from sci_fig.backends.render_vector2d import (
 )
 from sci_fig.compositor.atomic import atomic_commit_files
 from sci_fig.compositor.cache import (
+    compute_geometry_hash,
     compute_group_hash,
     sanitize_render_meta,
     serialize_out_of_band_locks,
@@ -285,7 +290,7 @@ def _group_likely_transparent(group: Dict[str, Any], obj_map: Dict[str, Dict[str
 
 def make_default_render_fn(
     preferred_backend: str = "auto",
-    samples: int = 20,
+    samples: Optional[int] = None,
     base_dir: Optional[Path] = None,
     probe_anchors: Optional[Dict[str, Dict[str, List[float]]]] = None,
     caps: Optional[Dict[str, Any]] = None,
@@ -294,8 +299,12 @@ def make_default_render_fn(
     allow_extensions: bool = False,
     trust_mode: str = "cli",
     approval_registry_path: Optional[Path] = None,
+    *,
+    quality: str = "publication",
+    cycles_runtime: str = "auto",
+    persistent: Optional[bool] = None,
 ):
-    """Default production group renderer combining multi-member Python Mesh + safe Blender/Jolteon routing."""
+    """Default production group renderer combining decoupled Geometry Cache + Cycles (bpy/Blender) & Jolteon routing."""
     caps = caps or probe_capabilities()
 
     def _render(
@@ -308,21 +317,60 @@ def make_default_render_fn(
         asset_stem: Optional[Path] = None,
     ) -> Dict[str, Any]:
         stem = asset_stem or out_png.with_suffix("")
-        glb_path = stem.with_suffix(".glb")
-        blend_path = stem.with_suffix(".blend")
-        mesh_meta = build_scene_group_glb(
-            group,
-            obj_map,
-            entity_map,
-            evidence_map,
-            colors,
-            glb_path,
-            base_dir=base_dir,
-            ext_map=ext_map,
-            allow_extensions=allow_extensions,
-            trust_mode=trust_mode,
-            approval_registry_path=approval_registry_path,
+        geom_hash = compute_geometry_hash(
+            group, obj_map, entity_map, evidence_map, colors, ext_map=ext_map
         )
+        glb_path = stem.parent / f"{group['group_id']}_geom_{geom_hash}.glb"
+        geom_meta_path = stem.parent / f"{group['group_id']}_geom_{geom_hash}.geom.json"
+        blend_path = stem.with_suffix(".blend")
+
+        geometry_cache_hit = False
+        mesh_meta: Optional[Dict[str, Any]] = None
+        if glb_path.is_file() and glb_path.stat().st_size > 0 and geom_meta_path.is_file():
+            try:
+                loaded_gm = json.loads(geom_meta_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_gm, dict) and "has_transparent_materials" in loaded_gm:
+                    mesh_meta = loaded_gm
+                    geometry_cache_hit = True
+            except Exception:
+                mesh_meta = None
+
+        if mesh_meta is None:
+            fd_g, tmp_g_name = tempfile.mkstemp(prefix=f"{group['group_id']}_geom_{geom_hash}.", suffix=".tmp.glb", dir=str(stem.parent))
+            os.close(fd_g)
+            tmp_glb = Path(tmp_g_name)
+            fd_gm, tmp_gm_name = tempfile.mkstemp(prefix=f"{group['group_id']}_geom_{geom_hash}.", suffix=".tmp.geom.json", dir=str(stem.parent))
+            os.close(fd_gm)
+            tmp_gm = Path(tmp_gm_name)
+            try:
+                mesh_meta = build_scene_group_glb(
+                    group,
+                    obj_map,
+                    entity_map,
+                    evidence_map,
+                    colors,
+                    tmp_glb,
+                    base_dir=base_dir,
+                    ext_map=ext_map,
+                    allow_extensions=allow_extensions,
+                    trust_mode=trust_mode,
+                    approval_registry_path=approval_registry_path,
+                )
+                tmp_gm.write_text(json.dumps(mesh_meta, indent=2, ensure_ascii=False), encoding="utf-8")
+                os.replace(str(tmp_glb), str(glb_path))
+                os.replace(str(tmp_gm), str(geom_meta_path))
+            finally:
+                for p_clean in (tmp_glb, tmp_gm):
+                    if p_clean.exists():
+                        try:
+                            p_clean.unlink()
+                        except OSError:
+                            pass
+
+        mesh_meta = dict(mesh_meta)
+        mesh_meta["geometry_hash"] = geom_hash
+        mesh_meta["geometry_cache_hit"] = geometry_cache_hit
+
         group_pref = _resolve_group_preferred_backend(group, obj_map, preferred_backend)
         chosen = select_render_backend(group_pref, mesh_meta["has_transparent_materials"], caps=caps)
         probes = probe_anchors.get(group["group_id"]) if probe_anchors else None
@@ -337,6 +385,9 @@ def make_default_render_fn(
                 save_blend=blend_path,
                 probe_points_3d=probes,
                 lookdev=lookdev_cfg,
+                quality=quality,
+                runtime=cycles_runtime,
+                persistent=persistent,
             )
         elif chosen == "jolteon_cpu":
             r_meta = render_with_jolteon_cpu(
@@ -345,8 +396,9 @@ def make_default_render_fn(
                 out_png,
                 has_transparent_materials=mesh_meta["has_transparent_materials"],
                 mode="pt",
-                spp=16,
+                spp=8 if quality == "draft" else 16,
             )
+            r_meta["quality"] = quality
         else:
             raise ValueError(f"Unsupported 3D render backend: {chosen}")
         return {"mesh": mesh_meta, "render": r_meta}
@@ -681,12 +733,25 @@ def compile_figure_v1(
     cache = work_ir.setdefault("edit_state", {}).setdefault("render_cache", {})
     rendered_groups: List[str] = []
     cached_groups: List[str] = []
+    geometry_cached_groups: List[str] = []
     group_pngs: Dict[str, Path] = {}
+    rp_in = dict(render_params or {})
+    eff_quality = str(rp_in.get("quality") or "publication").strip().lower()
+    if eff_quality not in RENDER_QUALITY_PRESETS:
+        raise ValueError(
+            f"INVALID_RENDER_QUALITY quality must be one of {sorted(RENDER_QUALITY_PRESETS)}, got {eff_quality!r}"
+        )
 
     if modality in RASTER_3D_MODALITIES:
-        eff_samples = int((render_params or {}).get("samples", 20))
-        norm_render_params = dict(render_params or {})
-        norm_render_params.setdefault("samples", eff_samples)
+        raw_samples = rp_in.get("samples")
+        eff_samples = int(raw_samples) if raw_samples is not None else int(RENDER_QUALITY_PRESETS[eff_quality]["default_samples"])
+        # Preserve legacy publication cache hashes verbatim; include quality key explicitly for draft
+        norm_render_params = {k: v for k, v in rp_in.items() if k not in ("quality", "cycles_runtime", "persistent")}
+        norm_render_params["samples"] = eff_samples
+        if eff_quality != "publication":
+            norm_render_params["quality"] = eff_quality
+        cycles_rt = str(rp_in.get("cycles_runtime") or "auto")
+        use_pers = rp_in.get("persistent")
         vd_lookdev = eff.get("visual_direction", {}).get("lookdev")
         caps = probe_capabilities() if render_group_fn is None else None
         r_fn = render_group_fn or make_default_render_fn(
@@ -700,6 +765,9 @@ def compile_figure_v1(
             allow_extensions=allow_extensions,
             trust_mode=trust_mode,
             approval_registry_path=approval_registry_path,
+            quality=eff_quality,
+            cycles_runtime=cycles_rt,
+            persistent=use_pers,
         )
         for grp in eff["scene_groups"]:
             gid = grp["group_id"]
@@ -761,6 +829,10 @@ def compile_figure_v1(
                     _strip_png_metadata(tmp_png, clean_tmp_png)
                     os.replace(str(clean_tmp_png), str(out_png))
                     clean_meta = sanitize_render_meta(meta)
+                    if "render_quality" not in clean_meta and "quality" not in clean_meta:
+                        clean_meta["render_quality"] = eff_quality
+                    if clean_meta.get("mesh_geometry_cache_hit"):
+                        geometry_cached_groups.append(gid)
                     if cur_probes and "probe_uvs" in clean_meta:
                         clean_meta["probe_world_coords"] = cur_probes
                     fd_m, m_name = tempfile.mkstemp(prefix=f"{gid}_{h}.", suffix=".tmp.meta.json", dir=str(assets_dir))
@@ -1550,8 +1622,10 @@ def compile_figure_v1(
         "svg_sha256": hashlib.sha256(svg_bytes).hexdigest()[:16],
         "pptx_sha256": hashlib.sha256(pptx_bytes).hexdigest()[:16],
         "modality": modality,
+        "quality": eff_quality,
         "rendered_groups": rendered_groups,
         "cached_groups": cached_groups,
+        "geometry_cached_groups": geometry_cached_groups,
         "anchor_canvas_mm": {k: [round(v[0], 2), round(v[1], 2)] for k, v in anchor_canvas_mm.items()},
         "hard_constraints": {"min_font_pt_seen": min(font_sizes_seen), "violations": []},
         "compile_ms": round((time.perf_counter() - t0) * 1000.0, 2),

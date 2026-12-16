@@ -1,18 +1,83 @@
-"""Subprocess adapters for Blender CPU and Jolteon CPU (pipe-deadlock-safe, transparency-guarded)."""
+"""Subprocess & persistent-worker adapters for Cycles (bpy / Blender CPU) and Jolteon CPU."""
 from __future__ import annotations
 
+import atexit
+import collections
 import json
+import os
+import queue
 import subprocess
 import tempfile
+import threading
 import time
+import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Deque, Dict, List, Optional, Tuple
 
 import psutil
 
-from sci_fig.backends.capabilities import find_blender_bin, find_jolteon_bin
+from sci_fig.backends.capabilities import find_jolteon_bin, select_cycles_runtime
 
 BLENDER_WORKER = Path(__file__).resolve().parent / "_blender_worker.py"
+_READY_SENTINEL = "__SCIFIG_READY__"
+_REPLY_SENTINEL = "__SCIFIG_REPLY__"
+
+RENDER_QUALITY_PRESETS: Dict[str, Dict[str, Any]] = {
+    "publication": {
+        "resolution_scale": 1.0,
+        "min_resolution": 1,
+        "default_samples": 20,
+        "adaptive_threshold": 0.025,
+        "max_bounces": 8,
+        "save_blend": True,
+    },
+    "draft": {
+        "resolution_scale": 0.5,
+        "min_resolution": 320,
+        "default_samples": 8,
+        "adaptive_threshold": 0.06,
+        "max_bounces": 4,
+        "save_blend": False,
+    },
+}
+
+
+def resolve_quality_settings(
+    camera: Dict[str, Any],
+    quality: str = "publication",
+    samples: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Single source of truth for `publication` vs `draft` Cycles render settings."""
+    q = (quality or "publication").strip().lower()
+    if q not in RENDER_QUALITY_PRESETS:
+        raise ValueError(f"INVALID_RENDER_QUALITY quality must be one of {sorted(RENDER_QUALITY_PRESETS)}, got {quality!r}")
+    preset = RENDER_QUALITY_PRESETS[q]
+    raw_res = camera["resolution"]
+    w0, h0 = int(raw_res[0]), int(raw_res[1])
+    scale = float(preset["resolution_scale"])
+    min_dim = int(preset["min_resolution"])
+    if scale < 1.0:
+        w = min(w0, max(min_dim, int(round(w0 * scale))))
+        h = min(h0, max(min_dim, int(round(h0 * scale))))
+    else:
+        w, h = w0, h0
+    eff_samples = int(samples) if samples is not None else int(preset["default_samples"])
+    if eff_samples < 1:
+        raise ValueError(f"INVALID_RENDER_SAMPLES samples must be >= 1, got {eff_samples!r}")
+    return {
+        "quality": q,
+        "resolution": [w, h],
+        "samples": eff_samples,
+        "adaptive_threshold": float(preset["adaptive_threshold"]),
+        "max_bounces": int(preset["max_bounces"]),
+        "save_blend": bool(preset["save_blend"]),
+    }
+
+
+def _cycles_cmd(runtime_kind: str, exe_path: Path, tail_args: List[str]) -> List[str]:
+    if runtime_kind == "bpy":
+        return [str(exe_path), str(BLENDER_WORKER), "--", *tail_args]
+    return [str(exe_path), "--background", "--factory-startup", "--python", str(BLENDER_WORKER), "--", *tail_args]
 
 
 def _run_safe(cmd: List[str], timeout_sec: int = 180) -> Dict[str, Any]:
@@ -47,50 +112,308 @@ def _run_safe(cmd: List[str], timeout_sec: int = 180) -> Dict[str, Any]:
         }
 
 
+class _PersistentCyclesWorker:
+    """Single-threaded persistent Blender/bpy worker avoiding per-job cold-start cost."""
+
+    def __init__(self, runtime_kind: str, exe_path: Path, max_jobs: int = 32) -> None:
+        self.runtime_kind = runtime_kind
+        self.exe_path = exe_path
+        self.max_jobs = max_jobs
+        self.jobs_served = 0
+        self._lock = threading.Lock()
+        self._proc: Optional[subprocess.Popen[str]] = None
+        self._events: "queue.Queue[Tuple[str, str]]" = queue.Queue()
+        self._stderr_tail: Deque[str] = collections.deque(maxlen=40)
+        self._ready = False
+
+    def _start_locked(self, startup_timeout_sec: float = 45.0) -> None:
+        self._kill_locked()
+        self._events = queue.Queue()
+        self._stderr_tail.clear()
+        self._ready = False
+        self.jobs_served = 0
+        cmd = _cycles_cmd(self.runtime_kind, self.exe_path, ["--serve"])
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        self._proc = proc
+
+        def _drain_stdout(pipe) -> None:
+            try:
+                for line in pipe:
+                    s = line.strip()
+                    if s.startswith(_READY_SENTINEL):
+                        self._events.put(("ready", s))
+                    elif s.startswith(_REPLY_SENTINEL):
+                        self._events.put(("reply", s))
+            finally:
+                self._events.put(("eof", ""))
+
+        def _drain_stderr(pipe) -> None:
+            try:
+                for line in pipe:
+                    self._stderr_tail.append(line.rstrip("\r\n"))
+            except Exception:
+                pass
+
+        threading.Thread(target=_drain_stdout, args=(proc.stdout,), daemon=True).start()
+        threading.Thread(target=_drain_stderr, args=(proc.stderr,), daemon=True).start()
+
+        deadline = time.perf_counter() + startup_timeout_sec
+        while True:
+            rem = deadline - time.perf_counter()
+            if rem <= 0:
+                self._kill_locked()
+                raise RuntimeError(f"Persistent Cycles worker ({self.runtime_kind}) startup timed out")
+            try:
+                kind, payload = self._events.get(timeout=min(0.25, rem))
+            except queue.Empty:
+                if proc.poll() is not None:
+                    tail = "\n".join(self._stderr_tail)[-400:]
+                    self._kill_locked()
+                    raise RuntimeError(f"Persistent Cycles worker exited early ({proc.returncode}): {tail}")
+                continue
+            if kind == "ready":
+                self._ready = True
+                return
+            if kind == "eof":
+                tail = "\n".join(self._stderr_tail)[-400:]
+                self._kill_locked()
+                raise RuntimeError(f"Persistent Cycles worker closed stdout before ready: {tail}")
+
+    def _kill_locked(self) -> None:
+        proc = self._proc
+        self._proc = None
+        self._ready = False
+        if proc is None:
+            return
+        try:
+            if proc.poll() is None:
+                if proc.stdin is not None:
+                    try:
+                        proc.stdin.write(json.dumps({"cmd": "shutdown", "id": "bye"}) + "\n")
+                        proc.stdin.flush()
+                        proc.stdin.close()
+                    except Exception:
+                        pass
+                try:
+                    proc.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5.0)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._kill_locked()
+
+    def is_alive(self) -> bool:
+        with self._lock:
+            return self._proc is not None and self._proc.poll() is None and self._ready
+
+    def render(self, job: Dict[str, Any], timeout_sec: float = 180.0) -> Dict[str, Any]:
+        with self._lock:
+            if self._proc is None or self._proc.poll() is not None or not self._ready or self.jobs_served >= self.max_jobs:
+                self._start_locked()
+            proc = self._proc
+            assert proc is not None and proc.stdin is not None
+            req_id = uuid.uuid4().hex[:12]
+            out_png = Path(job["out_png"])
+            reply_json = out_png.with_suffix(f".{req_id}.reply.json")
+            t0 = time.perf_counter()
+            peak_rss = 0
+            try:
+                ps_p = psutil.Process(proc.pid)
+            except psutil.Error:
+                ps_p = None
+            try:
+                # Drain any stale events before sending request
+                while True:
+                    try:
+                        self._events.get_nowait()
+                    except queue.Empty:
+                        break
+                msg = {"cmd": "render", "id": req_id, "job": job, "reply_json": str(reply_json.resolve())}
+                proc.stdin.write(json.dumps(msg) + "\n")
+                proc.stdin.flush()
+
+                deadline = time.perf_counter() + timeout_sec
+                status_tag = None
+                while True:
+                    if ps_p is not None:
+                        try:
+                            tot = ps_p.memory_info().rss + sum(c.memory_info().rss for c in ps_p.children(recursive=True))
+                            peak_rss = max(peak_rss, tot)
+                        except psutil.Error:
+                            pass
+                    rem = deadline - time.perf_counter()
+                    if rem <= 0:
+                        self._kill_locked()
+                        return {
+                            "exit_code": -1,
+                            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                            "peak_rss_mb": round(peak_rss / (1024 * 1024), 2),
+                            "stderr_tail": "TIMEOUT",
+                            "probe_uvs": {},
+                        }
+                    try:
+                        kind, payload = self._events.get(timeout=min(0.05, rem))
+                    except queue.Empty:
+                        if proc.poll() is not None:
+                            tail = "\n".join(self._stderr_tail)[-600:]
+                            self._kill_locked()
+                            return {
+                                "exit_code": proc.returncode or 1,
+                                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                                "peak_rss_mb": round(peak_rss / (1024 * 1024), 2),
+                                "stderr_tail": tail,
+                                "probe_uvs": {},
+                            }
+                        continue
+                    if kind == "eof":
+                        tail = "\n".join(self._stderr_tail)[-600:]
+                        rc = proc.poll()
+                        self._kill_locked()
+                        return {
+                            "exit_code": rc if (rc is not None and rc != 0) else 1,
+                            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                            "peak_rss_mb": round(peak_rss / (1024 * 1024), 2),
+                            "stderr_tail": tail,
+                            "probe_uvs": {},
+                        }
+                    if kind == "reply":
+                        parts = payload.split()
+                        if len(parts) >= 3 and parts[1] == req_id:
+                            status_tag = parts[2]
+                            break
+
+                self.jobs_served += 1
+                reply_data: Dict[str, Any] = {}
+                if reply_json.exists():
+                    reply_data = json.loads(reply_json.read_text(encoding="utf-8"))
+                ok = status_tag == "ok" and bool(reply_data.get("ok", False))
+                return {
+                    "exit_code": 0 if ok else 1,
+                    "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                    "peak_rss_mb": round(peak_rss / (1024 * 1024), 2),
+                    "stderr_tail": str(reply_data.get("error", "")) if not ok else "",
+                    "probe_uvs": reply_data.get("probe_uvs", {}) if isinstance(reply_data.get("probe_uvs"), dict) else {},
+                }
+            finally:
+                if reply_json.exists():
+                    try:
+                        reply_json.unlink()
+                    except OSError:
+                        pass
+
+
+_WORKER_POOL_LOCK = threading.Lock()
+_WORKER_POOL: Dict[Tuple[str, str], _PersistentCyclesWorker] = {}
+
+
+def _get_persistent_worker(runtime_kind: str, exe_path: Path) -> _PersistentCyclesWorker:
+    key = (runtime_kind, str(exe_path.resolve()))
+    with _WORKER_POOL_LOCK:
+        w = _WORKER_POOL.get(key)
+        if w is None:
+            w = _PersistentCyclesWorker(runtime_kind, exe_path)
+            _WORKER_POOL[key] = w
+        return w
+
+
+def shutdown_persistent_workers() -> None:
+    """Terminate all active persistent Cycles workers cleanly (registered via atexit)."""
+    with _WORKER_POOL_LOCK:
+        workers = list(_WORKER_POOL.values())
+        _WORKER_POOL.clear()
+    for w in workers:
+        w.shutdown()
+
+
+atexit.register(shutdown_persistent_workers)
+
+
+def _persistent_enabled(persistent: Optional[bool]) -> bool:
+    if persistent is not None:
+        return bool(persistent)
+    env = (os.environ.get("SCI_FIG_PERSISTENT_WORKER") or "1").strip().lower()
+    return env not in ("0", "false", "no", "off")
+
+
 def render_with_blender_cpu(
     glb_path: Path,
     camera: Dict[str, Any],
     out_png: Path,
-    samples: int = 20,
+    samples: Optional[int] = None,
     shadow_catcher_z: Optional[float] = None,
     save_blend: Optional[Path] = None,
     probe_points_3d: Optional[Dict[str, List[float]]] = None,
     lookdev: Optional[Dict[str, Any]] = None,
+    *,
+    quality: str = "publication",
+    runtime: str = "auto",
+    persistent: Optional[bool] = None,
 ) -> Dict[str, Any]:
-    blender = find_blender_bin()
-    if blender is None:
-        raise RuntimeError("Blender binary not found; set BLENDER_BIN or install Blender 4.3+")
+    selected = select_cycles_runtime(runtime)
+    if selected is None:
+        raise RuntimeError(
+            "No Cycles runtime found; install official `bpy` (`SCI_FIG_BPY_PYTHON`) or Blender 4.3+ (`BLENDER_BIN`)."
+        )
+    runtime_kind, exe_path = selected
+    qcfg = resolve_quality_settings(camera, quality=quality, samples=samples)
+    eff_save_blend = save_blend if qcfg["save_blend"] else None
     out_png.parent.mkdir(parents=True, exist_ok=True)
     probe_json = out_png.with_suffix(".probes.json") if probe_points_3d else None
-    job_json = out_png.with_suffix(".blender_job.json")
-    job_json.write_text(
-        json.dumps(
-            {
-                "glb_path": str(glb_path.resolve()),
-                "camera": camera,
-                "resolution": camera["resolution"],
-                "samples": int(samples),
-                "shadow_catcher_z": shadow_catcher_z,
-                "out_png": str(out_png.resolve()),
-                "save_blend": str(save_blend.resolve()) if save_blend else None,
-                "probe_points_3d": probe_points_3d,
-                "probe_out_json": str(probe_json.resolve()) if probe_json else None,
-                "lookdev": lookdev,
-            },
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
-    res = _run_safe([str(blender), "--background", "--factory-startup", "--python", str(BLENDER_WORKER), "--", str(job_json)])
-    probe_uvs = json.loads(probe_json.read_text(encoding="utf-8")) if (probe_json and probe_json.exists()) else {}
-    # Clean up temporary job/probe sidecars so assets/ stays spotless
-    for tmp_f in (job_json, probe_json):
-        if tmp_f is not None and tmp_f.exists():
-            tmp_f.unlink()
+    job_payload: Dict[str, Any] = {
+        "glb_path": str(glb_path.resolve()),
+        "camera": camera,
+        "resolution": qcfg["resolution"],
+        "samples": qcfg["samples"],
+        "adaptive_threshold": qcfg["adaptive_threshold"],
+        "max_bounces": qcfg["max_bounces"],
+        "shadow_catcher_z": shadow_catcher_z,
+        "out_png": str(out_png.resolve()),
+        "save_blend": str(eff_save_blend.resolve()) if eff_save_blend else None,
+        "probe_points_3d": probe_points_3d,
+        "probe_out_json": str(probe_json.resolve()) if probe_json else None,
+        "lookdev": lookdev,
+    }
+    use_persistent = _persistent_enabled(persistent)
+    if use_persistent:
+        worker = _get_persistent_worker(runtime_kind, exe_path)
+        res = worker.render(job_payload)
+        probe_uvs = res.get("probe_uvs", {})
+        if probe_json is not None and probe_json.exists():
+            try:
+                probe_json.unlink()
+            except OSError:
+                pass
+    else:
+        job_json = out_png.with_suffix(".blender_job.json")
+        job_json.write_text(json.dumps(job_payload, indent=2), encoding="utf-8")
+        res = _run_safe(_cycles_cmd(runtime_kind, exe_path, [str(job_json)]))
+        probe_uvs = json.loads(probe_json.read_text(encoding="utf-8")) if (probe_json and probe_json.exists()) else {}
+        for tmp_f in (job_json, probe_json):
+            if tmp_f is not None and tmp_f.exists():
+                tmp_f.unlink()
     return {
         "engine": "blender_cycles_cpu_oidn",
-        "samples": int(samples),
-        "res": camera["resolution"],
+        "runtime": runtime_kind,
+        "persistent": use_persistent,
+        "quality": qcfg["quality"],
+        "samples": qcfg["samples"],
+        "res": qcfg["resolution"],
         "exit_code": res["exit_code"],
         "elapsed_ms": res["elapsed_ms"],
         "peak_rss_mb": res["peak_rss_mb"],

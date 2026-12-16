@@ -115,7 +115,8 @@ def main(argv=None) -> int:
     p_bld.add_argument("ir_file", type=Path)
     p_bld.add_argument("--out-dir", type=Path, required=True)
     p_bld.add_argument("--backend", default="auto", choices=["auto", "blender", "jolteon", "vector2d"])
-    p_bld.add_argument("--samples", type=int, default=20)
+    p_bld.add_argument("--samples", type=int, default=None, help="Override Cycles samples (default: 20 for publication, 8 for draft)")
+    p_bld.add_argument("--quality", default="publication", choices=["publication", "draft"], help="Render quality tier (draft is fast preview; blocked from publication export)")
     p_bld.add_argument("--modality", default=None, choices=["vector_2d", "2.5d", "hybrid_3d", "full_3d"])
     p_bld.add_argument("--allow-extensions", action="store_true", help="Explicitly permit running sandboxed Python Mesh extensions declared in IR")
 
@@ -141,7 +142,8 @@ def main(argv=None) -> int:
     p_edt.add_argument("--set-modality", default=None, choices=["vector_2d", "2.5d", "hybrid_3d", "full_3d"])
     p_edt.add_argument("--via-override", action="store_true", help="Write edits to edit_state.user_overrides to preserve locks")
     p_edt.add_argument("--backend", default="auto", choices=["auto", "blender", "jolteon", "vector2d"])
-    p_edt.add_argument("--samples", type=int, default=None, help="Override render samples (default: inherit existing project cache samples or 20)")
+    p_edt.add_argument("--samples", type=int, default=None, help="Override render samples (default: inherit existing project cache samples or quality default)")
+    p_edt.add_argument("--quality", default=None, choices=["publication", "draft"], help="Switch render quality tier (default: inherit existing project quality)")
     p_edt.add_argument("--base-dir", type=Path, default=None, help="Base directory for resolving relative scientific data files")
     p_edt.add_argument("--no-recompile", action="store_true", help="Update figure_ir.json/.locks.json without recompiling SVG/PPTX")
     p_edt.add_argument("--dry-run", action="store_true", help="Validate edit operations without modifying any file on disk")
@@ -164,6 +166,7 @@ def main(argv=None) -> int:
     p_exp.add_argument("--formats", default="pdf,png,tiff", help="Comma-separated formats: pdf,png,tiff")
     p_exp.add_argument("--dpi", type=int, default=300, help="Raster DPI in [150, 1200] (default: 300)")
     p_exp.add_argument("--out-dir", type=Path, default=None, help="Output directory (default: <project_dir>/exports)")
+    p_exp.add_argument("--allow-draft", action="store_true", help="Explicitly permit exporting a draft-quality preview project")
 
     p_lay = sub.add_parser("layout", help="Generate deterministic physical-mm layout coordinates for a narrative preset")
     p_lay.add_argument("--preset", required=True, choices=list(LAYOUT_PRESETS))
@@ -214,7 +217,13 @@ def main(argv=None) -> int:
     if args.cmd == "export":
         try:
             fmts = [f.strip() for f in args.formats.split(",") if f.strip()]
-            res = export_figure_project(args.project_dir, formats=fmts, dpi=args.dpi, out_dir=args.out_dir)
+            res = export_figure_project(
+                args.project_dir,
+                formats=fmts,
+                dpi=args.dpi,
+                out_dir=args.out_dir,
+                allow_draft=bool(args.allow_draft),
+            )
             print(json.dumps(res, indent=2, ensure_ascii=False))
             return 0
         except Exception as exc:
@@ -295,13 +304,17 @@ def main(argv=None) -> int:
             if not ops:
                 print("ERROR: no edit operations specified; provide --patch or at least one --set-* flag", file=sys.stderr)
                 return 2
-            render_params = {"samples": args.samples} if args.samples is not None else None
+            render_params: Dict[str, Any] = {}
+            if args.samples is not None:
+                render_params["samples"] = args.samples
+            if args.quality is not None:
+                render_params["quality"] = args.quality
             res = apply_incremental_edit(
                 args.project_dir,
                 ops,
                 recompile=not args.no_recompile,
                 backend_tag=args.backend,
-                render_params=render_params,
+                render_params=render_params or None,
                 base_dir=args.base_dir,
                 dry_run=args.dry_run,
                 allow_extensions=bool(args.allow_extensions),
@@ -335,11 +348,14 @@ def main(argv=None) -> int:
             return 2
         elif args.modality:
             ir["visual_direction"]["modality"] = args.modality
+        bld_rp: Dict[str, Any] = {"quality": args.quality}
+        if args.samples is not None:
+            bld_rp["samples"] = args.samples
         res = compile_figure_v1(
             ir,
             args.out_dir,
             backend_tag=args.backend,
-            render_params={"samples": args.samples},
+            render_params=bld_rp,
             base_dir=args.ir_file.parent,
             allow_extensions=bool(args.allow_extensions),
             trust_mode="cli",

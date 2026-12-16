@@ -1,11 +1,12 @@
 """Runtime backend capability discovery and safe render routing."""
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -29,6 +30,56 @@ def find_blender_bin() -> Optional[Path]:
         if pf.exists():
             for exe in sorted(pf.rglob("blender.exe"), reverse=True):
                 return exe
+    return None
+
+
+def find_bpy_python() -> Optional[Path]:
+    """Locate a Python interpreter that can `import bpy` (official Blender Python Module).
+
+    Resolution order:
+      1. Explicit `SCI_FIG_BPY_PYTHON` environment variable.
+      2. Current interpreter (`sys.executable`) if `bpy` is importable in this environment.
+      3. Managed isolated worker venv under `~/.sci-fig/bpy-venv/`.
+    """
+    env_p = os.environ.get("SCI_FIG_BPY_PYTHON")
+    if env_p and Path(env_p).is_file():
+        return Path(env_p)
+    try:
+        if importlib.util.find_spec("bpy") is not None:
+            return Path(sys.executable)
+    except Exception:
+        pass
+    managed = (
+        Path.home() / ".sci-fig" / "bpy-venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    )
+    if managed.is_file():
+        return managed
+    return None
+
+
+def select_cycles_runtime(preferred: str = "auto") -> Optional[Tuple[str, Path]]:
+    """Select concrete Cycles executable runtime: ('bpy', python_path) or ('blender_exe', blender_path)."""
+    pref = (preferred or "auto").strip().lower()
+    if pref == "auto":
+        env_rt = (os.environ.get("SCI_FIG_CYCLES_RUNTIME") or "").strip().lower()
+        if env_rt in ("bpy", "blender_exe"):
+            pref = env_rt
+        elif os.environ.get("SCI_FIG_BPY_PYTHON") and find_bpy_python() is not None:
+            pref = "bpy"
+
+    if pref == "bpy":
+        bpy_py = find_bpy_python()
+        return ("bpy", bpy_py) if bpy_py is not None else None
+    if pref == "blender_exe":
+        bl = find_blender_bin()
+        return ("blender_exe", bl) if bl is not None else None
+
+    bl = find_blender_bin()
+    if bl is not None:
+        return ("blender_exe", bl)
+    bpy_py = find_bpy_python()
+    if bpy_py is not None:
+        return ("bpy", bpy_py)
     return None
 
 
@@ -76,6 +127,8 @@ def find_chrome_bin() -> Optional[Path]:
 
 def probe_capabilities(*, redact_paths: bool = False) -> Dict[str, Any]:
     blender = find_blender_bin()
+    bpy_py = find_bpy_python()
+    active_cycles = select_cycles_runtime("auto")
     jolteon = find_jolteon_bin()
     sculta = find_sculta_bin()
     chrome = find_chrome_bin()
@@ -107,10 +160,17 @@ def probe_capabilities(*, redact_paths: bool = False) -> Dict[str, Any]:
         },
         "render": {
             "blender_cpu": {
-                "available": blender is not None,
-                **_bin_fields(blender),
+                "available": blender is not None or bpy_py is not None,
+                **_bin_fields(blender if blender is not None else bpy_py),
+                "runtime": active_cycles[0] if active_cycles else None,
                 "supports_transparency": True,
                 "role": "default_publication_quality",
+            },
+            "bpy_module": {
+                "available": bpy_py is not None,
+                **_bin_fields(bpy_py),
+                "supports_transparency": True,
+                "role": "lightweight_official_cycles_module",
             },
             "jolteon_cpu": {
                 "available": jolteon is not None,

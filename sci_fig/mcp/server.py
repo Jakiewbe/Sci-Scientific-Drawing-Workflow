@@ -98,6 +98,9 @@ def _classify_error_code(exc: Exception) -> str:
         "EXPORT_TOO_LARGE",
         "EXPORT_BACKEND_MISSING",
         "EXPORT_MISSING_SVG",
+        "EXPORT_DRAFT_FORBIDDEN",
+        "INVALID_RENDER_QUALITY",
+        "INVALID_RENDER_SAMPLES",
     )
     for pref in prefixes:
         if msg.startswith(pref) or pref in msg:
@@ -142,6 +145,7 @@ def _build_tool_specs() -> List[Dict[str, Any]]:
                     "out_dir": {"type": "string", "minLength": 1},
                     "backend": {"type": "string", "enum": _BACKEND_CHOICES},
                     "samples": {"type": "integer", "minimum": 1, "maximum": 256},
+                    "quality": {"type": "string", "enum": ["publication", "draft"]},
                     "modality": {"type": "string", "enum": _MODALITY_CHOICES},
                     "base_dir": {"type": "string", "minLength": 1},
                 },
@@ -163,6 +167,7 @@ def _build_tool_specs() -> List[Dict[str, Any]]:
                     },
                     "backend": {"type": "string", "enum": _BACKEND_CHOICES},
                     "samples": {"type": "integer", "minimum": 1, "maximum": 256},
+                    "quality": {"type": "string", "enum": ["publication", "draft"]},
                     "base_dir": {"type": "string", "minLength": 1},
                     "recompile": {"type": "boolean"},
                     "dry_run": {"type": "boolean"},
@@ -242,6 +247,7 @@ def _build_tool_specs() -> List[Dict[str, Any]]:
                     },
                     "dpi": {"type": "integer", "minimum": 150, "maximum": 1200},
                     "out_dir": {"type": "string", "minLength": 1},
+                    "allow_draft": {"type": "boolean"},
                 },
                 "required": ["project_dir"],
                 "additionalProperties": False,
@@ -353,7 +359,8 @@ class McpServer:
             forbid_root=True,
         )
         backend = args.get("backend", "auto")
-        samples = int(args.get("samples", 20))
+        quality = args.get("quality", "publication")
+        samples_arg = args.get("samples")
         modality_arg = args.get("modality")
 
         eff_modality = modality_arg or ir_obj.get("visual_direction", {}).get("modality")
@@ -382,11 +389,14 @@ class McpServer:
             with project_exclusive_lock(out_dir, timeout_sec=self.lock_timeout_sec):
                 ir_file = out_dir / "figure_ir.json"
                 expected_sha = file_sha256(ir_file) if ir_file.exists() else None
+                bld_rp: Dict[str, Any] = {"quality": quality}
+                if samples_arg is not None:
+                    bld_rp["samples"] = int(samples_arg)
                 res = compile_figure_v1(
                     ir_obj,
                     out_dir,
                     backend_tag=backend,
-                    render_params={"samples": samples},
+                    render_params=bld_rp,
                     base_dir=base_dir,
                     expected_ir_sha256=expected_sha,
                     allow_extensions=self.enable_extensions,
@@ -403,8 +413,10 @@ class McpServer:
             "svg_sha256": res["svg_sha256"],
             "pptx_sha256": res["pptx_sha256"],
             "modality": res["modality"],
+            "quality": res.get("quality", quality),
             "rendered_groups": res["rendered_groups"],
             "cached_groups": res["cached_groups"],
+            "geometry_cached_groups": res.get("geometry_cached_groups", []),
             "anchor_canvas_mm": res["anchor_canvas_mm"],
             "hard_constraints": res["hard_constraints"],
             "compile_ms": res["compile_ms"],
@@ -439,7 +451,14 @@ class McpServer:
             base_dir = self.sandbox.resolve_path(args["base_dir"], must_exist=True, expect_dir=True)
         backend = args.get("backend", "auto")
         samples = args.get("samples")
-        render_params = {"samples": int(samples)} if samples is not None else None
+        quality = args.get("quality")
+        render_params: Optional[Dict[str, Any]] = {}
+        if samples is not None:
+            render_params["samples"] = int(samples)
+        if quality is not None:
+            render_params["quality"] = str(quality)
+        if not render_params:
+            render_params = None
         recompile = bool(args.get("recompile", True))
         dry_run = bool(args.get("dry_run", False))
         operations = copy.deepcopy(args["operations"])
@@ -621,12 +640,14 @@ class McpServer:
                 raise SandboxError("SANDBOX_VIOLATION", "export out_dir cannot target project assets/")
         formats = args.get("formats") or ["pdf", "png", "tiff"]
         dpi = int(args.get("dpi", 300))
+        allow_draft = bool(args.get("allow_draft", False))
         res = export_figure_project(
             project_dir,
             formats=formats,
             dpi=dpi,
             out_dir=out_dir,
             lock_timeout_sec=self.lock_timeout_sec,
+            allow_draft=allow_draft,
         )
         return {
             "ok": True,
@@ -872,62 +893,67 @@ def run_mcp_server(
         stdout_bin.write(line)
         stdout_bin.flush()
 
-    while True:
-        raw_line = stdin_bin.readline(MAX_LINE_BYTES + 3)
-        if not raw_line:
-            break
-        payload_bytes = raw_line.rstrip(b"\r\n")
-        if len(payload_bytes) > MAX_LINE_BYTES:
-            _emit(
-                {
-                    "jsonrpc": "2.0",
-                    "id": None,
-                    "error": {"code": -32700, "message": "Parse error: JSON-RPC frame exceeds 16 MiB limit"},
-                }
-            )
-            # Drain remainder of oversized line safely
-            while not raw_line.endswith(b"\n"):
-                chunk = stdin_bin.readline(MAX_LINE_BYTES)
-                if not chunk:
-                    break
-                raw_line = chunk
-            continue
-        text = payload_bytes.decode("utf-8", errors="replace").strip()
-        if not text:
-            continue
-        try:
-            req = _strict_json_loads(text)
-        except Exception as exc:
-            _emit(
-                {
-                    "jsonrpc": "2.0",
-                    "id": None,
-                    "error": {"code": -32700, "message": f"Parse error: {server.sandbox.sanitize_text(str(exc))}"},
-                }
-            )
-            continue
+    from sci_fig.backends.render_engines import shutdown_persistent_workers
 
-        try:
-            resp = server.handle_message(req)
-        except Exception as exc:
-            # A malformed or failed request must never take down the stdio session.
-            # Notifications (requests without an id) get no JSON-RPC response.
-            if isinstance(req, dict) and "id" not in req:
+    try:
+        while True:
+            raw_line = stdin_bin.readline(MAX_LINE_BYTES + 3)
+            if not raw_line:
+                break
+            payload_bytes = raw_line.rstrip(b"\r\n")
+            if len(payload_bytes) > MAX_LINE_BYTES:
+                _emit(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {"code": -32700, "message": "Parse error: JSON-RPC frame exceeds 16 MiB limit"},
+                    }
+                )
+                # Drain remainder of oversized line safely
+                while not raw_line.endswith(b"\n"):
+                    chunk = stdin_bin.readline(MAX_LINE_BYTES)
+                    if not chunk:
+                        break
+                    raw_line = chunk
                 continue
-            req_id = req.get("id") if isinstance(req, dict) else None
-            _emit(
-                {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "error": {
-                        "code": -32603,
-                        "message": f"Internal error: {server.sandbox.sanitize_text(str(exc))}",
-                    },
-                }
-            )
-            continue
-        if resp is not None:
-            _emit(resp)
+            text = payload_bytes.decode("utf-8", errors="replace").strip()
+            if not text:
+                continue
+            try:
+                req = _strict_json_loads(text)
+            except Exception as exc:
+                _emit(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {"code": -32700, "message": f"Parse error: {server.sandbox.sanitize_text(str(exc))}"},
+                    }
+                )
+                continue
+
+            try:
+                resp = server.handle_message(req)
+            except Exception as exc:
+                # A malformed or failed request must never take down the stdio session.
+                # Notifications (requests without an id) get no JSON-RPC response.
+                if isinstance(req, dict) and "id" not in req:
+                    continue
+                req_id = req.get("id") if isinstance(req, dict) else None
+                _emit(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "error": {
+                            "code": -32603,
+                            "message": f"Internal error: {server.sandbox.sanitize_text(str(exc))}",
+                        },
+                    }
+                )
+                continue
+            if resp is not None:
+                _emit(resp)
+    finally:
+        shutdown_persistent_workers()
     return 0
 
 

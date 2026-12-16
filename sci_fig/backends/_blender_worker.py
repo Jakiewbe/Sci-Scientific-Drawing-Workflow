@@ -9,20 +9,22 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
+import time
 from pathlib import Path
+from typing import Any, Dict
 
 import bpy
 from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
 
+REPLY_SENTINEL = "__SCIFIG_REPLY__"
+READY_SENTINEL = "__SCIFIG_READY__"
 
-def main() -> None:
-    argv = sys.argv
-    if "--" not in argv:
-        raise RuntimeError("Expected `-- <job.json>`")
-    job = json.loads(Path(argv[argv.index("--") + 1]).read_text(encoding="utf-8"))
 
+def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
+    t0 = time.perf_counter()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     res = job["resolution"]
@@ -30,15 +32,16 @@ def main() -> None:
     scene.cycles.device = "CPU"
     scene.cycles.samples = int(job.get("samples", 20))
     scene.cycles.use_adaptive_sampling = True
-    scene.cycles.adaptive_threshold = 0.025
+    scene.cycles.adaptive_threshold = float(job.get("adaptive_threshold", 0.025))
     scene.cycles.use_denoising = True
     try:
         scene.cycles.denoiser = "OPENIMAGEDENOISE"
     except Exception:
         pass
-    scene.cycles.max_bounces = 8
-    scene.cycles.transparent_max_bounces = 8
-    scene.cycles.transmission_bounces = 8
+    max_bounces = int(job.get("max_bounces", 8))
+    scene.cycles.max_bounces = max_bounces
+    scene.cycles.transparent_max_bounces = int(job.get("transparent_max_bounces", max_bounces))
+    scene.cycles.transmission_bounces = int(job.get("transmission_bounces", max_bounces))
 
     scene.render.resolution_x = int(res[0])
     scene.render.resolution_y = int(res[1])
@@ -307,19 +310,88 @@ def main() -> None:
     cam_data.sensor_height = 24.0
     cam_data.lens = 24.0 / (2.0 * math.tan(math.radians(float(cam.get("fov_deg", 32.0))) * 0.5))
 
-    if job.get("probe_points_3d") and job.get("probe_out_json"):
+    probes: Dict[str, Any] = {}
+    if job.get("probe_points_3d"):
         bpy.context.view_layer.update()
-        probes = {}
         for k, pt in job["probe_points_3d"].items():
             co = world_to_camera_view(scene, cam_obj, Vector(pt))
             probes[k] = [round(float(co.x), 5), round(float(1.0 - co.y), 5), round(float(co.z), 5)]
-        Path(job["probe_out_json"]).write_text(json.dumps(probes, indent=2), encoding="utf-8")
+        if job.get("probe_out_json"):
+            Path(job["probe_out_json"]).write_text(json.dumps(probes, indent=2), encoding="utf-8")
 
     if job.get("save_blend"):
         bpy.ops.wm.save_as_mainfile(filepath=str(job["save_blend"]))
 
     scene.render.filepath = str(job["out_png"])
     bpy.ops.render.render(write_still=True)
+    return {
+        "ok": True,
+        "probe_uvs": probes,
+        "render_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        "blender_version": bpy.app.version_string,
+    }
+
+
+def serve_loop() -> None:
+    """Persistent NDJSON Cycles worker loop (avoids repeated Blender/bpy cold-start overhead)."""
+    sys.stdout.write(f"\n{READY_SENTINEL} {bpy.app.version_string}\n")
+    sys.stdout.flush()
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        req_id = "unknown"
+        reply_path = None
+        try:
+            req = json.loads(line)
+            req_id = str(req.get("id", "unknown"))
+            cmd = str(req.get("cmd", "render"))
+            reply_path = req.get("reply_json")
+            if cmd == "ping":
+                payload = {"ok": True, "blender_version": bpy.app.version_string}
+            elif cmd == "shutdown":
+                payload = {"ok": True}
+                if reply_path:
+                    Path(reply_path).write_text(json.dumps(payload), encoding="utf-8")
+                sys.stdout.write(f"\n{REPLY_SENTINEL} {req_id} ok\n")
+                sys.stdout.flush()
+                return
+            elif cmd == "render":
+                payload = render_job(req["job"])
+            else:
+                payload = {"ok": False, "error": f"Unknown worker command: {cmd!r}"}
+            if reply_path:
+                tmp_rp = Path(str(reply_path) + ".tmp")
+                tmp_rp.write_text(json.dumps(payload), encoding="utf-8")
+                os.replace(str(tmp_rp), str(reply_path))
+            status_tag = "ok" if payload.get("ok") else "err"
+            sys.stdout.write(f"\n{REPLY_SENTINEL} {req_id} {status_tag}\n")
+            sys.stdout.flush()
+        except Exception as exc:
+            err_payload = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+            if reply_path:
+                try:
+                    tmp_rp = Path(str(reply_path) + ".tmp")
+                    tmp_rp.write_text(json.dumps(err_payload), encoding="utf-8")
+                    os.replace(str(tmp_rp), str(reply_path))
+                except Exception:
+                    pass
+            sys.stdout.write(f"\n{REPLY_SENTINEL} {req_id} err\n")
+            sys.stdout.flush()
+
+
+def main() -> None:
+    argv = sys.argv
+    if "--" not in argv:
+        raise RuntimeError("Expected `-- <job.json>` or `-- --serve`")
+    tail = argv[argv.index("--") + 1 :]
+    if not tail:
+        raise RuntimeError("Expected `<job.json>` or `--serve` after `--`")
+    if tail[0] == "--serve":
+        serve_loop()
+        return
+    job = json.loads(Path(tail[0]).read_text(encoding="utf-8"))
+    render_job(job)
 
 
 if __name__ == "__main__":

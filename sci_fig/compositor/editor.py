@@ -102,20 +102,27 @@ def _effective_object_view(ir: Dict[str, Any], oid: str) -> Dict[str, Any]:
     return obj
 
 
-def _infer_existing_render_samples(ir: Dict[str, Any]) -> Optional[int]:
-    """Infer previously used render samples from edit_state.render_cache so default edits preserve cache hits."""
+def _infer_existing_render_state(ir: Dict[str, Any]) -> tuple[Optional[int], Optional[str]]:
+    """Infer previously used render samples and quality from edit_state.render_cache so default edits preserve cache hits."""
     cache = ir.get("edit_state", {}).get("render_cache", {})
     if not isinstance(cache, dict):
-        return None
+        return None, None
+    found_samples: Optional[int] = None
+    found_quality: Optional[str] = None
     for entry in cache.values():
         if not isinstance(entry, dict):
             continue
         rm = entry.get("render_meta", {})
         if isinstance(rm, dict):
-            s = rm.get("render_samples", rm.get("samples"))
-            if isinstance(s, int) and not isinstance(s, bool) and s > 0:
-                return s
-    return None
+            if found_samples is None:
+                s = rm.get("render_samples", rm.get("samples"))
+                if isinstance(s, int) and not isinstance(s, bool) and s > 0:
+                    found_samples = s
+            if found_quality is None:
+                q = rm.get("render_quality", rm.get("quality"))
+                if isinstance(q, str) and q in ("publication", "draft"):
+                    found_quality = q
+    return found_samples, found_quality
 
 
 def _apply_single_operation(
@@ -533,14 +540,24 @@ def apply_incremental_edit(
             "recompiled": False,
         }
 
-    # Inherit existing render samples when caller did not specify samples explicitly (preserves cache hits!)
+    # Inherit existing render quality & samples when caller did not override them (preserves cache hits!)
     eff_render_params = dict(render_params or {})
+    inferred_samples, inferred_quality = _infer_existing_render_state(raw_ir)
+    explicit_quality = eff_render_params.get("quality")
+    if explicit_quality is None and inferred_quality is not None:
+        eff_render_params["quality"] = inferred_quality
+    elif explicit_quality is None:
+        eff_render_params.pop("quality", None)
+    eff_q = eff_render_params.get("quality", "publication")
+    quality_changed = explicit_quality is not None and inferred_quality is not None and explicit_quality != inferred_quality
     if "samples" not in eff_render_params or eff_render_params["samples"] is None:
-        inferred = _infer_existing_render_samples(raw_ir)
-        if inferred is not None:
-            eff_render_params["samples"] = inferred
+        if inferred_samples is not None and not quality_changed:
+            eff_render_params["samples"] = inferred_samples
         else:
             eff_render_params.pop("samples", None)
+    # When upgrading from draft to publication without explicit samples, ensure publication default applies (not draft's 8 spp)
+    if eff_q == "publication" and quality_changed and "samples" not in eff_render_params:
+        eff_render_params["samples"] = 20
 
     compile_res = compile_figure_v1(
         work_ir,

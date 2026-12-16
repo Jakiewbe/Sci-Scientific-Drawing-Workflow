@@ -33,20 +33,15 @@ GENERATOR_DEFAULT_COLOR_KEYS: Dict[str, List[str]] = {
 _PROTECTED_ID_KEYS = frozenset({"object_id", "node_id", "group_id", "connector_id", "annotation_id"})
 
 
-def compute_group_hash(
+def _collect_group_geometry_inputs(
     group: Dict[str, Any],
     obj_map: Dict[str, Dict[str, Any]],
     entity_map: Dict[str, Dict[str, Any]],
     evidence_map: Dict[str, Dict[str, Any]],
     color_semantics: Dict[str, str],
-    resolved_backend: str,
-    render_params: Optional[Dict[str, Any]] = None,
-    resolved_lookdev: Optional[Dict[str, Any]] = None,
     ext_map: Optional[Dict[str, Dict[str, Any]]] = None,
-) -> str:
-    """Hash all inputs affecting rendered pixels: geometry, resolved molecule graphs, transforms,
-    colors (including exact 'color_key' and generator defaults), linked evidence files/sha256,
-    resolved render backend, and render parameters."""
+) -> Dict[str, Any]:
+    """Extract all geometry- and material-color-affecting inputs for a scene_group."""
     members = [obj_map[oid] for oid in group["member_object_ids"]]
     used_colors: Dict[str, str] = {}
     linked_evidence: Dict[str, Dict[str, Any]] = {}
@@ -74,18 +69,12 @@ def compute_group_hash(
                 "data_file": ev.get("data_file"),
                 "sha256": ev.get("sha256"),
             }
-    payload: Dict[str, Any] = {
-        "compiler_version": COMPILER_VERSION,
-        "group": group,
+    out: Dict[str, Any] = {
         "members": members,
         "resolved_molecules": resolved_molecules,
         "colors": used_colors,
         "linked_evidence": linked_evidence,
-        "resolved_backend": resolved_backend,
-        "render_params": render_params or {},
     }
-    if resolved_lookdev is not None:
-        payload["resolved_lookdev"] = resolved_lookdev
     if ext_map:
         linked_exts = {}
         for m in members:
@@ -101,13 +90,75 @@ def compute_group_hash(
         if linked_exts:
             import numpy as _np
             import trimesh as _tm
-            payload["extensions"] = linked_exts
-            payload["ext_runtime"] = {
+            out["extensions"] = linked_exts
+            out["ext_runtime"] = {
                 "numpy": ".".join(_np.__version__.split(".")[:2]),
                 "trimesh": ".".join(_tm.__version__.split(".")[:2]),
             }
-            # Include all color_semantics for extension parts since scripts may pick keys dynamically
-            payload["ext_colors"] = dict(color_semantics)
+            out["ext_colors"] = dict(color_semantics)
+    return out
+
+
+def compute_geometry_hash(
+    group: Dict[str, Any],
+    obj_map: Dict[str, Dict[str, Any]],
+    entity_map: Dict[str, Dict[str, Any]],
+    evidence_map: Dict[str, Dict[str, Any]],
+    color_semantics: Dict[str, str],
+    ext_map: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> str:
+    """Hash ONLY GLB-geometry-affecting inputs (decoupled from camera, lighting, lookdev, quality, and samples)."""
+    geom = _collect_group_geometry_inputs(group, obj_map, entity_map, evidence_map, color_semantics, ext_map=ext_map)
+    geom_members = []
+    for m in geom["members"]:
+        mc = {k: v for k, v in m.items() if k != "preferred_render_backend"}
+        geom_members.append(mc)
+    payload: Dict[str, Any] = {
+        "compiler_version": COMPILER_VERSION,
+        "group_id": group["group_id"],
+        "member_object_ids": list(group["member_object_ids"]),
+        "members": geom_members,
+        "resolved_molecules": geom["resolved_molecules"],
+        "colors": geom["colors"],
+        "linked_evidence": geom["linked_evidence"],
+    }
+    for ek in ("extensions", "ext_runtime", "ext_colors"):
+        if ek in geom:
+            payload[ek] = geom[ek]
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def compute_group_hash(
+    group: Dict[str, Any],
+    obj_map: Dict[str, Dict[str, Any]],
+    entity_map: Dict[str, Dict[str, Any]],
+    evidence_map: Dict[str, Dict[str, Any]],
+    color_semantics: Dict[str, str],
+    resolved_backend: str,
+    render_params: Optional[Dict[str, Any]] = None,
+    resolved_lookdev: Optional[Dict[str, Any]] = None,
+    ext_map: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> str:
+    """Hash all inputs affecting rendered pixels: geometry, resolved molecule graphs, transforms,
+    colors (including exact 'color_key' and generator defaults), linked evidence files/sha256,
+    resolved render backend, and render parameters."""
+    geom = _collect_group_geometry_inputs(group, obj_map, entity_map, evidence_map, color_semantics, ext_map=ext_map)
+    payload: Dict[str, Any] = {
+        "compiler_version": COMPILER_VERSION,
+        "group": group,
+        "members": geom["members"],
+        "resolved_molecules": geom["resolved_molecules"],
+        "colors": geom["colors"],
+        "linked_evidence": geom["linked_evidence"],
+        "resolved_backend": resolved_backend,
+        "render_params": render_params or {},
+    }
+    if resolved_lookdev is not None:
+        payload["resolved_lookdev"] = resolved_lookdev
+    for ek in ("extensions", "ext_runtime", "ext_colors"):
+        if ek in geom:
+            payload[ek] = geom[ek]
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:16]
 
@@ -130,8 +181,9 @@ def sanitize_render_meta(meta: Any) -> Dict[str, Any]:
         return {}
     clean: Dict[str, Any] = {}
     allowed_scalar = (
-        "engine", "res", "samples", "spp", "exit_code", "elapsed_ms", "peak_rss_mb",
+        "engine", "runtime", "persistent", "quality", "res", "samples", "spp", "exit_code", "elapsed_ms", "peak_rss_mb",
         "members_count", "parts_count", "vertices", "faces", "has_transparent_materials",
+        "geometry_hash", "geometry_cache_hit",
     )
     for k in allowed_scalar:
         if k in meta:

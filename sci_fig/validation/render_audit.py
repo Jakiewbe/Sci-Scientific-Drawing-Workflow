@@ -378,6 +378,23 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
             continue
         g_issues, g_stat = audit_single_render_png(png_path, gid)
         issues.extend(g_issues)
+        rm = entry.get("render_meta", {}) if isinstance(entry.get("render_meta"), dict) else {}
+        r_qual = str(rm.get("render_quality", rm.get("quality", "publication"))).lower()
+        g_stat["render_quality"] = r_qual
+        if r_qual == "draft":
+            issues.append(
+                {
+                    "layer": "L3_RENDER",
+                    "code": "DRAFT_QUALITY_NOT_FOR_PUBLICATION",
+                    "severity": "error",
+                    "target_id": gid,
+                    "message": (
+                        f"Scene group '{gid}' was rendered in 'draft' preview mode; "
+                        f"recompile with `--quality publication` before journal export."
+                    ),
+                    "suggested_patch": {"action": "recompile_publication", "group_id": gid, "quality": "publication"},
+                }
+            )
         group_stats[gid] = g_stat
 
     # Validate render_meta / probe_uvs container types cleanly before anchor loop

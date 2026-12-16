@@ -10,13 +10,13 @@ The MCP server (`sci-fig-mcp --workspace <dir>` or `sci-fig mcp --workspace <dir
 |---|---|---|---|
 | `probe` | `sci-fig probe [--redact-paths]` | `probe({})` | Read-only; MCP always redacts host binary paths |
 | `validate` | `sci-fig validate <ir_file>` | `validate({ir_file\|ir, base_dir?})` | Read-only; returns `{ok, valid, errors}` |
-| `build` | `sci-fig build <ir_file> --out-dir <dir>` | `build({ir_file\|ir, out_dir, backend?, samples?, modality?, base_dir?})` | Pre-validates IR, then acquires `project_exclusive_lock(out_dir)` |
-| `edit` | `sci-fig edit <project_dir> ...` | `edit({project_dir, operations, backend?, samples?, base_dir?, recompile?, dry_run?})` | `dry_run=true` read-only; otherwise acquires `project_exclusive_lock` |
+| `build` | `sci-fig build <ir_file> --out-dir <dir> [--quality publication\|draft]` | `build({ir_file\|ir, out_dir, backend?, samples?, quality?, modality?, base_dir?})` | Pre-validates IR, then acquires `project_exclusive_lock(out_dir)` |
+| `edit` | `sci-fig edit <project_dir> ... [--quality publication\|draft]` | `edit({project_dir, operations, backend?, samples?, quality?, base_dir?, recompile?, dry_run?})` | `dry_run=true` read-only; otherwise acquires `project_exclusive_lock` |
 | `lock` | `sci-fig lock <project_dir> <oid>` | `lock({project_dir, object_id, base_dir?})` | Acquires `project_exclusive_lock`, updates `.locks.json` + IR atomically |
 | `unlock` | `sci-fig unlock <project_dir> <oid>` | `unlock({project_dir, object_id})` | Acquires `project_exclusive_lock`, removes `.locks.json` + IR entry |
 | `audit` | `sci-fig audit <project_dir>` | `audit({project_dir, journal?, base_dir?, out?, strict?})` | Read-only on `project_dir`; `out` cannot overwrite deliverables/`assets/` |
 | `analyze-ref` | `sci-fig analyze-ref <image_path>` | `analyze-ref({image_path, max_colors?, out?})` | Read-only on `image_path`; `out` cannot overwrite input image |
-| `export` | `sci-fig export <project_dir> --formats pdf,png,tiff --dpi 300` | `export({project_dir, formats?, dpi?, out_dir?})` | Acquires `project_exclusive_lock`; writes `exports/` + `export_manifest.json` atomically |
+| `export` | `sci-fig export <project_dir> --formats pdf,png,tiff --dpi 300 [--allow-draft]` | `export({project_dir, formats?, dpi?, out_dir?, allow_draft?})` | Acquires `project_exclusive_lock`; blocks `draft` renders unless `allow_draft=true` |
 
 ### Result & Error Contract
 - **CLI**: Exit `0` on pass (`strict` audit treats `WARN` as `1`), `1` on validation/runtime/audit fail, `2` on invalid CLI arguments.
@@ -60,7 +60,7 @@ py -3.12 -m venv .venv             # independent formal env (Python >= 3.10); ne
 .venv/Scripts/python.exe -m pip install -e .   # or `pip install dist/*.whl`
 .venv/Scripts/python.exe -m sci_fig.cli probe --redact-paths   # verify local geometry/render/QA capabilities
 .venv/Scripts/python.exe -m sci_fig.mcp --help                 # verify MCP entrypoint
-.venv/Scripts/python.exe tests/run_regression.py               # Phase 1-10 + real-machine PowerPoint/Chrome QA
-.venv/Scripts/python.exe tests/run_regression.py --skip-qa     # headless-only stages (Phase 1-10)
+.venv/Scripts/python.exe tests/run_regression.py               # Phase 1-11 + real-machine PowerPoint/Chrome QA
+.venv/Scripts/python.exe tests/run_regression.py --skip-qa     # headless-only stages (Phase 1-11)
 ```
 Pinned dependency versions of the verified environment live in `requirements-lock.txt`; `.gitattributes` disables EOL conversion for scientific data files (`*.cif` etc.) so `evidence.sha256` stays byte-exact on Windows checkouts.

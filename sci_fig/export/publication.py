@@ -285,6 +285,7 @@ def export_figure_project(
     dpi: int = 300,
     out_dir: Optional[Path] = None,
     lock_timeout_sec: float = 15.0,
+    allow_draft: bool = False,
 ) -> Dict[str, Any]:
     """Deterministically export compiled figure.project/ to PDF and/or exact-DPI PNG/TIFF.
 
@@ -313,6 +314,31 @@ def export_figure_project(
         if not svg_path.is_file():
             raise FileNotFoundError(f"EXPORT_MISSING_SVG {svg_path} does not exist; run `sci-fig build` first")
         ir_data = json.loads(ir_path.read_text(encoding="utf-8")) if ir_path.is_file() else None
+        if isinstance(ir_data, dict) and not allow_draft:
+            modality = ir_data.get("visual_direction", {}).get("modality", "hybrid_3d")
+            if modality in ("hybrid_3d", "full_3d"):
+                from sci_fig.ir.validator import is_vector_group
+
+                obj_map_exp = {o["object_id"]: o for o in ir_data.get("geometry_nodes", []) if isinstance(o, dict) and "object_id" in o}
+                active_3d_gids = {
+                    g["group_id"]
+                    for g in ir_data.get("scene_groups", [])
+                    if isinstance(g, dict) and "group_id" in g and not is_vector_group(g, obj_map_exp)
+                }
+                rcache = ir_data.get("edit_state", {}).get("render_cache", {})
+                if isinstance(rcache, dict):
+                    draft_gids = [
+                        gid
+                        for gid in sorted(active_3d_gids)
+                        if isinstance(rcache.get(gid), dict)
+                        and isinstance(rcache[gid].get("render_meta"), dict)
+                        and str(rcache[gid]["render_meta"].get("render_quality", rcache[gid]["render_meta"].get("quality", "publication"))).lower() == "draft"
+                    ]
+                    if draft_gids:
+                        raise ValueError(
+                            f"EXPORT_DRAFT_FORBIDDEN scene_groups {draft_gids} were rendered in 'draft' mode; "
+                            f"recompile with `--quality publication` or pass `allow_draft=True` explicitly."
+                        )
         width_mm, height_mm = _parse_svg_dimensions_mm(svg_path, ir_fallback=ir_data)
         svg_bytes = svg_path.read_bytes()
         svg_sha = hashlib.sha256(svg_bytes).hexdigest()
