@@ -52,12 +52,23 @@ def test_p101_catalytic_cycle_energy_profile_chem_and_eg_guard() -> None:
     eg_errs = validate_ir_v1(bad_eg, base_dir=EXAMPLES)
     assert any("eg_label" in e and "disagrees" in e for e in eg_errs), eg_errs
 
-    # 3. catalytic_cycle validation guard (must have 3..6 steps with labels)
+    # 3. catalytic_cycle & energy_profile validation guards (Blocker 2 red-tests)
     ir_cat = copy.deepcopy(_load_example("catalysis_nature_v3"))
     assert validate_ir_v1(ir_cat, base_dir=EXAMPLES) == []
     bad_cat = copy.deepcopy(ir_cat)
     bad_cat["geometry_nodes"][0]["params"]["steps"] = [{"label": "*"}, {"label": "*CO"}]
     assert any("3 to 6" in e for e in validate_ir_v1(bad_cat, base_dir=EXAMPLES))
+    bad_ads = copy.deepcopy(ir_cat)
+    bad_ads["geometry_nodes"][0]["params"]["steps"][0]["adsorbate"] = "unknown_mol"
+    assert any("adsorbate" in e for e in validate_ir_v1(bad_ads, base_dir=EXAMPLES))
+    for bad_ystep in (-0.5, 0.0, 0.001):
+        bad_ep = copy.deepcopy(ir_cat)
+        bad_ep["geometry_nodes"][1]["params"]["y_step"] = bad_ystep
+        errs_ys = validate_ir_v1(bad_ep, base_dir=EXAMPLES)
+        assert any("y_step" in e for e in errs_ys), (bad_ystep, errs_ys)
+    bad_len = copy.deepcopy(ir_cat)
+    bad_len["geometry_nodes"][1]["params"]["pathways"][1]["values"] = [0.0, 1.42, 0.36, 0.20, 0.10]
+    assert any("length" in e for e in validate_ir_v1(bad_len, base_dir=EXAMPLES))
 
     # 4. Compile catalytic_cycle + upgraded energy_profile -> verify SVG & PPTX y-ticks + auto ΔΔG
     with tempfile.TemporaryDirectory(prefix="scifig_p101_") as td:
@@ -108,7 +119,7 @@ def test_p102_sculta_adapter_csg_zup_and_extension_mode() -> None:
     shell_py = next(m for nm, m, _ in parts_py if "shell" in nm)
     assert np.allclose(shell_sc.centroid, shell_py.centroid, atol=0.06), (shell_sc.centroid, shell_py.centroid)
 
-    # 3. .sculta Extension Mode determinism + tamper SHA guard
+    # 3. .sculta Extension Mode determinism + 6-tuple declared_bbox + max_faces + tamper SHA guards (Blocker 1 red/green tests)
     with tempfile.TemporaryDirectory(prefix="scifig_p102_") as td:
         sc_p = Path(td) / "wafer_cut.sculta"
         sc_p.write_text(
@@ -118,6 +129,64 @@ def test_p102_sculta_adapter_csg_zup_and_extension_mode() -> None:
         )
         chk = check_extension_determinism(sc_p)
         assert chk["ok"] and chk["part_count"] == 1 and chk["total_faces"] > 20, chk
+        # Valid 6-tuple declared_bbox [-1,-1,-1,1,1,1] containing centered 1.2x1.2x0.24 wafer MUST PASS
+        ok_res = run_extension_script(
+            {
+                "ext_id": "wafer_cut",
+                "entry": "wafer_cut.sculta",
+                "sha256": chk["sha256"],
+                "api_version": "1.0",
+                "declared_bbox": [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+            },
+            {},
+            42,
+            None,
+            Path(td),
+            allow_extensions=True,
+            trust_mode="cli",
+        )
+        assert len(ok_res["parts"]) == 1
+        # Shifted/tight declared_bbox [10,10,10,11,11,11] MUST FAIL with EXT_BBOX_EXCEEDED
+        for bad_box in ([10.0, 10.0, 10.0, 11.0, 11.0, 11.0], [-0.3, -0.3, -0.3, 0.3, 0.3, 0.3]):
+            try:
+                run_extension_script(
+                    {
+                        "ext_id": "wafer_cut",
+                        "entry": "wafer_cut.sculta",
+                        "sha256": chk["sha256"],
+                        "api_version": "1.0",
+                        "declared_bbox": bad_box,
+                    },
+                    {},
+                    42,
+                    None,
+                    Path(td),
+                    allow_extensions=True,
+                    trust_mode="cli",
+                )
+                raise AssertionError(f"Out-of-bounds declared_bbox={bad_box} should have failed")
+            except ValueError as exc:
+                assert "EXT_BBOX_EXCEEDED" in str(exc), exc
+        # max_faces limit MUST FAIL with EXT_FACE_LIMIT
+        try:
+            run_extension_script(
+                {
+                    "ext_id": "wafer_cut",
+                    "entry": "wafer_cut.sculta",
+                    "sha256": chk["sha256"],
+                    "api_version": "1.0",
+                    "max_faces": 10,
+                },
+                {},
+                42,
+                None,
+                Path(td),
+                allow_extensions=True,
+                trust_mode="cli",
+            )
+            raise AssertionError("max_faces=10 should have failed")
+        except ValueError as exc:
+            assert "EXT_FACE_LIMIT" in str(exc), exc
         # Tamper SHA must fail
         try:
             run_extension_script(

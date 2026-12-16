@@ -294,6 +294,19 @@ def _resolve_script_path(entry: str, base_dir: Path) -> Path:
     return full
 
 
+def _check_declared_bbox(verts: np.ndarray, declared_bbox: Any) -> None:
+    """Enforce 6-tuple [xmin, ymin, zmin, xmax, ymax, zmax] bounds consistently for .py and .sculta extensions."""
+    if declared_bbox is not None and len(declared_bbox) == 6:
+        bmin = np.asarray(declared_bbox[:3], dtype=np.float64)
+        bmax = np.asarray(declared_bbox[3:], dtype=np.float64)
+        vmin = verts.min(axis=0)
+        vmax = verts.max(axis=0)
+        if np.any(vmin < bmin - 1e-6) or np.any(vmax > bmax + 1e-6):
+            raise ValueError(
+                f"EXT_BBOX_EXCEEDED mesh bounds {vmin.tolist()}..{vmax.tolist()} exceed declared_bbox={declared_bbox}"
+            )
+
+
 def run_extension_script(
     ext_spec: Dict[str, Any],
     params: Dict[str, Any],
@@ -316,7 +329,9 @@ def run_extension_script(
         raise ValueError(f"EXT_API_MISMATCH expected api_version={EXTENSION_API_VERSION!r}, got {api_ver!r}")
 
     script_path = _resolve_script_path(str(ext_spec["entry"]), base_dir)
-    actual_sha = compute_script_sha256(script_path)
+    # Single atomic read eliminates TOCTOU between SHA-256 verification and source execution
+    raw_bytes = script_path.read_bytes()
+    actual_sha = hashlib.sha256(raw_bytes).hexdigest()
     declared_sha = str(ext_spec.get("sha256", "")).strip().lower()
     if not declared_sha or actual_sha != declared_sha:
         raise ValueError(
@@ -330,7 +345,7 @@ def run_extension_script(
             f"run `sci-fig ext approve {actual_sha}` from CLI after inspecting the script."
         )
 
-    src = script_path.read_text(encoding="utf-8")
+    src = raw_bytes.decode("utf-8")
     max_wall_s = min(HARD_MAX_WALL_S, max(1.0, float(ext_spec.get("max_wall_s", DEFAULT_MAX_WALL_S))))
     max_faces = min(HARD_MAX_FACES, max(1, int(ext_spec.get("max_faces", DEFAULT_MAX_FACES))))
     declared_bbox = ext_spec.get("declared_bbox")
@@ -341,15 +356,15 @@ def run_extension_script(
         raw_parts = eval_sculta_source(src, timeout_s=max_wall_s, strict=True)
         out_parts_sc: List[Dict[str, Any]] = []
         total_faces_sc = 0
-        all_bounds_min = []
-        all_bounds_max = []
         for pname, mesh, is_trans in raw_parts:
+            verts_sc = np.asarray(mesh.vertices, dtype=np.float64)
+            if len(verts_sc) > 0 and not np.all(np.isfinite(verts_sc)):
+                raise ValueError("EXT_NONFINITE_MESH non-finite vertex coordinate returned")
             total_faces_sc += len(mesh.faces)
             if total_faces_sc > max_faces:
                 raise ValueError(f"EXT_FACE_LIMIT sculta extension exceeded max_faces={max_faces} ({total_faces_sc})")
-            if len(mesh.vertices) > 0:
-                all_bounds_min.append(mesh.bounds[0])
-                all_bounds_max.append(mesh.bounds[1])
+            if len(verts_sc) > 0:
+                _check_declared_bbox(verts_sc, declared_bbox)
             out_parts_sc.append({
                 "name": pname,
                 "mesh": mesh,
@@ -359,12 +374,6 @@ def run_extension_script(
                 "alpha": 1.0,
                 "is_transparent": bool(is_trans),
             })
-        if declared_bbox is not None and all_bounds_min:
-            bmin = np.min(np.stack(all_bounds_min), axis=0)
-            bmax = np.max(np.stack(all_bounds_max), axis=0)
-            extents = bmax - bmin
-            if any(float(extents[i]) > float(declared_bbox[i]) + 1e-3 for i in range(3)):
-                raise ValueError(f"EXT_BBOX_EXCEEDED actual extents={extents.round(3).tolist()} > declared_bbox={declared_bbox}")
         return {
             "ext_id": ext_spec.get("ext_id"),
             "sha256": actual_sha,
@@ -425,15 +434,7 @@ def run_extension_script(
         total_faces += int(len(faces))
         if total_faces > max_faces:
             raise ValueError(f"EXT_FACE_LIMIT total faces {total_faces} exceeds max_faces={max_faces}")
-        if declared_bbox is not None and len(declared_bbox) == 6:
-            bmin = np.asarray(declared_bbox[:3], dtype=np.float64)
-            bmax = np.asarray(declared_bbox[3:], dtype=np.float64)
-            vmin = verts.min(axis=0)
-            vmax = verts.max(axis=0)
-            if np.any(vmin < bmin - 1e-6) or np.any(vmax > bmax + 1e-6):
-                raise ValueError(
-                    f"EXT_BBOX_EXCEEDED mesh bounds {vmin.tolist()}..{vmax.tolist()} exceed declared_bbox={declared_bbox}"
-                )
+        _check_declared_bbox(verts, declared_bbox)
         mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=True)
         trimesh.repair.fix_normals(mesh)
         meshes_out.append({

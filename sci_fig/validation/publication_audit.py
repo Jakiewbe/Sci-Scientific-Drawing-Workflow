@@ -903,12 +903,24 @@ def audit_publication_compliance(
                 _walk_svg(root, (1.0, 0.0, 0.0, 1.0), None, _SVG_INITIAL_FONT_USER, ("black", "none", 1.0, 1.0, 1.0), "butt", "nonzero")
 
                 empty_layers = [lid for lid in _REQUIRED_SVG_LAYERS if lid in layer_els and layer_visible_primitives[lid] == 0]
+                _layout_nodes = ir.get("layout", {}).get("nodes", [])
+                _sp = ir.get("meta", {}).get("style_profile", "legacy_card")
+                _is_top_flush_no_panel_labels = (
+                    _sp in ("nature", "science", "minimal", "advanced_materials")
+                    and not any(n.get("kind") in ("title", "formula_box") for n in _layout_nodes)
+                    and (_sp == "advanced_materials" or any(float(n.get("y_mm", 99.0)) < 10.0 for n in _layout_nodes))
+                    and all(
+                        (n.get("style") or {}).get("label_position") == "none" or (not n.get("label") and not n.get("sublabel"))
+                        for n in _layout_nodes
+                        if n.get("kind") == "scene_group"
+                    )
+                )
                 if (
                     "layer_labels" in empty_layers
                     and len(all_visible_texts) > 0
                     and (
                         layer_visible_primitives.get("layer_annotations", 0) > 0
-                        or ir.get("meta", {}).get("style_profile") in ("nature", "science", "minimal", "advanced_materials")
+                        or _is_top_flush_no_panel_labels
                     )
                 ):
                     empty_layers = [lid for lid in empty_layers if lid != "layer_labels"]

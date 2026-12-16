@@ -233,7 +233,7 @@ def build_sculta_node_parts(
         macro_r = float(eff["macro_radius"])
         meso_r = float(eff["meso_radius"])
         macro_n = int(eff["macro_pores"])
-        meso_n = min(24, int(eff["meso_pores"]))
+        meso_n = int(eff["meso_pores"])
         c_mat = _rgb_tuple_str(colors.get(p.get("color_key", "porous_matrix"), "#2A7B88"))
         rng = np.random.default_rng(seed)
         macro_pts, meso_pts = [], []

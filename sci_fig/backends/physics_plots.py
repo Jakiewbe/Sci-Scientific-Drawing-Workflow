@@ -506,7 +506,7 @@ def render_svg_energy_profile(
             cx = centers[i]
             yv = gy(vals[i])
             parent.append(_el("line", {"x1": f"{cx - seg_w * 0.5:.2f}", "y1": f"{yv:.2f}", "x2": f"{cx + seg_w * 0.5:.2f}", "y2": f"{yv:.2f}", "stroke": col, "stroke-width": sw_bar, "stroke-linecap": "round"}))
-            if show_values and i > 0 and not (p_i > 0 and abs(vals[i] - float(pathways[0]["values"][i])) < 0.03):
+            if show_values and i > 0 and not (p_i > 0 and i < len(pathways[0]["values"]) and abs(vals[i] - float(pathways[0]["values"][i])) < 0.03):
                 other_vals = pathways[1]["values"] if (p_i == 0 and len(pathways) > 1) else pathways[0]["values"]
                 is_shared = (len(pathways) > 1 and i < len(other_vals) and abs(vals[i] - float(other_vals[i])) < 0.03)
                 is_lower = (p_i == 0 and len(pathways) > 1 and i < len(pathways[1]["values"]) and vals[i] < float(pathways[1]["values"][i]) - 0.12)
@@ -646,7 +646,7 @@ def render_pptx_energy_profile(
         for i in range(min(n_st, len(vals))):
             cx, yv = centers[i], gy(vals[i])
             _line(cx - seg_w * 0.5, yv, cx + seg_w * 0.5, yv, col, pt_w=1.8 if is_d else 2.4)
-            if show_values and i > 0 and not (p_i > 0 and abs(vals[i] - float(pathways[0]["values"][i])) < 0.03):
+            if show_values and i > 0 and not (p_i > 0 and i < len(pathways[0]["values"]) and abs(vals[i] - float(pathways[0]["values"][i])) < 0.03):
                 other_vals = pathways[1]["values"] if (p_i == 0 and len(pathways) > 1) else pathways[0]["values"]
                 is_shared = (len(pathways) > 1 and i < len(other_vals) and abs(vals[i] - float(other_vals[i])) < 0.03)
                 is_lower = (p_i == 0 and len(pathways) > 1 and i < len(pathways[1]["values"]) and vals[i] < float(pathways[1]["values"][i]) - 0.12)

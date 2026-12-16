@@ -121,7 +121,7 @@ def render_with_jolteon_cpu(
     jolt_file = out_png.with_suffix(".jolt")
     jolt_file.write_text(
         f'hero = import("{glb_path.resolve().as_posix()}", as="hero")\n'
-        f'rig = env("studio_soft", ev=-0.15, rot=35) + area_light("key", size=(2.2, 2.0), ev=4.4, temp=5400, pos=(4.6, -3.4, 5.0)) + area_light("rim", size=(1.8, 3.0), ev=3.6, temp=7200, pos=(-4.8, 3.6, 2.8))\n'
+        f'rig = env("studio_soft", ev=0.3, rot=25) + area_light("key", size=(2.8, 2.0), ev=3.8, temp=5600, pos=(4.2, -3.8, 5.2))\n'
         f"cam = camera(fov={fov}, pos=({eye[0]}, {eye[1]}, {eye[2]}), target=({tgt[0]}, {tgt[1]}, {tgt[2]}))\n"
         f'render(engine="{mode}", res=({res[0]}, {res[1]}), spp={spp}, tone="agx", denoise="atrous", transparent=true, seed=42, strict=false)\n',
         encoding="utf-8",

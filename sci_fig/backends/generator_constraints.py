@@ -551,6 +551,7 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                 errs.append(f"params.y_range={y_rng!r} must be [e_top, e_bottom] with e_top > e_bottom")
 
     elif gen == "catalytic_cycle":
+        _ALLOWED_ADSORBATES = frozenset({"bare", "cooh", "co", "ooh", "oh", "o", "h"})
         steps = params.get("steps")
         if steps is not None:
             if not isinstance(steps, list) or not (3 <= len(steps) <= 6):
@@ -559,12 +560,18 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                 for i, st in enumerate(steps):
                     if not isinstance(st, dict) or not st.get("label"):
                         errs.append(f"params.steps[{i}] must be an object with non-empty 'label'")
+                    elif "adsorbate" in st and str(st["adsorbate"]).lower().strip() not in _ALLOWED_ADSORBATES:
+                        errs.append(
+                            f"params.steps[{i}].adsorbate={st['adsorbate']!r} must be one of {sorted(_ALLOWED_ADSORBATES)}"
+                        )
 
     elif gen == "energy_profile":
         states = params.get("states")
         if states is not None and (not isinstance(states, list) or len(states) < 2):
             errs.append("params.states must be a list of at least 2 reaction state labels")
         pathways = params.get("pathways")
+        pw_len: Optional[int] = None
+        all_vals_chk: List[float] = []
         if pathways is not None:
             if not isinstance(pathways, list) or len(pathways) == 0:
                 errs.append("params.pathways must be a non-empty list")
@@ -574,6 +581,43 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                         errs.append(f"params.pathways[{i}] must have 'values' list with >=2 finite numbers")
                     elif any(not _is_finite_number(v) for v in pw["values"]):
                         errs.append(f"params.pathways[{i}].values must be finite numbers")
+                    else:
+                        if pw_len is None:
+                            pw_len = len(pw["values"])
+                        elif len(pw["values"]) != pw_len:
+                            errs.append(
+                                f"params.pathways[{i}].values length ({len(pw['values'])}) must match pathways[0] ({pw_len})"
+                            )
+                        all_vals_chk.extend(float(v) for v in pw["values"])
+        if isinstance(states, list) and pw_len is not None and len(states) != pw_len:
+            errs.append(f"params.states length ({len(states)}) must match pathway values length ({pw_len})")
+        y_min_p = params.get("y_min")
+        y_max_p = params.get("y_max")
+        if y_min_p is not None and not _is_finite_number(y_min_p):
+            errs.append(f"params.y_min={y_min_p!r} must be a finite number")
+        if y_max_p is not None and not _is_finite_number(y_max_p):
+            errs.append(f"params.y_max={y_max_p!r} must be a finite number")
+        g_min_eff = float(y_min_p) if _is_finite_number(y_min_p) else (min(-0.3, min(all_vals_chk) - 0.3) if all_vals_chk else -0.3)
+        g_max_eff = float(y_max_p) if _is_finite_number(y_max_p) else (max(1.6, max(all_vals_chk) + 0.3) if all_vals_chk else 1.6)
+        if g_max_eff <= g_min_eff:
+            errs.append(f"params.y_max ({g_max_eff}) must be > y_min ({g_min_eff})")
+        y_step_p = params.get("y_step")
+        if y_step_p is not None:
+            if not _is_pos_num(y_step_p):
+                errs.append(f"params.y_step={y_step_p!r} must be a finite positive number (> 0)")
+            elif g_max_eff > g_min_eff and ((g_max_eff - g_min_eff) / float(y_step_p)) > 40.0:
+                errs.append(
+                    f"params.y_step={y_step_p!r} generates too many ticks (> 40) for y range [{g_min_eff}, {g_max_eff}]"
+                )
+        dc_p = params.get("delta_callout")
+        if dc_p is not None:
+            if not isinstance(dc_p, dict):
+                errs.append("params.delta_callout must be an object")
+            elif "state_index" in dc_p:
+                si = dc_p["state_index"]
+                max_idx = (pw_len - 1) if pw_len is not None else 3
+                if not _is_int(si) or si < 0 or si > max_idx:
+                    errs.append(f"params.delta_callout.state_index={si!r} must be integer in [0, {max_idx}]")
 
     return errs
 
