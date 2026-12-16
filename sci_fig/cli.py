@@ -114,7 +114,7 @@ def main(argv=None) -> int:
     p_bld = sub.add_parser("build", help="Compile a Figure IR v1 JSON file into SVG, PPTX, and figure.project/")
     p_bld.add_argument("ir_file", type=Path)
     p_bld.add_argument("--out-dir", type=Path, required=True)
-    p_bld.add_argument("--backend", default="auto", choices=["auto", "blender", "jolteon", "vector2d"])
+    p_bld.add_argument("--backend", default="auto", choices=["auto", "blender", "ospray", "jolteon", "vector2d"])
     p_bld.add_argument("--samples", type=int, default=None, help="Override Cycles samples (default: 20 for publication, 8 for draft)")
     p_bld.add_argument("--quality", default="publication", choices=["publication", "draft"], help="Render quality tier (draft is fast preview; blocked from publication export)")
     p_bld.add_argument("--modality", default=None, choices=["vector_2d", "2.5d", "hybrid_3d", "full_3d"])
@@ -141,7 +141,7 @@ def main(argv=None) -> int:
     p_edt.add_argument("--set-text", action="append", help="KIND:ID:FIELD=VALUE or title=VALUE (repeatable)")
     p_edt.add_argument("--set-modality", default=None, choices=["vector_2d", "2.5d", "hybrid_3d", "full_3d"])
     p_edt.add_argument("--via-override", action="store_true", help="Write edits to edit_state.user_overrides to preserve locks")
-    p_edt.add_argument("--backend", default="auto", choices=["auto", "blender", "jolteon", "vector2d"])
+    p_edt.add_argument("--backend", default="auto", choices=["auto", "blender", "ospray", "jolteon", "vector2d"])
     p_edt.add_argument("--samples", type=int, default=None, help="Override render samples (default: inherit existing project cache samples or quality default)")
     p_edt.add_argument("--quality", default=None, choices=["publication", "draft"], help="Switch render quality tier (default: inherit existing project quality)")
     p_edt.add_argument("--base-dir", type=Path, default=None, help="Base directory for resolving relative scientific data files")
@@ -340,7 +340,7 @@ def main(argv=None) -> int:
                 ir["visual_direction"]["modality"] = args.modality
             elif eff_modality not in ("vector_2d", "2.5d"):
                 ir["visual_direction"]["modality"] = "vector_2d"
-        elif eff_modality in ("vector_2d", "2.5d") and args.backend in ("blender", "jolteon"):
+        elif eff_modality in ("vector_2d", "2.5d") and args.backend in ("blender", "ospray", "jolteon"):
             print(
                 f"ERROR: --backend {args.backend} conflicts with modality {eff_modality}",
                 file=sys.stderr,

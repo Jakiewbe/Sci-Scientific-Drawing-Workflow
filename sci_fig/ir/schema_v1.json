@@ -134,7 +134,7 @@
           "seed": { "type": "integer" },
           "evidence_type": { "enum": ["data_derived", "schematic", "hypothetical"] },
           "preferred_geometry_backend": { "enum": ["auto", "sculta", "python_mesh", "blender", "vector2d"] },
-          "preferred_render_backend": { "enum": ["auto", "jolteon", "blender", "vector2d"] }
+          "preferred_render_backend": { "enum": ["auto", "jolteon", "blender", "ospray", "vector2d"] }
         }
       }
     },

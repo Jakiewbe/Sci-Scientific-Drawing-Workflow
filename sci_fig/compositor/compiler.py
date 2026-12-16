@@ -41,6 +41,8 @@ from sci_fig.backends.render_engines import (
     render_with_blender_cpu,
     render_with_jolteon_cpu,
 )
+from sci_fig.backends.render_ospray import render_scene_ir_with_ospray
+from sci_fig.backends.render_scene_ir import build_render_scene_ir
 from sci_fig.backends.render_vector2d import (
     project_anchor_vector2d,
     render_pptx_vector2d,
@@ -416,6 +418,26 @@ def make_default_render_fn(
                 runtime=cycles_runtime,
                 persistent=persistent,
             )
+        elif chosen == "ospray_cpu":
+            scene_ir = build_render_scene_ir(
+                group,
+                obj_map,
+                entity_map,
+                evidence_map,
+                colors,
+                lookdev=lookdev_cfg,
+                glb_path=glb_path,
+                base_dir=base_dir,
+                quality=quality,
+                samples=samples,
+                probe_points_3d=probes,
+                prefer_analytic=True,
+                ext_map=ext_map,
+                allow_extensions=allow_extensions,
+                trust_mode=trust_mode,
+                approval_registry_path=approval_registry_path,
+            )
+            r_meta = render_scene_ir_with_ospray(scene_ir, out_png)
         elif chosen == "jolteon_cpu":
             r_meta = render_with_jolteon_cpu(
                 glb_path,
@@ -703,9 +725,9 @@ def compile_figure_v1(
     if modality in RASTER_3D_MODALITIES and backend_tag == "vector2d":
         raise ValueError(
             f"BACKEND_MODALITY_CONFLICT backend='vector2d' is incompatible with modality='{modality}'; "
-            f"use modality='vector_2d'/'2.5d' or choose a 3D backend (auto|blender|jolteon)"
+            f"use modality='vector_2d'/'2.5d' or choose a 3D backend (auto|blender|ospray|jolteon)"
         )
-    if modality in VECTOR_MODALITIES and backend_tag in ("blender", "jolteon"):
+    if modality in VECTOR_MODALITIES and backend_tag in ("blender", "ospray", "jolteon"):
         raise ValueError(
             f"BACKEND_MODALITY_CONFLICT backend='{backend_tag}' is incompatible with modality='{modality}'; "
             f"use modality='hybrid_3d'/'full_3d' or backend='vector2d'/'auto'"

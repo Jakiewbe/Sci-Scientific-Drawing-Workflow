@@ -105,6 +105,45 @@ def find_sculta_bin() -> Optional[Path]:
     return local if local.is_file() else None
 
 
+def find_ospray_lib() -> Optional[Path]:
+    """Locate Intel OSPRay 3.x shared library (`ospray.dll` / `libospray.so` / `libospray.dylib`)."""
+    lib_names = ("ospray.dll",) if os.name == "nt" else (("libospray.dylib",) if sys.platform == "darwin" else ("libospray.so", "libospray.so.3"))
+
+    def _probe_candidate(p: Path) -> Optional[Path]:
+        if p.is_file():
+            return p
+        if p.is_dir():
+            for ln in lib_names:
+                for cand in (p / ln, p / "bin" / ln, p / "lib" / ln):
+                    if cand.is_file():
+                        return cand
+            for sub in sorted(p.iterdir(), reverse=True):
+                if sub.is_dir():
+                    for ln in lib_names:
+                        for cand in (sub / ln, sub / "bin" / ln, sub / "lib" / ln):
+                            if cand.is_file():
+                                return cand
+        return None
+
+    env_p = os.environ.get("OSPRAY_BIN")
+    if env_p:
+        hit = _probe_candidate(Path(env_p))
+        if hit is not None:
+            return hit
+
+    managed = Path.home() / ".sci-fig" / "ospray"
+    if managed.exists():
+        hit = _probe_candidate(managed)
+        if hit is not None:
+            return hit
+
+    for ln in lib_names:
+        w = shutil.which(ln)
+        if w and Path(w).is_file():
+            return Path(w)
+    return None
+
+
 def find_chrome_bin() -> Optional[Path]:
     for cand in (
         Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
@@ -129,6 +168,7 @@ def probe_capabilities(*, redact_paths: bool = False) -> Dict[str, Any]:
     blender = find_blender_bin()
     bpy_py = find_bpy_python()
     active_cycles = select_cycles_runtime("auto")
+    ospray = find_ospray_lib()
     jolteon = find_jolteon_bin()
     sculta = find_sculta_bin()
     chrome = find_chrome_bin()
@@ -172,6 +212,12 @@ def probe_capabilities(*, redact_paths: bool = False) -> Dict[str, Any]:
                 "supports_transparency": True,
                 "role": "lightweight_official_cycles_module",
             },
+            "ospray_cpu": {
+                "available": ospray is not None,
+                **_bin_fields(ospray),
+                "supports_transparency": True,
+                "role": "optional_scientific_cpu_and_analytic_spheres",
+            },
             "jolteon_cpu": {
                 "available": jolteon is not None,
                 **_bin_fields(jolteon),
@@ -193,7 +239,8 @@ def select_render_backend(
     has_transparent_materials: bool,
     caps: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Safe backend router: automatically prevents Jolteon from silently rendering transparent materials opaque."""
+    """Safe backend router: prefers Cycles (`blender_cpu`), supports explicit/fallback `ospray_cpu`,
+    and guards `jolteon_cpu` away from transparent materials."""
     caps = caps or probe_capabilities()
     r_caps = caps["render"]
     if preferred == "vector2d":
@@ -202,23 +249,28 @@ def select_render_backend(
         if has_transparent_materials:
             raise ValueError(
                 "BACKEND_GUARD Jolteon CPU does not support glTF alphaMode=BLEND transparency reliably "
-                "(upstream Issue #29 & CPU refractive noise). Use 'blender' or 'auto' for transparent scenes."
+                "(upstream Issue #29 & CPU refractive noise). Use 'blender', 'ospray', or 'auto' for transparent scenes."
             )
         if not r_caps["jolteon_cpu"]["available"]:
             raise RuntimeError("Jolteon binary requested but not available")
         return "jolteon_cpu"
+    if preferred == "ospray":
+        if not r_caps.get("ospray_cpu", {}).get("available"):
+            raise RuntimeError("OSPRay library requested but not found (set OSPRAY_BIN or install under ~/.sci-fig/ospray/)")
+        return "ospray_cpu"
     if preferred == "blender":
         if not r_caps["blender_cpu"]["available"]:
             raise RuntimeError("Blender binary requested but not available")
         return "blender_cpu"
 
-    # Auto routing: transparent/coupled scenes -> Blender CPU; opaque scenes -> Blender CPU if available else Jolteon
-    if has_transparent_materials:
-        if r_caps["blender_cpu"]["available"]:
-            return "blender_cpu"
-        raise RuntimeError("Transparent 3D scene requires Blender CPU, which was not found")
+    # Auto routing: Cycles (`blender_cpu`) remains the unchallenged primary default; fall back to
+    # OSPRay CPU (which handles transparency + analytic spheres cleanly), then Jolteon (opaque only).
     if r_caps["blender_cpu"]["available"]:
         return "blender_cpu"
+    if r_caps.get("ospray_cpu", {}).get("available"):
+        return "ospray_cpu"
+    if has_transparent_materials:
+        raise RuntimeError("Transparent 3D scene requires Blender CPU or OSPRay CPU, neither of which was found")
     if r_caps["jolteon_cpu"]["available"]:
         return "jolteon_cpu"
-    raise RuntimeError("No 3D render backend available (neither Blender nor Jolteon found)")
+    raise RuntimeError("No 3D render backend available (Blender, OSPRay, and Jolteon all missing)")

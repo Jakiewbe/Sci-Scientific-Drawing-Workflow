@@ -32,7 +32,7 @@ SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
 MAX_LINE_BYTES = 16 * 1024 * 1024
 
-_BACKEND_CHOICES = ["auto", "blender", "jolteon", "vector2d"]
+_BACKEND_CHOICES = ["auto", "blender", "ospray", "jolteon", "vector2d"]
 _MODALITY_CHOICES = ["vector_2d", "2.5d", "hybrid_3d", "full_3d"]
 _JOURNAL_CHOICES = sorted(JOURNAL_PRESETS.keys())
 
@@ -373,7 +373,7 @@ class McpServer:
                 ir_obj.setdefault("visual_direction", {})["modality"] = modality_arg
             elif eff_modality not in ("vector_2d", "2.5d"):
                 ir_obj.setdefault("visual_direction", {})["modality"] = "vector_2d"
-        elif eff_modality in ("vector_2d", "2.5d") and backend in ("blender", "jolteon"):
+        elif eff_modality in ("vector_2d", "2.5d") and backend in ("blender", "ospray", "jolteon"):
             raise ValueError(
                 f"BACKEND_MODALITY_CONFLICT backend='{backend}' conflicts with modality='{eff_modality}'"
             )
@@ -953,7 +953,10 @@ def run_mcp_server(
             if resp is not None:
                 _emit(resp)
     finally:
+        from sci_fig.backends.render_ospray import shutdown_ospray_runtimes
+
         shutdown_persistent_workers()
+        shutdown_ospray_runtimes()
     return 0
 
 

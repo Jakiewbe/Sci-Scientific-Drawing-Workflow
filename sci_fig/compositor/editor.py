@@ -498,7 +498,7 @@ def apply_incremental_edit(
         raise ValueError(
             f"BACKEND_MODALITY_CONFLICT backend='vector2d' is incompatible with modality='{eff_mod}'"
         )
-    if eff_mod in ("vector_2d", "2.5d") and backend_tag in ("blender", "jolteon"):
+    if eff_mod in ("vector_2d", "2.5d") and backend_tag in ("blender", "ospray", "jolteon"):
         raise ValueError(
             f"BACKEND_MODALITY_CONFLICT backend='{backend_tag}' is incompatible with modality='{eff_mod}'"
         )

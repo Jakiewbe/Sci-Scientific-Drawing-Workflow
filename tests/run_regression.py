@@ -33,6 +33,7 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase10", "test_phase10_suite.py", False, "catalytic_cycle, energy_profile PPTX ticks/ΔΔG, Sculta CSG+.sculta adapter, molecular_satin & Nature 2D/3D flagships"),
     ("phase11", "test_phase11_suite.py", False, "bpy official module discovery, persistent Cycles worker, draft/publication split & decoupled geometry cache"),
     ("phase12", "test_phase12_suite.py", False, "Phase 11 polish, noise/sharpness render audit gates & Science sharp clean flagship"),
+    ("phase13", "test_phase13_suite.py", False, "Render Scene IR, native analytic spheres & optional Intel OSPRay 3.2 CPU backend"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export of all 8 examples"),
 ]
 
