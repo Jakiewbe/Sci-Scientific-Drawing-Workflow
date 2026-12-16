@@ -47,6 +47,13 @@ Same scientific `Figure IR v1` ([`examples/electrocatalysis_nanosheet.figure.jso
 
 ![Targeted LNP Mechanism 2.5D Vector Preview](examples/out_targeted_lnp_25d.project/qa_phase7_flagship_25d.jpg)
 
+### Multi-Register Materials Science Flagship (Phase 9: `advanced_materials` Profile, Procedural Studio Dome, Flat-Normal Wafer Craft, Circular Loupe & Native Hybrid 3D + 2D Band Alignment)
+[`examples/perovskite_materials_v3.figure.json`](examples/perovskite_materials_v3.figure.json) demonstrates breaking out of 3-column + bottom-legend templates using `style_profile: "advanced_materials"` (panel letters `a`/`b`/`c` only, `evidence_display: "none"` with `data-evidence-tier` preserved, zero auto-title banner, zero explanatory prose), `lookdev.preset: "calibrated_materials"` (procedural vertical studio gradient dome + off-mirror-axis lighting + dihedral `flat_angle_deg: 32` normal preservation + quantitative luminance/overexposure QA gates), frameless circular crystallographic `loupe` with exact mathematical tangent `zoom_inset`, and native editable `band_alignment` 2D open-continuum plot compiled side-by-side with 3D Blender Cycles panels (`sci-fig audit --journal nature_double --strict` PASS, 0 errors, 0 warnings):
+
+![Materials v3 Native SVG 300-DPI Export](examples/out_perovskite_materials_v3.project/qa_phase9_svg_thumb.jpg)
+
+![Materials v3 Native Editable PowerPoint COM Export](examples/out_perovskite_materials_v3.project/qa_phase9_ppt_thumb.jpg)
+
 ---
 
 ## Core Architecture

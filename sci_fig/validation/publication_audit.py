@@ -766,7 +766,7 @@ def audit_publication_compliance(
                 layer_ids = [el.get("id") for el in root if _local_tag(el.tag) == "g"]
                 missing_layers = [lid for lid in _REQUIRED_SVG_LAYERS if lid not in layer_els]
 
-                layer_visible_primitives: Dict[str, int] = {lid: 0 for lid in _REQUIRED_SVG_LAYERS}
+                layer_visible_primitives: Dict[str, int] = {lid: 0 for lid in (*_REQUIRED_SVG_LAYERS, "layer_annotations")}
                 all_visible_texts: List[str] = []
                 svg_font_pts: List[float] = []
 
@@ -903,6 +903,15 @@ def audit_publication_compliance(
                 _walk_svg(root, (1.0, 0.0, 0.0, 1.0), None, _SVG_INITIAL_FONT_USER, ("black", "none", 1.0, 1.0, 1.0), "butt", "nonzero")
 
                 empty_layers = [lid for lid in _REQUIRED_SVG_LAYERS if lid in layer_els and layer_visible_primitives[lid] == 0]
+                if (
+                    "layer_labels" in empty_layers
+                    and len(all_visible_texts) > 0
+                    and (
+                        layer_visible_primitives.get("layer_annotations", 0) > 0
+                        or ir.get("meta", {}).get("style_profile") == "advanced_materials"
+                    )
+                ):
+                    empty_layers = [lid for lid in empty_layers if lid != "layer_labels"]
                 if missing_layers or empty_layers or len(all_visible_texts) == 0:
                     issues.append(
                         {
@@ -1067,18 +1076,25 @@ def audit_publication_compliance(
 
     modality = ir.get("visual_direction", {}).get("modality", "hybrid_3d")
     if observed_ppi_sources == 0 and modality in ("hybrid_3d", "full_3d") and render_metrics and isinstance(render_metrics.get("groups"), dict):
+        from sci_fig.compositor.chrome import resolve_node_chrome
+
         group_stats = render_metrics["groups"]
+        style_profile = ir.get("meta", {}).get("style_profile", "legacy_card")
+        step_i = 0
         for node in ir.get("layout", {}).get("nodes", []):
             if node.get("kind") != "scene_group":
                 continue
+            step_i += 1
             gid = node.get("ref_id")
             res = group_stats.get(gid, {}).get("resolution")
-            if not res or len(res) != 2:
+            if not res or len(res) != 2 or float(res[0]) <= 0 or float(res[1]) <= 0:
                 continue
-            img_side_mm = min(float(node["w_mm"]) - 2.0, float(node["h_mm"]) - 12.0)
-            if img_side_mm <= 0:
+            cam_ar = float(res[0]) / float(res[1])
+            ch_fb = resolve_node_chrome(node, style_profile, step_i, "schematic", camera_aspect=cam_ar, is_vector=False)
+            _, _, img_w, img_h = ch_fb["img_rect"]
+            if img_w <= 0 or img_h <= 0:
                 continue
-            eff_ppi = min(float(res[0]), float(res[1])) / (img_side_mm / 25.4)
+            eff_ppi = min(float(res[0]) / (img_w / 25.4), float(res[1]) / (img_h / 25.4))
             min_eff_ppi = eff_ppi if min_eff_ppi is None else min(min_eff_ppi, eff_ppi)
             if eff_ppi < spec["min_dpi"] - 1e-6:
                 issues.append(

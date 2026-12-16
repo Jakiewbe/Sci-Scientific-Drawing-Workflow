@@ -20,6 +20,7 @@ from sci_fig.compositor.editor import apply_incremental_edit
 from sci_fig.design.reference_analyzer import analyze_reference_image
 from sci_fig.export.publication import export_figure_project
 from sci_fig.ir.validator import validate_ir_v1
+from sci_fig.compositor.chrome import STYLE_PROFILES
 from sci_fig.layout.presets import LAYOUT_PRESETS, generate_layout_preset
 from sci_fig.mcp.sandbox import SandboxError
 from sci_fig.mcp.server import run_mcp_server
@@ -168,7 +169,7 @@ def main(argv=None) -> int:
     p_lay.add_argument("--preset", required=True, choices=list(LAYOUT_PRESETS))
     p_lay.add_argument("--width-mm", type=float, default=183.0)
     p_lay.add_argument("--panels", type=int, default=4)
-    p_lay.add_argument("--style-profile", default="nature", choices=["legacy_card", "nature", "science", "minimal"])
+    p_lay.add_argument("--style-profile", default="nature", choices=list(STYLE_PROFILES))
     p_lay.add_argument("--modality", default="hybrid_3d", choices=["vector_2d", "2.5d", "hybrid_3d", "full_3d"])
     p_lay.add_argument("--font-family", default="Arial", choices=["Arial", "Times New Roman"])
     p_lay.add_argument("--no-legend", action="store_true")

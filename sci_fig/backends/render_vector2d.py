@@ -31,6 +31,12 @@ from sci_fig.backends.generator_constraints import (
     membrane_head_z,
     particle_array_effective_params,
 )
+from sci_fig.backends.physics_plots import (
+    render_pptx_band_alignment,
+    render_pptx_energy_profile,
+    render_svg_band_alignment,
+    render_svg_energy_profile,
+)
 from sci_fig.backends.molecule_adapter import (
     ELEMENT_COLORS,
     resolve_molecule_anchor_atom,
@@ -717,6 +723,11 @@ def project_anchor_vector2d(
         v = (layout["mid_y"] - lz_clamped * layout["scale"]) / ph_b
         return (round(u, 5), round(v, 5))
 
+    if gen in ("band_alignment", "energy_profile"):
+        if isinstance(raw, list) and len(raw) >= 2:
+            return (round(max(0.0, min(1.0, float(raw[0]))), 5), round(max(0.0, min(1.0, float(raw[1]))), 5))
+        return (0.5, 0.5)
+
     return (0.5, 0.52)
 
 
@@ -784,6 +795,11 @@ def _render_svg_single_member(
                 f"EXT_NO_2D_REPRESENTATION extension '{ext_id}' returned no svg_primitives for 2D/2.5D rendering"
             )
         s_ext = min(w, h)
+        use_uniform = bool(ext_res.get("preserve_aspect", False)) and abs(w - h) > 1e-3
+        ox_e = x + (w - s_ext) * 0.5 if use_uniform else x
+        oy_e = y + (h - s_ext) * 0.5 if use_uniform else y
+        ew = s_ext if use_uniform else w
+        eh = s_ext if use_uniform else h
         for prm in prims:
             kind = str(prm["type"]).lower()
             fill_c = _ext_color_resolve(prm.get("fill_key"), colors, "none")
@@ -799,18 +815,18 @@ def _render_svg_single_member(
             if op < 0.999:
                 common["fill-opacity"] = f"{op:.3f}"
             if kind == "circle":
-                g.append(_el("circle", {**common, "cx": f"{x + float(prm['cx']) * w:.3f}", "cy": f"{y + float(prm['cy']) * h:.3f}", "r": f"{float(prm['r']) * s_ext:.3f}"}))
+                g.append(_el("circle", {**common, "cx": f"{ox_e + float(prm['cx']) * ew:.3f}", "cy": f"{oy_e + float(prm['cy']) * eh:.3f}", "r": f"{float(prm['r']) * s_ext:.3f}"}))
             elif kind == "ellipse":
-                g.append(_el("ellipse", {**common, "cx": f"{x + float(prm['cx']) * w:.3f}", "cy": f"{y + float(prm['cy']) * h:.3f}", "rx": f"{float(prm['rx']) * w:.3f}", "ry": f"{float(prm['ry']) * h:.3f}"}))
+                g.append(_el("ellipse", {**common, "cx": f"{ox_e + float(prm['cx']) * ew:.3f}", "cy": f"{oy_e + float(prm['cy']) * eh:.3f}", "rx": f"{float(prm['rx']) * ew:.3f}", "ry": f"{float(prm['ry']) * eh:.3f}"}))
             elif kind == "rect":
-                attrs = {**common, "x": f"{x + float(prm['x']) * w:.3f}", "y": f"{y + float(prm['y']) * h:.3f}", "width": f"{float(prm['w']) * w:.3f}", "height": f"{float(prm['h']) * h:.3f}"}
+                attrs = {**common, "x": f"{ox_e + float(prm['x']) * ew:.3f}", "y": f"{oy_e + float(prm['y']) * eh:.3f}", "width": f"{float(prm['w']) * ew:.3f}", "height": f"{float(prm['h']) * eh:.3f}"}
                 if prm.get("rx"):
                     attrs["rx"] = f"{float(prm['rx']) * s_ext:.3f}"
                 g.append(_el("rect", attrs))
             elif kind == "line":
-                g.append(_el("line", {**common, "x1": f"{x + float(prm['x1']) * w:.3f}", "y1": f"{y + float(prm['y1']) * h:.3f}", "x2": f"{x + float(prm['x2']) * w:.3f}", "y2": f"{y + float(prm['y2']) * h:.3f}"}))
+                g.append(_el("line", {**common, "x1": f"{ox_e + float(prm['x1']) * ew:.3f}", "y1": f"{oy_e + float(prm['y1']) * eh:.3f}", "x2": f"{ox_e + float(prm['x2']) * ew:.3f}", "y2": f"{oy_e + float(prm['y2']) * eh:.3f}"}))
             elif kind in ("polygon", "polyline"):
-                pts_str = " ".join(f"{x + float(pt[0]) * w:.3f},{y + float(pt[1]) * h:.3f}" for pt in prm["points"])
+                pts_str = " ".join(f"{ox_e + float(pt[0]) * ew:.3f},{oy_e + float(pt[1]) * eh:.3f}" for pt in prm["points"])
                 g.append(_el(kind, {**common, "points": pts_str}))
             elif kind == "path":
                 pts = prm.get("points") or []
@@ -1076,6 +1092,12 @@ def _render_svg_single_member(
         col = colors.get(p0.get("color_key", "sei_layer"), "#67B99A")
         g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{cy:.2f}", "r": f"{s*0.28:.2f}", "fill": "none", "stroke": col, "stroke-width": "2.2"}))
 
+    elif gen == "band_alignment":
+        render_svg_band_alignment(g, p0, colors, x, y, w, h, font_family=ff, uid=f"ba_{node['object_id']}")
+
+    elif gen == "energy_profile":
+        render_svg_energy_profile(g, p0, colors, x, y, w, h, font_family=ff, uid=f"ep_{node['object_id']}")
+
     else:
         raise ValueError(f"Unsupported 2D/2.5D vector generator: {gen}")
 
@@ -1110,7 +1132,7 @@ def render_svg_vector2d(
     skip_generic_shadow = (
         not coupled
         and len(member_gens) == 1
-        and (member_gens[0] in ("molecule_2d", "membrane_bilayer") or member_gens[0].startswith("ext:"))
+        and (member_gens[0] in ("molecule_2d", "membrane_bilayer", "band_alignment", "energy_profile") or member_gens[0].startswith("ext:"))
     )
     if is_25d and not skip_generic_shadow:
         g.append(
@@ -1319,7 +1341,7 @@ def render_pptx_vector2d(
     skip_generic_shadow_pptx = (
         not coupled_pptx
         and len(member_gens_pptx) == 1
-        and (member_gens_pptx[0] in ("molecule_2d", "membrane_bilayer") or member_gens_pptx[0].startswith("ext:"))
+        and (member_gens_pptx[0] in ("molecule_2d", "membrane_bilayer", "band_alignment", "energy_profile") or member_gens_pptx[0].startswith("ext:"))
     )
     if is_25d and not skip_generic_shadow_pptx:
         _ellipse(cx, y + h * 0.87, s * 0.32, min(h * 0.038, s * 0.052), "#94A3B8", None, alpha=0.22)
@@ -1594,6 +1616,12 @@ def render_pptx_vector2d(
         elif gen == "sei_ring":
             col = colors.get(p0.get("color_key", "sei_layer"), "#67B99A")
             _oval(mcx, mcy, ms * 0.28, "#FFFFFF", col, alpha=0.01, sw=2.2)
+
+        elif gen == "band_alignment":
+            render_pptx_band_alignment(slide, p0, colors, mx, my, mw, mh, font_family=ff)
+
+        elif gen == "energy_profile":
+            render_pptx_energy_profile(slide, p0, colors, mx, my, mw, mh, font_family=ff)
 
         else:
             raise ValueError(f"Unsupported 2D/2.5D vector generator: {gen}")

@@ -11,10 +11,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
 
-STYLE_PROFILES = ("legacy_card", "nature", "science", "minimal")
-CHROME_KINDS = ("card", "frame", "none", "underline")
+STYLE_PROFILES = ("legacy_card", "nature", "science", "minimal", "advanced_materials")
+CHROME_KINDS = ("card", "frame", "none", "underline", "loupe")
 NUMBERING_KINDS = ("step", "panel_letter", "none")
-EVIDENCE_DISPLAY_KINDS = ("stamp", "chip", "glyph")
+EVIDENCE_DISPLAY_KINDS = ("stamp", "chip", "glyph", "none")
 ASSET_FIT_KINDS = ("square", "fill")
 LABEL_POSITIONS = ("bottom", "top", "none")
 
@@ -46,6 +46,13 @@ PROFILE_DEFAULTS: Dict[str, Dict[str, str]] = {
         "evidence_display": "glyph",
         "asset_fit": "fill",
         "label_position": "bottom",
+    },
+    "advanced_materials": {
+        "chrome": "none",
+        "numbering": "panel_letter",
+        "evidence_display": "none",
+        "asset_fit": "fill",
+        "label_position": "none",
     },
 }
 
@@ -172,6 +179,9 @@ def resolve_node_chrome(
             ev_w = 4.6 if tier != "hypothetical" else 5.8
             ev_x, ev_y = x + w - ev_w - (1.2 if chrome in ("frame", "card") else 0.6), y + 0.9
             ev_bbox = (ev_x, ev_y, ev_x + ev_w, ev_y + 3.4)
+        elif ev_disp == "none":
+            # Pure editorial mode: zero canvas UI pills; machine-auditable data-evidence-tier remains on panel/asset
+            ev_bbox = None
         else:
             # glyph: subtle 2.6x2.6 corner cue (non-text visual symbol + data-evidence-tier)
             ev_x, ev_y = x + w - (3.8 if chrome in ("frame", "card") else 3.0), y + 1.0
@@ -179,7 +189,26 @@ def resolve_node_chrome(
 
         avail_w = max(4.0, w - 2.0 * pad_x)
         avail_h = max(4.0, h - top_pad - bot_pad)
-        if asset_fit == "fill":
+        loupe_circle: Optional[Tuple[float, float, float]] = None
+        if chrome == "loupe":
+            # Frameless circular crystallographic magnifier ring inscribed cleanly in node
+            loupe_r = max(4.0, min(avail_w, avail_h) * 0.48)
+            loupe_cx = x + w * 0.5
+            loupe_cy = y + top_pad + avail_h * 0.5
+            loupe_circle = (loupe_cx, loupe_cy, loupe_r)
+            inscribed = loupe_r * 1.88
+            if is_vector:
+                img_w = inscribed
+                img_h = inscribed
+            elif cam_ar >= 1.0:
+                img_w = inscribed
+                img_h = inscribed / cam_ar
+            else:
+                img_h = inscribed
+                img_w = inscribed * cam_ar
+            img_x = loupe_cx - img_w * 0.5
+            img_y = loupe_cy - img_h * 0.5
+        elif asset_fit == "fill":
             if is_vector:
                 img_w = avail_w
                 img_h = avail_h
@@ -229,6 +258,8 @@ def resolve_node_chrome(
             sy = y + h - 1.8
             l_anchor = "middle"
 
+    if is_legacy_geom:
+        loupe_circle = None
     return {
         "style": st,
         "chrome": chrome,
@@ -240,6 +271,7 @@ def resolve_node_chrome(
         "inline_top_header": bool(not is_legacy_geom and inline_top_header),
         "card_bbox": (x, y, x + w, y + h),
         "img_rect": (img_x, img_y, img_w, img_h),
+        "loupe_circle": loupe_circle,
         "num_badge_bbox": num_bbox,
         "ev_badge_bbox": ev_bbox,
         "label_x": lx,

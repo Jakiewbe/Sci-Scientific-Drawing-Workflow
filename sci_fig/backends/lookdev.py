@@ -18,6 +18,9 @@ LOOKDEV_PRESETS: Tuple[str, ...] = (
     "glass_lab",
     "scientific_dramatic",
     "flat_clay",
+    "calibrated_materials",
+    "stylized_matte",
+    "editorial_bio",
 )
 
 LIGHTING_RIGS: Tuple[str, ...] = (
@@ -25,6 +28,7 @@ LIGHTING_RIGS: Tuple[str, ...] = (
     "rim_dominant",
     "top_flat",
     "gradient_world",
+    "studio_dome",
 )
 
 _HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -124,6 +128,56 @@ _PRESET_CONFIG: Dict[str, Dict[str, Any]] = {
             "rim_sheen": 0.0,
             "subsurface_weight": 0.0,
             "coat_weight": 0.0,
+        },
+    },
+    "calibrated_materials": {
+        "rig": "studio_dome",
+        "exposure": 0.24,
+        "world_color": "#EEF4FA",
+        "world_strength": 0.90,
+        "view_transform": "AgX",
+        "look": "AgX - Medium Contrast",
+        "flat_angle_deg": 32.0,
+        "material_defaults": {
+            "roughness_bias": -0.02,
+            "bump_strength": 0.015,
+            "bump_scale": 55.0,
+            "rim_sheen": 0.08,
+            "subsurface_weight": 0.0,
+            "coat_weight": 0.16,
+        },
+    },
+    "stylized_matte": {
+        "rig": "studio_dome",
+        "exposure": 0.22,
+        "world_color": "#F5F8FC",
+        "world_strength": 0.96,
+        "view_transform": "AgX",
+        "look": "AgX - Base Contrast",
+        "flat_angle_deg": 32.0,
+        "material_defaults": {
+            "roughness_bias": 0.28,
+            "bump_strength": 0.0,
+            "bump_scale": 16.0,
+            "rim_sheen": 0.12,
+            "subsurface_weight": 0.0,
+            "coat_weight": 0.0,
+        },
+    },
+    "editorial_bio": {
+        "rig": "studio_dome",
+        "exposure": 0.26,
+        "world_color": "#F6FAFD",
+        "world_strength": 0.85,
+        "view_transform": "AgX",
+        "look": "AgX - Medium Contrast",
+        "material_defaults": {
+            "roughness_bias": 0.02,
+            "bump_strength": 0.03,
+            "bump_scale": 22.0,
+            "rim_sheen": 0.30,
+            "subsurface_weight": 0.36,
+            "coat_weight": 0.24,
         },
     },
 }
@@ -335,6 +389,58 @@ def resolve_lookdev(
     key_az = float(lt.get("key_azimuth_deg") if lt.get("key_azimuth_deg") is not None else default_az)
     key_el = float(lt.get("key_elevation_deg") if lt.get("key_elevation_deg") is not None else default_el)
     key_scale = float(lt.get("key_scale") if lt.get("key_scale") is not None else 1.0)
+
+    if rig == "studio_dome":
+        # Physically calibrated studio dome: off-mirror-axis Key + low lateral Rim (prevents flat-slab specular blowout!)
+        key_e = 240.0 * key_scale
+        fill_r = float(lt.get("fill_ratio") if lt.get("fill_ratio") is not None else 0.0)
+        rim_r = float(lt.get("rim_ratio") if lt.get("rim_ratio") is not None else 0.60)
+        lights = [
+            {
+                "name": "KeyWarmSoft",
+                "location": [5.2, -3.2, 4.8],
+                "energy": round(key_e, 3),
+                "size": 4.4,
+                "size_y": 3.8,
+                "color": [1.0, 0.985, 0.94],
+            },
+            {
+                "name": "RimLowCool",
+                "location": [-6.0, 0.8, 1.6],
+                "energy": round(key_e * rim_r, 3),
+                "size": 2.0,
+                "size_y": 4.4,
+                "color": [0.90, 0.96, 1.0],
+            },
+        ]
+        if fill_r > 1e-4:
+            lights.append({
+                "name": "FillSubtle",
+                "location": [-4.8, -4.4, 2.4],
+                "energy": round(key_e * fill_r, 3),
+                "size": 4.8,
+                "color": [0.90, 0.95, 1.0],
+            })
+        payload: Dict[str, Any] = {
+            "preset": preset_name,
+            "rig": rig,
+            "exposure": round(exposure, 4),
+            "world_color_rgb": _hex_to_rgb01(world_hex),
+            "world_strength": round(world_strength, 4),
+            "world_gradient": [
+                {"pos": 0.15, "rgb": [0.52, 0.56, 0.62]},
+                {"pos": 0.52, "rgb": [0.74, 0.79, 0.86]},
+                {"pos": 0.82, "rgb": [0.94, 0.96, 1.00]},
+            ],
+            "view_transform": base["view_transform"],
+            "look": base["look"],
+            "lights": lights,
+            "material_defaults": {k: round(float(v), 5) for k, v in mat_defs.items()},
+            "materials": ld.get("materials") if isinstance(ld.get("materials"), dict) else {},
+        }
+        if base.get("flat_angle_deg") is not None:
+            payload["flat_angle_deg"] = float(base["flat_angle_deg"])
+        return payload
 
     if rig == "rim_dominant":
         key_e = 185.0 * key_scale

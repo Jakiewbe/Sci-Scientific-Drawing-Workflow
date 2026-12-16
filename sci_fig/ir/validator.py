@@ -42,6 +42,7 @@ from sci_fig.ir.ssot import (
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema_v1.json"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_DERIVED_GENERATORS = frozenset({"crystal_cif"})
+PURE_VECTOR_2D_GENERATORS = frozenset({"band_alignment", "energy_profile"})
 SUPPORTED_GENERATORS = frozenset(
     {
         "beaker_liquid",
@@ -57,6 +58,8 @@ SUPPORTED_GENERATORS = frozenset(
         "ion_cluster",
         "crystal_cif",
         "membrane_bilayer",
+        "band_alignment",
+        "energy_profile",
     }
 )
 _FORMULA_STOPWORDS = frozenset({"A", "I", "In", "At", "As", "No", "He", "Be", "Am", "Or", "So", "By", "To", "Of", "On", "Up"})
@@ -629,6 +632,29 @@ def validate_ir_v1(
                 pid_p = npatch.get("parent_id")
                 if pid_p is not None and (pid_p == nid_p or pid_p not in layout_node_map or layout_node_map[pid_p].get("kind") != "panel"):
                     errors.append(f"MODALITY_OVERRIDE '{mkey}' node '{nid_p}' invalid parent_id '{pid_p}'")
+                # Validate effective asset_fit on non-square 3D cameras when modality_overrides changes node style
+                if nid_p in layout_node_map and mkey in ("3d", "hybrid_3d", "full_3d"):
+                    base_n = layout_node_map[nid_p]
+                    if base_n.get("kind") == "scene_group" and base_n.get("ref_id") in group_map:
+                        merged_n = dict(base_n)
+                        merged_st = dict(base_n.get("style") or {})
+                        if isinstance(npatch.get("style"), dict):
+                            merged_st.update(npatch["style"])
+                        merged_n["style"] = merged_st
+                        eff_nst = resolve_node_style(merged_n, style_profile)
+                        cam_res = group_map[base_n["ref_id"]].get("camera", {}).get("resolution", [0, 0])
+                        if (
+                            isinstance(cam_res, list)
+                            and len(cam_res) == 2
+                            and cam_res[0] > 0
+                            and cam_res[1] > 0
+                            and cam_res[0] != cam_res[1]
+                            and eff_nst["asset_fit"] != "fill"
+                        ):
+                            errors.append(
+                                f"CAMERA_ASPECT_REQUIRES_FILL modality_override '{mkey}' node '{nid_p}' binds non-square "
+                                f"scene_group '{base_n['ref_id']}' ({cam_res}) with asset_fit='{eff_nst['asset_fit']}'"
+                            )
             for cpatch in mpatch.get("connectors", []):
                 cid_p = cpatch.get("connector_id")
                 if cid_p not in conn_ids:

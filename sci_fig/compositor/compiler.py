@@ -66,7 +66,7 @@ from sci_fig.compositor.layout_guard import (
     estimate_text_bbox_mm,
 )
 from sci_fig.ir.ssot import EVIDENCE_BADGE_STYLE, effective_node_evidence_tier, resolve_ssot_layout
-from sci_fig.ir.validator import validate_ir_v1
+from sci_fig.ir.validator import PURE_VECTOR_2D_GENERATORS, validate_ir_v1
 from sci_fig.projection import project_anchor_to_uv
 
 
@@ -221,8 +221,35 @@ def _compute_legend_items_layout(
     return out
 
 
+def _is_vector_group(group: Dict[str, Any], obj_map: Dict[str, Dict[str, Any]], global_modality: str) -> bool:
+    """Return True if a scene_group should render as native 2D SVG/PPTX vector (supports hybrid 3D + 2D plots)."""
+    if global_modality in VECTOR_MODALITIES:
+        return True
+    members = group.get("member_object_ids", [])
+    if not members:
+        return False
+    return all(
+        (obj_map[oid].get("generator") in PURE_VECTOR_2D_GENERATORS)
+        or (obj_map[oid].get("preferred_render_backend") == "vector2d")
+        for oid in members
+        if oid in obj_map
+    )
+
+
+def _circle_tangent_point(px: float, py: float, cx: float, cy: float, r: float, upper: bool) -> Tuple[float, float]:
+    """Exact geometric tangent point from exterior point (px, py) to circle (cx, cy, r)."""
+    dx, dy = px - cx, py - cy
+    d = math.hypot(dx, dy)
+    if d <= r + 1e-4:
+        return (cx - r, cy - r * 0.5 if upper else cy + r * 0.5)
+    a = math.atan2(dy, dx)
+    b = math.acos(max(-0.999, min(0.999, r / d)))
+    ang = a + b if upper else a - b
+    return (cx + r * math.cos(ang), cy + r * math.sin(ang))
+
+
 def _resolve_group_preferred_backend(group: Dict[str, Any], obj_map: Dict[str, Dict[str, Any]], global_backend: str) -> str:
-    """Honor explicit node preferred_render_backend when global_backend == 'auto'."""
+    """Honor explicit node preferred_render_backend when global_backend == 'auto', and route non-square 3D to Blender."""
     if global_backend != "auto":
         return global_backend
     prefs = {
@@ -232,7 +259,12 @@ def _resolve_group_preferred_backend(group: Dict[str, Any], obj_map: Dict[str, D
     }
     if len(prefs) > 1:
         raise ValueError(f"BACKEND_CONFLICT scene_group '{group['group_id']}' has conflicting member preferred_render_backend: {sorted(prefs)}")
-    return next(iter(prefs)) if prefs else "auto"
+    if prefs:
+        return next(iter(prefs))
+    res = group.get("camera", {}).get("resolution")
+    if isinstance(res, list) and len(res) == 2 and res[0] != res[1]:
+        return "blender"
+    return "auto"
 
 
 VECTOR_MODALITIES = ("vector_2d", "2.5d")
@@ -356,7 +388,7 @@ def _build_node_chrome_map(
     entity_map: Dict[str, Dict[str, Any]],
 ) -> Dict[str, Dict[str, Any]]:
     style_profile = eff["meta"].get("style_profile", "legacy_card")
-    is_vec = eff.get("visual_direction", {}).get("modality", "hybrid_3d") in VECTOR_MODALITIES
+    global_mod = eff.get("visual_direction", {}).get("modality", "hybrid_3d")
     out: Dict[str, Dict[str, Any]] = {}
     step_num = 0
     for node in eff["layout"]["nodes"]:
@@ -365,12 +397,14 @@ def _build_node_chrome_map(
             tier = effective_node_evidence_tier(node, group_map, obj_map, entity_map)
             cam_ar: Optional[float] = None
             gid = node.get("ref_id")
+            is_vec_grp = global_mod in VECTOR_MODALITIES
             if gid and gid in group_map:
+                is_vec_grp = _is_vector_group(group_map[gid], obj_map, global_mod)
                 res = group_map[gid].get("camera", {}).get("resolution")
-                if isinstance(res, list) and len(res) == 2 and float(res[1]) > 0:
+                if not is_vec_grp and isinstance(res, list) and len(res) == 2 and float(res[1]) > 0:
                     cam_ar = float(res[0]) / float(res[1])
             out[node["node_id"]] = resolve_node_chrome(
-                node, style_profile, step_num, tier, camera_aspect=cam_ar, is_vector=is_vec
+                node, style_profile, step_num, tier, camera_aspect=cam_ar, is_vector=is_vec_grp
             )
     return out
 
@@ -410,12 +444,12 @@ def check_effective_ir_layout_hard_constraints(
         if node:
             _, _, _iw, _ih = chrome_map[node["node_id"]]["img_rect"]
             panel_sz = (_iw, _ih)
-        if modality in VECTOR_MODALITIES:
+        if _is_vector_group(group_map[gid], obj_map, modality):
             u, v = project_anchor_vector2d(
                 anc,
                 group_map[gid],
                 obj_map,
-                modality=modality,
+                modality="vector_2d" if modality in RASTER_3D_MODALITIES else modality,
                 evidence_map=evidence_map,
                 entity_map=entity_map,
                 base_dir=base_dir,
@@ -437,13 +471,14 @@ def check_effective_ir_layout_hard_constraints(
     style_profile = eff["meta"].get("style_profile", "legacy_card")
     fig_font = _resolve_font_family(eff)
     has_title_node = any(n.get("kind") == "title" for n in eff["layout"]["nodes"])
+    show_auto_title = (not has_title_node) and (style_profile != "advanced_materials")
     text_bboxes: List[Tuple[str, BBox]] = []
     conn_label_bboxes: List[Tuple[str, BBox]] = []
     card_bboxes: List[Tuple[str, BBox]] = []
     badge_bboxes: List[Tuple[str, BBox]] = []
     leader_segments: List[Tuple[str, Segment]] = []
     font_sizes_seen: List[float] = []
-    if not has_title_node:
+    if show_auto_title:
         text_bboxes.append(("title", estimate_text_bbox_mm(W * 0.5, 8.2, eff["meta"]["title"], 9.5, font_family=fig_font)))
         font_sizes_seen.append(9.5)
 
@@ -618,12 +653,12 @@ def compile_figure_v1(
         if node:
             _, _, _iw, _ih = chrome_map[node["node_id"]]["img_rect"]
             panel_sz = (_iw, _ih)
-        if modality in VECTOR_MODALITIES:
+        if _is_vector_group(group_map[gid], obj_map, modality):
             u, v = project_anchor_vector2d(
                 anc,
                 group_map[gid],
                 obj_map,
-                modality=modality,
+                modality="vector_2d" if modality in RASTER_3D_MODALITIES else modality,
                 evidence_map=evidence_map,
                 entity_map=entity_map,
                 base_dir=resolve_base,
@@ -671,6 +706,8 @@ def compile_figure_v1(
         )
         for grp in eff["scene_groups"]:
             gid = grp["group_id"]
+            if _is_vector_group(grp, obj_map, modality):
+                continue
             if render_group_fn is None:
                 group_pref = _resolve_group_preferred_backend(grp, obj_map, backend_tag)
                 resolved_bk = select_render_backend(group_pref, _group_likely_transparent(grp, obj_map), caps=caps)
@@ -784,7 +821,8 @@ def compile_figure_v1(
     style_profile = eff["meta"].get("style_profile", "legacy_card")
     fig_font = _resolve_font_family(eff)
     has_title_node = any(n.get("kind") == "title" for n in eff["layout"]["nodes"])
-    if not has_title_node:
+    show_auto_title = (not has_title_node) and (style_profile != "advanced_materials")
+    if show_auto_title:
         append_svg_rich_text(g_labels, W * 0.5, 8.2, eff["meta"]["title"], 9.5, font_sizes_seen, weight="bold", font_family=fig_font)
         text_bboxes.append(("title", estimate_text_bbox_mm(W * 0.5, 8.2, eff["meta"]["title"], 9.5, font_family=fig_font)))
 
@@ -832,6 +870,15 @@ def compile_figure_v1(
                 if tier == "hypothetical" and ch["evidence_display"] == "glyph":
                     f_attr["stroke-dasharray"] = "1.4,0.9"
                 ET.SubElement(g_panels, "rect", f_attr)
+            elif chrome_kind == "loupe" and ch.get("loupe_circle") is not None:
+                lcx, lcy, lr = ch["loupe_circle"]
+                ET.SubElement(
+                    g_panels, "circle",
+                    {**panel_attrs, "cx": f"{lcx:.2f}", "cy": f"{lcy:.2f}", "r": f"{lr:.2f}", "fill": bg_c, "stroke": nst.get("border_color", "#CBD5E1"), "stroke-width": "0.32"},
+                )
+                clip_id = f"loupe_clip_{nid}"
+                cp = ET.SubElement(defs, "clipPath", {"id": clip_id})
+                ET.SubElement(cp, "circle", {"cx": f"{lcx:.2f}", "cy": f"{lcy:.2f}", "r": f"{max(1.0, lr - 0.35):.2f}"})
             elif chrome_kind == "underline":
                 g_u = ET.SubElement(g_panels, "g", panel_attrs)
                 ET.SubElement(g_u, "line", {"x1": f"{x:.2f}", "y1": f"{y + h:.2f}", "x2": f"{x + w:.2f}", "y2": f"{y + h:.2f}", "stroke": bd_c, "stroke-width": "0.26"})
@@ -842,14 +889,17 @@ def compile_figure_v1(
                 )
 
             img_x, img_y, img_w, img_h = ch["img_rect"]
-            if modality in RASTER_3D_MODALITIES:
+            asset_parent = g_assets
+            if chrome_kind == "loupe" and ch.get("loupe_circle") is not None:
+                asset_parent = ET.SubElement(g_assets, "g", {"clip-path": f"url(#loupe_clip_{nid})"})
+            if not _is_vector_group(grp, obj_map, modality):
                 b64 = base64.b64encode(group_pngs[gid].read_bytes()).decode("ascii")
                 ET.SubElement(
-                    g_assets, "image",
+                    asset_parent, "image",
                     {"id": f"asset_{gid}", "x": f"{img_x:.2f}", "y": f"{img_y:.2f}", "width": f"{img_w:.2f}", "height": f"{img_h:.2f}", "href": f"data:image/png;base64,{b64}", "preserveAspectRatio": "xMidYMid meet"},
                 )
             else:
-                g_assets.append(
+                asset_parent.append(
                     render_svg_vector2d(
                         grp,
                         obj_map,
@@ -858,7 +908,7 @@ def compile_figure_v1(
                         img_y,
                         img_w,
                         img_h,
-                        modality=modality,
+                        modality="vector_2d" if modality in RASTER_3D_MODALITIES else modality,
                         evidence_map=evidence_map,
                         entity_map=entity_map,
                         base_dir=resolve_base,
@@ -1006,16 +1056,30 @@ def compile_figure_v1(
             u0, v0, u1, v1 = conn.get("zoom_box_uv") or [0.55, 0.25, 0.88, 0.62]
             ix, iy, iw, ih = chrome_map[fn["node_id"]]["img_rect"]
             bx0, by0, bx1, by1 = ix + u0 * iw, iy + v0 * ih, ix + u1 * iw, iy + v1 * ih
+            tn_ch = chrome_map.get(tn["node_id"])
+            is_loupe_tgt = bool(tn_ch and tn_ch.get("chrome") == "loupe" and tn_ch.get("loupe_circle"))
+            z_stroke = "#B8381E" if is_loupe_tgt else "#475569"
             ET.SubElement(
                 g_conns, "rect",
-                {"id": f"{conn['connector_id']}_box", "x": f"{bx0:.2f}", "y": f"{by0:.2f}", "width": f"{bx1 - bx0:.2f}", "height": f"{by1 - by0:.2f}", "rx": "0.6", "fill": "none", "stroke": "#475569", "stroke-width": "0.35", "stroke-dasharray": "1.2,0.8"},
+                {"id": f"{conn['connector_id']}_box", "x": f"{bx0:.2f}", "y": f"{by0:.2f}", "width": f"{bx1 - bx0:.2f}", "height": f"{by1 - by0:.2f}", "rx": "0.3" if is_loupe_tgt else "0.6", "fill": "none", "stroke": z_stroke, "stroke-width": "0.36", **({} if is_loupe_tgt else {"stroke-dasharray": "1.2,0.8"})},
             )
-            if tn["node_id"] in chrome_map and chrome_map[tn["node_id"]]["chrome"] == "none":
-                tx0, ty0, tw0, th0 = chrome_map[tn["node_id"]]["img_rect"]
+            if is_loupe_tgt:
+                lcx, lcy, lr = tn_ch["loupe_circle"]
+                t_top = _circle_tangent_point(bx1, by0, lcx, lcy, lr, upper=True)
+                t_bot = _circle_tangent_point(bx1, by1, lcx, lcy, lr, upper=False)
+                ET.SubElement(
+                    g_conns, "polygon",
+                    {"id": f"{conn['connector_id']}_frustum", "points": f"{bx1:.2f},{by0:.2f} {t_top[0]:.2f},{t_top[1]:.2f} {t_bot[0]:.2f},{t_bot[1]:.2f} {bx1:.2f},{by1:.2f}", "fill": z_stroke, "fill-opacity": "0.08", "stroke": "none"},
+                )
+                ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray1", "x1": f"{bx1:.2f}", "y1": f"{by0:.2f}", "x2": f"{t_top[0]:.2f}", "y2": f"{t_top[1]:.2f}", "stroke": z_stroke, "stroke-width": "0.26", "stroke-dasharray": "1.3,1.0", "opacity": "0.68"})
+                ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray2", "x1": f"{bx1:.2f}", "y1": f"{by1:.2f}", "x2": f"{t_bot[0]:.2f}", "y2": f"{t_bot[1]:.2f}", "stroke": z_stroke, "stroke-width": "0.26", "stroke-dasharray": "1.3,1.0", "opacity": "0.68"})
             else:
-                tx0, ty0, tw0, th0 = tn["x_mm"], tn["y_mm"], tn["w_mm"], tn["h_mm"]
-            ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray1", "x1": f"{bx1:.2f}", "y1": f"{by0:.2f}", "x2": f"{tx0:.2f}", "y2": f"{ty0 + 1.2:.2f}", "stroke": "#64748B", "stroke-width": "0.30", "stroke-dasharray": "1.2,0.8"})
-            ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray2", "x1": f"{bx1:.2f}", "y1": f"{by1:.2f}", "x2": f"{tx0:.2f}", "y2": f"{ty0 + th0 - 1.2:.2f}", "stroke": "#64748B", "stroke-width": "0.30", "stroke-dasharray": "1.2,0.8"})
+                if tn_ch and tn_ch["chrome"] == "none":
+                    tx0, ty0, tw0, th0 = tn_ch["img_rect"]
+                else:
+                    tx0, ty0, tw0, th0 = tn["x_mm"], tn["y_mm"], tn["w_mm"], tn["h_mm"]
+                ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray1", "x1": f"{bx1:.2f}", "y1": f"{by0:.2f}", "x2": f"{tx0:.2f}", "y2": f"{ty0 + 1.2:.2f}", "stroke": "#64748B", "stroke-width": "0.30", "stroke-dasharray": "1.2,0.8"})
+                ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray2", "x1": f"{bx1:.2f}", "y1": f"{by1:.2f}", "x2": f"{tx0:.2f}", "y2": f"{ty0 + th0 - 1.2:.2f}", "stroke": "#64748B", "stroke-width": "0.30", "stroke-dasharray": "1.2,0.8"})
         elif cstyle == "elbow_arrow":
             xm = (tx1 + tx2) * 0.5
             p_attr = {"id": conn["connector_id"], "d": f"M {tx1:.2f} {ty1:.2f} L {xm:.2f} {ty1:.2f} L {xm:.2f} {ty2:.2f} L {tx2:.2f} {ty2:.2f}", "fill": "none", "stroke": "#334155", "stroke-width": "0.52", "marker-end": "url(#sci_arrow)"}
@@ -1068,7 +1132,7 @@ def compile_figure_v1(
     prs = Presentation()
     prs.slide_width, prs.slide_height = Mm(W), Mm(H)
     slide = prs.slides.add_slide(prs.slide_layouts[6])
-    if not has_title_node:
+    if show_auto_title:
         tb = slide.shapes.add_textbox(Mm(4.0), Mm(2.0), Mm(W - 8.0), Mm(8.0))
         add_pptx_rich_text(tb.text_frame, eff["meta"]["title"], 10.0, font_sizes_seen, bold=True, font_family=fig_font)
 
@@ -1131,6 +1195,17 @@ def compile_figure_v1(
                 if tier == "hypothetical" and ch["evidence_display"] == "glyph":
                     lxml_et.SubElement(card.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
                 pptx_node_shapes[nid] = card
+            elif chrome_kind == "loupe" and ch.get("loupe_circle") is not None:
+                lcx, lcy, lr = ch["loupe_circle"]
+                ring = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(lcx - lr), Mm(lcy - lr), Mm(2.0 * lr), Mm(2.0 * lr))
+                ring.name = nid
+                ring._element.nvSpPr.cNvPr.set("descr", f"evidence-tier:{tier}")
+                strip_pptx_shadow(ring)
+                ring.fill.solid()
+                ring.fill.fore_color.rgb = RGBColor(*hex_to_rgb(bg_c))
+                ring.line.color.rgb = RGBColor(*hex_to_rgb(nst.get("border_color", "#CBD5E1")))
+                ring.line.width = Pt(0.75)
+                pptx_node_shapes[nid] = ring
             elif chrome_kind == "underline":
                 ul = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(x), Mm(y + h), Mm(x + w), Mm(y + h))
                 ul.name = nid
@@ -1139,10 +1214,12 @@ def compile_figure_v1(
                 ul.line.width = Pt(0.6)
 
             img_x, img_y, img_w, img_h = ch["img_rect"]
-            if modality in RASTER_3D_MODALITIES:
+            if not _is_vector_group(grp, obj_map, modality):
                 pic = slide.shapes.add_picture(str(group_pngs[gid]), Mm(img_x), Mm(img_y), width=Mm(img_w), height=Mm(img_h))
                 pic.name = f"asset_{gid}"
+                pic._element.nvPicPr.cNvPr.set("descr", f"evidence-tier:{tier}")
             else:
+                vec_start_idx = len(slide.shapes)
                 render_pptx_vector2d(
                     slide,
                     grp,
@@ -1152,7 +1229,7 @@ def compile_figure_v1(
                     img_y,
                     img_w,
                     img_h,
-                    modality=modality,
+                    modality="vector_2d" if modality in RASTER_3D_MODALITIES else modality,
                     evidence_map=evidence_map,
                     entity_map=entity_map,
                     base_dir=resolve_base,
@@ -1162,10 +1239,17 @@ def compile_figure_v1(
                     approval_registry_path=approval_registry_path,
                     font_family=nfont,
                 )
+                if len(slide.shapes) > vec_start_idx:
+                    c_nv = slide.shapes[vec_start_idx]._element.find(
+                        ".//{http://schemas.openxmlformats.org/presentationml/2006/main}cNvPr"
+                    )
+                    if c_nv is not None and not c_nv.get("descr"):
+                        c_nv.set("descr", f"evidence-tier:{tier}")
 
             if ch["numbering"] == "step" and ch["num_badge_bbox"] is not None:
                 pill = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(x + 1.4), Mm(y + 1.4), Mm(4.2), Mm(4.2))
                 pill.name = f"badge_{nid}"
+                pill._element.nvSpPr.cNvPr.set("descr", f"evidence-tier:{tier}")
                 strip_pptx_shadow(pill)
                 pill.fill.solid()
                 pill.fill.fore_color.rgb = RGBColor(0x1E, 0x29, 0x3B)
@@ -1176,6 +1260,7 @@ def compile_figure_v1(
                 nb_x = ch["num_badge_bbox"][0]
                 pltb = slide.shapes.add_textbox(Mm(max(0.0, nb_x - 0.2)), Mm(y + 0.3), Mm(5.0), Mm(5.0))
                 pltb.name = f"badge_{nid}"
+                pltb._element.nvSpPr.cNvPr.set("descr", f"evidence-tier:{tier}")
                 pltb.text_frame.margin_left = pltb.text_frame.margin_top = Mm(0.1)
                 add_pptx_rich_text(pltb.text_frame, ch["panel_letter_text"], 9.0, font_sizes_seen, color_hex="#0F172A", bold=True, align=PP_ALIGN.LEFT, font_family=nfont)
 
@@ -1314,21 +1399,32 @@ def compile_figure_v1(
             u0, v0, u1, v1 = conn.get("zoom_box_uv") or [0.55, 0.25, 0.88, 0.62]
             ix, iy, iw, ih = chrome_map[fn["node_id"]]["img_rect"]
             bx0, by0, bx1, by1 = ix + u0 * iw, iy + v0 * ih, ix + u1 * iw, iy + v1 * ih
+            tn_ch = chrome_map.get(tn["node_id"])
+            is_loupe_tgt = bool(tn_ch and tn_ch.get("chrome") == "loupe" and tn_ch.get("loupe_circle"))
+            z_rgb = RGBColor(0xB8, 0x38, 0x1E) if is_loupe_tgt else RGBColor(0x47, 0x55, 0x69)
             zbox = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Mm(bx0), Mm(by0), Mm(bx1 - bx0), Mm(by1 - by0))
             zbox.name = f"{conn['connector_id']}_box"
             strip_pptx_shadow(zbox)
             zbox.fill.background()
-            zbox.line.color.rgb = RGBColor(0x47, 0x55, 0x69)
-            zbox.line.width = Pt(0.8)
-            lxml_et.SubElement(zbox.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
-            if tn["node_id"] in chrome_map and chrome_map[tn["node_id"]]["chrome"] == "none":
-                tx0, ty0, tw0, th0 = chrome_map[tn["node_id"]]["img_rect"]
+            zbox.line.color.rgb = z_rgb
+            zbox.line.width = Pt(0.85)
+            if not is_loupe_tgt:
+                lxml_et.SubElement(zbox.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
+            if is_loupe_tgt:
+                lcx, lcy, lr = tn_ch["loupe_circle"]
+                t_top = _circle_tangent_point(bx1, by0, lcx, lcy, lr, upper=True)
+                t_bot = _circle_tangent_point(bx1, by1, lcx, lcy, lr, upper=False)
+                ray_pairs = ((bx1, by0, t_top[0], t_top[1]), (bx1, by1, t_bot[0], t_bot[1]))
             else:
-                tx0, ty0, tw0, th0 = tn["x_mm"], tn["y_mm"], tn["w_mm"], tn["h_mm"]
-            for r_i, (rx1, ry1, rx2, ry2) in enumerate(((bx1, by0, tx0, ty0 + 1.2), (bx1, by1, tx0, ty0 + th0 - 1.2)), start=1):
+                if tn_ch and tn_ch["chrome"] == "none":
+                    tx0, ty0, tw0, th0 = tn_ch["img_rect"]
+                else:
+                    tx0, ty0, tw0, th0 = tn["x_mm"], tn["y_mm"], tn["w_mm"], tn["h_mm"]
+                ray_pairs = ((bx1, by0, tx0, ty0 + 1.2), (bx1, by1, tx0, ty0 + th0 - 1.2))
+            for r_i, (rx1, ry1, rx2, ry2) in enumerate(ray_pairs, start=1):
                 ray = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(rx1), Mm(ry1), Mm(rx2), Mm(ry2))
                 ray.name = f"{conn['connector_id']}_ray{r_i}"
-                ray.line.color.rgb = RGBColor(0x64, 0x74, 0x8B)
+                ray.line.color.rgb = z_rgb if is_loupe_tgt else RGBColor(0x64, 0x74, 0x8B)
                 ray.line.width = Pt(0.7)
                 lxml_et.SubElement(ray.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
         else:

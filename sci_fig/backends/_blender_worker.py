@@ -58,9 +58,42 @@ def main() -> None:
     world = bpy.data.worlds.new("SciWorld")
     scene.world = world
     world.use_nodes = True
-    bg = world.node_tree.nodes.get("Background")
+    w_nt = world.node_tree
+    bg = w_nt.nodes.get("Background")
     if bg:
-        if isinstance(ld, dict):
+        if isinstance(ld, dict) and isinstance(ld.get("world_gradient"), list) and len(ld["world_gradient"]) >= 2:
+            # Procedural studio gradient dome (luminous reflections for metallic & glass PBR without flat-slab blowout)
+            w_out = w_nt.nodes.get("World Output") or w_nt.nodes.new("ShaderNodeOutputWorld")
+            w_nt.nodes.clear()
+            w_out = w_nt.nodes.new("ShaderNodeOutputWorld")
+            bg = w_nt.nodes.new("ShaderNodeBackground")
+            bg.inputs["Strength"].default_value = float(ld.get("world_strength", 0.90))
+            w_nt.links.new(bg.outputs["Background"], w_out.inputs["Surface"])
+            tc = w_nt.nodes.new("ShaderNodeTexCoord")
+            sep = w_nt.nodes.new("ShaderNodeSeparateXYZ")
+            mr = w_nt.nodes.new("ShaderNodeMapRange")
+            mr.inputs["From Min"].default_value = -1.0
+            mr.inputs["From Max"].default_value = 1.0
+            mr.inputs["To Min"].default_value = 0.0
+            mr.inputs["To Max"].default_value = 1.0
+            ramp = w_nt.nodes.new("ShaderNodeValToRGB")
+            ramp.color_ramp.interpolation = "B_SPLINE"
+            stops = ld["world_gradient"]
+            ramp.color_ramp.elements[0].position = float(stops[0]["pos"])
+            c0 = stops[0]["rgb"]
+            ramp.color_ramp.elements[0].color = (float(c0[0]), float(c0[1]), float(c0[2]), 1.0)
+            ramp.color_ramp.elements[1].position = float(stops[1]["pos"])
+            c1 = stops[1]["rgb"]
+            ramp.color_ramp.elements[1].color = (float(c1[0]), float(c1[1]), float(c1[2]), 1.0)
+            for st_extra in stops[2:]:
+                el = ramp.color_ramp.elements.new(float(st_extra["pos"]))
+                ce = st_extra["rgb"]
+                el.color = (float(ce[0]), float(ce[1]), float(ce[2]), 1.0)
+            w_nt.links.new(tc.outputs["Generated"], sep.inputs["Vector"])
+            w_nt.links.new(sep.outputs["Z"], mr.inputs["Value"])
+            w_nt.links.new(mr.outputs["Result"], ramp.inputs["Fac"])
+            w_nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
+        elif isinstance(ld, dict):
             wc = ld.get("world_color_rgb", [0.97, 0.98, 1.0])
             bg.inputs["Color"].default_value = (float(wc[0]), float(wc[1]), float(wc[2]), 1.0)
             bg.inputs["Strength"].default_value = float(ld.get("world_strength", 0.82))
@@ -75,19 +108,23 @@ def main() -> None:
                 tuple(float(v) for v in l["location"]),
                 float(l["energy"]),
                 float(l["size"]),
+                float(l["size_y"]) if l.get("size_y") is not None else None,
                 tuple(float(v) for v in l.get("color", [1.0, 1.0, 1.0])),
             )
             for idx, l in enumerate(ld["lights"])
         ]
     else:
         light_specs = [
-            ("KeyLight", (4.5, -4.0, 5.8), 210.0, 3.0, (1.0, 0.99, 0.97)),
-            ("FillLight", (-4.8, -2.5, 3.2), 105.0, 4.2, (0.93, 0.97, 1.0)),
-            ("RimLight", (-1.5, 5.2, 4.6), 135.0, 2.2, (0.99, 0.995, 1.0)),
+            ("KeyLight", (4.5, -4.0, 5.8), 210.0, 3.0, None, (1.0, 0.99, 0.97)),
+            ("FillLight", (-4.8, -2.5, 3.2), 105.0, 4.2, None, (0.93, 0.97, 1.0)),
+            ("RimLight", (-1.5, 5.2, 4.6), 135.0, 2.2, None, (0.99, 0.995, 1.0)),
         ]
-    for name, loc, energy, size, col in light_specs:
+    for name, loc, energy, size, size_y, col in light_specs:
         ldata = bpy.data.lights.new(name, type="AREA")
         ldata.energy, ldata.size, ldata.color = energy, size, col
+        if size_y is not None:
+            ldata.shape = "RECTANGLE"
+            ldata.size_y = size_y
         lobj = bpy.data.objects.new(name, ldata)
         scene.collection.objects.link(lobj)
         lobj.location = Vector(loc)
@@ -96,10 +133,27 @@ def main() -> None:
         lobj.visible_camera = False
 
     bpy.ops.import_scene.gltf(filepath=str(job["glb_path"]))
-    for obj in bpy.data.objects:
-        if obj.type == "MESH":
-            for poly in obj.data.polygons:
-                poly.use_smooth = True
+    flat_angle_deg = float(ld["flat_angle_deg"]) if (isinstance(ld, dict) and ld.get("flat_angle_deg") is not None) else None
+    if flat_angle_deg is not None:
+        import bmesh as _bm
+
+        rad_thresh = math.radians(flat_angle_deg)
+        for obj in bpy.data.objects:
+            if obj.type == "MESH":
+                bm = _bm.new()
+                bm.from_mesh(obj.data)
+                sharp = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > rad_thresh]
+                if sharp:
+                    _bm.ops.split_edges(bm, edges=sharp)
+                bm.to_mesh(obj.data)
+                bm.free()
+                for poly in obj.data.polygons:
+                    poly.use_smooth = True
+    else:
+        for obj in bpy.data.objects:
+            if obj.type == "MESH":
+                for poly in obj.data.polygons:
+                    poly.use_smooth = True
 
     # Upgrade glass / translucent scientific shaders cleanly by material slot name
     for mat in bpy.data.materials:

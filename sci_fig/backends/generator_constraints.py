@@ -513,6 +513,35 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
             if not ok:
                 errs.append(f"params.coords={coords!r} must be a non-empty list of [x, y, z] finite numbers")
 
+    elif gen == "band_alignment":
+        layers = params.get("layers")
+        if layers is not None:
+            if not isinstance(layers, list) or len(layers) == 0:
+                errs.append("params.layers must be a non-empty list of layer band specs")
+            else:
+                for i, lyr in enumerate(layers):
+                    if not isinstance(lyr, dict) or not lyr.get("name"):
+                        errs.append(f"params.layers[{i}] must be an object with non-empty 'name'")
+        y_rng = params.get("y_range")
+        if y_rng is not None:
+            if not (isinstance(y_rng, list) and len(y_rng) == 2 and all(_is_finite_number(v) for v in y_rng) and float(y_rng[0]) > float(y_rng[1])):
+                errs.append(f"params.y_range={y_rng!r} must be [e_top, e_bottom] with e_top > e_bottom")
+
+    elif gen == "energy_profile":
+        states = params.get("states")
+        if states is not None and (not isinstance(states, list) or len(states) < 2):
+            errs.append("params.states must be a list of at least 2 reaction state labels")
+        pathways = params.get("pathways")
+        if pathways is not None:
+            if not isinstance(pathways, list) or len(pathways) == 0:
+                errs.append("params.pathways must be a non-empty list")
+            else:
+                for i, pw in enumerate(pathways):
+                    if not isinstance(pw, dict) or not isinstance(pw.get("values"), list) or len(pw["values"]) < 2:
+                        errs.append(f"params.pathways[{i}] must have 'values' list with >=2 finite numbers")
+                    elif any(not _is_finite_number(v) for v in pw["values"]):
+                        errs.append(f"params.pathways[{i}].values must be finite numbers")
+
     return errs
 
 

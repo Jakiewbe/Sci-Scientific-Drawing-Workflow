@@ -60,7 +60,7 @@ py -3.12 -m venv .venv             # independent formal env (Python >= 3.10); ne
 .venv/Scripts/python.exe -m pip install -e .   # or `pip install dist/*.whl`
 .venv/Scripts/python.exe -m sci_fig.cli probe --redact-paths   # verify local geometry/render/QA capabilities
 .venv/Scripts/python.exe -m sci_fig.mcp --help                 # verify MCP entrypoint
-.venv/Scripts/python.exe tests/run_regression.py               # Phase 1-8 + real-machine PowerPoint/Chrome QA
-.venv/Scripts/python.exe tests/run_regression.py --skip-qa     # headless-only stages (Phase 1-8)
+.venv/Scripts/python.exe tests/run_regression.py               # Phase 1-9 + real-machine PowerPoint/Chrome QA
+.venv/Scripts/python.exe tests/run_regression.py --skip-qa     # headless-only stages (Phase 1-9)
 ```
 Pinned dependency versions of the verified environment live in `requirements-lock.txt`; `.gitattributes` disables EOL conversion for scientific data files (`*.cif` etc.) so `evidence.sha256` stays byte-exact on Windows checkouts.

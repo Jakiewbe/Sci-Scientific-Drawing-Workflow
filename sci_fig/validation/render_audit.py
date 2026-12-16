@@ -254,6 +254,12 @@ def audit_single_render_png(png_path: Path, group_id: str) -> Tuple[List[Dict[st
     lin_fg = srgb_to_linear(rgb_fg)
     rel_lum = 0.2126 * lin_fg[:, 0] + 0.7152 * lin_fg[:, 1] + 0.0722 * lin_fg[:, 2]
     mean_rel_lum = float(np.mean(rel_lum))
+    srgb_lum = 0.2126 * rgb_fg[:, 0] + 0.7152 * rgb_fg[:, 1] + 0.0722 * rgb_fg[:, 2]
+    srgb_p10 = float(np.percentile(srgb_lum, 10))
+    srgb_p50 = float(np.percentile(srgb_lum, 50))
+    srgb_p95 = float(np.percentile(srgb_lum, 95))
+    srgb_p99 = float(np.percentile(srgb_lum, 99))
+    crushed_dark = float(np.mean(srgb_lum < 0.15))
     clipped_white = float(np.mean((rgb_fg[:, 0] > 0.98) & (rgb_fg[:, 1] > 0.98) & (rgb_fg[:, 2] > 0.98)))
 
     if clipped_white > 0.35:
@@ -264,30 +270,33 @@ def audit_single_render_png(png_path: Path, group_id: str) -> Tuple[List[Dict[st
                 "severity": "error",
                 "target_id": group_id,
                 "message": f"Subject in '{group_id}' is heavily overexposed ({clipped_white:.1%} clipped-white pixels).",
-                "suggested_patch": {"group_id": group_id, "hint": "Reduce key/world light strength or lower material specular"},
+                "suggested_patch": {"group_id": group_id, "hint": "Use lookdev.preset='calibrated_materials' (off-mirror-axis studio dome)"},
             }
         )
-    elif clipped_white > 0.18:
+    elif clipped_white > 0.05:
         issues.append(
             {
                 "layer": "L3_RENDER",
                 "code": "RENDER_HIGHLIGHTS_CLIPPED",
                 "severity": "warning",
                 "target_id": group_id,
-                "message": f"Subject in '{group_id}' has elevated clipped highlights ({clipped_white:.1%}).",
-                "suggested_patch": {"group_id": group_id, "hint": "Soften key light energy or increase roughness"},
+                "message": f"Subject in '{group_id}' has clipped specular highlights ({clipped_white:.1%} > 5%).",
+                "suggested_patch": {"group_id": group_id, "hint": "Move rim light off mirror-reflection cone or lower exposure"},
             }
         )
 
-    if mean_rel_lum < 0.04:
+    if mean_rel_lum < 0.04 or (srgb_p50 < 0.34 and srgb_p95 < 0.56):
         issues.append(
             {
                 "layer": "L3_RENDER",
                 "code": "RENDER_UNDEREXPOSED",
                 "severity": "warning",
                 "target_id": group_id,
-                "message": f"Subject in '{group_id}' is very dark (mean linear relative luminance={mean_rel_lum:.3f} < 0.04).",
-                "suggested_patch": {"group_id": group_id, "hint": "Increase fill/rim light or brighten base albedo"},
+                "message": (
+                    f"Subject in '{group_id}' is underexposed/muddy "
+                    f"(sRGB P50={srgb_p50:.3f}, P95={srgb_p95:.3f}, linear mean={mean_rel_lum:.3f})."
+                ),
+                "suggested_patch": {"group_id": group_id, "hint": "Use procedural studio dome (world_strength~0.90) so metals/glass reflect cleanly"},
             }
         )
 
@@ -297,6 +306,11 @@ def audit_single_render_png(png_path: Path, group_id: str) -> Tuple[List[Dict[st
         "fg_ratio": round(fg_ratio, 4),
         "max_edge_hit": round(max_edge_hit, 4),
         "mean_relative_luminance": round(mean_rel_lum, 5),
+        "srgb_p10": round(srgb_p10, 4),
+        "srgb_p50": round(srgb_p50, 4),
+        "srgb_p95": round(srgb_p95, 4),
+        "srgb_p99": round(srgb_p99, 4),
+        "crushed_dark_ratio": round(crushed_dark, 4),
         "clipped_white_ratio": round(clipped_white, 4),
     }
     return issues, stats
@@ -325,11 +339,22 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
         )
         cache = {}
 
+    from sci_fig.ir.validator import PURE_VECTOR_2D_GENERATORS
+
     obj_map = {o["object_id"]: o for o in ir.get("geometry_nodes", [])}
     group_map = {g["group_id"]: g for g in ir.get("scene_groups", [])}
+    vector_group_ids = set()
 
     for grp in ir.get("scene_groups", []):
         gid = grp["group_id"]
+        members = grp.get("member_object_ids", [])
+        if members and all(
+            (obj_map.get(oid, {}).get("generator") in PURE_VECTOR_2D_GENERATORS)
+            or (obj_map.get(oid, {}).get("preferred_render_backend") == "vector2d")
+            for oid in members
+        ):
+            vector_group_ids.add(gid)
+            continue
         entry = cache.get(gid)
         if not isinstance(entry, dict) or not entry.get("png_rel_path"):
             issues.append(
@@ -398,7 +423,7 @@ def audit_rendered_assets(ir: Dict[str, Any], project_dir: Path) -> Tuple[List[D
     max_oracle_err = 0.0
     for anc in ir.get("anchors", []):
         gid, aid, oid = anc["group_id"], anc["anchor_id"], anc["object_id"]
-        if gid not in group_map or oid not in obj_map:
+        if gid in vector_group_ids or gid not in group_map or oid not in obj_map:
             continue
         try:
             local_3d_live = resolve_anchor_local_3d(anc, obj_map[oid])

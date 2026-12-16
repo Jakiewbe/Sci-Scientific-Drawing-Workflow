@@ -1,0 +1,569 @@
+{
+  "ir_version": "1.1.0",
+  "meta": {
+    "figure_id": "fig_perovskite_materials_v3",
+    "title": "Planar Perovskite QD Solar Cell Architecture, alpha-CsPbI_3 Lattice, and Open-Continuum Band Alignment",
+    "target_venue": "Nature Materials / Advanced Materials Double-Column (183 mm)",
+    "style_profile": "advanced_materials",
+    "font_family": "Arial",
+    "canvas_mm": {
+      "width": 183.0,
+      "height": 108.0
+    },
+    "dpi": 300
+  },
+  "extensions": [
+    {
+      "ext_id": "perovskite_device_v3",
+      "entry": "extensions/perovskite_device_v3.py",
+      "sha256": "381560a4fb26377d0e7ac2bc69c006831b1f23162f8798b81466699b3aa00fb6",
+      "api_version": "1.0",
+      "evidence_type": "schematic"
+    }
+  ],
+  "scientific_entities": [
+    {
+      "id": "ent_device_stack",
+      "name": "Perovskite QD Solar Cell",
+      "formula": "ITO/SnO_2/CsPbI_3/Spiro/Au",
+      "kind": "optoelectronic_device",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_device_arch"
+    },
+    {
+      "id": "ent_cspbi3_lattice",
+      "name": "alpha-CsPbI_3 Lattice",
+      "formula": "CsPbI_3 (Pm-3m)",
+      "kind": "crystal_structure",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_cspbi3_param"
+    },
+    {
+      "id": "ent_band_alignment",
+      "name": "Energy Band Alignment",
+      "formula": "E_g = 1.72 eV",
+      "kind": "electronic_structure",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_band_levels"
+    }
+  ],
+  "scientific_relations": [
+    {
+      "id": "rel_qd_zoom",
+      "source_id": "ent_device_stack",
+      "target_id": "ent_cspbi3_lattice",
+      "relation_type": "atomic_zoom",
+      "label": "",
+      "evidence_type": "schematic"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev_device_arch",
+      "tier": "schematic",
+      "source": "Schematic exploded planar n-i-p CsPbI3 QD solar cell architecture (not to thickness scale)."
+    },
+    {
+      "id": "ev_cspbi3_param",
+      "tier": "schematic",
+      "source": "Cubic alpha-CsPbI3 perovskite (Pm-3m, a = 6.29 A); Swarnkar et al., Science 354, 92-95 (2016)."
+    },
+    {
+      "id": "ev_band_levels",
+      "tier": "schematic",
+      "source": "UPS/IPES energy levels vs. vacuum (eV) for ITO, SnO2, CsPbI3 QD (Eg=1.72 eV), Spiro-OMeTAD, and Au."
+    }
+  ],
+  "visual_direction": {
+    "modality": "hybrid_3d",
+    "narrative_flow": "hero_loupe_band_multiscale",
+    "abstraction_level": "device_to_atomic_to_electronic",
+    "color_semantics": {
+      "ito_glass": "#B8E4F5",
+      "sno2_etl": "#2474A6",
+      "perovskite_qd": "#C93B1E",
+      "spiro_htl": "#2F3B5C",
+      "gold_metal": "#E8B638",
+      "octahedron_teal": "#2EA893",
+      "halide_violet": "#7A4DC9"
+    },
+    "lookdev": {
+      "preset": "calibrated_materials",
+      "exposure": 0.24,
+      "world_strength": 0.9
+    }
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_device",
+      "entity_id": "ent_device_stack",
+      "generator": "ext:perovskite_device_v3",
+      "params": {
+        "mode": "device_stack"
+      },
+      "seed": 2026,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "blender"
+    },
+    {
+      "object_id": "obj_crystal",
+      "entity_id": "ent_cspbi3_lattice",
+      "generator": "ext:perovskite_device_v3",
+      "params": {
+        "mode": "perovskite_crystal"
+      },
+      "seed": 2026,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "blender"
+    },
+    {
+      "object_id": "obj_bands",
+      "entity_id": "ent_band_alignment",
+      "generator": "band_alignment",
+      "params": {
+        "y_range": [
+          -1.6,
+          -8.4
+        ],
+        "y_ticks": [
+          -2,
+          -4,
+          -6,
+          -8
+        ],
+        "y_label": "Energy (eV)",
+        "show_transport": true,
+        "layers": [
+          {
+            "name": "ITO",
+            "kind": "metal",
+            "ef": -4.7,
+            "color": "#2B7A9E",
+            "fill_color": "#7EC4E0"
+          },
+          {
+            "name": "SnO_2",
+            "kind": "semiconductor",
+            "cb": -4.2,
+            "vb": -7.8,
+            "color": "#2B7A9E"
+          },
+          {
+            "name": "CsPbI_3",
+            "kind": "semiconductor",
+            "cb": -3.8,
+            "vb": -5.5,
+            "color": "#B8381E",
+            "highlight": true,
+            "eg_label": "1.72 eV"
+          },
+          {
+            "name": "Spiro",
+            "kind": "semiconductor",
+            "cb": -2.2,
+            "vb": -5.2,
+            "color": "#3D4B6E"
+          },
+          {
+            "name": "Au",
+            "kind": "metal",
+            "ef": -5.1,
+            "color": "#B7831B",
+            "fill_color": "#E6B442"
+          }
+        ]
+      },
+      "seed": 1,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "vector2d",
+      "preferred_render_backend": "vector2d"
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_device",
+      "member_object_ids": [
+        "obj_device"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          4.1,
+          -4.65,
+          2.3
+        ],
+        "target": [
+          0.0,
+          0.0,
+          -0.34
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 31.5,
+        "resolution": [
+          1056,
+          1152
+        ]
+      }
+    },
+    {
+      "group_id": "grp_crystal",
+      "member_object_ids": [
+        "obj_crystal"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          2.55,
+          -3.55,
+          1.65
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 30.0,
+        "resolution": [
+          800,
+          800
+        ]
+      }
+    },
+    {
+      "group_id": "grp_bands",
+      "member_object_ids": [
+        "obj_bands"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          0.0,
+          -2.5,
+          0.0
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 32.0,
+        "resolution": [
+          800,
+          480
+        ]
+      }
+    }
+  ],
+  "anchors": [
+    {
+      "anchor_id": "anc_au",
+      "group_id": "grp_device",
+      "object_id": "obj_device",
+      "local_3d": [
+        -0.35,
+        -0.52,
+        0.84
+      ]
+    },
+    {
+      "anchor_id": "anc_spiro",
+      "group_id": "grp_device",
+      "object_id": "obj_device",
+      "local_3d": [
+        -0.72,
+        -0.45,
+        0.56
+      ]
+    },
+    {
+      "anchor_id": "anc_qd",
+      "group_id": "grp_device",
+      "object_id": "obj_device",
+      "local_3d": [
+        -0.68,
+        -0.55,
+        0.14
+      ]
+    },
+    {
+      "anchor_id": "anc_sno2",
+      "group_id": "grp_device",
+      "object_id": "obj_device",
+      "local_3d": [
+        -0.72,
+        -0.5,
+        -0.46
+      ]
+    },
+    {
+      "anchor_id": "anc_ito",
+      "group_id": "grp_device",
+      "object_id": "obj_device",
+      "local_3d": [
+        -0.68,
+        -0.52,
+        -0.82
+      ]
+    },
+    {
+      "anchor_id": "anc_glass",
+      "group_id": "grp_device",
+      "object_id": "obj_device",
+      "local_3d": [
+        -0.6,
+        -0.6,
+        -1.0
+      ]
+    },
+    {
+      "anchor_id": "anc_oct",
+      "group_id": "grp_crystal",
+      "object_id": "obj_crystal",
+      "local_3d": [
+        0.65,
+        0.1,
+        0.65
+      ]
+    },
+    {
+      "anchor_id": "anc_pb",
+      "group_id": "grp_crystal",
+      "object_id": "obj_crystal",
+      "local_3d": [
+        0.45,
+        -0.45,
+        0.45
+      ]
+    },
+    {
+      "anchor_id": "anc_cs",
+      "group_id": "grp_crystal",
+      "object_id": "obj_crystal",
+      "local_3d": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "anchor_id": "anc_i",
+      "group_id": "grp_crystal",
+      "object_id": "obj_crystal",
+      "local_3d": [
+        0.9,
+        -0.45,
+        -0.45
+      ]
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "node_id": "node_hero",
+        "kind": "scene_group",
+        "ref_id": "grp_device",
+        "x_mm": 14.5,
+        "y_mm": 3.5,
+        "w_mm": 78.0,
+        "h_mm": 99.0,
+        "style": {
+          "chrome": "none",
+          "numbering": "panel_letter",
+          "panel_letter": "a",
+          "evidence_display": "none",
+          "asset_fit": "fill",
+          "label_position": "none"
+        }
+      },
+      {
+        "node_id": "node_loupe",
+        "kind": "scene_group",
+        "ref_id": "grp_crystal",
+        "x_mm": 98.5,
+        "y_mm": 3.5,
+        "w_mm": 54.0,
+        "h_mm": 51.0,
+        "style": {
+          "chrome": "loupe",
+          "numbering": "panel_letter",
+          "panel_letter": "b",
+          "evidence_display": "none",
+          "asset_fit": "fill",
+          "label_position": "none"
+        }
+      },
+      {
+        "node_id": "node_bands",
+        "kind": "scene_group",
+        "ref_id": "grp_bands",
+        "x_mm": 96.0,
+        "y_mm": 58.0,
+        "w_mm": 83.5,
+        "h_mm": 46.5,
+        "style": {
+          "chrome": "none",
+          "numbering": "panel_letter",
+          "panel_letter": "c",
+          "evidence_display": "none",
+          "asset_fit": "fill",
+          "label_position": "none"
+        }
+      }
+    ],
+    "connectors": [
+      {
+        "connector_id": "conn_zoom",
+        "relation_id": "rel_qd_zoom",
+        "from_node_id": "node_hero",
+        "to_node_id": "node_loupe",
+        "from_port": "right",
+        "to_port": "left",
+        "style": "zoom_inset",
+        "zoom_box_uv": [
+          0.64,
+          0.44,
+          0.72,
+          0.51
+        ]
+      }
+    ],
+    "annotations": [
+      {
+        "annotation_id": "ann_au",
+        "anchor_id": "anc_au",
+        "text": "Au",
+        "offset_mm": [
+          -18.5,
+          0.0
+        ],
+        "text_color": "#0F172A"
+      },
+      {
+        "annotation_id": "ann_spiro",
+        "anchor_id": "anc_spiro",
+        "text": "Spiro",
+        "offset_mm": [
+          -18.5,
+          -1.0
+        ],
+        "text_color": "#0F172A"
+      },
+      {
+        "annotation_id": "ann_qd",
+        "anchor_id": "anc_qd",
+        "text": "CsPbI_3",
+        "offset_mm": [
+          -18.5,
+          -1.0
+        ],
+        "text_color": "#9A2B14"
+      },
+      {
+        "annotation_id": "ann_sno2",
+        "anchor_id": "anc_sno2",
+        "text": "SnO_2",
+        "offset_mm": [
+          -18.5,
+          0.0
+        ],
+        "text_color": "#0F172A"
+      },
+      {
+        "annotation_id": "ann_ito",
+        "anchor_id": "anc_ito",
+        "text": "ITO",
+        "offset_mm": [
+          -18.5,
+          1.5
+        ],
+        "text_color": "#0F172A"
+      },
+      {
+        "annotation_id": "ann_glass",
+        "anchor_id": "anc_glass",
+        "text": "Glass",
+        "offset_mm": [
+          -18.5,
+          3.0
+        ],
+        "text_color": "#475569"
+      },
+      {
+        "annotation_id": "ann_oct",
+        "anchor_id": "anc_oct",
+        "text": "[PbI_6]^4-",
+        "offset_mm": [
+          24.0,
+          -5.0
+        ],
+        "text_color": "#144943"
+      },
+      {
+        "annotation_id": "ann_pb",
+        "anchor_id": "anc_pb",
+        "text": "Pb^2+",
+        "offset_mm": [
+          24.0,
+          -1.0
+        ],
+        "text_color": "#1E293B"
+      },
+      {
+        "annotation_id": "ann_cs",
+        "anchor_id": "anc_cs",
+        "text": "Cs^+",
+        "offset_mm": [
+          32.0,
+          2.5
+        ],
+        "text_color": "#975A16"
+      },
+      {
+        "annotation_id": "ann_i",
+        "anchor_id": "anc_i",
+        "text": "I^-",
+        "offset_mm": [
+          22.0,
+          6.0
+        ],
+        "text_color": "#553C9A"
+      }
+    ]
+  },
+  "constraints": {
+    "hard": {
+      "min_font_pt": 7.0,
+      "forbid_text_overlap": true,
+      "require_evidence_tagging": true,
+      "forbid_hypothetical_overclaim": true
+    },
+    "soft": {
+      "journal_style": "Advanced Materials / Nature Materials calibrated 3D + open-continuum band alignment"
+    }
+  },
+  "provenance": {
+    "engine_version": "0.2.0",
+    "journal_ai_policy_notice": "Deterministic procedural & sandboxed extension geometry; verify target journal editorial policy before submission."
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {}
+  }
+}

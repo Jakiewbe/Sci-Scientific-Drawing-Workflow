@@ -16,6 +16,9 @@ LAYOUT_PRESETS = (
     "hero_left_zoom",
     "vertical_multiscale",
     "horizontal_mechanism",
+    "hero_loupe_band",
+    "cycle_plus_profile",
+    "science_infographic",
 )
 
 
@@ -169,6 +172,121 @@ def generate_layout_preset(
                 "h_mm": panel_h,
             })
             cur_x += pw + gap_x
+
+    elif preset == "hero_loupe_band":
+        # Non-templated Advanced Materials / Nature Materials asymmetric spread:
+        # Full-height commanding left hero (~49%) + top-right circular loupe + bottom-right wide quantitative plot.
+        # No forced bottom legend bar or PPT title row!
+        top_y = 3.5
+        gap_x = 6.0
+        gap_y = 5.0
+        usable_w = w - 2 * margin - gap_x
+        hero_w = round(usable_w * 0.49, 2)
+        right_w = round(usable_w - hero_w, 2)
+        loupe_h = 51.0 if not is_vec else 46.0
+        plot_h = 46.0 if not is_vec else 42.0
+        hero_h = round(loupe_h + gap_y + plot_h, 2)
+        h = round(top_y + hero_h + (legend_gap + legend_h if include_legend else 0.0) + margin, 2)
+        rx = round(margin + hero_w + gap_x, 2)
+        nodes.extend([
+            {
+                "node_id": "node_hero",
+                "kind": "scene_group",
+                "x_mm": margin,
+                "y_mm": top_y,
+                "w_mm": hero_w,
+                "h_mm": hero_h,
+                "style": {"chrome": "none", "evidence_display": "none", "label_position": "none", "asset_fit": "fill"},
+            },
+            {
+                "node_id": "node_loupe",
+                "kind": "scene_group",
+                "x_mm": rx,
+                "y_mm": top_y,
+                "w_mm": right_w,
+                "h_mm": loupe_h,
+                "style": {"chrome": "loupe", "evidence_display": "none", "label_position": "none", "asset_fit": "fill"},
+            },
+            {
+                "node_id": "node_plot",
+                "kind": "scene_group",
+                "x_mm": rx,
+                "y_mm": round(top_y + loupe_h + gap_y, 2),
+                "w_mm": right_w,
+                "h_mm": plot_h,
+                "style": {"chrome": "none", "evidence_display": "none", "label_position": "none", "asset_fit": "fill"},
+            },
+        ])
+
+    elif preset == "cycle_plus_profile":
+        # Non-templated Catalysis / JACS asymmetric spread: 57% circular mechanism hero + 43% quantitative ΔG plot.
+        top_y = 3.5
+        gap_x = 7.0
+        usable_w = w - 2 * margin - gap_x
+        left_w = round(usable_w * 0.57, 2)
+        right_w = round(usable_w - left_w, 2)
+        panel_h = 86.0 if not is_vec else 78.0
+        h = round(top_y + panel_h + (legend_gap + legend_h if include_legend else 0.0) + margin, 2)
+        nodes.extend([
+            {
+                "node_id": "node_cycle",
+                "kind": "scene_group",
+                "x_mm": margin,
+                "y_mm": top_y,
+                "w_mm": left_w,
+                "h_mm": panel_h,
+                "style": {"chrome": "none", "evidence_display": "none", "label_position": "none", "asset_fit": "fill"},
+            },
+            {
+                "node_id": "node_profile",
+                "kind": "scene_group",
+                "x_mm": round(margin + left_w + gap_x, 2),
+                "y_mm": top_y,
+                "w_mm": right_w,
+                "h_mm": panel_h,
+                "style": {"chrome": "none", "evidence_display": "none", "label_position": "none", "asset_fit": "fill"},
+            },
+        ])
+
+    elif preset == "science_infographic":
+        # Science crisp structured infographic: wide top hero banner + 2 crisp single-hairline analytical panels below.
+        top_y = 3.5
+        gap_x = 5.5
+        gap_y = 5.0
+        usable_w = w - 2 * margin
+        top_h = 46.0 if not is_vec else 42.0
+        bot_h = 44.0 if not is_vec else 40.0
+        half_w = round((usable_w - gap_x) * 0.5, 2)
+        h = round(top_y + top_h + gap_y + bot_h + (legend_gap + legend_h if include_legend else 0.0) + margin, 2)
+        nodes.extend([
+            {
+                "node_id": "node_banner",
+                "kind": "scene_group",
+                "x_mm": margin,
+                "y_mm": top_y,
+                "w_mm": round(usable_w, 2),
+                "h_mm": top_h,
+                "style": {"chrome": "frame", "numbering": "panel_letter", "evidence_display": "none", "label_position": "top", "asset_fit": "fill"},
+            },
+            {
+                "node_id": "node_detail_left",
+                "kind": "scene_group",
+                "x_mm": margin,
+                "y_mm": round(top_y + top_h + gap_y, 2),
+                "w_mm": half_w,
+                "h_mm": bot_h,
+                "style": {"chrome": "frame", "numbering": "panel_letter", "evidence_display": "none", "label_position": "top", "asset_fit": "fill"},
+            },
+            {
+                "node_id": "node_detail_right",
+                "kind": "scene_group",
+                "x_mm": round(margin + half_w + gap_x, 2),
+                "y_mm": round(top_y + top_h + gap_y, 2),
+                "w_mm": round(usable_w - half_w - gap_x, 2),
+                "h_mm": bot_h,
+                "style": {"chrome": "frame", "numbering": "panel_letter", "evidence_display": "none", "label_position": "top", "asset_fit": "fill"},
+            },
+        ])
 
     else:  # vertical_multiscale
         n = max(2, min(4, int(n_panels)))

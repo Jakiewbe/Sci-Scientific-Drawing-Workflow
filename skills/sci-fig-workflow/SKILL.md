@@ -15,10 +15,12 @@ Use MCP tools when connected to `sci-fig-mcp`, or the identical `sci-fig <comman
 6. `lock` / `unlock`: Protect verified objects in out-of-band `.locks.json` and `edit_state.locked_objects`.
 7. `edit`: Apply atomic, lock-preserving incremental edits (`set_param`, `set_color`, `set_camera`, `move_node`, `set_text`, `replace_geometry`, `set_modality`) with `dry_run` preview and automatic rollback on error.
 8. `export`: Deterministically export compiled `figure.project/` to vector `figure.pdf` and exact-DPI `300/600 DPI` `PNG`/`TIFF` (`exports/export_manifest.json`).
-9. CLI-only helpers: `sci-fig layout --preset flow_row|grid_2x2|hero_left_zoom|vertical_multiscale` and `sci-fig ext check|approve` for controlled Python Mesh Extension Mode (`ir_version: "1.1.0"`).
+9. CLI-only helpers: `sci-fig layout --preset flow_row|grid_2x2|hero_left_zoom|vertical_multiscale|horizontal_mechanism|hero_loupe_band|cycle_plus_profile|science_infographic` and `sci-fig ext check|approve` for controlled Python Mesh Extension Mode (`ir_version: "1.1.0"`).
 
 ## Authoring Rules
 - Read `sci-fig://schema/v1` (or `sci_fig/ir/schema_v1.json`) and load the relevant modular Design Skills (`scientific-semantics`, `visual-narrative-composition`, `semantic-color-lookdev`, `reference-analysis`, `typography-chem-notation`, `publication-compliance`, `figure-critique-compliance`, `optoelectronic-device-figures`, `biomedical-delivery-figures`) before drafting IR.
 - In MCP mode, keep all IRs, `data_file` inputs (`.cif`, `.pdb`, etc.), `out_dir`, and `project_dir` paths strictly inside the configured `--workspace` directory.
 - Lock typography to `Arial` (default) or `Times New Roman` via `meta.font_family` / `node.style.font_family`; use `layout.modality_overrides` and `sci-fig layout --preset ... --modality ...` so 2D/2.5D and 3D each get aspect-matched compositions instead of reusing a single 3D layout verbatim.
+- Match the visual register to the scientific story rather than defaulting to a 3-column template or heavy photorealism: use `style_profile: "advanced_materials"` (panel-letter only, `evidence_display: "none"`, zero auto-title banner, `chrome: "loupe"` + exact tangent `zoom_inset`) with `lookdev.preset: "calibrated_materials"` for tactile 3D devices/crystals, `"stylized_matte"` or clean `vector_2d` for conceptual clarity, and native `band_alignment` / `energy_profile` generators inside `hybrid_3d` figures for quantitative physics panels.
+- Keep figure text terse (species, layer names, units, key numbers only); omit explanatory prose sentences inside the figure canvas (they belong in the manuscript caption).
 - Never claim completion from `build` success alone; always run `audit` and visually inspect rendered SVG/PPTX outputs.
