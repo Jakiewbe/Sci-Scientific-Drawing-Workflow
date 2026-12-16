@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -99,6 +100,8 @@ def render_chrome_svg(svg_path: Path, out_png: Path) -> None:
 
 
 def verify_asset_hygiene() -> None:
+    import zipfile
+
     from sci_fig.validation.render_audit import find_png_text_chunks
 
     # Scan every example project deliverable for host path leakage and temp-file leftovers.
@@ -109,6 +112,13 @@ def verify_asset_hygiene() -> None:
             assert fp.is_file(), f"Missing deliverable {fp}"
             raw = fp.read_bytes()
             assert b"D:\\" not in raw and b"C:\\" not in raw, f"Host path leak inside {proj_name}/{fname}"
+        pptx_path = pdir / "figure_editable.pptx"
+        with zipfile.ZipFile(pptx_path) as zf:
+            for info in zf.infolist():
+                data = zf.read(info.filename)
+                assert b"D:\\" not in data and b"C:\\" not in data, (
+                    f"Host path leak inside {proj_name}/figure_editable.pptx -> {info.filename}"
+                )
         assets_dir = pdir / "assets"
         if assets_dir.is_dir():
             assert not list(assets_dir.glob("*.tmp.*")), f"Found stray .tmp.* files in {assets_dir}"
@@ -123,7 +133,32 @@ def verify_asset_hygiene() -> None:
 
     assets = P3_DIR / "assets"
     assert not list(assets.glob("*.tmp.*")), f"Found stray .tmp.* files in {assets}"
-    print("PASS verify_asset_hygiene (all 8 projects: zero .tmp.* files, zero PNG tEXt or host-path leaks)")
+    print("PASS verify_asset_hygiene (all 8 projects incl. PPTX XML parts: zero .tmp.* files, zero PNG tEXt or host-path leaks)")
+
+
+def verify_strict_audits() -> None:
+    jobs = [
+        ("out_multiscale_3d.project", "custom", "."),
+        ("out_multiscale_2d.project", "custom", "."),
+        ("out_electrocatalysis_3d.project", "nature_double", "examples"),
+        ("out_electrocatalysis_25d.project", "nature_double", "examples"),
+        ("out_perovskite_qd_3d.project", "nature_double", "examples"),
+        ("out_perovskite_qd_25d.project", "nature_double", "examples"),
+        ("out_mrna_lnp_3d.project", "nature_double", "examples"),
+        ("out_mrna_lnp_25d.project", "nature_double", "examples"),
+    ]
+    for proj_name, journal, base_dir in jobs:
+        r = subprocess.run(
+            [sys.executable, "-m", "sci_fig.cli", "audit", f"examples/{proj_name}", "--journal", journal,
+             "--strict", "--base-dir", base_dir],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=180,
+        )
+        assert r.returncode == 0, f"strict audit failed for {proj_name}: {r.stdout[-1000:]} {r.stderr[-500:]}"
+        rep = json.loads(r.stdout)
+        assert rep["overall_status"] == "PASS" and rep["summary"]["errors"] == 0 and rep["summary"]["warnings"] == 0, (
+            f"{proj_name} strict audit not clean: {rep['summary']} {rep['issues'][:3]}"
+        )
+    print(f"PASS verify_strict_audits ({len(jobs)}/8 example projects: 0 errors, 0 warnings)")
 
 
 def _assert_rendered_nonblank(png_path: Path, label: str) -> Image.Image:
@@ -158,6 +193,7 @@ def _compose_two(top: Image.Image, bottom: Image.Image, out_jpg: Path) -> tuple[
 def main() -> None:
     verify_multi_point_oracle()
     verify_asset_hygiene()
+    verify_strict_audits()
 
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)

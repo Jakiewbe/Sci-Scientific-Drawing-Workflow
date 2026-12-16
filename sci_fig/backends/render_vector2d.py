@@ -23,6 +23,8 @@ from pptx.util import Mm, Pt
 
 from sci_fig.backends.generator_constraints import (
     assert_generator_valid,
+    beaker_effective_params,
+    core_shell_effective_params,
     crystal_atom_count_errors,
     crystal_supercell,
     membrane_effective_params,
@@ -97,6 +99,66 @@ def _coupled_active_zone(x: float, y: float, w: float, h: float) -> Tuple[float,
     y_sub = y + h * 0.72
     zone_s = s * 0.62
     return cx - zone_s * 0.5, y_sub - zone_s * 0.92, zone_s
+
+
+def _beaker_2d_layout(
+    params: Dict[str, Any], x: float, y: float, w: float, h: float, is_25d: bool
+) -> Dict[str, Any]:
+    """SSOT beaker_liquid 2D/2.5D geometry shared by SVG and PPTX.
+
+    Empty beaker (liquid_fill=0) draws no liquid; any positive fill gets a visible liquid body
+    clamped inside the glass with positive rect/path dimensions at every panel size.
+    """
+    assert_generator_valid("beaker_liquid", params)
+    eff = beaker_effective_params(params)
+    fill = float(eff["liquid_fill"])
+    cx, cy, s = x + w * 0.5, y + h * 0.52, min(w, h)
+    bw, bh = s * 0.52, s * 0.64
+    bx, by = cx - bw * 0.5, cy - bh * 0.5
+    pad_x = min(1.0, max(0.05, bw * 0.06))
+    pad_bottom = min(1.0, max(0.05, bh * 0.06))
+    inner_bottom = by + bh - pad_bottom
+    room = inner_bottom - by
+    has_liquid = fill > 1e-6 and room > 0.25
+    liq_top = inner_bottom
+    liq_height = 0.0
+    meniscus_ctrl = 0.0
+    surface_ry = 0.0
+    if has_liquid:
+        raw_above_bottom = bh * fill - pad_bottom
+        liq_height = min(max(raw_above_bottom, 0.6), max(0.1, room))
+        liq_top = inner_bottom - liq_height
+        meniscus_ctrl = min(2.0, max(0.03, 0.35 * liq_height))
+        surface_ry = min(s * 0.045, max(0.08, 0.6 * liq_height))
+    bar_h = min(1.8, max(0.15, bh * 0.09))
+    return {
+        "cx": cx, "cy": cy, "s": s,
+        "bw": bw, "bh": bh, "bx": bx, "by": by,
+        "pad_x": pad_x, "pad_bottom": pad_bottom,
+        "inner_bottom": inner_bottom,
+        "has_liquid": has_liquid,
+        "liq_top": liq_top, "liq_height": liq_height, "meniscus_ctrl": meniscus_ctrl,
+        "surface_ry": surface_ry,
+        "stir": {"x": cx - bw * 0.24, "y": inner_bottom - bar_h, "w": bw * 0.48, "h": bar_h},
+        "fill": fill,
+    }
+
+
+def _core_shell_2d_radii(params: Dict[str, Any], rmax: float) -> Dict[str, float]:
+    """SSOT core_shell_cutaway 2D radii from effective params; disabled bands return radius 0."""
+    eff = core_shell_effective_params(params)
+    rc, ts, to = float(eff["core_radius"]), float(eff["shell_thickness"]), float(eff["outer_coating"])
+    tot = max(1e-6, rc + ts + to)
+    return {
+        "rc": rc,
+        "ts": ts,
+        "to": to,
+        "rmax": rmax,
+        "coating_r": rmax if to > 1e-4 else 0.0,
+        "shell_r": (rmax * (rc + ts) / tot) if ts > 1e-4 else 0.0,
+        "shell_outer_r": rmax * (rc + ts) / tot,
+        "core_r": rmax * rc / tot,
+    }
 
 
 def _particle_array_2d_layout(
@@ -617,35 +679,39 @@ def _render_svg_single_member(
 
     if gen == "beaker_liquid":
         c_liq = colors.get(p0.get("liquid_color_key", "precursor_liquid"), "#4C9BE8")
-        bw, bh = s * 0.52, s * 0.64
-        bx, by = cx - bw / 2, cy - bh / 2
-        lh = bh * float(p0.get("liquid_fill", 0.62))
-        ly = by + bh - lh
-        d_liq = f"M {bx+1:.2f},{ly:.2f} Q {cx:.2f},{ly+2:.2f} {bx+bw-1:.2f},{ly:.2f} L {bx+bw-1:.2f},{by+bh-1:.2f} L {bx+1:.2f},{by+bh-1:.2f} Z"
-        g.append(_el("path", {"d": d_liq, "fill": c_liq, "fill-opacity": "0.72"}))
-        if is_25d:
-            g.append(_el("ellipse", {"cx": f"{cx:.2f}", "cy": f"{ly:.2f}", "rx": f"{bw*0.48:.2f}", "ry": f"{s*0.045:.2f}", "fill": _lighten_hex(c_liq, 0.35), "fill-opacity": "0.85", "stroke": _darken_hex(c_liq, 0.78), "stroke-width": "0.28"}))
+        bl = _beaker_2d_layout(p0, x, y, w, h, is_25d)
+        bw, bh, bx, by, cx, s = bl["bw"], bl["bh"], bl["bx"], bl["by"], bl["cx"], bl["s"]
+        pad = bl["pad_x"]
+        if bl["has_liquid"]:
+            ly, lb, men = bl["liq_top"], bl["inner_bottom"], bl["meniscus_ctrl"]
+            d_liq = (
+                f"M {bx+pad:.2f},{ly:.2f} Q {cx:.2f},{ly+men:.2f} {bx+bw-pad:.2f},{ly:.2f} "
+                f"L {bx+bw-pad:.2f},{lb:.2f} L {bx+pad:.2f},{lb:.2f} Z"
+            )
+            g.append(_el("path", {"data-beaker-liquid": "1", "d": d_liq, "fill": c_liq, "fill-opacity": "0.72"}))
+            if is_25d:
+                g.append(_el("ellipse", {"cx": f"{cx:.2f}", "cy": f"{ly:.2f}", "rx": f"{bw*0.48:.2f}", "ry": f"{bl['surface_ry']:.2f}", "fill": _lighten_hex(c_liq, 0.35), "fill-opacity": "0.85", "stroke": _darken_hex(c_liq, 0.78), "stroke-width": "0.28"}))
         g.append(_el("rect", {"x": f"{bx:.2f}", "y": f"{by:.2f}", "width": f"{bw:.2f}", "height": f"{bh:.2f}", "rx": "1.6", "fill": "#E8F4FD", "fill-opacity": "0.22", "stroke": "#334155", "stroke-width": "0.65"}))
         if is_25d:
             g.append(_el("ellipse", {"cx": f"{cx:.2f}", "cy": f"{by:.2f}", "rx": f"{bw*0.50:.2f}", "ry": f"{s*0.048:.2f}", "fill": "#F0F9FF", "fill-opacity": "0.35", "stroke": "#334155", "stroke-width": "0.45"}))
-        g.append(_el("rect", {"x": f"{cx-bw*0.24:.2f}", "y": f"{by+bh-2.8:.2f}", "width": f"{bw*0.48:.2f}", "height": "1.8", "rx": "0.9", "fill": "#F8FAFC", "stroke": "#64748B", "stroke-width": "0.3"}))
+        stb = bl["stir"]
+        bar_rx = min(0.9, stb["h"] * 0.5)
+        g.append(_el("rect", {"x": f"{stb['x']:.2f}", "y": f"{stb['y']:.2f}", "width": f"{stb['w']:.2f}", "height": f"{stb['h']:.2f}", "rx": f"{bar_rx:.2f}", "fill": "#F8FAFC", "stroke": "#64748B", "stroke-width": "0.3"}))
 
     elif gen == "core_shell_cutaway":
         c_core = colors.get(p0.get("core_color_key", "core_material"), "#C95B3C")
         c_shell = colors.get(p0.get("shell_color_key", "carbon_shell"), "#3D5A80")
-        rc = float(p0.get("core_radius", 0.52))
-        ts = float(p0.get("shell_thickness", 0.24))
-        to = float(p0.get("outer_coating", 0.12))
-        tot = max(1e-6, rc + ts + to)
-        rmax = s * 0.36
-        if to > 1e-4:
-            g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{cy:.2f}", "r": f"{rmax:.2f}", "fill": "#A7D3F5", "fill-opacity": "0.45", "stroke": "#3B82F6", "stroke-width": "0.45"}))
-        g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{cy:.2f}", "r": f"{rmax * (rc + ts) / tot:.2f}", "fill": c_shell, "stroke": "#1E293B", "stroke-width": "0.5"}))
-        g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{cy:.2f}", "r": f"{rmax * rc / tot:.2f}", "fill": c_core, "stroke": "#7F1D1D", "stroke-width": "0.45"}))
+        cg = _core_shell_2d_radii(p0, s * 0.36)
+        if cg["coating_r"] > 0.0:
+            g.append(_el("circle", {"data-core-shell": "coating", "cx": f"{cx:.2f}", "cy": f"{cy:.2f}", "r": f"{cg['coating_r']:.2f}", "fill": "#A7D3F5", "fill-opacity": "0.45", "stroke": "#3B82F6", "stroke-width": "0.45"}))
+        if cg["shell_r"] > 0.0:
+            g.append(_el("circle", {"data-core-shell": "shell", "cx": f"{cx:.2f}", "cy": f"{cy:.2f}", "r": f"{cg['shell_r']:.2f}", "fill": c_shell, "stroke": "#1E293B", "stroke-width": "0.5"}))
+        g.append(_el("circle", {"data-core-shell": "core", "cx": f"{cx:.2f}", "cy": f"{cy:.2f}", "r": f"{cg['core_r']:.2f}", "fill": c_core, "stroke": "#7F1D1D", "stroke-width": "0.45"}))
         if is_25d:
+            rmax = cg["rmax"]
             g.append(_el("ellipse", {"cx": f"{cx - rmax*0.20:.2f}", "cy": f"{cy - rmax*0.24:.2f}", "rx": f"{rmax*0.22:.2f}", "ry": f"{rmax*0.12:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.30"}))
             if bool(p0.get("cut_octant", True)):
-                g.append(_el("path", {"data-cutaway": node["object_id"], "d": f"M {cx:.2f},{cy - rmax*(rc+ts)/tot:.2f} L {cx:.2f},{cy:.2f} L {cx + rmax*(rc+ts)/tot:.2f},{cy:.2f}", "fill": "none", "stroke": "#F8FAFC", "stroke-width": "0.45", "stroke-opacity": "0.85"}))
+                g.append(_el("path", {"data-cutaway": node["object_id"], "d": f"M {cx:.2f},{cy - cg['shell_outer_r']:.2f} L {cx:.2f},{cy:.2f} L {cx + cg['shell_outer_r']:.2f},{cy:.2f}", "fill": "none", "stroke": "#F8FAFC", "stroke-width": "0.45", "stroke-opacity": "0.85"}))
 
     elif gen in ("porous_sphere", "hierarchical_porous"):
         c_mat = colors.get(p0.get("matrix_color_key", "porous_matrix"), "#2A6F7F")
@@ -894,9 +960,13 @@ def render_svg_vector2d(
                 continue
             member_g = _el("g", {"id": f"member_{m['object_id']}"})
             if mg == "core_shell_cutaway":
-                pr = s * 0.20
-                member_g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{y_sub-pr*0.85:.2f}", "r": f"{pr:.2f}", "fill": colors.get(mp.get("shell_color_key", "carbon_shell"), "#3D5A80"), "stroke": "#1E293B", "stroke-width": "0.4"}))
-                member_g.append(_el("circle", {"cx": f"{cx:.2f}", "cy": f"{y_sub-pr*0.85:.2f}", "r": f"{pr*0.65:.2f}", "fill": colors.get(mp.get("core_color_key", "core_material"), "#C95B3C")}))
+                cg = _core_shell_2d_radii(mp, s * 0.20)
+                cy_cs = y_sub - cg["rmax"] * 0.85
+                if cg["coating_r"] > 0.0:
+                    member_g.append(_el("circle", {"data-core-shell": "coating", "cx": f"{cx:.2f}", "cy": f"{cy_cs:.2f}", "r": f"{cg['coating_r']:.2f}", "fill": "#A7D3F5", "fill-opacity": "0.45", "stroke": "#3B82F6", "stroke-width": "0.35"}))
+                if cg["shell_r"] > 0.0:
+                    member_g.append(_el("circle", {"data-core-shell": "shell", "cx": f"{cx:.2f}", "cy": f"{cy_cs:.2f}", "r": f"{cg['shell_r']:.2f}", "fill": colors.get(mp.get("shell_color_key", "carbon_shell"), "#3D5A80"), "stroke": "#1E293B", "stroke-width": "0.4"}))
+                member_g.append(_el("circle", {"data-core-shell": "core", "cx": f"{cx:.2f}", "cy": f"{cy_cs:.2f}", "r": f"{cg['core_r']:.2f}", "fill": colors.get(mp.get("core_color_key", "core_material"), "#C95B3C"), "stroke": "#7F1D1D", "stroke-width": "0.35"}))
             else:
                 _render_svg_single_member(
                     member_g, m, group["camera"], colors,
@@ -1045,30 +1115,35 @@ def render_pptx_vector2d(
 
         if gen == "beaker_liquid":
             c_liq = colors.get(p0.get("liquid_color_key", "precursor_liquid"), "#4C9BE8")
-            bw, bh = ms * 0.52, ms * 0.64
-            bx, by = mcx - bw / 2, mcy - bh / 2
-            lh = bh * float(p0.get("liquid_fill", 0.62))
+            bl = _beaker_2d_layout(p0, mx, my, mw, mh, is_25d)
+            bw, bh, bx, by = bl["bw"], bl["bh"], bl["bx"], bl["by"]
+            pad = bl["pad_x"]
             _rect(bx, by, bw, bh, "#E8F4FD", "#334155", alpha=0.25, rounded=True, sw=0.8)
-            _rect(bx + 0.8, by + bh - lh, bw - 1.6, lh - 0.8, c_liq, None, alpha=0.72)
+            if bl["has_liquid"]:
+                _rect(
+                    bx + pad, bl["liq_top"], bw - 2.0 * pad,
+                    max(0.15, bl["inner_bottom"] - bl["liq_top"]),
+                    c_liq, None, alpha=0.72,
+                )
+                if is_25d:
+                    _ellipse(bl["cx"], bl["liq_top"], bw * 0.48, bl["surface_ry"], _lighten_hex(c_liq, 0.35), _darken_hex(c_liq, 0.78), alpha=0.85, sw=0.5)
             if is_25d:
-                _ellipse(mcx, by + bh - lh, bw * 0.48, ms * 0.045, _lighten_hex(c_liq, 0.35), _darken_hex(c_liq, 0.78), alpha=0.85, sw=0.5)
-                _ellipse(mcx, by, bw * 0.50, ms * 0.048, "#F0F9FF", "#334155", alpha=0.35, sw=0.6)
-            _rect(mcx - bw * 0.24, by + bh - 2.6, bw * 0.48, 1.6, "#F8FAFC", "#64748B", rounded=True, sw=0.4)
+                _ellipse(bl["cx"], by, bw * 0.50, bl["s"] * 0.048, "#F0F9FF", "#334155", alpha=0.35, sw=0.6)
+            stb = bl["stir"]
+            _rect(stb["x"], stb["y"], stb["w"], stb["h"], "#F8FAFC", "#64748B", rounded=True, sw=0.4)
 
         elif gen == "core_shell_cutaway":
-            rc = float(p0.get("core_radius", 0.52))
-            ts = float(p0.get("shell_thickness", 0.24))
-            to = float(p0.get("outer_coating", 0.12))
-            tot = max(1e-6, rc + ts + to)
-            rmax = ms * 0.36
-            if to > 1e-4:
-                _oval(mcx, mcy, rmax, "#A7D3F5", "#3B82F6", alpha=0.45)
-            _oval(mcx, mcy, rmax * (rc + ts) / tot, colors.get(p0.get("shell_color_key", "carbon_shell"), "#3D5A80"), "#1E293B", sw=0.7)
-            _oval(mcx, mcy, rmax * rc / tot, colors.get(p0.get("core_color_key", "core_material"), "#C95B3C"), "#7F1D1D")
+            cg = _core_shell_2d_radii(p0, ms * 0.36)
+            rmax = cg["rmax"]
+            if cg["coating_r"] > 0.0:
+                _oval(mcx, mcy, cg["coating_r"], "#A7D3F5", "#3B82F6", alpha=0.45, name=f"core_shell_{node['object_id']}_coating")
+            if cg["shell_r"] > 0.0:
+                _oval(mcx, mcy, cg["shell_r"], colors.get(p0.get("shell_color_key", "carbon_shell"), "#3D5A80"), "#1E293B", sw=0.7, name=f"core_shell_{node['object_id']}_shell")
+            _oval(mcx, mcy, cg["core_r"], colors.get(p0.get("core_color_key", "core_material"), "#C95B3C"), "#7F1D1D", name=f"core_shell_{node['object_id']}_core")
             if is_25d:
                 _ellipse(mcx - rmax * 0.20, mcy - rmax * 0.24, rmax * 0.22, rmax * 0.12, "#FFFFFF", None, alpha=0.30)
                 if bool(p0.get("cut_octant", True)):
-                    shell_r = rmax * (rc + ts) / tot
+                    shell_r = cg["shell_outer_r"]
                     _line(
                         mcx,
                         mcy - shell_r,
@@ -1268,9 +1343,13 @@ def render_pptx_vector2d(
             if mg in ("electrolyte_slab", "substrate_slab", "sei_ring", "ion_cluster"):
                 continue
             if mg == "core_shell_cutaway":
-                pr = s * 0.20
-                _oval(cx, y_sub - pr * 0.85, pr, colors.get(mp.get("shell_color_key", "carbon_shell"), "#3D5A80"), "#1E293B")
-                _oval(cx, y_sub - pr * 0.85, pr * 0.65, colors.get(mp.get("core_color_key", "core_material"), "#C95B3C"), None)
+                cg = _core_shell_2d_radii(mp, s * 0.20)
+                cy_cs = y_sub - cg["rmax"] * 0.85
+                if cg["coating_r"] > 0.0:
+                    _oval(cx, cy_cs, cg["coating_r"], "#A7D3F5", "#3B82F6", alpha=0.45, sw=0.5, name=f"member_{m['object_id']}_coating")
+                if cg["shell_r"] > 0.0:
+                    _oval(cx, cy_cs, cg["shell_r"], colors.get(mp.get("shell_color_key", "carbon_shell"), "#3D5A80"), "#1E293B", sw=0.6, name=f"member_{m['object_id']}_shell")
+                _oval(cx, cy_cs, cg["core_r"], colors.get(mp.get("core_color_key", "core_material"), "#C95B3C"), "#7F1D1D", sw=0.5, name=f"member_{m['object_id']}_core")
             else:
                 _render_pptx_member(m, zone_x, zone_y, zone_s, zone_s)
         for m in members:

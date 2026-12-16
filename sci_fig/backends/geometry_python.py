@@ -105,41 +105,74 @@ def _build_node_parts(
         # liquid body so the lathe profile stays non-inverted for very low fill levels.
         liq_h = max(wall + fill * (h - wall - 0.15), wall + 0.006) if has_liquid else wall
         liq_color = colors.get(p.get("liquid_color_key", "precursor_liquid"), "#4C9BE8")
-        eps = 0.004
+        # All insets/fins scale with the beaker size: thin or small validated beakers stay
+        # watertight and no part (rim, ticks, stir bar, liquid, clusters) escapes the glass.
+        r_inner = max(1e-4, r_in)
+        eps_g = min(0.004, max(1e-4, r_inner * 0.15))
+        base_fillet = min(0.04, r_out * 0.15)
+        rim = min(0.055, r_out * 0.18)
+        rim_drop = min(0.03, h * 0.05)
+        lip_z = h + min(0.03, h * 0.05)
+        lip_in = min(0.015, h * 0.03)
+        inner_bottom_z = wall + min(0.03, max(0.004, (h - wall) * 0.15))
         glass = _lathe([
-            (eps, 0.0), (r_out - 0.04, 0.0), (r_out, 0.05), (r_out, h - 0.04),
-            (r_out + 0.055, h), (r_out + 0.045, h + 0.03), (r_in + 0.01, h + 0.015),
-            (r_in, h - 0.03), (r_in, wall + 0.03), (r_in - 0.03, wall), (eps, wall),
+            (eps_g, 0.0),
+            (max(eps_g, r_out - base_fillet), 0.0),
+            (r_out, min(0.05, h * 0.1)),
+            (r_out, max(h - 0.04, inner_bottom_z + 0.004)),
+            (r_out + rim, h),
+            (r_out + rim * 0.82, lip_z),
+            (r_inner + min(0.01, r_inner * 0.1), h + lip_in),
+            (r_inner, max(h - rim_drop, inner_bottom_z + 0.002)),
+            (r_inner, inner_bottom_z),
+            (max(eps_g, r_inner - min(0.03, r_inner * 0.2)), wall),
+            (eps_g, wall),
         ], 72)
-        r_liq = r_in - 0.008
+        r_liq = max(1e-4, r_inner * 0.92)
+        eps_l = min(0.004, max(1e-4, r_liq * 0.15))
         ticks = []
-        for k in range(5):
-            zk = wall + 0.28 + k * 0.24
+        tick_box = max(0.002, min(0.022, r_out * 0.06))
+        tick_r = r_out + tick_box * 0.4
+        for k in range(4):
+            zk = wall + (h - wall) * (0.24 + 0.15 * k)
             arc = 22.0 if k % 2 == 0 else 13.0
             for s_idx in range(8):
                 ang = math.radians(-45.0 - arc / 2.0 + arc * (s_idx / 7.0))
-                d = trimesh.creation.box(extents=[0.022, 0.022, 0.016])
-                d.apply_translation([(r_out + 0.008) * math.cos(ang), (r_out + 0.008) * math.sin(ang), zk])
+                d = trimesh.creation.box(extents=[tick_box, tick_box, tick_box * 0.72])
+                d.apply_translation([tick_r * math.cos(ang), tick_r * math.sin(ang), zk])
                 ticks.append(d)
         clusters = []
-        # Precursor clusters only fit when the liquid column is tall enough; low-fill / empty
-        # beakers skip them instead of crashing on an inverted uniform() range.
-        if has_liquid and (liq_h - 0.14) > (wall + 0.22) + 1e-9:
+        z_lo = wall + min(0.22, (h - wall) * 0.30)
+        z_hi = liq_h - min(0.14, (h - wall) * 0.20)
+        if has_liquid and r_liq >= 0.012 and z_hi > z_lo + 1e-9:
             rng = np.random.default_rng(seed)
+            c_rad_hi = max(0.004, min(0.052, r_liq * 0.28))
             for _ in range(9):
-                rr, aa, zz = rng.uniform(0.08, r_liq * 0.65), rng.uniform(0, 2 * math.pi), rng.uniform(wall + 0.22, liq_h - 0.14)
-                c = trimesh.creation.icosphere(subdivisions=2, radius=rng.uniform(0.032, 0.052))
-                c.apply_translation([rr * math.cos(aa), rr * math.sin(aa), zz])
+                rr = rng.uniform(max(1e-4, r_liq * 0.15), max(r_liq * 0.16, r_liq * 0.65))
+                aa = rng.uniform(0, 2 * math.pi)
+                zz = rng.uniform(z_lo, z_hi)
+                c = trimesh.creation.icosphere(subdivisions=2, radius=rng.uniform(max(1e-4, c_rad_hi * 0.55), c_rad_hi))
+                rad_pos = max(0.0, min(rr, r_liq - c_rad_hi - 1e-4))
+                c.apply_translation([rad_pos * math.cos(aa), rad_pos * math.sin(aa), zz])
                 clusters.append(c)
-        stir = trimesh.creation.capsule(height=0.44, radius=0.06, count=[16, 16])
+        stir_r = min(0.06, max(0.004, r_inner * 0.22))
+        stir_len = min(0.44, max(0.03, 1.4 * r_inner))
+        stir = trimesh.creation.capsule(height=max(0.02, stir_len), radius=max(0.002, min(stir_r, stir_len * 0.45)), count=[16, 16])
         stir.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2.0, [0, 1, 0]))
-        stir.apply_translation([0.0, 0.0, wall + 0.075])
+        max_bar_x = 2.0 * r_inner * 0.70
+        bar_span = max(float(stir.extents[0]), float(stir.extents[1]), 1e-9)
+        if bar_span > max_bar_x:
+            stir.apply_scale(max_bar_x / bar_span)
+        stir_zmin = float(stir.bounds[0][2])
+        gap_z = min(0.015, max(0.002, (h - wall) * 0.08))
+        stir.apply_translation([0.0, 0.0, wall + gap_z - stir_zmin])
         parts: List[Tuple[str, trimesh.Trimesh, bool]] = [
             ("beaker_glass", _make_pbr_mesh(glass, "beaker_glass", "#E6F4FF", 0.0, 0.03, 0.24), True),
         ]
         if has_liquid:
-            meniscus = [(eps + (k / 11.0) * (r_liq - eps), liq_h + 0.065 * ((k / 11.0) ** 4)) for k in range(12)]
-            liq = _lathe([(eps, wall + 0.006), (r_liq, wall + 0.006)] + list(reversed(meniscus)), 64)
+            dome = min(0.065, max(0.002, 0.08 * (h - wall)), max(0.002, 0.5 * max(h - liq_h, 0.0)))
+            meniscus = [(eps_l + (k / 11.0) * (r_liq - eps_l), liq_h + dome * ((k / 11.0) ** 4)) for k in range(12)]
+            liq = _lathe([(eps_l, wall + 0.006), (r_liq, wall + 0.006)] + list(reversed(meniscus)), 64)
             parts.append(("precursor_liquid", _make_pbr_mesh(liq, "precursor_liquid", liq_color, 0.0, 0.06, 0.72), True))
         parts.append(("beaker_graduations", _make_pbr_mesh(trimesh.util.concatenate(ticks), "beaker_graduations", "#FFFFFF", 0.0, 0.35, 1.0), False))
         if clusters:

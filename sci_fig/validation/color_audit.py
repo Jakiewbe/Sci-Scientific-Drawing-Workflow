@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -46,10 +47,10 @@ _D65_WHITE = np.array([0.95047, 1.00000, 1.08883], dtype=np.float64)
 
 
 def hex_to_srgb01(hex_color: str) -> np.ndarray:
-    h = hex_color.strip().lstrip("#")
-    if len(h) != 6:
-        raise ValueError(f"Invalid hex color: {hex_color}")
-    return np.array([int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)], dtype=np.float64) / 255.0
+    h = hex_color.strip() if isinstance(hex_color, str) else ""
+    if not re.fullmatch(r"#[0-9A-Fa-f]{6}", h):
+        raise ValueError(f"Invalid hex color (expected #RRGGBB): {hex_color!r}")
+    return np.array([int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)], dtype=np.float64) / 255.0
 
 
 def srgb01_to_hex(rgb: np.ndarray) -> str:

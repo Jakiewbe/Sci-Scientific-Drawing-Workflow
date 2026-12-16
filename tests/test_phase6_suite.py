@@ -31,6 +31,8 @@ if str(ROOT) not in sys.path:
 from sci_fig.backends.generator_constraints import generator_param_errors
 from sci_fig.backends.geometry_python import build_scene_group_glb
 from sci_fig.backends.render_vector2d import (
+    _beaker_2d_layout,
+    _core_shell_2d_radii,
     _particle_array_2d_layout,
     project_anchor_vector2d,
     render_pptx_vector2d,
@@ -782,6 +784,14 @@ def test_annotation_text_color_and_example_contrast() -> None:
     assert any("SCHEMA" in e for e in validate_ir_v1(bad_hex, base_dir=EXAMPLES))
     issues_hex, _ = audit_color_semantics(bad_hex)
     assert any(i["code"] == "INVALID_HEX_COLOR" and i["target_id"] == "ann_core" for i in issues_hex)
+    # Direct color-audit calls must reject hex strings lacking '#' or with non-hex characters.
+    for bad_tc in ("123456", "##123456", "#12G456"):
+        bad_tc_ir = copy.deepcopy(fe_ir)
+        next(a for a in bad_tc_ir["layout"]["annotations"] if a["annotation_id"] == "ann_ion")["text_color"] = bad_tc
+        iss_tc, _ = audit_color_semantics(bad_tc_ir)
+        assert any(i["code"] == "INVALID_HEX_COLOR" and i["target_id"] == "ann_ion" for i in iss_tc), (
+            f"color audit accepted malformed text_color {bad_tc!r}: {iss_tc}"
+        )
 
     # Rendered SVG + native PPTX must separate text colour from leader/dot semantic colour.
     with tempfile.TemporaryDirectory() as td:
@@ -1012,9 +1022,132 @@ def test_example_25d_oblique_slab_alignment() -> None:
     print("PASS test_example_25d_oblique_slab_alignment")
 
 
+def test_beaker_and_core_shell_consistency() -> None:
+    """Beaker 2D/3D robustness for empty/low-fill/thin beakers and coupled core_shell shell/coating parity."""
+    import re as _re
+
+    colors = {
+        "precursor_liquid": "#4C9BE8",
+        "core_material": "#C95B3C",
+        "carbon_shell": "#3D5A80",
+        "substrate": "#5C677D",
+        "electrolyte": "#A8D5E5",
+    }
+    cam = {"eye": [3, -3, 2], "target": [0, 0, 0], "up": [0, 0, 1], "fov_deg": 35, "resolution": [512, 512]}
+
+    # 1. Beaker 2D/2.5D: empty beaker draws no liquid; low-fill/tiny panels keep positive shape sizes inside the glass/panel.
+    beaker_cases = [
+        {"radius": 0.5, "height": 1.0, "wall_thickness": 0.05, "liquid_fill": 0.0},
+        {"radius": 0.5, "height": 1.0, "wall_thickness": 0.05, "liquid_fill": 0.02},
+        {"radius": 0.101, "wall_thickness": 0.1, "height": 0.6, "liquid_fill": 0.5},
+    ]
+    for params in beaker_cases:
+        assert generator_param_errors("beaker_liquid", params) == []
+        grp = {"group_id": "g_b", "member_object_ids": ["b"], "camera": cam}
+        obj = {"object_id": "b", "entity_id": "e1", "generator": "beaker_liquid", "params": params}
+        for modality in ("vector_2d", "2.5d"):
+            for size in (20.0, 31.5, 80.0):
+                bl = _beaker_2d_layout(params, 0.0, 0.0, size, size, modality == "2.5d")
+                svg = render_svg_vector2d(grp, {"b": obj}, colors, 0.0, 0.0, size, size, modality=modality)
+                liq_paths = [e for e in svg.iter() if e.attrib.get("data-beaker-liquid") == "1"]
+                if params["liquid_fill"] == 0.0:
+                    assert not liq_paths, f"fill=0 must not draw a liquid path ({modality}/{size})"
+                else:
+                    assert len(liq_paths) == 1, f"missing liquid path ({modality}/{size})"
+                    nums = [float(x) for x in _re.findall(r"-?\d+\.\d+", liq_paths[0].attrib["d"])]
+                    pts = list(zip(nums[0::2], nums[1::2]))
+                    assert pts
+                    for lx, ly in pts:
+                        assert bl["bx"] - 0.05 <= lx <= bl["bx"] + bl["bw"] + 0.05
+                        assert bl["by"] - 0.05 <= ly <= bl["inner_bottom"] + 0.05, (
+                            f"liquid path escapes inner glass ({modality}/{size}): {ly} > {bl['inner_bottom']}"
+                        )
+                for e in svg.iter():
+                    if e.tag.split("}")[-1] in ("circle", "rect", "ellipse"):
+                        _assert_boxes_inside_panel([_svg_painted_outer_bbox(e)], 0.0, 0.0, size, size, f"beaker_svg/{modality}/{size}")
+            prs = Presentation()
+            slide = prs.slides.add_slide(prs.slide_layouts[6])
+            render_pptx_vector2d(slide, grp, {"b": obj}, colors, 0.0, 0.0, 20.0, 20.0, modality=modality)
+            for sh in slide.shapes:
+                assert sh.width > 0 and sh.height > 0, f"non-positive shape size in beaker PPTX: {sh.name} {sh.width}x{sh.height}"
+                _assert_boxes_inside_panel([_pptx_outer_bbox(sh)], 0.0, 0.0, 20.0, 20.0, f"beaker_pptx/{modality}")
+
+    # 2. 3D beaker: thin wall / tiny radius / empty / low fill stay watertight and inside the envelope.
+    from sci_fig.backends.geometry_python import _build_node_parts
+
+    beaker3d = [
+        {"radius": 0.101, "wall_thickness": 0.1, "height": 1.0},
+        {"radius": 0.01, "wall_thickness": 0.005, "height": 0.2},
+        {"radius": 0.5, "height": 1.0, "wall_thickness": 0.05, "liquid_fill": 0.0},
+        {"radius": 0.5, "height": 1.0, "wall_thickness": 0.05, "liquid_fill": 0.05},
+        {"radius": 0.7, "height": 1.6, "wall_thickness": 0.06, "liquid_fill": 1.0},
+    ]
+    for params in beaker3d:
+        assert generator_param_errors("beaker_liquid", params) == []
+        node = {"object_id": "b", "entity_id": "e1", "generator": "beaker_liquid", "params": params}
+        parts = _build_node_parts(node, colors, {}, {}, base_dir=ROOT)
+        r_out = float(params.get("radius", 0.72))
+        h = float(params.get("height", 1.65))
+        wall = float(params.get("wall_thickness", 0.06))
+        r_in = r_out - wall
+        rim = min(0.055, r_out * 0.18)
+        by_name = {nm.split("__", 1)[-1]: mesh for nm, mesh, _ in parts}
+        assert "beaker_glass" in by_name and "stir_bar" in by_name
+        if params.get("liquid_fill", 0.62) == 0.0:
+            assert "precursor_liquid" not in by_name, "empty beaker must not build liquid mesh"
+        r_lim = r_out + rim + 0.02 * max(r_out, 0.1)
+        for name, mesh in by_name.items():
+            if name != "precursor_clusters":
+                assert mesh.is_watertight, f"3D part {name} not watertight for {params}"
+            bmin, bmax = mesh.bounds
+            assert abs(bmin[0]) <= r_lim and abs(bmax[0]) <= r_lim and abs(bmin[1]) <= r_lim and abs(bmax[1]) <= r_lim, (
+                f"3D part {name} escapes beaker radius envelope {r_lim:.4f} for {params}: {mesh.bounds}"
+            )
+            assert bmin[2] >= -1e-4 and bmax[2] <= h + 0.05 * max(h, 1.0) + 1e-3, (
+                f"3D part {name} escapes beaker height {h} for {params}: z=[{bmin[2]:.4f},{bmax[2]:.4f}]"
+            )
+            if name in ("precursor_liquid", "precursor_clusters"):
+                assert max(abs(bmin[0]), abs(bmax[0]), abs(bmin[1]), abs(bmax[1])) <= r_in + 1e-3, (
+                    f"{name} escapes inner beaker radius {r_in} for {params}"
+                )
+                assert bmax[2] <= h + 1e-3
+
+    # 3. Coupled core_shell_cutaway: zero shell/coating respected, drawn radii follow effective params in SVG & PPTX.
+    for params, expected_parts in (
+        ({"core_radius": 0.52, "shell_thickness": 0.0, "outer_coating": 0.0, "cut_octant": False}, {"core"}),
+        ({"core_radius": 0.52, "shell_thickness": 0.0, "outer_coating": 0.12, "cut_octant": False}, {"core", "coating"}),
+        ({"core_radius": 0.52, "shell_thickness": 0.24, "outer_coating": 0.12, "cut_octant": True}, {"core", "shell", "coating"}),
+    ):
+        assert generator_param_errors("core_shell_cutaway", params) == []
+        grp = {"group_id": "g_cs", "member_object_ids": ["sub", "cs", "elec"], "camera": cam}
+        objmap = {
+            "sub": {"object_id": "sub", "entity_id": "e1", "generator": "substrate_slab", "params": {"size": [2.0, 1.0, 0.3]}},
+            "elec": {"object_id": "elec", "entity_id": "e1", "generator": "electrolyte_slab", "params": {"size": [2.0, 1.0, 0.6]}},
+            "cs": {"object_id": "cs", "entity_id": "e1", "generator": "core_shell_cutaway", "params": params},
+        }
+        radii = _core_shell_2d_radii(params, 80.0 * 0.20)
+        exp_rmap = {"core": radii["core_r"], "shell": radii["shell_r"], "coating": radii["coating_r"]}
+        for modality in ("vector_2d", "2.5d"):
+            svg = render_svg_vector2d(grp, objmap, colors, 0.0, 0.0, 80.0, 80.0, modality=modality)
+            cs_g = next(e for e in svg.iter() if e.attrib.get("id") == "member_cs")
+            circles = [e for e in cs_g.iter() if e.attrib.get("data-core-shell") is not None]
+            got_kinds = {e.attrib["data-core-shell"] for e in circles}
+            assert got_kinds == expected_parts, f"coupled SVG core_shell parts {got_kinds} != {expected_parts} for {params}"
+            for e in circles:
+                kind = e.attrib["data-core-shell"]
+                assert abs(float(e.attrib["r"]) - exp_rmap[kind]) <= 0.05, (kind, e.attrib["r"], exp_rmap[kind])
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        render_pptx_vector2d(slide, grp, objmap, colors, 0.0, 0.0, 80.0, 80.0, modality="2.5d")
+        names = {sh.name for sh in slide.shapes if sh.name.startswith("member_cs_")}
+        assert names == {f"member_cs_{k}" for k in expected_parts}, f"coupled PPTX core_shell parts {names} != {expected_parts}"
+    print("PASS test_beaker_and_core_shell_consistency")
+
+
 if __name__ == "__main__":
     test_membrane_bilayer_2d_overlap_boundary_matrix()
     test_generator_parameter_boundary_matrix()
+    test_beaker_and_core_shell_consistency()
     test_example_25d_oblique_slab_alignment()
     test_annotation_text_color_and_example_contrast()
     test_gitattributes_pins_cif_bytes()
