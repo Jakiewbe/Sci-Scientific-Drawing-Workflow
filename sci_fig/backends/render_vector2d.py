@@ -107,12 +107,13 @@ def _particle_array_2d_layout(
     h: float,
     is_25d: bool,
 ) -> Dict[str, Any]:
-    """Single Source of Truth for particle_array 2D/2.5D coordinates across SVG, PPTX, and anchor projection.
+    """Single Source of Truth for particle_array 2D/2.5D geometry across SVG, PPTX and anchors.
 
-    Drawn radius / rod height derive from the 3D world parameters (radius, spacing, height,
-    base_thickness) through one uniform scale, so the validated 3D spacing invariant
-    (`spacing >= 2*radius + 2*jitter`) also guarantees non-overlapping particles on the 2D canvas
-    at any panel size.
+    - Drawn radii/heights come from the 3D world parameters through one uniform scale; strokes are
+      drawn strictly inside each physical envelope, so the final painted outer edge (fill + stroke/2)
+      equals the validated 3D envelope (radius / rod width / rod height) and can never overlap.
+    - In 2.5D the substrate is an oblique prism: depth rows advance along the same depth vector
+      (+x, -y) as the slab top face, so particles sit on the tilted slab surface in both SVG and PPTX.
     """
     assert_generator_valid("particle_array", params)
     eff = particle_array_effective_params(params)
@@ -123,51 +124,96 @@ def _particle_array_2d_layout(
     base_slab = bool(eff["base_slab"])
     base_th = float(eff["base_thickness"])
     shape = str(eff["shape"])
+    is_rod = shape in ("cylinder", "nanorod")
+    is_cube = shape == "cube"
 
-    particle_h = height if shape in ("cylinder", "nanorod") else (1.8 * rad if shape == "cube" else 2.0 * rad)
+    particle_h = height if is_rod else (1.8 * rad if is_cube else 2.0 * rad)
+    # 2.5D rods draw an elliptical top face protruding 0.35*radius above the rod tip.
+    cap_world = (0.35 * rad) if (is_25d and is_rod) else 0.0
+    row_pitch = max(spacing_3d, (height + cap_world) if is_rod else 0.0)
     slab_w = max(0.8, (nx - 1) * spacing_3d + 2.0 * rad + 0.36) if base_slab else 0.0
-    world_w = max((nx - 1) * spacing_3d + 2.0 * rad, slab_w)
-    # Rows are laid out at true 1:1 depth spacing on screen (no foreshortening) so the validated
-    # 3D neighbour spacing also keeps rows disjoint in the 2D schematic. Tall nanorods get a
-    # row pitch of at least their rod height so adjacent rows never overlap vertically either.
-    row_pitch = max(spacing_3d, height if shape in ("cylinder", "nanorod") else 0.0)
-    depth_world = (ny - 1) * row_pitch
-    world_h = particle_h + depth_world + (base_th if base_slab else 0.0)
-    avail_w = w * 0.72
-    scales = [avail_w / max(world_w, 1e-9), (h * 0.60) / max(world_h, 1e-9)]
+    rows_depth = (ny - 1) * row_pitch if ny > 1 else 0.0
+    slab_d = max(0.8, rows_depth + 2.0 * rad + 0.36) if base_slab else 0.0
+    oblique_k = 0.32 if is_25d else 0.0
+    if base_slab:
+        depth_world = slab_d
+        row_inset = (slab_d - rows_depth) * 0.5
+    else:
+        depth_world = rows_depth
+        row_inset = 0.0
+
+    world_w = max((nx - 1) * spacing_3d + 2.0 * rad, slab_w) + oblique_k * depth_world
+    world_h = particle_h + cap_world + depth_world + (base_th if base_slab else 0.0)
+    scales = [(w * 0.74) / max(world_w, 1e-9), (h * 0.60) / max(world_h, 1e-9)]
     if base_slab:
         scales.append((h * 0.16) / max(base_th, 1e-9))
     scale = min(scales)
     cx = x + w * 0.5
-    base_y = y + h * 0.80
+    base_y = y + h * 0.82
     pr = rad * scale
-    rod_h = height * scale if shape in ("cylinder", "nanorod") else (1.8 * rad * scale if shape == "cube" else 0.0)
+    rod_h = height * scale if is_rod else (1.8 * rad * scale if is_cube else 0.0)
     depth_px = depth_world * scale
+    cap_px = cap_world * scale
+    obl_px = oblique_k * depth_px
+
+    # Stroke widths (mm) live in the shared layout and are painted inside the physical envelope.
+    base_stroke = min(0.28, max(0.05, 0.35 * pr), 0.8 * pr) if pr > 0 else 0.05
+    rect_stroke = min(base_stroke, 0.4 * rod_h) if is_rod else min(base_stroke, 0.8 * pr)
+    cap_stroke = min(base_stroke, 0.49 * pr) if is_rod else 0.0
 
     items: List[Dict[str, float]] = []
     # Painter's order: deepest (back) row first so front rows draw on top.
     for iy in reversed(range(ny)):
-        row_base_y = base_y - iy * row_pitch * scale
+        d_world = row_inset + iy * row_pitch
+        row_base_y = base_y - d_world * scale
         for ix in range(nx):
             l3_x = (ix - (nx - 1) * 0.5) * spacing_3d
             l3_y = (iy - (ny - 1) * 0.5) * spacing_3d
-            px = cx + l3_x * scale
-            if shape in ("cylinder", "nanorod"):
+            px = cx + (l3_x + oblique_k * d_world) * scale
+            if is_rod:
                 py = row_base_y
                 # Anchors target the rod tip (top face) just like the 3D tip coordinate.
                 tip_y = row_base_y - rod_h
-            elif shape == "cube":
+            elif is_cube:
                 py = row_base_y - pr
                 tip_y = row_base_y - 2.0 * pr
             else:
                 py = row_base_y - pr
                 tip_y = py
-            items.append({"ix": ix, "iy": iy, "px": px, "py": py, "tip_y": tip_y, "l3_x": l3_x, "l3_y": l3_y})
-    slab = (
-        {"x": cx - slab_w * scale * 0.5, "y": base_y - depth_px, "w": slab_w * scale, "h": depth_px + base_th * scale}
-        if base_slab
-        else None
-    )
+            items.append(
+                {
+                    "ix": ix,
+                    "iy": iy,
+                    "px": px,
+                    "py": py,
+                    "tip_y": tip_y,
+                    "row_base_y": row_base_y,
+                    "l3_x": l3_x,
+                    "l3_y": l3_y,
+                }
+            )
+
+    slab = None
+    if base_slab:
+        th_px = base_th * scale
+        fl = (cx - slab_w * scale * 0.5, base_y)
+        fr = (cx + slab_w * scale * 0.5, base_y)
+        br = (fr[0] + obl_px, base_y - depth_px)
+        bl = (fl[0] + obl_px, base_y - depth_px)
+        slab = {
+            "top": [fl, fr, br, bl],
+            "front": [fl, fr, (fr[0], fr[1] + th_px), (fl[0], fl[1] + th_px)],
+            "right": [fr, br, (br[0], br[1] + th_px), (fr[0], fr[1] + th_px)],
+            "bbox": (fl[0], base_y - depth_px, slab_w * scale + obl_px, depth_px + th_px),
+            "front_y": base_y,
+            "depth_px": depth_px,
+            "th_px": th_px,
+            "top_center": (cx + obl_px * 0.5, base_y - depth_px * 0.5),
+            "front_left": fl,
+            "front_right": fr,
+            "back_left": bl,
+            "back_right": br,
+        }
     return {
         "nx": nx,
         "ny": ny,
@@ -178,6 +224,11 @@ def _particle_array_2d_layout(
         "scale": scale,
         "cx": cx,
         "base_y": base_y,
+        "stroke": base_stroke,
+        "rect_stroke": rect_stroke,
+        "cap_stroke": cap_stroke,
+        "cap_px": cap_px,
+        "oblique_k": oblique_k,
         "slab": slab,
         "items": items,
     }
@@ -187,8 +238,10 @@ def _membrane_2d_layout(params: Dict[str, Any], x: float, y: float, w: float, h:
     """SSOT side-view layout for membrane_bilayer shared by SVG, PPTX and anchor projection.
 
     Drawn as a true-scale cross-section of the 3D leaflet geometry: head centres at
-    x = linspace(-width/2, width/2, n_lipids) and z = +/-max(0.65*head_radius, 0.30*thickness),
-    so the validated 3D spacing invariants guarantee drawn head groups never overlap.
+    x = linspace(-width/2, width/2, n_lipids) and z = +/-max(0.65*head_radius, 0.30*thickness).
+    Stroke widths (mm) are part of the layout: head strokes are painted inside the head radius and
+    tail line strokes equal 2*tail_radius, so the final painted outer envelope (fill + stroke/2)
+    always equals the validated 3D envelope and cannot overlap neighbouring groups.
     """
     assert_generator_valid("membrane_bilayer", params)
     eff = membrane_effective_params(params)
@@ -210,12 +263,20 @@ def _membrane_2d_layout(params: Dict[str, Any], x: float, y: float, w: float, h:
     centers = [cx + xv * scale for xv in local_xs]
     tail_offset = (z_head - head_r3 * 0.55) * scale
     tr = tail_r3 * scale
+    hr_phys = head_r3 * scale
+    step_px = (width / (n_lipids - 1)) * scale if n_lipids > 1 else float("inf")
+    head_outer = min(hr_phys, step_px * 0.5) if n_lipids > 1 else hr_phys
+    head_stroke = min(0.28, max(0.08, 0.25 * head_outer), 0.8 * head_outer)
+    head_fill_r = head_outer - head_stroke * 0.5
     return {
         "eff": eff,
         "n_lipids": n_lipids,
-        "head_r": head_r3 * scale,
+        "head_r": head_outer,
+        "head_outer_r": head_outer,
+        "head_fill_r": head_fill_r,
+        "head_stroke": head_stroke,
         "tail_r": tr,
-        "tail_stroke": max(0.12, 2.0 * tr),
+        "tail_stroke": 2.0 * tr,
         "scale": scale,
         "cx": cx,
         "mid_y": mid_y,
@@ -466,7 +527,8 @@ def project_anchor_vector2d(
         if "base" in aid or "sub" in aid:
             slab = layout["slab"]
             if slab is not None:
-                return (round(layout["cx"], 5), round(slab["y"] + slab["h"] * 0.5, 5))
+                tc = slab["top_center"]
+                return (round(tc[0], 5), round(tc[1], 5))
             return (round(layout["cx"], 5), round(layout["base_y"], 5))
         lx, ly, _ = anchor.get("local_3d", [0.0, 0.0, 0.0])
         best = min(
@@ -633,36 +695,47 @@ def _render_svg_single_member(
         slab = layout["slab"]
         if slab is not None:
             if is_25d:
-                skew = min(slab["w"] * 0.06, slab["h"] * 0.5)
-                pts_top = (
-                    f"{slab['x'] + skew:.2f},{slab['y']:.2f} {slab['x'] + slab['w']:.2f},{slab['y']:.2f} "
-                    f"{slab['x'] + slab['w'] - skew:.2f},{slab['y'] + slab['h']:.2f} {slab['x']:.2f},{slab['y'] + slab['h']:.2f}"
-                )
-                g.append(_el("polygon", {"points": pts_top, "fill": _lighten_hex(base_col, 0.18), "stroke": "#1E293B", "stroke-width": "0.42"}))
+                for face_key, fill_hex in (
+                    ("right", _darken_hex(base_col, 0.82)),
+                    ("front", _darken_hex(base_col, 0.65)),
+                    ("top", _lighten_hex(base_col, 0.18)),
+                ):
+                    pts = " ".join(f"{px:.2f},{py:.2f}" for px, py in slab[face_key])
+                    g.append(_el("polygon", {"data-slab": face_key, "points": pts, "fill": fill_hex, "stroke": "#1E293B", "stroke-width": "0.42"}))
             else:
-                g.append(_el("rect", {"x": f"{slab['x']:.2f}", "y": f"{slab['y']:.2f}", "width": f"{slab['w']:.2f}", "height": f"{slab['h']:.2f}", "rx": "0.8", "fill": base_col, "stroke": "#1E293B", "stroke-width": "0.45"}))
+                bx, by, bw, bh = slab["bbox"]
+                g.append(_el("rect", {"data-slab": "top", "x": f"{bx:.2f}", "y": f"{by:.2f}", "width": f"{bw:.2f}", "height": f"{bh:.2f}", "rx": "0.8", "fill": base_col, "stroke": "#1E293B", "stroke-width": "0.45"}))
         pr = layout["pr"]
         rh = layout["rod_h"]
         shape = layout["shape"]
+        sw = layout["stroke"]
+        rsw = layout["rect_stroke"]
+        csw = layout["cap_stroke"]
+        dark = _darken_hex(col, 0.65)
         for it in layout["items"]:
-            px, py = it["px"], it["py"]
+            px = it["px"]
+            rb = it["row_base_y"]
             if shape in ("cylinder", "nanorod"):
-                g.append(_el("rect", {"data-particle": "1", "x": f"{px-pr:.2f}", "y": f"{py-rh:.2f}", "width": f"{pr*2:.2f}", "height": f"{rh:.2f}", "rx": "0.4", "fill": col, "stroke": _darken_hex(col, 0.65), "stroke-width": "0.32"}))
+                # Stroke is painted inside the [2*pr x rod_h] physical envelope.
+                g.append(_el("rect", {"data-particle": "1", "x": f"{px - pr + rsw * 0.5:.2f}", "y": f"{rb - rh + rsw * 0.5:.2f}", "width": f"{pr * 2 - rsw:.2f}", "height": f"{rh - rsw:.2f}", "rx": "0.4", "fill": col, "stroke": dark, "stroke-width": f"{rsw:.3f}"}))
                 if is_25d:
-                    g.append(_el("ellipse", {"cx": f"{px:.2f}", "cy": f"{py-rh:.2f}", "rx": f"{pr:.2f}", "ry": f"{pr*0.35:.2f}", "fill": _lighten_hex(col, 0.30), "stroke": _darken_hex(col, 0.65), "stroke-width": "0.25"}))
+                    eryth = max(0.01, pr * 0.35 - csw * 0.5)
+                    g.append(_el("ellipse", {"data-particle-cap": "1", "cx": f"{px:.2f}", "cy": f"{rb - rh:.2f}", "rx": f"{pr - csw * 0.5:.2f}", "ry": f"{eryth:.2f}", "fill": _lighten_hex(col, 0.30), "stroke": dark, "stroke-width": f"{csw:.3f}"}))
             elif shape == "cube":
-                g.append(_el("rect", {"data-particle": "1", "x": f"{px-pr:.2f}", "y": f"{py-pr:.2f}", "width": f"{pr*2:.2f}", "height": f"{pr*2:.2f}", "fill": col, "stroke": _darken_hex(col, 0.65), "stroke-width": "0.32"}))
+                g.append(_el("rect", {"data-particle": "1", "x": f"{px - pr + rsw * 0.5:.2f}", "y": f"{rb - 2 * pr + rsw * 0.5:.2f}", "width": f"{pr * 2 - rsw:.2f}", "height": f"{pr * 2 - rsw:.2f}", "fill": col, "stroke": dark, "stroke-width": f"{rsw:.3f}"}))
             else:
-                g.append(_el("circle", {"data-particle": "1", "cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{pr:.2f}", "fill": col, "stroke": _darken_hex(col, 0.65), "stroke-width": "0.32"}))
+                # Outer painted radius = (pr - sw/2) + sw/2 = pr exactly.
+                g.append(_el("circle", {"data-particle": "1", "cx": f"{px:.2f}", "cy": f"{it['py']:.2f}", "r": f"{pr - sw * 0.5:.2f}", "fill": col, "stroke": dark, "stroke-width": f"{sw:.3f}"}))
                 if is_25d:
-                    g.append(_el("circle", {"cx": f"{px-pr*0.28:.2f}", "cy": f"{py-pr*0.28:.2f}", "r": f"{pr*0.30:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.45"}))
+                    g.append(_el("circle", {"cx": f"{px - pr * 0.28:.2f}", "cy": f"{it['py'] - pr * 0.28:.2f}", "r": f"{pr * 0.30:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.45"}))
 
     elif gen == "membrane_bilayer":
         layout = _membrane_2d_layout(p0, x, y, w, h)
         n_lipids = layout["n_lipids"]
         head_col = colors.get(p0.get("head_color_key", "membrane_head"), "#E6A8C8")
         tail_col = colors.get(p0.get("tail_color_key", "membrane_tail"), "#B7798B")
-        hr = layout["head_r"]
+        hr = layout["head_fill_r"]
+        h_sw = layout["head_stroke"]
         sw = layout["tail_stroke"]
         mid = layout["mid_y"]
         if is_25d:
@@ -696,12 +769,13 @@ def _render_svg_single_member(
                             "r": f"{hr:.2f}",
                             "fill": head_col,
                             "stroke": _darken_hex(head_col, 0.45),
-                            "stroke-width": "0.28",
+                            "stroke-width": f"{h_sw:.3f}",
                         },
                     )
                 )
                 if is_25d:
-                    g.append(_el("circle", {"cx": f"{hx - hr * 0.28:.2f}", "cy": f"{hy - hr * 0.28:.2f}", "r": f"{hr * 0.30:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.40"}))
+                    hor = layout["head_outer_r"]
+                    g.append(_el("circle", {"cx": f"{hx - hor * 0.28:.2f}", "cy": f"{hy - hor * 0.28:.2f}", "r": f"{hor * 0.30:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.40"}))
 
     elif gen == "molecule_2d":
         graph = resolve_molecule_graph(p0)
@@ -902,8 +976,10 @@ def render_pptx_vector2d(
         else:
             sh.line.fill.background()
 
-    def _ellipse(ecx, ecy, erx, ery, fill, stroke=None, alpha=1.0, sw=0.5):
+    def _ellipse(ecx, ecy, erx, ery, fill, stroke=None, alpha=1.0, sw=0.5, name=None):
         sh = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(ecx - erx), Mm(ecy - ery), Mm(2 * erx), Mm(2 * ery))
+        if name:
+            sh.name = name
         strip_pptx_shadow(sh)
         sh.fill.solid()
         sh.fill.fore_color.rgb = RGBColor(*_hex_rgb(fill))
@@ -914,6 +990,24 @@ def render_pptx_vector2d(
             sh.line.width = Pt(sw)
         else:
             sh.line.fill.background()
+
+    def _poly(points, fill, stroke=None, alpha=1.0, sw=0.6, name=None):
+        builder = slide.shapes.build_freeform(points[0][0], points[0][1], scale=Mm(1))
+        builder.add_line_segments([(px, py) for px, py in points[1:]], close=True)
+        sh = builder.convert_to_shape()
+        if name:
+            sh.name = name
+        strip_pptx_shadow(sh)
+        sh.fill.solid()
+        sh.fill.fore_color.rgb = RGBColor(*_hex_rgb(fill))
+        if alpha < 0.999:
+            _set_alpha(sh, alpha)
+        if stroke:
+            sh.line.color.rgb = RGBColor(*_hex_rgb(stroke))
+            sh.line.width = Pt(sw)
+        else:
+            sh.line.fill.background()
+        return sh
 
     def _line(x1, y1, x2, y2, stroke="#334155", sw=0.8, dashed=False, name=None):
         ln = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(x1), Mm(y1), Mm(x2), Mm(y2))
@@ -1019,39 +1113,46 @@ def render_pptx_vector2d(
             slab = layout["slab"]
             if slab is not None:
                 if is_25d:
-                    top = slide.shapes.add_shape(
-                        MSO_SHAPE.PARALLELOGRAM,
-                        Mm(slab["x"]), Mm(slab["y"]), Mm(slab["w"]), Mm(slab["h"]),
-                    )
-                    top.name = f"slab_{node['object_id']}"
-                    strip_pptx_shadow(top)
-                    top.fill.solid()
-                    top.fill.fore_color.rgb = RGBColor(*_hex_rgb(_lighten_hex(base_col, 0.18)))
-                    top.line.color.rgb = RGBColor(*_hex_rgb("#1E293B"))
-                    top.line.width = Pt(0.55)
+                    for face_key, fill_hex, sw_pt in (
+                        ("right", _darken_hex(base_col, 0.82), 0.60),
+                        ("front", _darken_hex(base_col, 0.65), 0.60),
+                        ("top", _lighten_hex(base_col, 0.18), 0.60),
+                    ):
+                        _poly(slab[face_key], fill_hex, "#1E293B", sw=sw_pt, name=f"slab_{node['object_id']}_{face_key}")
                 else:
-                    _rect(slab["x"], slab["y"], slab["w"], slab["h"], base_col, "#1E293B", rounded=True, sw=0.6, name=f"slab_{node['object_id']}")
+                    bx, by, bw, bh = slab["bbox"]
+                    _rect(bx, by, bw, bh, base_col, "#1E293B", rounded=True, sw=0.6, name=f"slab_{node['object_id']}_top")
             pr = layout["pr"]
             rh = layout["rod_h"]
             shape = layout["shape"]
+            sw_mm = layout["stroke"]
+            rsw_mm = layout["rect_stroke"]
+            csw_mm = layout["cap_stroke"]
+            sw_pt = sw_mm * 72.0 / 25.4
+            rsw_pt = rsw_mm * 72.0 / 25.4
+            csw_pt = csw_mm * 72.0 / 25.4
+            dark = _darken_hex(col, 0.65)
             for it in layout["items"]:
-                px, py = it["px"], it["py"]
+                px = it["px"]
+                rb = it["row_base_y"]
                 pname = f"particle_{node['object_id']}_{it['ix']}_{it['iy']}"
                 if shape in ("cylinder", "nanorod"):
-                    _rect(px - pr, py - rh, pr * 2, rh, col, _darken_hex(col, 0.65), rounded=True, sw=0.45, name=pname)
+                    _rect(px - pr + rsw_mm * 0.5, rb - rh + rsw_mm * 0.5, pr * 2 - rsw_mm, rh - rsw_mm, col, dark, rounded=True, sw=rsw_pt, name=pname)
                     if is_25d:
-                        _ellipse(px, py - rh, pr, pr * 0.35, _lighten_hex(col, 0.30), _darken_hex(col, 0.65), sw=0.4)
+                        eryth = max(0.01, pr * 0.35 - csw_mm * 0.5)
+                        _ellipse(px, rb - rh, pr - csw_mm * 0.5, eryth, _lighten_hex(col, 0.30), dark, sw=csw_pt, name=f"particle_cap_{node['object_id']}_{it['ix']}_{it['iy']}")
                 elif shape == "cube":
-                    _rect(px - pr, py - pr, pr * 2, pr * 2, col, _darken_hex(col, 0.65), sw=0.45, name=pname)
+                    _rect(px - pr + rsw_mm * 0.5, rb - 2.0 * pr + rsw_mm * 0.5, pr * 2 - rsw_mm, pr * 2 - rsw_mm, col, dark, sw=rsw_pt, name=pname)
                 else:
-                    _oval(px, py, pr, col, _darken_hex(col, 0.65), sw=0.45, name=pname)
+                    _oval(px, it["py"], pr - sw_mm * 0.5, col, dark, sw=sw_pt, name=pname)
 
         elif gen == "membrane_bilayer":
             layout = _membrane_2d_layout(p0, mx, my, mw, mh)
             n_lipids = layout["n_lipids"]
             head_col = colors.get(p0.get("head_color_key", "membrane_head"), "#E6A8C8")
             tail_col = colors.get(p0.get("tail_color_key", "membrane_tail"), "#B7798B")
-            hr = layout["head_r"]
+            hr = layout["head_fill_r"]
+            h_sw = layout["head_stroke"]
             sw = layout["tail_stroke"]
             mid = layout["mid_y"]
             if is_25d:
@@ -1062,15 +1163,19 @@ def render_pptx_vector2d(
                     ("top", layout["y_top"], layout["y_tail_top"]),
                     ("bot", layout["y_bot"], layout["y_tail_bot"]),
                 ):
-                    for off in layout["tail_offsets"]:
+                    for t_idx, off in enumerate(layout["tail_offsets"]):
                         # SVG stroke widths are mm; PPTX line.width is pt -> convert for parity.
-                        _line(hx + off, y_from, hx + off, mid, tail_col, sw=sw * 72.0 / 25.4)
+                        _line(
+                            hx + off, y_from, hx + off, mid, tail_col,
+                            sw=sw * 72.0 / 25.4,
+                            name=f"membrane_tail_{node['object_id']}_{i}_{leaflet}_{t_idx}",
+                        )
                     _oval(
-                        hx, hy, hr, head_col, _darken_hex(head_col, 0.45), sw=0.28,
+                        hx, hy, hr, head_col, _darken_hex(head_col, 0.45), sw=h_sw * 72.0 / 25.4,
                         name=f"membrane_head_{node['object_id']}_{i}_{leaflet}",
                     )
                     if is_25d:
-                        _oval(hx - hr * 0.28, hy - hr * 0.28, hr * 0.30, "#FFFFFF", None, alpha=0.40)
+                        _oval(hx - hr * 0.28, hy - hr * 0.28, layout["head_outer_r"] * 0.30, "#FFFFFF", None, alpha=0.40)
 
         elif gen == "molecule_2d":
             graph = resolve_molecule_graph(p0)

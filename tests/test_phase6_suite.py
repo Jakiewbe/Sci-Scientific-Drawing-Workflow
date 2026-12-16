@@ -30,7 +30,12 @@ if str(ROOT) not in sys.path:
 
 from sci_fig.backends.generator_constraints import generator_param_errors
 from sci_fig.backends.geometry_python import build_scene_group_glb
-from sci_fig.backends.render_vector2d import project_anchor_vector2d, render_pptx_vector2d, render_svg_vector2d
+from sci_fig.backends.render_vector2d import (
+    _particle_array_2d_layout,
+    project_anchor_vector2d,
+    render_pptx_vector2d,
+    render_svg_vector2d,
+)
 from sci_fig.ir.validator import validate_ir_v1
 from sci_fig.validation.color_audit import audit_color_semantics, wcag_contrast_ratio
 
@@ -54,22 +59,98 @@ def _membrane_setup(ir: dict):
     return node, oid, grp, colors
 
 
+def _line_width_mm_pptx(sh) -> float:
+    try:
+        lw = sh.line.width
+        if lw is None:
+            return 0.0
+        return float(lw.pt) * 25.4 / 72.0
+    except Exception:
+        return 0.0
+
+
+def _pptx_outer_bbox(sh):
+    """Final painted bounding box (mm) of a PPTX shape: geometry bbox expanded by line width/2."""
+    x, y = sh.left / 36000.0, sh.top / 36000.0
+    w, h = sh.width / 36000.0, sh.height / 36000.0
+    half = _line_width_mm_pptx(sh) * 0.5
+    return (x - half, y - half, w + 2.0 * half, h + 2.0 * half)
+
+
+def _svg_painted_outer_radius(e) -> float:
+    return float(e.attrib["r"]) + float(e.attrib.get("stroke-width", 0) or 0) * 0.5
+
+
+def _svg_painted_outer_bbox(e):
+    """Final painted bounding box (mm) of an SVG circle/rect/ellipse, including centered stroke."""
+    tag = e.tag.split("}")[-1]
+    sw = float(e.attrib.get("stroke-width", 0) or 0)
+    if tag == "circle":
+        cx, cy = float(e.attrib["cx"]), float(e.attrib["cy"])
+        r = _svg_painted_outer_radius(e)
+        return (cx - r, cy - r, 2.0 * r, 2.0 * r)
+    if tag == "ellipse":
+        cx, cy = float(e.attrib["cx"]), float(e.attrib["cy"])
+        rx = float(e.attrib["rx"]) + sw * 0.5
+        ry = float(e.attrib["ry"]) + sw * 0.5
+        return (cx - rx, cy - ry, 2.0 * rx, 2.0 * ry)
+    if tag == "rect":
+        x, y = float(e.attrib["x"]), float(e.attrib["y"])
+        w, h = float(e.attrib["width"]), float(e.attrib["height"])
+        return (x - sw * 0.5, y - sw * 0.5, w + sw, h + sw)
+    raise AssertionError(f"Unsupported SVG element for painted bbox: {tag}")
+
+
 def _svg_membrane_heads(root: ET.Element):
+    """(cx, cy, painted_outer_radius) including stroke width."""
     out = []
     for e in root.iter():
         if e.attrib.get("data-membrane-head") == "1":
-            out.append((float(e.attrib["cx"]), float(e.attrib["cy"]), float(e.attrib["r"])))
+            out.append((float(e.attrib["cx"]), float(e.attrib["cy"]), _svg_painted_outer_radius(e)))
+    return out
+
+
+def _svg_tail_capsules(root: ET.Element):
+    """(x, y_min, y_max, half_stroke_mm) for every membrane tail line (round caps included)."""
+    out = []
+    for e in root.iter():
+        if e.attrib.get("data-membrane-tail") == "1":
+            x1, y1 = float(e.attrib["x1"]), float(e.attrib["y1"])
+            y2 = float(e.attrib["y2"])
+            half = float(e.attrib.get("stroke-width", 0) or 0) * 0.5
+            out.append((x1, min(y1, y2) - half, max(y1, y2) + half, half))
     return out
 
 
 def _pptx_named_ovals(prs, prefix: str):
+    """All shapes with name prefix as (painted_x, painted_y, painted_w, painted_h, name) incl. stroke."""
     out = []
     for slide in prs.slides:
         for sh in slide.shapes:
             if sh.name.startswith(prefix):
-                x, y = sh.left / 36000.0, sh.top / 36000.0
-                w, h = sh.width / 36000.0, sh.height / 36000.0
-                out.append((x, y, w, h, sh.name))
+                bx, by, bw, bh = _pptx_outer_bbox(sh)
+                out.append((bx, by, bw, bh, sh.name))
+    return out
+
+
+def _pptx_shapes_by_prefix(prs, prefix: str):
+    out = []
+    for slide in prs.slides:
+        for sh in slide.shapes:
+            if sh.name.startswith(prefix):
+                out.append(sh)
+    return out
+
+
+def _pptx_tail_capsules(prs, prefix: str):
+    out = []
+    for sh in _pptx_shapes_by_prefix(prs, prefix):
+        gain = _line_width_mm_pptx(sh)
+        half = gain * 0.5
+        x, y = sh.left / 36000.0, sh.top / 36000.0
+        w, h = sh.width / 36000.0, sh.height / 36000.0
+        # Membrane tails are vertical connectors; stroke adds `half` beyond both endpoints and sides.
+        out.append((x + w * 0.5, y - half, y + h + half, half))
     return out
 
 
@@ -82,11 +163,52 @@ def _assert_no_circle_overlap(centers, label: str, tol: float = 0.03) -> None:
             assert d >= r1 + r2 - tol, f"{label}: circles {i},{j} overlap (dist={d:.3f} < r1+r2={r1 + r2:.3f})"
 
 
-def _pptx_ovals_as_circles(prs, prefix: str):
-    out = []
-    for x, y, w, h, _name in _pptx_named_ovals(prs, prefix):
-        out.append((x + w * 0.5, y + h * 0.5, min(w, h) * 0.5))
-    return out
+def _assert_capsules_disjoint(caps, label: str, tol: float = 0.03) -> None:
+    for i in range(len(caps)):
+        x1, ya1, yb1, h1 = caps[i]
+        for j in range(i + 1, len(caps)):
+            x2, ya2, yb2, h2 = caps[j]
+            # Upper/lower leaflet tails of the same lipid share a column and join at the midplane.
+            if abs(x1 - x2) < 1e-6:
+                continue
+            ox = (h1 + h2) - abs(x1 - x2)
+            oy = min(yb1, yb2) - max(ya1, ya2)
+            assert not (ox > tol and oy > tol), f"{label}: tail capsules {i},{j} overlap by {ox:.3f}x{oy:.3f} mm"
+
+
+def _segment_circle_distance(seg_x: float, y1: float, y2: float, cx: float, cy: float) -> float:
+    yy = min(max(cy, y1), y2)
+    return ((seg_x - cx) ** 2 + (yy - cy) ** 2) ** 0.5
+
+
+def _assert_membrane_painted_invariants(heads, tails, panel, label: str, tol: float = 0.03) -> None:
+    px, py, pw, ph = panel
+    _assert_no_circle_overlap(heads, label)
+    for hx, hy, hr in heads:
+        assert hx - hr >= px - tol and hx + hr <= px + pw + tol and hy - hr >= py - tol and hy + hr <= py + ph + tol, (
+            f"{label}: painted head at ({hx:.2f},{hy:.2f}) r={hr:.3f} escapes panel"
+        )
+    cols = sorted({round(hx, 2) for hx, _hy, _hr in heads})
+    if len(cols) > 1:
+        min_pitch = min(cols[i + 1] - cols[i] for i in range(len(cols) - 1))
+        max_head_d = 2.0 * max(hr for _hx, _hy, hr in heads)
+        assert max_head_d <= min_pitch + tol, f"{label}: painted head diameter {max_head_d:.3f} exceeds column pitch {min_pitch:.3f}"
+    if tails:
+        for tx, ya, yb, half in tails:
+            assert px - tol <= tx - half and tx + half <= px + pw + tol and py - tol <= ya and yb <= py + ph + tol, (
+                f"{label}: painted tail capsule at x={tx:.2f} escapes panel"
+            )
+        _assert_capsules_disjoint(tails, label)
+        head_col_idx = [min(range(len(cols)), key=lambda i: abs(cols[i] - hx)) for hx, _hy, _hr in heads]
+        for tx, ya, yb, half in tails:
+            owner_idx = min(range(len(cols)), key=lambda i: abs(cols[i] - tx))
+            for (hx, hy, hr), j_idx in zip(heads, head_col_idx):
+                if j_idx == owner_idx:
+                    continue
+                d = _segment_circle_distance(tx, ya, yb, hx, hy)
+                assert d >= hr + half - tol, (
+                    f"{label}: tail at x={tx:.2f} overlaps neighbouring head at ({hx:.2f},{hy:.2f}) (d={d:.3f} < {hr + half:.3f})"
+                )
 
 
 def _assert_bboxes_disjoint(boxes, label: str, tol: float = 0.03) -> None:
@@ -99,11 +221,25 @@ def _assert_bboxes_disjoint(boxes, label: str, tol: float = 0.03) -> None:
             assert not (ox > tol and oy > tol), f"{label}: boxes {i},{j} overlap by {ox:.3f}x{oy:.3f} mm"
 
 
+def _assert_boxes_inside_panel(boxes, x: float, y: float, w: float, h: float, label: str, tol: float = 0.05) -> None:
+    for bx, by, bw, bh in (b[:4] for b in boxes):
+        assert bx >= x - tol and by >= y - tol and bx + bw <= x + w + tol and by + bh <= y + h + tol, (
+            f"{label}: painted bbox ({bx:.2f},{by:.2f},{bw:.2f},{bh:.2f}) escapes panel [{x},{y},{w},{h}]"
+        )
+
+
 def _assert_inside_panel(points, x: float, y: float, w: float, h: float, label: str, tol: float = 0.05) -> None:
     for px, py in points:
         assert x - tol <= px <= x + w + tol and y - tol <= py <= y + h + tol, (
             f"{label}: point ({px:.2f},{py:.2f}) escapes panel [{x},{y},{w},{h}]"
         )
+
+
+def _pptx_ovals_as_circles(prs, prefix: str):
+    out = []
+    for x, y, w, h, _name in _pptx_named_ovals(prs, prefix):
+        out.append((x + w * 0.5, y + h * 0.5, min(w, h) * 0.5))
+    return out
 
 
 def test_membrane_bilayer_2d_overlap_boundary_matrix() -> None:
@@ -137,20 +273,21 @@ def test_membrane_bilayer_2d_overlap_boundary_matrix() -> None:
             for size in (31.5, 120.0):
                 svg = render_svg_vector2d(grp, {oid: node}, colors, 0.0, 0.0, size, size, modality=modality)
                 heads = _svg_membrane_heads(svg)
+                tails = _svg_tail_capsules(svg)
                 assert len(heads) == 2 * n_lipids, f"{case_name}/{modality}/{size}: head count {len(heads)}"
-                _assert_no_circle_overlap(heads, f"{case_name}/{modality}/svg/{size}")
-                _assert_inside_panel([(h[0], h[1]) for h in heads], 0.0, 0.0, size, size, f"{case_name}/svg/{size}")
-                for hx, hy, hr in heads:
-                    assert hx - hr >= -0.05 and hx + hr <= size + 0.05, f"{case_name}: head clipped horizontally"
-                    assert hy - hr >= -0.05 and hy + hr <= size + 0.05, f"{case_name}: head clipped vertically"
+                assert len(tails) == 4 * n_lipids, f"{case_name}/{modality}/{size}: tail count {len(tails)}"
+                _assert_membrane_painted_invariants(
+                    heads, tails, (0.0, 0.0, size, size), f"{case_name}/{modality}/svg/{size}"
+                )
 
         prs = Presentation()
         slide = prs.slides.add_slide(prs.slide_layouts[6])
         render_pptx_vector2d(slide, grp, {oid: node}, colors, 0.0, 0.0, 31.5, 31.5, modality="2.5d")
         pptx_heads = _pptx_ovals_as_circles(prs, f"membrane_head_{oid}_")
+        pptx_tails = _pptx_tail_capsules(prs, f"membrane_tail_{oid}_")
         assert len(pptx_heads) == 2 * n_lipids, f"{case_name}: PPTX head count {len(pptx_heads)}"
-        _assert_no_circle_overlap(pptx_heads, f"{case_name}/pptx/2.5d")
-        _assert_inside_panel([(h[0], h[1]) for h in pptx_heads], 0.0, 0.0, 31.5, 31.5, f"{case_name}/pptx")
+        assert len(pptx_tails) == 4 * n_lipids, f"{case_name}: PPTX tail count {len(pptx_tails)}"
+        _assert_membrane_painted_invariants(pptx_heads, pptx_tails, (0.0, 0.0, 31.5, 31.5), f"{case_name}/pptx/2.5d")
 
     # Invalid parameter sets must be rejected at validate AND fail-fast in direct render calls.
     invalid_cases = [
@@ -207,12 +344,27 @@ def test_membrane_bilayer_2d_overlap_boundary_matrix() -> None:
         assert b.returncode == 0, b.stderr[-2000:]
         svg_root = ET.fromstring((proj / "figure_editable.svg").read_text(encoding="utf-8"))
         svg_heads = _svg_membrane_heads(svg_root)
-        assert len(svg_heads) == 80
-        _assert_no_circle_overlap(svg_heads, "repro_svg")
+        svg_tails = _svg_tail_capsules(svg_root)
+        assert len(svg_heads) == 80 and len(svg_tails) == 160
+        repro_panel = (146.0, 16.0, 31.5, 31.5)  # node_step4_membrane img_side placement
+        _assert_membrane_painted_invariants(svg_heads, svg_tails, repro_panel, "repro_svg")
+        cols = sorted({round(h[0], 2) for h in svg_heads})
+        min_pitch = min(cols[i + 1] - cols[i] for i in range(len(cols) - 1))
+        outer_d_svg = 2.0 * max(h[2] for h in svg_heads)
+        assert outer_d_svg <= min_pitch + 0.03, f"SVG painted outer diameter {outer_d_svg:.3f} > pitch {min_pitch:.3f}"
         prs = Presentation(str(proj / "figure_editable.pptx"))
         pptx_heads = _pptx_ovals_as_circles(prs, f"membrane_head_{oid}_")
-        assert len(pptx_heads) == 80
-        _assert_no_circle_overlap(pptx_heads, "repro_pptx")
+        pptx_tails = _pptx_tail_capsules(prs, f"membrane_tail_{oid}_")
+        assert len(pptx_heads) == 80 and len(pptx_tails) == 160
+        _assert_membrane_painted_invariants(pptx_heads, pptx_tails, repro_panel, "repro_pptx")
+        pcols = sorted({round(h[0], 2) for h in pptx_heads})
+        pmin_pitch = min(pcols[i + 1] - pcols[i] for i in range(len(pcols) - 1))
+        outer_d_pptx = 2.0 * max(h[2] for h in pptx_heads)
+        assert outer_d_pptx <= pmin_pitch + 0.05, f"PPTX painted outer diameter {outer_d_pptx:.3f} > pitch {pmin_pitch:.3f}"
+        print(
+            f"  repro painted: SVG pitch={min_pitch:.3f}mm outer_d={outer_d_svg:.3f}mm; "
+            f"PPTX pitch={pmin_pitch:.3f}mm outer_d={outer_d_pptx:.3f}mm"
+        )
         audit = subprocess.run(
             [sys.executable, "-m", "sci_fig.cli", "audit", str(proj), "--journal", "nature_double",
              "--base-dir", str(EXAMPLES)],
@@ -364,48 +516,110 @@ def test_generator_parameter_boundary_matrix() -> None:
     pa_grp = {"group_id": "g_pa", "member_object_ids": ["obj"], "camera": {"eye": [3, -3, 2], "target": [0, 0, 0], "up": [0, 0, 1], "fov_deg": 35, "resolution": [512, 512]}}
     pa_obj = {"object_id": "obj", "entity_id": "e1", "generator": "particle_array", "params": pa_params}
     for modality in ("vector_2d", "2.5d"):
-        for size in (31.5, 120.0):
+        layout_pa = _particle_array_2d_layout(pa_params, 0.0, 0.0, 31.5, 31.5, modality == "2.5d")
+        layout_pa120 = _particle_array_2d_layout(pa_params, 0.0, 0.0, 120.0, 120.0, modality == "2.5d")
+        for size, expected_layout in ((31.5, layout_pa), (120.0, layout_pa120)):
             svg = render_svg_vector2d(pa_grp, {"obj": pa_obj}, colors, 0.0, 0.0, size, size, modality=modality)
+            # Final painted circles: radius + stroke/2 must equal the validated physical envelope `pr`.
             circles = [
-                (float(e.attrib["cx"]), float(e.attrib["cy"]), float(e.attrib["r"]))
+                (float(e.attrib["cx"]), float(e.attrib["cy"]), _svg_painted_outer_radius(e))
                 for e in svg.iter()
                 if e.attrib.get("data-particle") == "1" and e.tag.endswith("circle")
             ]
             assert len(circles) == 400, f"particle count {len(circles)}"
+            for _cx, _cy, r_out in circles:
+                assert abs(r_out - expected_layout["pr"]) <= 0.03, (
+                    f"painted particle radius {r_out:.3f} != physical envelope pr {expected_layout['pr']:.3f}"
+                )
             _assert_no_circle_overlap(circles, f"particle_array/{modality}/{size}")
-            _assert_inside_panel([(c[0], c[1]) for c in circles], 0.0, 0.0, size, size, f"particle/{size}")
+            _assert_boxes_inside_panel(
+                [(c[0] - c[2], c[1] - c[2], 2.0 * c[2], 2.0 * c[2]) for c in circles],
+                0.0, 0.0, size, size, f"particle/{modality}/{size}",
+            )
+            slab_shapes = [e for e in svg.iter() if e.attrib.get("data-slab") is not None]
+            assert slab_shapes, "slab missing"
+            for se in slab_shapes:
+                if se.tag.endswith("polygon"):
+                    pts = [tuple(float(v) for v in p.split(",")) for p in se.attrib["points"].split()]
+                    sw = float(se.attrib.get("stroke-width", 0) or 0)
+                    xs = [p[0] for p in pts]
+                    ys = [p[1] for p in pts]
+                    _assert_boxes_inside_panel(
+                        [(min(xs) - sw * 0.5, min(ys) - sw * 0.5, max(xs) - min(xs) + sw, max(ys) - min(ys) + sw)],
+                        0.0, 0.0, size, size, f"slab/{modality}/{size}",
+                    )
+                else:
+                    _assert_boxes_inside_panel([_svg_painted_outer_bbox(se)], 0.0, 0.0, size, size, f"slab/{modality}/{size}")
     prs = Presentation()
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     render_pptx_vector2d(slide, pa_grp, {"obj": pa_obj}, colors, 0.0, 0.0, 31.5, 31.5, modality="2.5d")
-    boxes = _pptx_named_ovals(prs, "particle_obj_")
+    boxes = _pptx_named_ovals(prs, "particle_obj_")  # painted bbox incl. stroke
     assert len(boxes) == 400
     _assert_bboxes_disjoint(boxes, "particle_array/pptx")
+    _assert_boxes_inside_panel(boxes, 0.0, 0.0, 31.5, 31.5, "particle_array/pptx")
 
-    # Tall nanorods (height > lateral spacing) must still be row-disjoint on the 2D canvas.
-    tall_rods = {
-        "object_id": "obj",
-        "entity_id": "e1",
-        "generator": "particle_array",
-        "params": {"shape": "nanorod", "grid": [3, 3], "spacing": 0.28, "radius": 0.11, "height": 0.6, "jitter": 0.03, "base_slab": True, "base_thickness": 0.14},
-    }
+    # Tall nanorods (height > lateral spacing) must still be row-disjoint after stroke + 2.5D caps.
+    tall_params = {"shape": "nanorod", "grid": [3, 3], "spacing": 0.28, "radius": 0.11, "height": 0.6, "jitter": 0.03, "base_slab": True, "base_thickness": 0.14}
+    tall_rods = {"object_id": "obj", "entity_id": "e1", "generator": "particle_array", "params": tall_params}
     for modality in ("vector_2d", "2.5d"):
+        layout_t = _particle_array_2d_layout(tall_params, 0.0, 0.0, 31.5, 31.5, modality == "2.5d")
+        exp_w = 2.0 * layout_t["pr"]
+        exp_h = layout_t["rod_h"] + (layout_t["cap_px"] if modality == "2.5d" else 0.0)
         svg = render_svg_vector2d(pa_grp, {"obj": tall_rods}, colors, 0.0, 0.0, 31.5, 31.5, modality=modality)
-        rod_boxes = [
-            (float(e.attrib["x"]), float(e.attrib["y"]), float(e.attrib["width"]), float(e.attrib["height"]))
+        rect_boxes = [
+            _svg_painted_outer_bbox(e)
             for e in svg.iter()
             if e.attrib.get("data-particle") == "1" and e.tag.endswith("rect")
         ]
-        assert len(rod_boxes) == 9, f"tall rod count {len(rod_boxes)}"
-        _assert_bboxes_disjoint(rod_boxes, f"tall_rods/{modality}")
-        _assert_inside_panel(
-            [(b[0] + b[2] * 0.5, b[1] + b[3] * 0.5) for b in rod_boxes], 0.0, 0.0, 31.5, 31.5, f"tall_rods/{modality}"
-        )
+        cap_boxes = [
+            _svg_painted_outer_bbox(e)
+            for e in svg.iter()
+            if e.attrib.get("data-particle-cap") == "1"
+        ]
+        assert len(rect_boxes) == 9, f"tall rod count {len(rect_boxes)}"
+        assert len(cap_boxes) == (9 if modality == "2.5d" else 0)
+        unions = []
+        for rb in rect_boxes:
+            u = list(rb)
+            rcx = rb[0] + rb[2] * 0.5
+            for cb in cap_boxes:
+                ccx = cb[0] + cb[2] * 0.5
+                if abs(ccx - rcx) < 0.05 and abs((cb[1] + cb[3]) - rb[1]) < 0.3:
+                    x0 = min(u[0], cb[0])
+                    y0 = min(u[1], cb[1])
+                    x1 = max(u[0] + u[2], cb[0] + cb[2])
+                    y1 = max(u[1] + u[3], cb[1] + cb[3])
+                    u = [x0, y0, x1 - x0, y1 - y0]
+                    break
+            assert abs(u[2] - exp_w) <= 0.06, f"{modality}: painted rod width {u[2]:.3f} != envelope {exp_w:.3f}"
+            assert abs(u[3] - exp_h) <= 0.08, f"{modality}: painted rod height {u[3]:.3f} != envelope {exp_h:.3f}"
+            unions.append(tuple(u))
+        _assert_bboxes_disjoint(unions, f"tall_rods/{modality}")
+        _assert_boxes_inside_panel(unions, 0.0, 0.0, 31.5, 31.5, f"tall_rods/{modality}")
     prs_tall = Presentation()
     slide_tall = prs_tall.slides.add_slide(prs_tall.slide_layouts[6])
     render_pptx_vector2d(slide_tall, pa_grp, {"obj": tall_rods}, colors, 0.0, 0.0, 31.5, 31.5, modality="2.5d")
-    tall_boxes = _pptx_named_ovals(prs_tall, "particle_obj_")
-    assert len(tall_boxes) == 9
-    _assert_bboxes_disjoint(tall_boxes, "tall_rods/pptx")
+    rect_boxes_p = _pptx_named_ovals(prs_tall, "particle_obj_")
+    cap_boxes_p = _pptx_named_ovals(prs_tall, "particle_cap_obj_")
+    assert len(rect_boxes_p) == 9 and len(cap_boxes_p) == 9
+    caps_by_suffix = {b[4][len("particle_cap_obj_"):]: b for b in cap_boxes_p}
+    unions_p = []
+    for b in rect_boxes_p:
+        suffix = b[4][len("particle_obj_"):]
+        u = list(b[:4])
+        if suffix in caps_by_suffix:
+            cb = caps_by_suffix[suffix]
+            x0 = min(u[0], cb[0])
+            y0 = min(u[1], cb[1])
+            x1 = max(u[0] + u[2], cb[0] + cb[2])
+            y1 = max(u[1] + u[3], cb[1] + cb[3])
+            u = [x0, y0, x1 - x0, y1 - y0]
+        unions_p.append(tuple(u))
+    _assert_bboxes_disjoint(unions_p, "tall_rods/pptx")
+    _assert_boxes_inside_panel(unions_p, 0.0, 0.0, 31.5, 31.5, "tall_rods/pptx")
+    for u in unions_p:
+        assert abs(u[2] - 2.0 * layout_t["pr"]) <= 0.05, f"PPTX rod painted width {u[2]:.3f} != 2*pr {2 * layout_t['pr']:.3f}"
+        assert abs(u[3] - (layout_t["rod_h"] + layout_t["cap_px"])) <= 0.05, f"PPTX rod painted height {u[3]:.3f} != envelope"
 
     # particle_array anchor must still land on an actual particle center (2x2 regression from Phase 3)
     pa22 = {"object_id": "o22", "entity_id": "e1", "generator": "particle_array", "params": {"shape": "sphere", "grid": [2, 2], "spacing": 0.5, "radius": 0.11, "jitter": 0.0, "base_slab": False}}
@@ -651,9 +865,132 @@ def test_formal_env_lock_and_regression_entry() -> None:
     print("PASS test_formal_env_lock_and_regression_entry")
 
 
+def _point_in_polygon(px: float, py: float, poly) -> bool:
+    inside = False
+    n = len(poly)
+    for i in range(n):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % n]
+        if ((y1 > py) != (y2 > py)) and (px < (x2 - x1) * (py - y1) / (y2 - y1) + x1):
+            inside = not inside
+    return inside
+
+
+def test_example_25d_oblique_slab_alignment() -> None:
+    """Perovskite + electrocatalysis 2.5D examples: slab, particles/rods, anchors share one oblique projection."""
+    cases = [
+        ("perovskite_qd_solar_cell", "obj_qd_film", None),
+        ("electrocatalysis_nanosheet", "obj_cu_array", "anc_cu_site"),
+    ]
+    for name, obj_id, anchor_id in cases:
+        ir = _load_ir(name)
+        node = next(n for n in ir["geometry_nodes"] if n["object_id"] == obj_id)
+        grp = next(g for g in ir["scene_groups"] if obj_id in g["member_object_ids"])
+        node_layout = next(n for n in ir["layout"]["nodes"] if n.get("ref_id") == grp["group_id"])
+        img_side = min(node_layout["w_mm"] - 2.0, node_layout["h_mm"] - 12.0)
+        img_x = node_layout["x_mm"] + (node_layout["w_mm"] - img_side) * 0.5
+        img_y = node_layout["y_mm"] + 1.0
+        layout = _particle_array_2d_layout(node["params"], img_x, img_y, img_side, img_side, True)
+        assert layout["oblique_k"] > 0.0 and layout["slab"] is not None
+        is_rod = layout["shape"] in ("cylinder", "nanorod")
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / f"{name}_25d.project"
+            b = subprocess.run(
+                [sys.executable, "-m", "sci_fig.cli", "build", str(EXAMPLES / f"{name}.figure.json"),
+                 "--out-dir", str(proj), "--modality", "2.5d", "--backend", "vector2d"],
+                cwd=str(ROOT), capture_output=True, text=True, timeout=180,
+            )
+            assert b.returncode == 0, b.stderr[-1500:]
+            svg_root = ET.fromstring((proj / "figure_editable.svg").read_text(encoding="utf-8"))
+
+            # 1. SVG slab top face equals the shared oblique layout polygon (and is genuinely tilted).
+            top_el = next(e for e in svg_root.iter() if e.attrib.get("data-slab") == "top")
+            pts = [tuple(float(v) for v in p.split(",")) for p in top_el.attrib["points"].split()]
+            exp_top = layout["slab"]["top"]
+            assert len(pts) == 4
+            for got, exp in zip(pts, exp_top):
+                assert abs(got[0] - exp[0]) <= 0.05 and abs(got[1] - exp[1]) <= 0.05, f"{name}: slab vertex {got} != {exp}"
+            dx_back = pts[2][0] - pts[1][0]
+            dy_back = pts[2][1] - pts[1][1]
+            assert dx_back > 0.5 * layout["pr"] and dy_back < -2.0 * layout["pr"], (
+                f"{name}: slab top face not oblique (dx={dx_back:.2f}, ny={dy_back:.2f})"
+            )
+            for face in ("front", "right"):
+                assert any(e.attrib.get("data-slab") == face for e in svg_root.iter()), f"{name}: slab face {face} missing"
+
+            # 2. Every drawn particle matches the shared oblique layout, sits on the slab top face and stays inside the panel.
+            shapes = [e for e in svg_root.iter() if e.attrib.get("data-particle") == "1"]
+            assert len(shapes) == layout["nx"] * layout["ny"]
+            drawn = []
+            for e in shapes:
+                bb = _svg_painted_outer_bbox(e)
+                if e.tag.endswith("rect"):
+                    drawn.append((bb[0] + bb[2] * 0.5, bb[1] + bb[3], bb))
+                else:
+                    drawn.append((bb[0] + bb[2] * 0.5, bb[1] + bb[3] * 0.5, bb))
+            for it in layout["items"]:
+                target = (it["px"], it["row_base_y"]) if is_rod else (it["px"], it["py"])
+                dmin = min(((d[0] - target[0]) ** 2 + (d[1] - target[1]) ** 2) ** 0.5 for d in drawn)
+                assert dmin <= 0.06, f"{name}: drawn particle missing for {(it['ix'], it['iy'])} (d={dmin})"
+                assert _point_in_polygon(it["px"], it["row_base_y"] - 0.02, exp_top), (
+                    f"{name}: particle {(it['ix'], it['iy'])} base not on slab top face"
+                )
+            _assert_boxes_inside_panel(
+                [d[2] for d in drawn], img_x, img_y, img_side, img_side, f"{name}/svg_particles"
+            )
+            # Staircase check: back rows shift along the oblique depth vector (+x, -y).
+            front = next(it for it in layout["items"] if it["ix"] == 0 and it["iy"] == 0)
+            back = next(it for it in layout["items"] if it["ix"] == 0 and it["iy"] == layout["ny"] - 1)
+            assert back["px"] > front["px"] + 0.02 and back["row_base_y"] < front["row_base_y"] - 0.02, (
+                f"{name}: depth rows do not follow the oblique vector"
+            )
+
+            # 3. PPTX uses the same freeform slab faces and the same particle positions.
+            prs = Presentation(str(proj / "figure_editable.pptx"))
+            shp = {sh.name: sh for sl in prs.slides for sh in sl.shapes}
+            for face in ("top", "front", "right"):
+                assert f"slab_{obj_id}_{face}" in shp, f"{name}: PPTX slab face {face} missing"
+            tb = _pptx_outer_bbox(shp[f"slab_{obj_id}_top"])
+            ex = (
+                min(p[0] for p in exp_top),
+                min(p[1] for p in exp_top),
+                max(p[0] for p in exp_top) - min(p[0] for p in exp_top),
+                max(p[1] for p in exp_top) - min(p[1] for p in exp_top),
+            )
+            assert abs(tb[0] - ex[0]) <= 0.5 and abs(tb[1] - ex[1]) <= 0.5 and abs(tb[2] - ex[2]) <= 0.7 and abs(tb[3] - ex[3]) <= 0.7, (
+                f"{name}: PPTX slab top bbox {tb} inconsistent with shared layout bbox {ex}"
+            )
+            pptx_particles = [sh for sh in shp.values() if sh.name.startswith(f"particle_{obj_id}_")]
+            assert len(pptx_particles) == layout["nx"] * layout["ny"]
+            for sh in pptx_particles:
+                bb = _pptx_outer_bbox(sh)
+                cx = bb[0] + bb[2] * 0.5
+                cy = (bb[1] + bb[3]) if is_rod else (bb[1] + bb[3] * 0.5)
+                dmin = min(
+                    ((cx - it["px"]) ** 2 + (cy - (it["row_base_y"] if is_rod else it["py"])) ** 2) ** 0.5
+                    for it in layout["items"]
+                )
+                assert dmin <= 0.12, f"{name}: PPTX particle {sh.name} mismatches shared layout (d={dmin})"
+                _assert_boxes_inside_panel([bb], img_x, img_y, img_side, img_side, f"{name}/pptx_{sh.name}")
+
+            # 4. Anchor (Cu site) must land on the drawn centre rod tip.
+            if anchor_id:
+                fir = json.loads((proj / "figure_ir.json").read_text(encoding="utf-8"))
+                anc = next(a for a in fir["anchors"] if a["anchor_id"] == anchor_id)
+                au, av = anc["projected_uv"]
+                ax, ay = img_x + au * img_side, img_y + av * img_side
+                center_it = next(it for it in layout["items"] if it["ix"] == layout["nx"] // 2 and it["iy"] == layout["ny"] // 2)
+                assert abs(ax - center_it["px"]) <= 0.12 and abs(ay - center_it["tip_y"]) <= 0.12, (
+                    f"{name}: anchor {anchor_id} at ({ax:.2f},{ay:.2f}) misses drawn rod tip ({center_it['px']:.2f},{center_it['tip_y']:.2f})"
+                )
+    print("PASS test_example_25d_oblique_slab_alignment")
+
+
 if __name__ == "__main__":
     test_membrane_bilayer_2d_overlap_boundary_matrix()
     test_generator_parameter_boundary_matrix()
+    test_example_25d_oblique_slab_alignment()
     test_annotation_text_color_and_example_contrast()
     test_gitattributes_pins_cif_bytes()
     test_formal_env_lock_and_regression_entry()
