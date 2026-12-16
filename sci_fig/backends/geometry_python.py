@@ -87,12 +87,49 @@ def _build_node_parts(
     evidence_map: Dict[str, Dict[str, Any]],
     entity_map: Dict[str, Dict[str, Any]],
     base_dir: Optional[Path] = None,
+    *,
+    ext_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    allow_extensions: bool = False,
+    trust_mode: str = "cli",
+    approval_registry_path: Optional[Path] = None,
 ) -> List[Tuple[str, trimesh.Trimesh, bool]]:
     """Build local-space (name, mesh, is_transparent) parts for one geometry_node."""
     gen = node["generator"]
     p = node.get("params", {})
-    assert_generator_valid(gen, p)
     seed = int(node.get("seed", 42))
+
+    if isinstance(gen, str) and gen.startswith("ext:"):
+        from sci_fig.backends.extension_runner import run_extension_script
+
+        ext_id = gen[4:]
+        if not ext_map or ext_id not in ext_map:
+            raise ValueError(f"EXT_UNKNOWN generator '{gen}' not found in extensions[]")
+        ext_res = run_extension_script(
+            ext_map[ext_id],
+            p,
+            seed,
+            colors,
+            base_dir or Path("."),
+            allow_extensions=allow_extensions,
+            trust_mode=trust_mode,
+            approval_registry_path=approval_registry_path,
+        )
+        out_parts: List[Tuple[str, trimesh.Trimesh, bool]] = []
+        for pt in ext_res["parts"]:
+            ck = pt.get("color_key")
+            col = colors.get(ck, "#475569") if isinstance(ck, str) else "#475569"
+            pm = _make_pbr_mesh(
+                pt["mesh"],
+                pt["name"],
+                col,
+                pt["metallic"],
+                pt["roughness"],
+                pt["alpha"],
+            )
+            out_parts.append((pt["name"], pm, bool(pt["is_transparent"])))
+        return out_parts
+
+    assert_generator_valid(gen, p)
 
     if gen == "beaker_liquid":
         r_out = float(p.get("radius", 0.72))
@@ -599,29 +636,57 @@ def _build_node_parts(
         ys = np.linspace(-depth * 0.5, depth * 0.5, n_rows) if n_rows > 1 else np.array([0.0])
         z_head = max(head_r * 0.65, thickness * 0.30)
         tail_len = max(0.0, z_head - head_r * 0.55)
+        organic = bool(p.get("organic_style", False))
+        undul = float(p.get("undulation", 0.12 if organic else 0.0)) if organic else 0.0
         head_meshes = []
         tail_meshes = []
         for leaflet in (1.0, -1.0):
-            for xx in xs:
-                for yy in ys:
-                    hc = trimesh.creation.icosphere(subdivisions=2, radius=head_r)
-                    hc.apply_translation([float(xx), float(yy), leaflet * z_head])
+            for ix, xx in enumerate(xs):
+                for iy, yy in enumerate(ys):
+                    z_wave = undul * math.sin(math.pi * float(xx) / max(0.25, 0.5 * width) + 0.55 * float(yy)) if organic else 0.0
+                    hc = trimesh.creation.icosphere(subdivisions=3 if organic else 2, radius=head_r)
+                    hc.apply_translation([float(xx), float(yy), z_wave + leaflet * z_head])
                     head_meshes.append(hc)
-                    for off in (-tail_r * 1.55, tail_r * 1.55):
-                        tl = trimesh.creation.cylinder(radius=tail_r, height=tail_len, sections=10)
-                        tl.apply_translation(
-                            [float(xx) + off, float(yy), leaflet * (z_head - head_r * 0.55 - tail_len * 0.5)]
-                        )
-                        tail_meshes.append(tl)
+                    for t_idx, off in enumerate((-tail_r * 1.55, tail_r * 1.55)):
+                        if not organic:
+                            tl = trimesh.creation.cylinder(radius=tail_r, height=tail_len, sections=10)
+                            tl.apply_translation(
+                                [float(xx) + off, float(yy), leaflet * (z_head - head_r * 0.55 - tail_len * 0.5)]
+                            )
+                            tail_meshes.append(tl)
+                        else:
+                            # Organic curved dual hydrocarbon tail: 4 smooth cylindrical segments with gentle S-wiggle
+                            n_seg = 4
+                            z_start = z_wave + leaflet * (z_head - head_r * 0.50)
+                            z_end = z_wave + leaflet * max(0.01, head_r * 0.12)
+                            wiggle = tail_r * 0.85 * (1.0 if (t_idx == 0) else -1.0)
+                            phase = 0.7 * ix + 1.1 * iy + t_idx * 1.3
+                            pts = []
+                            for s in range(n_seg + 1):
+                                t_frac = s / float(n_seg)
+                                z_pt = z_start + (z_end - z_start) * t_frac
+                                wx = float(xx) + off + wiggle * math.sin(math.pi * 1.5 * t_frac + phase) * math.sin(math.pi * t_frac)
+                                wy = float(yy) + wiggle * 0.5 * math.cos(math.pi * 1.2 * t_frac + phase) * math.sin(math.pi * t_frac)
+                                pts.append(np.array([wx, wy, z_pt], dtype=np.float64))
+                            for s in range(n_seg):
+                                p0_s, p1_s = pts[s], pts[s + 1]
+                                vec = p1_s - p0_s
+                                d_s = float(np.linalg.norm(vec))
+                                if d_s <= 1e-5:
+                                    continue
+                                seg = trimesh.creation.cylinder(radius=tail_r, height=d_s * 1.08, sections=10)
+                                seg.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / d_s))
+                                seg.apply_translation(0.5 * (p0_s + p1_s))
+                                tail_meshes.append(seg)
         return [
             (
                 "membrane_heads",
-                _make_pbr_mesh(trimesh.util.concatenate(head_meshes), "membrane_heads", head_col, 0.05, 0.35, 1.0),
+                _make_pbr_mesh(trimesh.util.concatenate(head_meshes), "membrane_heads", head_col, 0.05, 0.30 if organic else 0.35, 1.0),
                 False,
             ),
             (
                 "membrane_tails",
-                _make_pbr_mesh(trimesh.util.concatenate(tail_meshes), "membrane_tails", tail_col, 0.05, 0.45, 1.0),
+                _make_pbr_mesh(trimesh.util.concatenate(tail_meshes), "membrane_tails", tail_col, 0.05, 0.42 if organic else 0.45, 1.0),
                 False,
             ),
         ]
@@ -682,6 +747,11 @@ def build_scene_group_glb(
     colors: Dict[str, str],
     out_glb: Path,
     base_dir: Optional[Path] = None,
+    *,
+    ext_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    allow_extensions: bool = False,
+    trust_mode: str = "cli",
+    approval_registry_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Assemble ALL member geometry_nodes of a scene_group with their exact T_object transforms -> .glb."""
     z_to_y = np.array(
@@ -697,7 +767,17 @@ def build_scene_group_glb(
     for oid in group["member_object_ids"]:
         node = obj_map[oid]
         T_obj = build_object_transform_matrix(node.get("transform"))
-        parts = _build_node_parts(node, colors, evidence_map, entity_map, base_dir=base_dir)
+        parts = _build_node_parts(
+            node,
+            colors,
+            evidence_map,
+            entity_map,
+            base_dir=base_dir,
+            ext_map=ext_map,
+            allow_extensions=allow_extensions,
+            trust_mode=trust_mode,
+            approval_registry_path=approval_registry_path,
+        )
         for pname, mesh, is_trans in parts:
             if is_trans:
                 has_transparent = True

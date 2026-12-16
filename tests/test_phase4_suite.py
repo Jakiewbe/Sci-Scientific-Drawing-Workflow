@@ -36,6 +36,7 @@ _EXPECTED_TOOLS = {
     "unlock",
     "audit",
     "analyze-ref",
+    "export",
 }
 
 _EXPECTED_SKILLS = {

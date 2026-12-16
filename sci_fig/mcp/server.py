@@ -20,6 +20,7 @@ from sci_fig.compositor.cache import unlock_out_of_band_object
 from sci_fig.compositor.compiler import compile_figure_v1
 from sci_fig.compositor.editor import apply_incremental_edit
 from sci_fig.design.reference_analyzer import analyze_reference_image
+from sci_fig.export.publication import export_figure_project
 from sci_fig.ir.validator import restrict_data_file_root, validate_ir_v1
 from sci_fig.mcp.sandbox import SandboxError, WorkspaceSandbox
 from sci_fig.skills_catalog import list_skills, read_schema_v1, read_skill
@@ -78,6 +79,24 @@ def _classify_error_code(exc: Exception) -> str:
         "BACKEND_MODALITY_CONFLICT",
         "OVERRIDE_CONFLICT",
         "EDIT_ERROR",
+        "EXT_PENDING_APPROVAL",
+        "EXT_DISABLED",
+        "EXT_SHA_MISMATCH",
+        "EXT_FORBIDDEN_IMPORT",
+        "EXT_FORBIDDEN_CALL",
+        "EXT_FORBIDDEN_DUNDER",
+        "EXT_AUDIT_BLOCKED",
+        "EXT_TIMEOUT",
+        "EXT_FACE_LIMIT",
+        "EXT_BBOX_EXCEEDED",
+        "EXT_NONDETERMINISTIC",
+        "EXT_NO_2D_REPRESENTATION",
+        "EXT_UNKNOWN",
+        "EXPORT_INVALID_DPI",
+        "EXPORT_UNSUPPORTED_FORMAT",
+        "EXPORT_TOO_LARGE",
+        "EXPORT_BACKEND_MISSING",
+        "EXPORT_MISSING_SVG",
     )
     for pref in prefixes:
         if msg.startswith(pref) or pref in msg:
@@ -208,17 +227,54 @@ def _build_tool_specs() -> List[Dict[str, Any]]:
                 "additionalProperties": False,
             },
         },
+        {
+            "name": "export",
+            "description": "Deterministically export a compiled figure.project/ to vector PDF and/or exact-DPI PNG/TIFF.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_dir": {"type": "string", "minLength": 1},
+                    "formats": {
+                        "type": "array",
+                        "items": {"enum": ["pdf", "png", "tiff", "tif"]},
+                        "minItems": 1,
+                    },
+                    "dpi": {"type": "integer", "minimum": 150, "maximum": 1200},
+                    "out_dir": {"type": "string", "minLength": 1},
+                },
+                "required": ["project_dir"],
+                "additionalProperties": False,
+            },
+        },
     ]
 
 
 class McpServer:
     """Stateless-per-call, concurrency-locked MCP server over stdio JSON-RPC 2.0."""
 
-    def __init__(self, workspace_root: Path, lock_timeout_sec: float = 15.0) -> None:
+    def __init__(
+        self,
+        workspace_root: Path,
+        lock_timeout_sec: float = 15.0,
+        *,
+        enable_extensions: bool = False,
+        approval_registry_path: Optional[Path] = None,
+    ) -> None:
         if lock_timeout_sec <= 0:
             raise ValueError("lock_timeout_sec must be > 0")
         self.sandbox = WorkspaceSandbox(workspace_root)
         self.lock_timeout_sec = float(lock_timeout_sec)
+        self.enable_extensions = bool(enable_extensions)
+        if approval_registry_path is not None:
+            reg_res = Path(approval_registry_path).resolve()
+            if reg_res == self.sandbox.root or reg_res.is_relative_to(self.sandbox.root):
+                raise SandboxError(
+                    "SANDBOX_VIOLATION",
+                    "approval_registry_path MUST live outside the MCP workspace so agents cannot self-approve extensions",
+                )
+            self.approval_registry_path: Optional[Path] = reg_res
+        else:
+            self.approval_registry_path = None
         self.protocol_version = DEFAULT_PROTOCOL_VERSION
         self._tool_specs = _build_tool_specs()
         self._tool_map = {t["name"]: t for t in self._tool_specs}
@@ -328,6 +384,9 @@ class McpServer:
                     render_params={"samples": samples},
                     base_dir=base_dir,
                     expected_ir_sha256=expected_sha,
+                    allow_extensions=self.enable_extensions,
+                    trust_mode="mcp",
+                    approval_registry_path=self.approval_registry_path,
                 )
 
         return {
@@ -390,6 +449,9 @@ class McpServer:
                     render_params=render_params,
                     base_dir=base_dir,
                     dry_run=True,
+                    allow_extensions=self.enable_extensions,
+                    trust_mode="mcp",
+                    approval_registry_path=self.approval_registry_path,
                 )
             else:
                 with project_exclusive_lock(project_dir, timeout_sec=self.lock_timeout_sec):
@@ -401,6 +463,9 @@ class McpServer:
                         render_params=render_params,
                         base_dir=base_dir,
                         dry_run=False,
+                        allow_extensions=self.enable_extensions,
+                        trust_mode="mcp",
+                        approval_registry_path=self.approval_registry_path,
                     )
         return self._relativize_edit_result(res, project_dir)
 
@@ -527,6 +592,46 @@ class McpServer:
             payload["out_path"] = self.sandbox.to_rel_posix(out_path)
         return payload
 
+    def _tool_export(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        project_dir = self.sandbox.resolve_path(
+            args["project_dir"],
+            must_exist=True,
+            expect_dir=True,
+            allow_write=True,
+        )
+        out_dir: Optional[Path] = None
+        if "out_dir" in args:
+            out_dir = self.sandbox.resolve_path(
+                args["out_dir"],
+                must_exist=False,
+                expect_dir=True,
+                allow_write=True,
+                forbid_root=True,
+            )
+            assets_res = (project_dir / "assets").resolve()
+            if out_dir == assets_res or out_dir.is_relative_to(assets_res):
+                raise SandboxError("SANDBOX_VIOLATION", "export out_dir cannot target project assets/")
+        formats = args.get("formats") or ["pdf", "png", "tiff"]
+        dpi = int(args.get("dpi", 300))
+        res = export_figure_project(
+            project_dir,
+            formats=formats,
+            dpi=dpi,
+            out_dir=out_dir,
+            lock_timeout_sec=self.lock_timeout_sec,
+        )
+        return {
+            "ok": True,
+            "project_dir": self.sandbox.to_rel_posix(project_dir),
+            "out_dir": self.sandbox.to_rel_posix(Path(res["out_dir"])),
+            "manifest_path": self.sandbox.to_rel_posix(Path(res["manifest_path"])),
+            "source_svg_sha256": res["source_svg_sha256"],
+            "canvas_mm": res["canvas_mm"],
+            "dpi": res["dpi"],
+            "formats": res["formats"],
+            "outputs": res["outputs"],
+        }
+
     def _call_tool_payload(self, name: str, args: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
         validator = self._tool_validators[name]
         errs = sorted(validator.iter_errors(args), key=lambda e: list(e.path))
@@ -549,6 +654,7 @@ class McpServer:
             "unlock": self._tool_unlock,
             "audit": self._tool_audit,
             "analyze-ref": self._tool_analyze_ref,
+            "export": self._tool_export,
         }
         try:
             with contextlib.redirect_stdout(io.StringIO()):
@@ -740,9 +846,16 @@ def run_mcp_server(
     *,
     in_stream: Optional[BinaryIO] = None,
     out_stream: Optional[BinaryIO] = None,
+    enable_extensions: bool = False,
+    approval_registry_path: Optional[Path] = None,
 ) -> int:
     """Run the stdio MCP JSON-RPC 2.0 loop until EOF."""
-    server = McpServer(workspace_root=workspace_root, lock_timeout_sec=lock_timeout_sec)
+    server = McpServer(
+        workspace_root=workspace_root,
+        lock_timeout_sec=lock_timeout_sec,
+        enable_extensions=enable_extensions,
+        approval_registry_path=approval_registry_path,
+    )
     stdin_bin: BinaryIO = in_stream if in_stream is not None else sys.stdin.buffer
     stdout_bin: BinaryIO = out_stream if out_stream is not None else sys.stdout.buffer
 
@@ -827,12 +940,28 @@ def main(argv: Optional[List[str]] = None) -> int:
         default=15.0,
         help="Exclusive project lock timeout in seconds (default: 15.0)",
     )
+    parser.add_argument(
+        "--enable-extensions",
+        action="store_true",
+        help="Allow executing human-approved SHA-256 extensions (still requires approval registry outside workspace)",
+    )
+    parser.add_argument(
+        "--approval-registry",
+        type=Path,
+        default=None,
+        help="Path to approved_extensions.json outside --workspace",
+    )
     args = parser.parse_args(argv)
     if args.lock_timeout <= 0:
         print("ERROR: --lock-timeout must be > 0", file=sys.stderr)
         return 2
     try:
-        return run_mcp_server(args.workspace, lock_timeout_sec=args.lock_timeout)
+        return run_mcp_server(
+            args.workspace,
+            lock_timeout_sec=args.lock_timeout,
+            enable_extensions=bool(args.enable_extensions),
+            approval_registry_path=args.approval_registry,
+        )
     except SandboxError as exc:
         print(f"ERROR [{exc.code}]: {exc.message}", file=sys.stderr)
         return 2

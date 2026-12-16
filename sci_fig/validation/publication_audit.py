@@ -1071,6 +1071,51 @@ def audit_publication_compliance(
                 }
             )
 
+    # Optional Phase 7 publication export manifest check (if `exports/export_manifest.json` exists)
+    export_manifest_path = project_dir / "exports" / "export_manifest.json"
+    export_checked = False
+    if export_manifest_path.is_file():
+        export_checked = True
+        try:
+            import json as _json
+
+            eman = _json.loads(export_manifest_path.read_text(encoding="utf-8"))
+            exp_dpi = int(eman.get("dpi", 0))
+            if exp_dpi < spec["min_dpi"]:
+                issues.append(
+                    {
+                        "layer": "L5_PUBLICATION",
+                        "code": "EXPORT_DPI_BELOW_JOURNAL_MIN",
+                        "severity": "error",
+                        "target_id": "exports/export_manifest.json",
+                        "message": f"Exported DPI {exp_dpi} is below '{journal_preset}' minimum ({spec['min_dpi']} DPI).",
+                        "suggested_patch": {"action": f"sci-fig export --dpi {spec['min_dpi']}"},
+                    }
+                )
+            for fmt_k, fmt_v in (eman.get("outputs") or {}).items():
+                if isinstance(fmt_v, dict) and float(fmt_v.get("width_mm", 0.0)) > spec["max_width_mm"] + 0.5:
+                    issues.append(
+                        {
+                            "layer": "L5_PUBLICATION",
+                            "code": "EXPORT_WIDTH_EXCEEDS_JOURNAL_COLUMN",
+                            "severity": "error",
+                            "target_id": f"exports/{fmt_v.get('filename', fmt_k)}",
+                            "message": f"Exported {fmt_k} width {fmt_v.get('width_mm')} mm exceeds '{journal_preset}' limit ({spec['max_width_mm']} mm).",
+                            "suggested_patch": {"meta.canvas_mm.width": spec["max_width_mm"]},
+                        }
+                    )
+        except Exception as exc:
+            issues.append(
+                {
+                    "layer": "L5_PUBLICATION",
+                    "code": "EXPORT_MANIFEST_UNREADABLE",
+                    "severity": "error",
+                    "target_id": "exports/export_manifest.json",
+                    "message": f"Export manifest could not be parsed: {exc}",
+                    "suggested_patch": {"action": "rerun sci-fig export"},
+                }
+            )
+
     metrics = {
         "journal_preset": journal_preset,
         "canvas_mm": [w_mm, h_mm],
@@ -1080,5 +1125,6 @@ def audit_publication_compliance(
         "svg_valid": svg_ok,
         "pptx_native_text_shapes": pptx_text_shapes,
         "stray_tmp_count": len(tmp_files),
+        "export_manifest_checked": export_checked,
     }
     return issues, metrics

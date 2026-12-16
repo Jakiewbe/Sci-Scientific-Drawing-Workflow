@@ -429,6 +429,10 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
         for k in ("head_color_key", "tail_color_key"):
             if k in params and (not isinstance(params[k], str) or not params[k]):
                 errs.append(f"params.{k}={params[k]!r} must be a non-empty color-key string")
+        if "organic_style" in params and not isinstance(params["organic_style"], bool):
+            errs.append(f"params.organic_style={params['organic_style']!r} must be a boolean")
+        if "undulation" in params and not (_is_finite_number(params["undulation"]) and 0.0 <= float(params["undulation"]) <= 0.35):
+            errs.append(f"params.undulation={params['undulation']!r} must be a finite number in [0.0, 0.35]")
         eff = membrane_effective_params(params)
         hr = float(eff["head_radius"])
         tolerance = 1.0 - 1e-9

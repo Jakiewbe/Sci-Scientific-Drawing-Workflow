@@ -1,0 +1,395 @@
+"""Single-source 3D Lookdev & Lighting resolver (pure Python, zero bpy dependency).
+
+Shared by:
+- `sci_fig/ir/validator.py` (schema & range validation)
+- `sci_fig/compositor/cache.py` (deterministic cache hashing; legacy projects stay hash-identical)
+- `sci_fig/backends/_blender_worker.py` (procedural micro-bump, Fresnel rim sheen, SSS, lighting rigs)
+"""
+from __future__ import annotations
+
+import math
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+LOOKDEV_PRESETS: Tuple[str, ...] = (
+    "studio_soft",
+    "bio_translucent",
+    "nano_matte",
+    "glass_lab",
+    "scientific_dramatic",
+    "flat_clay",
+)
+
+LIGHTING_RIGS: Tuple[str, ...] = (
+    "three_softbox",
+    "rim_dominant",
+    "top_flat",
+    "gradient_world",
+)
+
+_HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+_PRESET_CONFIG: Dict[str, Dict[str, Any]] = {
+    "studio_soft": {
+        "rig": "three_softbox",
+        "exposure": 0.15,
+        "world_color": "#F7FAFF",
+        "world_strength": 0.82,
+        "view_transform": "AgX",
+        "look": "AgX - Medium Contrast",
+        "material_defaults": {
+            "roughness_bias": 0.0,
+            "bump_strength": 0.0,
+            "bump_scale": 12.0,
+            "rim_sheen": 0.0,
+            "subsurface_weight": 0.0,
+            "coat_weight": 0.0,
+        },
+    },
+    "bio_translucent": {
+        "rig": "rim_dominant",
+        "exposure": 0.22,
+        "world_color": "#F4F9FC",
+        "world_strength": 0.90,
+        "view_transform": "AgX",
+        "look": "AgX - Medium High Contrast",
+        "material_defaults": {
+            "roughness_bias": 0.04,
+            "bump_strength": 0.055,
+            "bump_scale": 18.0,
+            "rim_sheen": 0.38,
+            "subsurface_weight": 0.42,
+            "coat_weight": 0.28,
+        },
+    },
+    "nano_matte": {
+        "rig": "three_softbox",
+        "exposure": 0.18,
+        "world_color": "#FAFBFD",
+        "world_strength": 0.78,
+        "view_transform": "AgX",
+        "look": "AgX - Medium High Contrast",
+        "material_defaults": {
+            "roughness_bias": 0.10,
+            "bump_strength": 0.09,
+            "bump_scale": 26.0,
+            "rim_sheen": 0.18,
+            "subsurface_weight": 0.0,
+            "coat_weight": 0.08,
+        },
+    },
+    "glass_lab": {
+        "rig": "gradient_world",
+        "exposure": 0.20,
+        "world_color": "#F6FAFF",
+        "world_strength": 0.95,
+        "view_transform": "AgX",
+        "look": "AgX - Medium Contrast",
+        "material_defaults": {
+            "roughness_bias": -0.05,
+            "bump_strength": 0.015,
+            "bump_scale": 20.0,
+            "rim_sheen": 0.22,
+            "subsurface_weight": 0.0,
+            "coat_weight": 0.45,
+        },
+    },
+    "scientific_dramatic": {
+        "rig": "rim_dominant",
+        "exposure": 0.12,
+        "world_color": "#EEF2F7",
+        "world_strength": 0.62,
+        "view_transform": "AgX",
+        "look": "AgX - High Contrast",
+        "material_defaults": {
+            "roughness_bias": 0.02,
+            "bump_strength": 0.075,
+            "bump_scale": 22.0,
+            "rim_sheen": 0.42,
+            "subsurface_weight": 0.08,
+            "coat_weight": 0.20,
+        },
+    },
+    "flat_clay": {
+        "rig": "top_flat",
+        "exposure": 0.20,
+        "world_color": "#FFFFFF",
+        "world_strength": 1.05,
+        "view_transform": "AgX",
+        "look": "AgX - Base Contrast",
+        "material_defaults": {
+            "roughness_bias": 0.35,
+            "bump_strength": 0.02,
+            "bump_scale": 16.0,
+            "rim_sheen": 0.0,
+            "subsurface_weight": 0.0,
+            "coat_weight": 0.0,
+        },
+    },
+}
+
+_ALLOWED_LOOKDEV_KEYS = frozenset({
+    "preset",
+    "exposure",
+    "world_color",
+    "world_strength",
+    "bump_strength",
+    "rim_sheen",
+    "subsurface_weight",
+    "materials",
+    # Keep backwards compatibility with existing descriptive Phase 1-6 soft strings
+    "lighting",
+    "shadow",
+    "finish",
+    "style",
+    "shading",
+    "palette",
+    "background",
+    "camera_style",
+    "notes",
+})
+
+_ALLOWED_LIGHTING_KEYS = frozenset({
+    "rig",
+    "key_azimuth_deg",
+    "key_elevation_deg",
+    "key_scale",
+    "fill_ratio",
+    "rim_ratio",
+    "world_color",
+    "world_strength",
+    "exposure",
+    # Descriptive legacy keys if any
+    "preset",
+    "style",
+})
+
+
+def _hex_to_rgb01(hx: str) -> List[float]:
+    h = hx.lstrip("#")
+    return [round(int(h[i : i + 2], 16) / 255.0, 5) for i in (0, 2, 4)]
+
+
+def _is_finite_num(v: Any) -> bool:
+    return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(float(v))
+
+
+def validate_lookdev_and_lighting(
+    lookdev: Optional[Dict[str, Any]],
+    lighting: Optional[Dict[str, Any]],
+    context: str = "lookdev",
+) -> List[str]:
+    errs: List[str] = []
+    if lookdev is not None:
+        if not isinstance(lookdev, dict):
+            errs.append(f"LOOKDEV_INVALID {context} must be an object")
+        else:
+            preset = lookdev.get("preset")
+            if preset is not None and preset not in LOOKDEV_PRESETS:
+                errs.append(f"LOOKDEV_INVALID {context}.preset={preset!r} not in {LOOKDEV_PRESETS}")
+            for num_k, lo, hi in (
+                ("exposure", -2.0, 2.0),
+                ("world_strength", 0.0, 3.0),
+                ("bump_strength", 0.0, 0.5),
+                ("rim_sheen", 0.0, 1.0),
+                ("subsurface_weight", 0.0, 1.0),
+            ):
+                if num_k in lookdev and lookdev[num_k] is not None:
+                    v = lookdev[num_k]
+                    if not _is_finite_num(v) or not (lo <= float(v) <= hi):
+                        errs.append(f"LOOKDEV_INVALID {context}.{num_k}={v!r} must be finite in [{lo}, {hi}]")
+            wc = lookdev.get("world_color")
+            if wc is not None and (not isinstance(wc, str) or not _HEX_RE.match(wc)):
+                errs.append(f"LOOKDEV_INVALID {context}.world_color={wc!r} must be #RRGGBB")
+            mats = lookdev.get("materials")
+            if mats is not None:
+                if not isinstance(mats, dict):
+                    errs.append(f"LOOKDEV_INVALID {context}.materials must be an object")
+                else:
+                    for mk, mv in mats.items():
+                        if not isinstance(mv, dict):
+                            errs.append(f"LOOKDEV_INVALID {context}.materials[{mk!r}] must be an object")
+                            continue
+                        for pk, lo, hi in (
+                            ("roughness", 0.0, 1.0),
+                            ("metallic", 0.0, 1.0),
+                            ("subsurface", 0.0, 1.0),
+                            ("transmission", 0.0, 1.0),
+                            ("coat", 0.0, 1.0),
+                            ("bump_strength", 0.0, 0.5),
+                            ("ior", 1.0, 2.6),
+                        ):
+                            if pk in mv and mv[pk] is not None:
+                                if not _is_finite_num(mv[pk]) or not (lo <= float(mv[pk]) <= hi):
+                                    errs.append(f"LOOKDEV_INVALID {context}.materials[{mk!r}].{pk}={mv[pk]!r} out of [{lo}, {hi}]")
+
+    if lighting is not None:
+        if not isinstance(lighting, dict):
+            errs.append(f"LIGHTING_INVALID {context} must be an object")
+        else:
+            rig = lighting.get("rig")
+            if rig is not None and rig not in LIGHTING_RIGS:
+                errs.append(f"LIGHTING_INVALID {context}.rig={rig!r} not in {LIGHTING_RIGS}")
+            for num_k, lo, hi in (
+                ("key_azimuth_deg", -360.0, 360.0),
+                ("key_elevation_deg", 5.0, 88.0),
+                ("key_scale", 0.1, 4.0),
+                ("fill_ratio", 0.0, 2.0),
+                ("rim_ratio", 0.0, 3.0),
+                ("world_strength", 0.0, 3.0),
+                ("exposure", -2.0, 2.0),
+            ):
+                if num_k in lighting and lighting[num_k] is not None:
+                    v = lighting[num_k]
+                    if not _is_finite_num(v) or not (lo <= float(v) <= hi):
+                        errs.append(f"LIGHTING_INVALID {context}.{num_k}={v!r} must be finite in [{lo}, {hi}]")
+            wc = lighting.get("world_color")
+            if wc is not None and (not isinstance(wc, str) or not _HEX_RE.match(wc)):
+                errs.append(f"LIGHTING_INVALID {context}.world_color={wc!r} must be #RRGGBB")
+    return errs
+
+
+def is_active_lookdev(
+    visual_direction_lookdev: Optional[Dict[str, Any]],
+    group_lighting: Optional[Dict[str, Any]],
+) -> bool:
+    """Return True only when explicit Phase-7 structured lookdev/lighting controls are active.
+
+    Keeps Phase 1-6 legacy IRs (which only had free-form soft lookdev comments like
+    `{"lighting": "soft_studio"}` or empty `{}`) 100% hash-identical and render-identical.
+    """
+    structured_ld = {
+        "preset",
+        "exposure",
+        "world_color",
+        "world_strength",
+        "bump_strength",
+        "rim_sheen",
+        "subsurface_weight",
+        "materials",
+    }
+    structured_lt = {
+        "rig",
+        "key_azimuth_deg",
+        "key_elevation_deg",
+        "key_scale",
+        "fill_ratio",
+        "rim_ratio",
+        "world_color",
+        "world_strength",
+        "exposure",
+    }
+    if isinstance(visual_direction_lookdev, dict):
+        active_ld = {k for k in structured_ld if visual_direction_lookdev.get(k) is not None}
+        if active_ld and not (active_ld == {"preset"} and visual_direction_lookdev.get("preset") == "studio_soft"):
+            return True
+    if isinstance(group_lighting, dict):
+        if any(group_lighting.get(k) is not None for k in structured_lt):
+            return True
+    return False
+
+
+def _spherical_pos(dist: float, az_deg: float, el_deg: float) -> List[float]:
+    az = math.radians(az_deg)
+    el = math.radians(el_deg)
+    r_xy = dist * math.cos(el)
+    return [
+        round(r_xy * math.cos(az), 4),
+        round(r_xy * math.sin(az), 4),
+        round(dist * math.sin(el), 4),
+    ]
+
+
+def resolve_lookdev(
+    visual_direction_lookdev: Optional[Dict[str, Any]],
+    group_lighting: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """Resolve deterministic Blender lookdev & lighting job payload, or None for legacy default."""
+    if not is_active_lookdev(visual_direction_lookdev, group_lighting):
+        return None
+    ld = visual_direction_lookdev if isinstance(visual_direction_lookdev, dict) else {}
+    lt = group_lighting if isinstance(group_lighting, dict) else {}
+
+    preset_name = str(ld.get("preset") or "studio_soft")
+    if preset_name not in _PRESET_CONFIG:
+        preset_name = "studio_soft"
+    base = _PRESET_CONFIG[preset_name]
+
+    rig = str(lt.get("rig") or base["rig"])
+    exposure = float(lt.get("exposure") if lt.get("exposure") is not None else (ld.get("exposure") if ld.get("exposure") is not None else base["exposure"]))
+    world_hex = str(lt.get("world_color") or ld.get("world_color") or base["world_color"])
+    world_strength = float(
+        lt.get("world_strength")
+        if lt.get("world_strength") is not None
+        else (ld.get("world_strength") if ld.get("world_strength") is not None else base["world_strength"])
+    )
+
+    mat_defs = dict(base["material_defaults"])
+    for k in ("bump_strength", "rim_sheen", "subsurface_weight"):
+        if ld.get(k) is not None:
+            mat_defs[k] = float(ld[k])
+
+    # Compute physical 3-point light rig geometry from rig preset + spherical controls
+    default_az = -42.0 if rig != "top_flat" else -20.0
+    default_el = 44.0 if rig != "top_flat" else 74.0
+    key_az = float(lt.get("key_azimuth_deg") if lt.get("key_azimuth_deg") is not None else default_az)
+    key_el = float(lt.get("key_elevation_deg") if lt.get("key_elevation_deg") is not None else default_el)
+    key_scale = float(lt.get("key_scale") if lt.get("key_scale") is not None else 1.0)
+
+    if rig == "rim_dominant":
+        key_e = 185.0 * key_scale
+        fill_r = float(lt.get("fill_ratio") if lt.get("fill_ratio") is not None else 0.42)
+        rim_r = float(lt.get("rim_ratio") if lt.get("rim_ratio") is not None else 1.25)
+        key_size, fill_size, rim_size = 2.6, 4.5, 2.0
+    elif rig == "top_flat":
+        key_e = 170.0 * key_scale
+        fill_r = float(lt.get("fill_ratio") if lt.get("fill_ratio") is not None else 0.72)
+        rim_r = float(lt.get("rim_ratio") if lt.get("rim_ratio") is not None else 0.35)
+        key_size, fill_size, rim_size = 5.5, 5.5, 4.0
+    elif rig == "gradient_world":
+        key_e = 230.0 * key_scale
+        fill_r = float(lt.get("fill_ratio") if lt.get("fill_ratio") is not None else 0.55)
+        rim_r = float(lt.get("rim_ratio") if lt.get("rim_ratio") is not None else 0.85)
+        key_size, fill_size, rim_size = 3.2, 4.8, 2.4
+    else:  # three_softbox
+        key_e = 210.0 * key_scale
+        fill_r = float(lt.get("fill_ratio") if lt.get("fill_ratio") is not None else 0.50)
+        rim_r = float(lt.get("rim_ratio") if lt.get("rim_ratio") is not None else 0.64)
+        key_size, fill_size, rim_size = 3.0, 4.2, 2.2
+
+    lights = [
+        {
+            "name": "KeyLight",
+            "location": _spherical_pos(8.4, key_az, key_el),
+            "energy": round(key_e, 3),
+            "size": key_size,
+            "color": [1.0, 0.99, 0.97],
+        },
+        {
+            "name": "FillLight",
+            "location": _spherical_pos(6.8, key_az - 108.0, max(18.0, key_el * 0.65)),
+            "energy": round(key_e * fill_r, 3),
+            "size": fill_size,
+            "color": [0.93, 0.97, 1.0],
+        },
+        {
+            "name": "RimLight",
+            "location": _spherical_pos(7.2, key_az + 148.0, max(25.0, min(68.0, key_el * 0.9))),
+            "energy": round(key_e * rim_r, 3),
+            "size": rim_size,
+            "color": [0.98, 0.995, 1.0],
+        },
+    ]
+
+    return {
+        "preset": preset_name,
+        "rig": rig,
+        "exposure": round(exposure, 4),
+        "world_color_rgb": _hex_to_rgb01(world_hex),
+        "world_strength": round(world_strength, 4),
+        "view_transform": base["view_transform"],
+        "look": base["look"],
+        "lights": lights,
+        "material_defaults": {k: round(float(v), 5) for k, v in mat_defs.items()},
+        "materials": ld.get("materials") if isinstance(ld.get("materials"), dict) else {},
+    }

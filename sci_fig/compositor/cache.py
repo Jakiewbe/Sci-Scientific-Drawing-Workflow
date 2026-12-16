@@ -41,6 +41,8 @@ def compute_group_hash(
     color_semantics: Dict[str, str],
     resolved_backend: str,
     render_params: Optional[Dict[str, Any]] = None,
+    resolved_lookdev: Optional[Dict[str, Any]] = None,
+    ext_map: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> str:
     """Hash all inputs affecting rendered pixels: geometry, resolved molecule graphs, transforms,
     colors (including exact 'color_key' and generator defaults), linked evidence files/sha256,
@@ -72,7 +74,7 @@ def compute_group_hash(
                 "data_file": ev.get("data_file"),
                 "sha256": ev.get("sha256"),
             }
-    payload = {
+    payload: Dict[str, Any] = {
         "compiler_version": COMPILER_VERSION,
         "group": group,
         "members": members,
@@ -82,6 +84,30 @@ def compute_group_hash(
         "resolved_backend": resolved_backend,
         "render_params": render_params or {},
     }
+    if resolved_lookdev is not None:
+        payload["resolved_lookdev"] = resolved_lookdev
+    if ext_map:
+        linked_exts = {}
+        for m in members:
+            gen = m.get("generator", "")
+            if isinstance(gen, str) and gen.startswith("ext:"):
+                eid = gen[4:]
+                if eid in ext_map:
+                    linked_exts[eid] = {
+                        "sha256": ext_map[eid].get("sha256"),
+                        "api_version": ext_map[eid].get("api_version"),
+                        "entry": ext_map[eid].get("entry"),
+                    }
+        if linked_exts:
+            import numpy as _np
+            import trimesh as _tm
+            payload["extensions"] = linked_exts
+            payload["ext_runtime"] = {
+                "numpy": ".".join(_np.__version__.split(".")[:2]),
+                "trimesh": ".".join(_tm.__version__.split(".")[:2]),
+            }
+            # Include all color_semantics for extension parts since scripts may pick keys dynamically
+            payload["ext_colors"] = dict(color_semantics)
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:16]
 

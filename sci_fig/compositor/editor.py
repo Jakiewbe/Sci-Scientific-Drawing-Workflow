@@ -425,6 +425,9 @@ def apply_incremental_edit(
     render_params: Optional[Dict[str, Any]] = None,
     base_dir: Optional[Path] = None,
     dry_run: bool = False,
+    allow_extensions: bool = False,
+    trust_mode: str = "cli",
+    approval_registry_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Apply a batch of deterministic edits to an existing figure.project/ atomically.
 
@@ -494,7 +497,13 @@ def apply_incremental_edit(
         )
 
     # Run hard layout constraint check ALWAYS (including dry_run and no_recompile!)
-    layout_violations = check_effective_ir_layout_hard_constraints(eff_ssot, base_dir=resolve_base)
+    layout_violations = check_effective_ir_layout_hard_constraints(
+        eff_ssot,
+        base_dir=resolve_base,
+        allow_extensions=allow_extensions,
+        trust_mode=trust_mode,
+        approval_registry_path=approval_registry_path,
+    )
     if layout_violations:
         raise ValueError("HARD_CONSTRAINT_FAIL:\n" + "\n".join(layout_violations))
 
@@ -542,6 +551,9 @@ def apply_incremental_edit(
         base_dir=resolve_base,
         explicit_unlocks=explicit_unlocks,
         expected_ir_sha256=expected_ir_sha,
+        allow_extensions=allow_extensions,
+        trust_mode=trust_mode,
+        approval_registry_path=approval_registry_path,
     )
     return {
         "status": "EDITED_AND_COMPILED",

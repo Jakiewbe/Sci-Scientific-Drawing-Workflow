@@ -20,7 +20,7 @@
     "edit_state"
   ],
   "properties": {
-    "ir_version": { "type": "string", "const": "1.0.0" },
+    "ir_version": { "type": "string", "enum": ["1.0.0", "1.1.0"] },
     "meta": {
       "type": "object",
       "additionalProperties": false,
@@ -29,6 +29,7 @@
         "figure_id": { "type": "string", "minLength": 1 },
         "title": { "type": "string", "minLength": 1 },
         "target_venue": { "type": "string" },
+        "style_profile": { "enum": ["legacy_card", "nature", "science", "minimal"] },
         "canvas_mm": {
           "type": "object",
           "additionalProperties": false,
@@ -186,7 +187,23 @@
               "y_mm": { "type": "number" },
               "w_mm": { "type": "number", "exclusiveMinimum": 0 },
               "h_mm": { "type": "number", "exclusiveMinimum": 0 },
-              "z_index": { "type": "integer" }
+              "z_index": { "type": "integer" },
+              "parent_id": { "type": "string", "minLength": 1 },
+              "style": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "chrome": { "enum": ["card", "frame", "none", "underline"] },
+                  "numbering": { "enum": ["step", "panel_letter", "none"] },
+                  "panel_letter": { "type": "string", "minLength": 1, "maxLength": 4 },
+                  "evidence_display": { "enum": ["stamp", "chip", "glyph"] },
+                  "asset_fit": { "enum": ["square", "fill"] },
+                  "bg_color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+                  "border_color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+                  "font_size_pt": { "type": "number", "minimum": 6.0, "maximum": 24.0 },
+                  "label_position": { "enum": ["bottom", "top", "none"] }
+                }
+              }
             }
           }
         },
@@ -205,7 +222,13 @@
               "to_port": { "enum": ["right", "left", "top", "bottom"] },
               "label": { "type": "string" },
               "sublabel": { "type": "string" },
-              "style": { "enum": ["auto", "solid_arrow", "dashed_arrow"] }
+              "style": { "enum": ["auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "curved_arrow", "zoom_inset"] },
+              "zoom_box_uv": {
+                "type": "array",
+                "items": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "minItems": 4,
+                "maxItems": 4
+              }
             }
           }
         },
@@ -262,12 +285,40 @@
         "soft": { "type": "object" }
       }
     },
+    "extensions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ext_id", "entry", "sha256", "api_version", "evidence_type"],
+        "properties": {
+          "ext_id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+          "entry": { "type": "string", "minLength": 1 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+          "api_version": { "type": "string", "const": "1.0" },
+          "evidence_type": { "enum": ["data_derived", "schematic", "hypothetical"] },
+          "evidence_ref": { "type": "string" },
+          "outputs": { "type": "array", "items": { "enum": ["mesh", "svg2d"] } },
+          "max_wall_s": { "type": "number", "minimum": 1.0, "maximum": 30.0 },
+          "max_mem_mb": { "type": "integer", "minimum": 64, "maximum": 2048 },
+          "max_faces": { "type": "integer", "minimum": 1, "maximum": 200000 },
+          "declared_bbox": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 6,
+            "maxItems": 6
+          },
+          "params_schema": { "type": "object" }
+        }
+      }
+    },
     "provenance": {
       "type": "object",
       "properties": {
         "engine_version": { "type": "string" },
         "upstream_commits": { "type": "object" },
         "seeds": { "type": "object" },
+        "generated_scripts": { "type": "array", "items": { "type": "object" } },
         "journal_ai_policy_notice": { "type": "string" }
       }
     },

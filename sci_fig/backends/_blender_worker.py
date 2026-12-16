@@ -46,27 +46,46 @@ def main() -> None:
     scene.render.film_transparent = True
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
+    ld = job.get("lookdev")
     try:
-        scene.view_settings.view_transform = "AgX"
-        scene.view_settings.look = "AgX - Medium Contrast"
+        scene.view_settings.view_transform = (ld.get("view_transform") if isinstance(ld, dict) else None) or "AgX"
+        scene.view_settings.look = (ld.get("look") if isinstance(ld, dict) else None) or "AgX - Medium Contrast"
     except Exception:
         scene.view_settings.view_transform = "Filmic"
-    scene.view_settings.exposure = 0.15
+    scene.view_settings.exposure = float(ld.get("exposure", 0.15)) if isinstance(ld, dict) else 0.15
 
-    # Studio softbox lighting
+    # World & lighting: legacy 3-softbox default when job["lookdev"] is absent; resolved rig otherwise
     world = bpy.data.worlds.new("SciWorld")
     scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")
     if bg:
-        bg.inputs["Color"].default_value = (0.97, 0.98, 1.0, 1.0)
-        bg.inputs["Strength"].default_value = 0.82
+        if isinstance(ld, dict):
+            wc = ld.get("world_color_rgb", [0.97, 0.98, 1.0])
+            bg.inputs["Color"].default_value = (float(wc[0]), float(wc[1]), float(wc[2]), 1.0)
+            bg.inputs["Strength"].default_value = float(ld.get("world_strength", 0.82))
+        else:
+            bg.inputs["Color"].default_value = (0.97, 0.98, 1.0, 1.0)
+            bg.inputs["Strength"].default_value = 0.82
 
-    for name, loc, energy, size, col in [
-        ("KeyLight", (4.5, -4.0, 5.8), 210.0, 3.0, (1.0, 0.99, 0.97)),
-        ("FillLight", (-4.8, -2.5, 3.2), 105.0, 4.2, (0.93, 0.97, 1.0)),
-        ("RimLight", (-1.5, 5.2, 4.6), 135.0, 2.2, (0.99, 0.995, 1.0)),
-    ]:
+    if isinstance(ld, dict) and isinstance(ld.get("lights"), list) and ld["lights"]:
+        light_specs = [
+            (
+                str(l.get("name", f"Light{idx}")),
+                tuple(float(v) for v in l["location"]),
+                float(l["energy"]),
+                float(l["size"]),
+                tuple(float(v) for v in l.get("color", [1.0, 1.0, 1.0])),
+            )
+            for idx, l in enumerate(ld["lights"])
+        ]
+    else:
+        light_specs = [
+            ("KeyLight", (4.5, -4.0, 5.8), 210.0, 3.0, (1.0, 0.99, 0.97)),
+            ("FillLight", (-4.8, -2.5, 3.2), 105.0, 4.2, (0.93, 0.97, 1.0)),
+            ("RimLight", (-1.5, 5.2, 4.6), 135.0, 2.2, (0.99, 0.995, 1.0)),
+        ]
+    for name, loc, energy, size, col in light_specs:
         ldata = bpy.data.lights.new(name, type="AREA")
         ldata.energy, ldata.size, ldata.color = energy, size, col
         lobj = bpy.data.objects.new(name, ldata)
@@ -127,6 +146,94 @@ def main() -> None:
             bsdf.inputs["Metallic"].default_value = 0.35
             if "Coat Weight" in bsdf.inputs:
                 bsdf.inputs["Coat Weight"].default_value = 0.8
+
+        # Phase 7 Lookdev upgrades (only active when job["lookdev"] is explicitly provided)
+        if isinstance(ld, dict):
+            mdefs = ld.get("material_defaults") or {}
+            mat_overrides = ld.get("materials") or {}
+            is_optical_glass = any(k in mn for k in ("beaker_glass", "precursor_liquid", "electrolyte", "outer_coating"))
+            # Match override by exact slot name, object_id prefix (before __), or substring
+            matched_ov = None
+            prefix = mn.split("__", 1)[0] if "__" in mn else ""
+            for ov_k, ov_v in mat_overrides.items():
+                ok_low = str(ov_k).lower()
+                if ok_low == mn or (prefix and ok_low == prefix) or ok_low in mn:
+                    matched_ov = ov_v
+                    break
+
+            r_bias = float(mdefs.get("roughness_bias", 0.0))
+            if not is_optical_glass and r_bias != 0.0:
+                cur_r = float(bsdf.inputs["Roughness"].default_value)
+                bsdf.inputs["Roughness"].default_value = max(0.02, min(0.98, cur_r + r_bias))
+
+            sss_w = float(mdefs.get("subsurface_weight", 0.0))
+            if not is_optical_glass and sss_w > 0.0 and "Subsurface Weight" in bsdf.inputs:
+                bsdf.inputs["Subsurface Weight"].default_value = sss_w
+                if "Subsurface Scale" in bsdf.inputs:
+                    bsdf.inputs["Subsurface Scale"].default_value = 0.06
+
+            coat_w = float(mdefs.get("coat_weight", 0.0))
+            if not is_optical_glass and coat_w > 0.0 and "Coat Weight" in bsdf.inputs:
+                bsdf.inputs["Coat Weight"].default_value = max(float(bsdf.inputs["Coat Weight"].default_value), coat_w)
+
+            bump_s = float(mdefs.get("bump_strength", 0.0))
+            bump_scale = float(mdefs.get("bump_scale", 18.0))
+            rim_s = float(mdefs.get("rim_sheen", 0.0))
+
+            if isinstance(matched_ov, dict):
+                if matched_ov.get("roughness") is not None:
+                    bsdf.inputs["Roughness"].default_value = float(matched_ov["roughness"])
+                if matched_ov.get("metallic") is not None:
+                    bsdf.inputs["Metallic"].default_value = float(matched_ov["metallic"])
+                if matched_ov.get("subsurface") is not None and "Subsurface Weight" in bsdf.inputs:
+                    bsdf.inputs["Subsurface Weight"].default_value = float(matched_ov["subsurface"])
+                if matched_ov.get("transmission") is not None and "Transmission Weight" in bsdf.inputs:
+                    bsdf.inputs["Transmission Weight"].default_value = float(matched_ov["transmission"])
+                if matched_ov.get("coat") is not None and "Coat Weight" in bsdf.inputs:
+                    bsdf.inputs["Coat Weight"].default_value = float(matched_ov["coat"])
+                if matched_ov.get("ior") is not None and "IOR" in bsdf.inputs:
+                    bsdf.inputs["IOR"].default_value = float(matched_ov["ior"])
+                if matched_ov.get("bump_strength") is not None:
+                    bump_s = float(matched_ov["bump_strength"])
+
+            nodes = mat.node_tree.nodes
+            links = mat.node_tree.links
+            # Procedural micro-bump (tactile scientific surface, never plastic-smooth)
+            if not is_optical_glass and bump_s > 1e-4:
+                tex_coord = nodes.new("ShaderNodeTexCoord")
+                noise = nodes.new("ShaderNodeTexNoise")
+                noise.inputs["Scale"].default_value = bump_scale
+                noise.inputs["Detail"].default_value = 4.0
+                noise.inputs["Roughness"].default_value = 0.58
+                bump = nodes.new("ShaderNodeBump")
+                bump.inputs["Strength"].default_value = bump_s
+                bump.inputs["Distance"].default_value = 0.025
+                links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
+                links.new(noise.outputs["Fac"], bump.inputs["Height"])
+                links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+            # Fresnel grazing-angle rim sheen (classic Nature/Cell biological & nanoscale depth cue)
+            if not is_optical_glass and rim_s > 1e-4 and not bsdf.inputs["Base Color"].is_linked:
+                base_col = tuple(bsdf.inputs["Base Color"].default_value)
+                rim_col = (
+                    min(1.0, base_col[0] * 0.45 + 0.55),
+                    min(1.0, base_col[1] * 0.45 + 0.55),
+                    min(1.0, base_col[2] * 0.45 + 0.55),
+                    1.0,
+                )
+                lw = nodes.new("ShaderNodeLayerWeight")
+                lw.inputs["Blend"].default_value = 0.28
+                mix_c = nodes.new("ShaderNodeMix")
+                mix_c.data_type = "RGBA"
+                mix_c.clamp_factor = True
+                math_mul = nodes.new("ShaderNodeMath")
+                math_mul.operation = "MULTIPLY"
+                math_mul.inputs[1].default_value = rim_s
+                mix_c.inputs[6].default_value = base_col
+                mix_c.inputs[7].default_value = rim_col
+                links.new(lw.outputs["Facing"], math_mul.inputs[0])
+                links.new(math_mul.outputs["Value"], mix_c.inputs[0])
+                links.new(mix_c.outputs[2], bsdf.inputs["Base Color"])
 
     if job.get("shadow_catcher_z") is not None:
         bpy.ops.mesh.primitive_circle_add(

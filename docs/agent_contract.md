@@ -16,6 +16,7 @@ The MCP server (`sci-fig-mcp --workspace <dir>` or `sci-fig mcp --workspace <dir
 | `unlock` | `sci-fig unlock <project_dir> <oid>` | `unlock({project_dir, object_id})` | Acquires `project_exclusive_lock`, removes `.locks.json` + IR entry |
 | `audit` | `sci-fig audit <project_dir>` | `audit({project_dir, journal?, base_dir?, out?, strict?})` | Read-only on `project_dir`; `out` cannot overwrite deliverables/`assets/` |
 | `analyze-ref` | `sci-fig analyze-ref <image_path>` | `analyze-ref({image_path, max_colors?, out?})` | Read-only on `image_path`; `out` cannot overwrite input image |
+| `export` | `sci-fig export <project_dir> --formats pdf,png,tiff --dpi 300` | `export({project_dir, formats?, dpi?, out_dir?})` | Acquires `project_exclusive_lock`; writes `exports/` + `export_manifest.json` atomically |
 
 ### Result & Error Contract
 - **CLI**: Exit `0` on pass (`strict` audit treats `WARN` as `1`), `1` on validation/runtime/audit fail, `2` on invalid CLI arguments.
@@ -32,6 +33,7 @@ The MCP server (`sci-fig-mcp --workspace <dir>` or `sci-fig mcp --workspace <dir
 - **Strict Workspace Boundary**: Every MCP path argument (`ir_file`, `out_dir`, `project_dir`, `base_dir`, `image_path`, `out`) is resolved inside `--workspace`. `..` traversal, UNC/network paths, drive-relative paths, NUL bytes, symlink escapes, symlink writes, root-directory overwrites, and `.git` writes are rejected. `audit.out` forbids overwriting the target `project_dir` deliverables and `assets/` (and `.git`), while permitting report files elsewhere within `--workspace`. `analyze-ref.out` forbids overwriting the input image (and `.git`); it takes no `project_dir` and permits report files elsewhere within `--workspace`.
 - **`data_file` Isolation**: Inside MCP calls, `restrict_data_file_root(workspace)` disables the repo fallback for `data_derived` files (`.cif`, `.pdb`, etc.), ensuring isolated workspaces cannot read files outside `--workspace`.
 - **Concurrency Safety**: All MCP mutating tools serialize via cross-process `O_CREAT | O_EXCL` `.sci_fig.commit.lock` (thread-local re-entrant) and optimistic `figure_ir.json` SHA-256 verification with rollback.
+- **Extension Mode Trust Boundary**: Disabled by default. CLI requires explicit `--allow-extensions`; MCP requires BOTH `--enable-extensions` AND an out-of-workspace `approved_extensions.json` containing the script's SHA-256 approved by a human via `sci-fig ext approve <sha>` (unapproved scripts fail with `EXT_PENDING_APPROVAL`).
 - **Zero Host Path Leakage**: MCP responses strip or replace host absolute paths (`<workspace>`, `<host>`, `<redacted-path>`), and compiled `figure.project/` PNGs strip `tEXt`/`iTXt`/`zTXt` metadata chunks.
 
 ## 4. Portable Cross-Agent Configuration

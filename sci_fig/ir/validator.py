@@ -26,11 +26,13 @@ from sci_fig.backends.generator_constraints import (
     crystal_atom_count_errors,
     generator_param_errors,
 )
+from sci_fig.backends.lookdev import validate_lookdev_and_lighting
 from sci_fig.backends.molecule_adapter import (
     VALID_CHEMICAL_SYMBOLS,
     resolve_molecule_anchor_atom,
     resolve_molecule_graph,
 )
+from sci_fig.compositor.chrome import resolve_node_style
 from sci_fig.ir.ssot import (
     EVIDENCE_RANK,
     effective_group_evidence_tier,
@@ -112,7 +114,18 @@ def _is_int_in_range(v: Any, lo: int, hi: int) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
 
 
-def _validate_generator_params(oid: str, gen: str, params: Dict[str, Any], errors: List[str]) -> None:
+def _validate_generator_params(
+    oid: str,
+    gen: str,
+    params: Dict[str, Any],
+    errors: List[str],
+    ext_map: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> None:
+    if isinstance(gen, str) and gen.startswith("ext:"):
+        ext_id = gen[4:]
+        if not ext_map or ext_id not in ext_map:
+            errors.append(f"EXT_UNKNOWN node '{oid}' references undeclared extension '{ext_id}'")
+        return
     if gen not in SUPPORTED_GENERATORS:
         errors.append(f"UNSUPPORTED_GENERATOR node '{oid}' uses unknown generator '{gen}'")
         return
@@ -322,6 +335,43 @@ def validate_ir_v1(
                                         f"EVIDENCE_HASH_MISMATCH '{ev_ref}': expected prefix {expected_sha}, got {actual_sha[:16]}"
                                     )
 
+    # 1b. v1.0.0 vs v1.1.0 version gate + extensions registry + lookdev validation
+    ir_ver = ir.get("ir_version", "1.0.0")
+    if ir_ver == "1.0.0":
+        if "style_profile" in ir.get("meta", {}):
+            errors.append("VERSION_FEATURE_GATE meta.style_profile requires ir_version '1.1.0'")
+        if "extensions" in ir:
+            errors.append("VERSION_FEATURE_GATE extensions[] requires ir_version '1.1.0'")
+        for n in ir.get("layout", {}).get("nodes", []):
+            if "style" in n or "parent_id" in n:
+                errors.append(f"VERSION_FEATURE_GATE layout node '{n.get('node_id')}' style/parent_id requires ir_version '1.1.0'")
+        for c in ir.get("layout", {}).get("connectors", []):
+            if "zoom_box_uv" in c or c.get("style") in ("elbow_arrow", "curved_arrow", "zoom_inset"):
+                errors.append(f"VERSION_FEATURE_GATE connector '{c.get('connector_id')}' v1.1 style/zoom_box_uv requires ir_version '1.1.0'")
+
+    errors.extend(validate_lookdev_and_lighting(ir.get("visual_direction", {}).get("lookdev"), None, "visual_direction.lookdev"))
+
+    ext_map: Dict[str, Dict[str, Any]] = {}
+    for ext in ir.get("extensions", []):
+        eid = ext["ext_id"]
+        if eid in ext_map:
+            errors.append(f"EXT_DUPLICATE_ID duplicate extension ext_id '{eid}'")
+            continue
+        ext_map[eid] = ext
+        entry_p = Path(ext["entry"])
+        if entry_p.is_absolute() or ".." in entry_p.parts or entry_p.suffix.lower() != ".py":
+            errors.append(f"EXT_UNSAFE_PATH extension '{eid}' entry '{ext['entry']}' must be a safe relative .py path")
+        if ext["evidence_type"] == "data_derived":
+            ev_ref = ext.get("evidence_ref")
+            ev = evidence_map.get(ev_ref, {}) if ev_ref else {}
+            if not ev_ref or ev.get("tier") != "data_derived" or not ev.get("data_file") or not ev.get("sha256"):
+                errors.append(
+                    f"EXT_EVIDENCE_INVALID data_derived extension '{eid}' requires a data_derived evidence_ref with data_file + sha256"
+                )
+        bbox = ext.get("declared_bbox")
+        if bbox is not None and (bbox[0] >= bbox[3] or bbox[1] >= bbox[4] or bbox[2] >= bbox[5]):
+            errors.append(f"EXT_BBOX_INVALID extension '{eid}' declared_bbox min must be < max on every axis")
+
     # 2. Geometry node <-> Entity monotonic evidence tier check + generator params + scientific structure/label parity
     obj_map: Dict[str, Dict[str, Any]] = {}
     node_expected_elements: Dict[str, set[str]] = {}
@@ -343,7 +393,7 @@ def validate_ir_v1(
         _claim_editable_id(oid, "geometry_nodes")
         obj_map[oid] = node
         params = node.get("params", {})
-        _validate_generator_params(oid, node["generator"], params, errors)
+        _validate_generator_params(oid, node["generator"], params, errors, ext_map=ext_map)
         ent = entity_map.get(node["entity_id"])
         if ent is None:
             errors.append(f"ENTITY geometry node '{oid}' references unknown entity '{node['entity_id']}'")
@@ -352,8 +402,16 @@ def validate_ir_v1(
                 errors.append(
                     f"EVIDENCE_UPGRADE node '{oid}' claims '{node['evidence_type']}' > entity '{ent['id']}' ('{ent['evidence_type']}')"
                 )
+            is_ext_gen = isinstance(node["generator"], str) and node["generator"].startswith("ext:")
+            if is_ext_gen:
+                ext_obj = ext_map.get(node["generator"][4:])
+                if ext_obj is not None and EVIDENCE_RANK[node["evidence_type"]] > EVIDENCE_RANK[ext_obj["evidence_type"]]:
+                    errors.append(
+                        f"EVIDENCE_UPGRADE node '{oid}' claims '{node['evidence_type']}' > extension '{ext_obj['ext_id']}' ('{ext_obj['evidence_type']}')"
+                    )
             if (node["evidence_type"] == "data_derived" or ent["evidence_type"] == "data_derived") and (
                 node["generator"] not in DATA_DERIVED_GENERATORS
+                and not (is_ext_gen and (ext_map.get(node["generator"][4:], {}).get("evidence_type") == "data_derived"))
             ):
                 errors.append(
                     f"EVIDENCE_GENERATOR_MISMATCH node '{oid}' uses procedural generator '{node['generator']}' "
@@ -470,13 +528,24 @@ def validate_ir_v1(
                 cx, cy, cz = vy * uz - vz * uy, vz * ux - vx * uz, vx * uy - vy * ux
                 if (cx * cx + cy * cy + cz * cz) ** 0.5 / vnorm < 1e-6:
                     errors.append(f"CAMERA_DEGENERATE scene_group '{gid}' camera view direction is parallel to camera.up")
+        errors.extend(validate_lookdev_and_lighting(None, g.get("lighting"), f"scene_groups[{gid}].lighting"))
 
     # 5. Layout referential integrity (node ref_id, multi-member explicit entity_id, connector relation_id & nodes, anchor integrity)
+    layout_nodes = ir.get("layout", {}).get("nodes", [])
+    layout_node_map = {n["node_id"]: n for n in layout_nodes}
+    has_legend_node = any(n.get("kind") == "legend" for n in layout_nodes)
+    style_profile = ir.get("meta", {}).get("style_profile", "legacy_card")
     node_ids = set()
-    for n in ir.get("layout", {}).get("nodes", []):
+    for n in layout_nodes:
         nid = n["node_id"]
         _claim_editable_id(nid, "layout.nodes")
         node_ids.add(nid)
+        pid = n.get("parent_id")
+        if pid is not None:
+            if pid == nid:
+                errors.append(f"LAYOUT_NODE '{nid}' cannot set parent_id to itself")
+            elif pid not in layout_node_map or layout_node_map[pid].get("kind") != "panel":
+                errors.append(f"LAYOUT_NODE '{nid}' parent_id '{pid}' must reference an existing 'panel' node")
         if n["kind"] == "scene_group":
             ref_id = n.get("ref_id")
             if not ref_id or ref_id not in group_map:
@@ -486,6 +555,12 @@ def validate_ir_v1(
                 if len(grp.get("member_object_ids", [])) > 1 and not n.get("entity_id"):
                     errors.append(
                         f"LAYOUT_NODE '{nid}' binds multi-member scene_group '{ref_id}' and MUST explicitly specify entity_id"
+                    )
+                nst = resolve_node_style(n, style_profile)
+                ntier = effective_node_evidence_tier(n, group_map, obj_map, entity_map)
+                if ntier == "hypothetical" and nst["evidence_display"] == "glyph" and not has_legend_node:
+                    errors.append(
+                        f"EVIDENCE_GLYPH_NO_LEGEND hypothetical node '{nid}' cannot use evidence_display='glyph' without a legend node"
                     )
         if n.get("entity_id") and n["entity_id"] not in entity_map:
             errors.append(f"LAYOUT_NODE '{nid}' references unknown entity_id '{n['entity_id']}'")
@@ -506,6 +581,10 @@ def validate_ir_v1(
         rid = conn.get("relation_id")
         if rid and rid not in rel_map:
             errors.append(f"CONNECTOR '{conn['connector_id']}' binds unknown relation_id '{rid}'")
+        zuv = conn.get("zoom_box_uv")
+        if zuv is not None:
+            if not (0.0 <= zuv[0] < zuv[2] <= 1.0 and 0.0 <= zuv[1] < zuv[3] <= 1.0):
+                errors.append(f"CONNECTOR '{conn['connector_id']}' zoom_box_uv={zuv} must satisfy 0<=u0<u1<=1 and 0<=v0<v1<=1")
 
     for ann in ir.get("layout", {}).get("annotations", []):
         _claim_editable_id(ann["annotation_id"], "layout.annotations")

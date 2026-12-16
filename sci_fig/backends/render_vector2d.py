@@ -538,6 +538,10 @@ def project_anchor_vector2d(
     entity_map: Optional[Dict[str, Dict[str, Any]]] = None,
     base_dir: Optional[Path] = None,
     annotation_offset_mm: Optional[Tuple[float, float]] = None,
+    ext_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    allow_extensions: bool = False,
+    trust_mode: str = "cli",
+    approval_registry_path: Optional[Path] = None,
 ) -> Tuple[float, float]:
     """Return normalized (u, v) in [0, 1]^2 matching exact drawn feature locations in vector_2d / 2.5d modalities.
 
@@ -547,6 +551,27 @@ def project_anchor_vector2d(
     obj = obj_map[anchor["object_id"]]
     gen = obj["generator"]
     p = obj.get("params", {})
+    if isinstance(gen, str) and gen.startswith("ext:"):
+        from sci_fig.backends.extension_runner import run_extension_script
+
+        ext_id = gen[4:]
+        if not ext_map or ext_id not in ext_map:
+            raise ValueError(f"EXT_UNKNOWN generator '{gen}' not found in extensions[]")
+        res = run_extension_script(
+            ext_map[ext_id],
+            p,
+            int(obj.get("seed", 42)),
+            None,
+            base_dir or Path("."),
+            allow_extensions=allow_extensions,
+            trust_mode=trust_mode,
+            approval_registry_path=approval_registry_path,
+        )
+        anc_map = res.get("anchors") or {}
+        uv = anc_map.get(anchor["anchor_id"])
+        if isinstance(uv, (list, tuple)) and len(uv) == 2:
+            return (round(float(uv[0]), 5), round(float(uv[1]), 5))
+        return (0.5, 0.5)
     assert_generator_valid(gen, p)
     aid = anchor["anchor_id"].lower()
     is_25d = modality == "2.5d"
@@ -682,6 +707,18 @@ def _mol_atom_color(sym: str, params: Dict[str, Any], colors: Dict[str, str]) ->
     return ELEMENT_COLORS.get(sym, colors.get(params.get("color_key", "molecule_accent"), "#334155"))
 
 
+def _ext_color_resolve(key: Optional[str], colors: Dict[str, str], default: str = "none") -> str:
+    if not key or key == "none":
+        return "none"
+    if key == "ink":
+        return "#1E293B"
+    if key == "muted":
+        return "#64748B"
+    if key == "white":
+        return "#FFFFFF"
+    return colors.get(key, default)
+
+
 def _render_svg_single_member(
     g: ET.Element,
     node: Dict[str, Any],
@@ -696,9 +733,74 @@ def _render_svg_single_member(
     evidence_map: Optional[Dict[str, Dict[str, Any]]],
     entity_map: Optional[Dict[str, Dict[str, Any]]],
     base_dir: Optional[Path],
+    ext_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    allow_extensions: bool = False,
+    trust_mode: str = "cli",
+    approval_registry_path: Optional[Path] = None,
 ) -> None:
     gen = node["generator"]
     p0 = node.get("params", {})
+    if isinstance(gen, str) and gen.startswith("ext:"):
+        from sci_fig.backends.extension_runner import run_extension_script
+
+        ext_id = gen[4:]
+        if not ext_map or ext_id not in ext_map:
+            raise ValueError(f"EXT_UNKNOWN generator '{gen}' not found in extensions[]")
+        ext_res = run_extension_script(
+            ext_map[ext_id],
+            p0,
+            int(node.get("seed", 42)),
+            colors,
+            base_dir or Path("."),
+            allow_extensions=allow_extensions,
+            trust_mode=trust_mode,
+            approval_registry_path=approval_registry_path,
+        )
+        prims = ext_res.get("svg_primitives") or []
+        if not prims:
+            raise ValueError(
+                f"EXT_NO_2D_REPRESENTATION extension '{ext_id}' returned no svg_primitives for 2D/2.5D rendering"
+            )
+        s_ext = min(w, h)
+        for prm in prims:
+            kind = str(prm["type"]).lower()
+            fill_c = _ext_color_resolve(prm.get("fill_key"), colors, "none")
+            stroke_c = _ext_color_resolve(prm.get("stroke_key"), colors, "none")
+            sw_mm = float(prm.get("stroke_width_mm", 0.35))
+            op = float(prm.get("opacity", 1.0))
+            common = {"fill": fill_c}
+            if stroke_c != "none":
+                common["stroke"] = stroke_c
+                common["stroke-width"] = f"{sw_mm:.3f}"
+                common["stroke-linecap"] = "round"
+                common["stroke-linejoin"] = "round"
+            if op < 0.999:
+                common["fill-opacity"] = f"{op:.3f}"
+            if kind == "circle":
+                g.append(_el("circle", {**common, "cx": f"{x + float(prm['cx']) * w:.3f}", "cy": f"{y + float(prm['cy']) * h:.3f}", "r": f"{float(prm['r']) * s_ext:.3f}"}))
+            elif kind == "ellipse":
+                g.append(_el("ellipse", {**common, "cx": f"{x + float(prm['cx']) * w:.3f}", "cy": f"{y + float(prm['cy']) * h:.3f}", "rx": f"{float(prm['rx']) * w:.3f}", "ry": f"{float(prm['ry']) * h:.3f}"}))
+            elif kind == "rect":
+                attrs = {**common, "x": f"{x + float(prm['x']) * w:.3f}", "y": f"{y + float(prm['y']) * h:.3f}", "width": f"{float(prm['w']) * w:.3f}", "height": f"{float(prm['h']) * h:.3f}"}
+                if prm.get("rx"):
+                    attrs["rx"] = f"{float(prm['rx']) * s_ext:.3f}"
+                g.append(_el("rect", attrs))
+            elif kind == "line":
+                g.append(_el("line", {**common, "x1": f"{x + float(prm['x1']) * w:.3f}", "y1": f"{y + float(prm['y1']) * h:.3f}", "x2": f"{x + float(prm['x2']) * w:.3f}", "y2": f"{y + float(prm['y2']) * h:.3f}"}))
+            elif kind in ("polygon", "polyline"):
+                pts_str = " ".join(f"{x + float(pt[0]) * w:.3f},{y + float(pt[1]) * h:.3f}" for pt in prm["points"])
+                g.append(_el(kind, {**common, "points": pts_str}))
+            elif kind == "path":
+                pts = prm.get("points") or []
+                if len(pts) >= 2:
+                    d_cmds = [f"M {x + float(pts[0][0]) * w:.3f} {y + float(pts[0][1]) * h:.3f}"]
+                    for pt in pts[1:]:
+                        d_cmds.append(f"L {x + float(pt[0]) * w:.3f} {y + float(pt[1]) * h:.3f}")
+                    if prm.get("closed"):
+                        d_cmds.append("Z")
+                    g.append(_el("path", {**common, "d": " ".join(d_cmds)}))
+        return
+
     assert_generator_valid(gen, p0)
     cx, cy, s = x + w * 0.5, y + h * 0.52, min(w, h)
 
@@ -842,30 +944,53 @@ def _render_svg_single_member(
         h_sw = layout["head_stroke"]
         sw = layout["tail_stroke"]
         mid = layout["mid_y"]
+        organic = bool(p0.get("organic_style", False))
+        undul_px = float(p0.get("undulation", 0.12 if organic else 0.0)) * layout["scale"] if organic else 0.0
         if is_25d:
             g.append(_el("ellipse", {"cx": f"{cx:.2f}", "cy": f"{y + h * 0.80:.2f}", "rx": f"{w * 0.38:.2f}", "ry": f"{h * 0.045:.2f}", "fill": "#CBD5E1", "fill-opacity": "0.35"}))
         for i in range(n_lipids):
             hx = layout["centers"][i]
-            for hy, y_from, y_end in (
-                (layout["y_top"], layout["y_tail_top"], layout["y_tail_top_end"]),
-                (layout["y_bot"], layout["y_tail_bot"], layout["y_tail_bot_end"]),
+            dy_wave = undul_px * math.sin(math.pi * (i / float(max(1, n_lipids - 1)) * 2.0 - 1.0)) if organic else 0.0
+            for leaflet_sgn, (hy, y_from, y_end) in (
+                (1.0, (layout["y_top"] + dy_wave, layout["y_tail_top"] + dy_wave, layout["y_tail_top_end"] + dy_wave)),
+                (-1.0, (layout["y_bot"] + dy_wave, layout["y_tail_bot"] + dy_wave, layout["y_tail_bot_end"] + dy_wave)),
             ):
-                for off in layout["tail_offsets"]:
-                    g.append(
-                        _el(
-                            "line",
-                            {
-                                "data-membrane-tail": "1",
-                                "x1": f"{hx + off:.4f}",
-                                "y1": f"{y_from:.4f}",
-                                "x2": f"{hx + off:.4f}",
-                                "y2": f"{y_end:.4f}",
-                                "stroke": tail_col,
-                                "stroke-width": f"{sw:.4f}",
-                                "stroke-linecap": "round",
-                            },
+                for t_idx, off in enumerate(layout["tail_offsets"]):
+                    if not organic:
+                        g.append(
+                            _el(
+                                "line",
+                                {
+                                    "data-membrane-tail": "1",
+                                    "x1": f"{hx + off:.4f}",
+                                    "y1": f"{y_from:.4f}",
+                                    "x2": f"{hx + off:.4f}",
+                                    "y2": f"{y_end:.4f}",
+                                    "stroke": tail_col,
+                                    "stroke-width": f"{sw:.4f}",
+                                    "stroke-linecap": "round",
+                                },
+                            )
                         )
-                    )
+                    else:
+                        tx = hx + off
+                        wiggle = abs(off) * 0.45 * (1.0 if (t_idx == 0) else -1.0) * leaflet_sgn
+                        ym1 = y_from + (y_end - y_from) * 0.35
+                        ym2 = y_from + (y_end - y_from) * 0.72
+                        d_tail = f"M {tx:.4f} {y_from:.4f} C {tx + wiggle:.4f} {ym1:.4f}, {tx - wiggle:.4f} {ym2:.4f}, {tx:.4f} {y_end:.4f}"
+                        g.append(
+                            _el(
+                                "path",
+                                {
+                                    "data-membrane-tail": "1",
+                                    "d": d_tail,
+                                    "fill": "none",
+                                    "stroke": tail_col,
+                                    "stroke-width": f"{sw:.4f}",
+                                    "stroke-linecap": "round",
+                                },
+                            )
+                        )
                 g.append(
                     _el(
                         "circle",
@@ -901,7 +1026,7 @@ def _render_svg_single_member(
         for a, (px, py) in zip(graph["atoms"], pts):
             sym = a["symbol"]
             ac = _mol_atom_color(sym, p0, colors)
-            rad = 2.4 if sym != "H" else 1.8
+            rad = min(2.4 if sym != "H" else 1.8, max(0.9, mol_r * (0.36 if sym != "H" else 0.27)))
             g.append(_el("circle", {"cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{rad:.2f}", "fill": "#FFFFFF", "stroke": ac, "stroke-width": "0.45"}))
             t_el = _el("text", {"x": f"{px:.2f}", "y": f"{py + 0.85:.2f}", "font-family": "Arial, Helvetica, sans-serif", "font-size": "2.47", "font-weight": "bold", "fill": ac, "text-anchor": "middle"})
             t_el.text = sym
@@ -946,6 +1071,10 @@ def render_svg_vector2d(
     evidence_map: Optional[Dict[str, Dict[str, Any]]] = None,
     entity_map: Optional[Dict[str, Dict[str, Any]]] = None,
     base_dir: Optional[Path] = None,
+    ext_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    allow_extensions: bool = False,
+    trust_mode: str = "cli",
+    approval_registry_path: Optional[Path] = None,
 ) -> ET.Element:
     is_25d = modality == "2.5d"
     cx, s = x + w * 0.5, min(w, h)
@@ -1036,6 +1165,10 @@ def render_svg_vector2d(
             evidence_map=evidence_map,
             entity_map=entity_map,
             base_dir=base_dir,
+            ext_map=ext_map,
+            allow_extensions=allow_extensions,
+            trust_mode=trust_mode,
+            approval_registry_path=approval_registry_path,
         )
         g.append(member_g)
     return g
@@ -1055,6 +1188,10 @@ def render_pptx_vector2d(
     evidence_map: Optional[Dict[str, Dict[str, Any]]] = None,
     entity_map: Optional[Dict[str, Dict[str, Any]]] = None,
     base_dir: Optional[Path] = None,
+    ext_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    allow_extensions: bool = False,
+    trust_mode: str = "cli",
+    approval_registry_path: Optional[Path] = None,
 ) -> None:
     is_25d = modality == "2.5d"
     cx, cy, s = x + w * 0.5, y + h * 0.52, min(w, h)
@@ -1150,6 +1287,57 @@ def render_pptx_vector2d(
         mcx, mcy, ms = mx + mw * 0.5, my + mh * 0.52, min(mw, mh)
         gen = node["generator"]
         p0 = node.get("params", {})
+        if isinstance(gen, str) and gen.startswith("ext:"):
+            from sci_fig.backends.extension_runner import run_extension_script
+
+            ext_id = gen[4:]
+            if not ext_map or ext_id not in ext_map:
+                raise ValueError(f"EXT_UNKNOWN generator '{gen}' not found in extensions[]")
+            ext_res = run_extension_script(
+                ext_map[ext_id],
+                p0,
+                int(node.get("seed", 42)),
+                colors,
+                base_dir or Path("."),
+                allow_extensions=allow_extensions,
+                trust_mode=trust_mode,
+                approval_registry_path=approval_registry_path,
+            )
+            prims = ext_res.get("svg_primitives") or []
+            if not prims:
+                raise ValueError(
+                    f"EXT_NO_2D_REPRESENTATION extension '{ext_id}' returned no svg_primitives for 2D/2.5D rendering"
+                )
+            for idx_p, prm in enumerate(prims):
+                kind = str(prm["type"]).lower()
+                fill_c = _ext_color_resolve(prm.get("fill_key"), colors, "none")
+                stroke_c = _ext_color_resolve(prm.get("stroke_key"), colors, "none")
+                sw_pt = float(prm.get("stroke_width_mm", 0.35)) * 72.0 / 25.4
+                op = float(prm.get("opacity", 1.0))
+                fill_arg = None if fill_c == "none" else fill_c
+                stroke_arg = None if stroke_c == "none" else stroke_c
+                nm = f"ext_{node['object_id']}_{idx_p}"
+                if kind == "circle":
+                    _oval(mx + float(prm["cx"]) * mw, my + float(prm["cy"]) * mh, float(prm["r"]) * ms, fill_arg or "#FFFFFF", stroke_arg, alpha=op if fill_arg else 0.0, sw=sw_pt, name=nm)
+                elif kind == "ellipse":
+                    _ellipse(mx + float(prm["cx"]) * mw, my + float(prm["cy"]) * mh, float(prm["rx"]) * mw, float(prm["ry"]) * mh, fill_arg or "#FFFFFF", stroke_arg, alpha=op if fill_arg else 0.0, sw=sw_pt, name=nm)
+                elif kind == "rect":
+                    _rect(mx + float(prm["x"]) * mw, my + float(prm["y"]) * mh, float(prm["w"]) * mw, float(prm["h"]) * mh, fill_arg or "#FFFFFF", stroke_arg, alpha=op if fill_arg else 0.0, rounded=bool(prm.get("rx")), sw=sw_pt, name=nm)
+                elif kind == "line":
+                    _line(mx + float(prm["x1"]) * mw, my + float(prm["y1"]) * mh, mx + float(prm["x2"]) * mw, my + float(prm["y2"]) * mh, stroke_arg or "#334155", sw=sw_pt, name=nm, round_cap=True)
+                elif kind == "polygon":
+                    pts_mm = [(mx + float(pt[0]) * mw, my + float(pt[1]) * mh) for pt in prm["points"]]
+                    if len(pts_mm) >= 3:
+                        _poly(pts_mm, fill_arg or "#FFFFFF", stroke_arg, alpha=op if fill_arg else 0.0, sw=sw_pt, name=nm)
+                elif kind in ("polyline", "path"):
+                    pts_mm = [(mx + float(pt[0]) * mw, my + float(pt[1]) * mh) for pt in (prm.get("points") or [])]
+                    if kind == "path" and prm.get("closed") and len(pts_mm) >= 3 and fill_arg:
+                        _poly(pts_mm, fill_arg, stroke_arg, alpha=op, sw=sw_pt, name=nm)
+                    else:
+                        for j in range(len(pts_mm) - 1):
+                            _line(pts_mm[j][0], pts_mm[j][1], pts_mm[j + 1][0], pts_mm[j + 1][1], stroke_arg or "#334155", sw=sw_pt, name=f"{nm}_{j}", round_cap=True)
+            return
+
         assert_generator_valid(gen, p0)
 
         if gen == "beaker_liquid":
@@ -1285,13 +1473,16 @@ def render_pptx_vector2d(
             h_sw = layout["head_stroke"]
             sw = layout["tail_stroke"]
             mid = layout["mid_y"]
+            organic = bool(p0.get("organic_style", False))
+            undul_px = float(p0.get("undulation", 0.12 if organic else 0.0)) * layout["scale"] if organic else 0.0
             if is_25d:
                 _ellipse(mcx, my + mh * 0.80, mw * 0.38, mh * 0.045, "#CBD5E1", None, alpha=0.35)
             for i in range(n_lipids):
                 hx = layout["centers"][i]
+                dy_wave = undul_px * math.sin(math.pi * (i / float(max(1, n_lipids - 1)) * 2.0 - 1.0)) if organic else 0.0
                 for leaflet, hy, y_from, y_end in (
-                    ("top", layout["y_top"], layout["y_tail_top"], layout["y_tail_top_end"]),
-                    ("bot", layout["y_bot"], layout["y_tail_bot"], layout["y_tail_bot_end"]),
+                    ("top", layout["y_top"] + dy_wave, layout["y_tail_top"] + dy_wave, layout["y_tail_top_end"] + dy_wave),
+                    ("bot", layout["y_bot"] + dy_wave, layout["y_tail_bot"] + dy_wave, layout["y_tail_bot_end"] + dy_wave),
                 ):
                     for t_idx, off in enumerate(layout["tail_offsets"]):
                         # SVG stroke widths are mm; PPTX line.width is pt -> convert for parity.
@@ -1325,7 +1516,7 @@ def render_pptx_vector2d(
             for a, (px, py) in zip(graph["atoms"], pts):
                 sym = a["symbol"]
                 ac = _mol_atom_color(sym, p0, colors)
-                rad = 2.4 if sym != "H" else 1.8
+                rad = min(2.4 if sym != "H" else 1.8, max(0.9, mol_r * (0.36 if sym != "H" else 0.27)))
                 sh = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(px - rad), Mm(py - rad), Mm(2 * rad), Mm(2 * rad))
                 sh.name = f"mol_atom_{node['object_id']}_{sym}"
                 strip_pptx_shadow(sh)

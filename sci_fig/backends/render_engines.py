@@ -55,6 +55,7 @@ def render_with_blender_cpu(
     shadow_catcher_z: Optional[float] = None,
     save_blend: Optional[Path] = None,
     probe_points_3d: Optional[Dict[str, List[float]]] = None,
+    lookdev: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     blender = find_blender_bin()
     if blender is None:
@@ -74,6 +75,7 @@ def render_with_blender_cpu(
                 "save_blend": str(save_blend.resolve()) if save_blend else None,
                 "probe_points_3d": probe_points_3d,
                 "probe_out_json": str(probe_json.resolve()) if probe_json else None,
+                "lookdev": lookdev,
             },
             indent=2,
         ),

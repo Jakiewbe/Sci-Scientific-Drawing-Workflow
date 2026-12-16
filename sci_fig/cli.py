@@ -1,4 +1,4 @@
-"""CLI entrypoint for sci-fig: probe | validate | build | lock | unlock | edit | audit | analyze-ref | mcp."""
+"""CLI entrypoint for sci-fig: probe | validate | build | lock | unlock | edit | audit | analyze-ref | export | layout | ext | mcp."""
 from __future__ import annotations
 
 import argparse
@@ -8,12 +8,19 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from sci_fig.backends.capabilities import probe_capabilities
+from sci_fig.backends.extension_runner import (
+    approve_extension_sha,
+    check_extension_determinism,
+    compute_script_sha256,
+)
 from sci_fig.compositor.atomic import atomic_write_text
 from sci_fig.compositor.cache import unlock_out_of_band_object
 from sci_fig.compositor.compiler import compile_figure_v1
 from sci_fig.compositor.editor import apply_incremental_edit
 from sci_fig.design.reference_analyzer import analyze_reference_image
+from sci_fig.export.publication import export_figure_project
 from sci_fig.ir.validator import validate_ir_v1
+from sci_fig.layout.presets import LAYOUT_PRESETS, generate_layout_preset
 from sci_fig.mcp.sandbox import SandboxError
 from sci_fig.mcp.server import run_mcp_server
 from sci_fig.validation.critique import audit_figure_project
@@ -109,6 +116,7 @@ def main(argv=None) -> int:
     p_bld.add_argument("--backend", default="auto", choices=["auto", "blender", "jolteon", "vector2d"])
     p_bld.add_argument("--samples", type=int, default=20)
     p_bld.add_argument("--modality", default=None, choices=["vector_2d", "2.5d", "hybrid_3d", "full_3d"])
+    p_bld.add_argument("--allow-extensions", action="store_true", help="Explicitly permit running sandboxed Python Mesh extensions declared in IR")
 
     p_lck = sub.add_parser("lock", help="Explicitly lock an object in figure_ir.json and out-of-band .locks.json")
     p_lck.add_argument("project_dir", type=Path)
@@ -135,6 +143,7 @@ def main(argv=None) -> int:
     p_edt.add_argument("--base-dir", type=Path, default=None, help="Base directory for resolving relative scientific data files")
     p_edt.add_argument("--no-recompile", action="store_true", help="Update figure_ir.json/.locks.json without recompiling SVG/PPTX")
     p_edt.add_argument("--dry-run", action="store_true", help="Validate edit operations without modifying any file on disk")
+    p_edt.add_argument("--allow-extensions", action="store_true", help="Explicitly permit running sandboxed Python Mesh extensions")
 
     p_aud = sub.add_parser("audit", help="Run L1-L5 scientific, CVD color, render, layout & publication audit")
     p_aud.add_argument("project_dir", type=Path)
@@ -148,9 +157,34 @@ def main(argv=None) -> int:
     p_ref.add_argument("--max-colors", type=int, default=5)
     p_ref.add_argument("--out", type=Path, default=None, help="Optional path to save reference_style_brief.json")
 
+    p_exp = sub.add_parser("export", help="Export compiled figure.project/ to vector PDF and 300/600 DPI PNG/TIFF")
+    p_exp.add_argument("project_dir", type=Path)
+    p_exp.add_argument("--formats", default="pdf,png,tiff", help="Comma-separated formats: pdf,png,tiff")
+    p_exp.add_argument("--dpi", type=int, default=300, help="Raster DPI in [150, 1200] (default: 300)")
+    p_exp.add_argument("--out-dir", type=Path, default=None, help="Output directory (default: <project_dir>/exports)")
+
+    p_lay = sub.add_parser("layout", help="Generate deterministic physical-mm layout coordinates for a narrative preset")
+    p_lay.add_argument("--preset", required=True, choices=list(LAYOUT_PRESETS))
+    p_lay.add_argument("--width-mm", type=float, default=183.0)
+    p_lay.add_argument("--panels", type=int, default=4)
+    p_lay.add_argument("--style-profile", default="nature", choices=["legacy_card", "nature", "science", "minimal"])
+    p_lay.add_argument("--no-legend", action="store_true")
+
+    p_ext = sub.add_parser("ext", help="Inspect, determinism-check, or approve Extension Mode Python Mesh scripts")
+    ext_sub = p_ext.add_subparsers(dest="ext_cmd", required=True)
+    p_ext_chk = ext_sub.add_parser("check", help="Run AST guard + dual-run determinism verification on a script")
+    p_ext_chk.add_argument("script_path", type=Path)
+    p_ext_chk.add_argument("--seed", type=int, default=42)
+    p_ext_app = ext_sub.add_parser("approve", help="Record a human-reviewed extension SHA-256 into the approval registry")
+    p_ext_app.add_argument("sha_or_script", type=str, help="64-hex SHA-256 or path to .py script to hash & approve")
+    p_ext_app.add_argument("--label", default="", help="Optional human note")
+    p_ext_app.add_argument("--registry", type=Path, default=None, help="Optional override approval registry path")
+
     p_mcp = sub.add_parser("mcp", help="Run lightweight deterministic MCP stdio server")
     p_mcp.add_argument("--workspace", type=Path, default=Path("."), help="Workspace root directory (default: .)")
     p_mcp.add_argument("--lock-timeout", type=float, default=15.0, help="Exclusive project lock timeout in seconds")
+    p_mcp.add_argument("--enable-extensions", action="store_true", help="Allow human-approved SHA-256 extensions in MCP mode")
+    p_mcp.add_argument("--approval-registry", type=Path, default=None, help="Path to approved_extensions.json outside workspace")
 
     args = parser.parse_args(argv)
 
@@ -163,10 +197,57 @@ def main(argv=None) -> int:
             print("ERROR: --lock-timeout must be > 0", file=sys.stderr)
             return 2
         try:
-            return run_mcp_server(args.workspace, lock_timeout_sec=args.lock_timeout)
+            return run_mcp_server(
+                args.workspace,
+                lock_timeout_sec=args.lock_timeout,
+                enable_extensions=bool(args.enable_extensions),
+                approval_registry_path=args.approval_registry,
+            )
         except SandboxError as exc:
             print(f"ERROR [{exc.code}]: {exc.message}", file=sys.stderr)
             return 2
+
+    if args.cmd == "export":
+        try:
+            fmts = [f.strip() for f in args.formats.split(",") if f.strip()]
+            res = export_figure_project(args.project_dir, formats=fmts, dpi=args.dpi, out_dir=args.out_dir)
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+            return 0
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    if args.cmd == "layout":
+        res = generate_layout_preset(
+            args.preset,
+            width_mm=args.width_mm,
+            n_panels=args.panels,
+            include_legend=not args.no_legend,
+            style_profile=args.style_profile,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.cmd == "ext":
+        try:
+            if args.ext_cmd == "check":
+                res = check_extension_determinism(args.script_path, seed=args.seed)
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+                return 0
+            if args.ext_cmd == "approve":
+                cand = Path(args.sha_or_script)
+                if cand.is_file():
+                    sha = compute_script_sha256(cand)
+                    lbl = args.label or cand.name
+                else:
+                    sha = args.sha_or_script.strip()
+                    lbl = args.label
+                reg = approve_extension_sha(sha, label=lbl, registry_path=args.registry)
+                print(json.dumps({"ok": True, "sha256": sha.lower(), "registry": str(reg)}, indent=2, ensure_ascii=False))
+                return 0
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
 
     if args.cmd == "validate":
         ir = json.loads(args.ir_file.read_text(encoding="utf-8"))
@@ -215,6 +296,8 @@ def main(argv=None) -> int:
                 render_params=render_params,
                 base_dir=args.base_dir,
                 dry_run=args.dry_run,
+                allow_extensions=bool(args.allow_extensions),
+                trust_mode="cli",
             )
             print(json.dumps(res, indent=2, ensure_ascii=False))
             return 0
@@ -250,6 +333,8 @@ def main(argv=None) -> int:
             backend_tag=args.backend,
             render_params={"samples": args.samples},
             base_dir=args.ir_file.parent,
+            allow_extensions=bool(args.allow_extensions),
+            trust_mode="cli",
         )
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0

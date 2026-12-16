@@ -101,9 +101,9 @@ def resolve_ssot_layout(ir: Dict[str, Any]) -> Dict[str, Any]:
             or node_tier.get(conn.get("to_node_id", "")) == "hypothetical"
         )
         if rel is not None:
-            if not conn.get("label") and rel.get("label"):
+            if "label" not in conn and rel.get("label"):
                 conn["label"] = rel["label"]
-            if not conn.get("sublabel") and rel.get("conditions"):
+            if "sublabel" not in conn and rel.get("conditions") and conn.get("style") != "zoom_inset":
                 conn["sublabel"] = rel["conditions"]
             style = conn.get("style", "auto")
             if style == "auto" or not style:

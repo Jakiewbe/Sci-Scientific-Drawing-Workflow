@@ -27,6 +27,7 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase4", "test_phase4_suite.py", False, "MCP server, sandbox, locks, CLI parity, packaging"),
     ("phase5", "test_phase5_suite.py", False, "cross-discipline examples, membrane_bilayer, MCP -32603 guard"),
     ("phase6", "test_phase6_suite.py", False, "generator boundaries, 2D overlap guards, text contrast, git attributes, env"),
+    ("phase7", "test_phase7_suite.py", False, "v1.1 layout freedom, lookdev/lighting oracle, Extension Mode, PDF/600-DPI export"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export of all 8 examples"),
 ]
 
