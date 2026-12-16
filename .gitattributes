@@ -13,3 +13,6 @@
 *.nc -text
 *.h5 -text
 *.hdf5 -text
+*.csv -text
+*.tsv -text
+*.json -text

@@ -67,6 +67,26 @@ def _lathe(profile_rz: List[Tuple[float, float]], sections: int = 64) -> trimesh
     return mesh
 
 
+def _marching_sdf_mesh(sdf: "np.ndarray", fallback_sdf: "np.ndarray", ext: float, res: int) -> trimesh.Trimesh:
+    """Marching-cubes mesh with a guaranteed-meshable fallback (prevents empty/throw meshes).
+
+    If the carved SDF lost its zero level set (fully eaten by pores), fall back to the plain
+    outer solid SDF so any accepted parameter set always yields a non-empty mesh.
+    """
+    for field in (sdf, fallback_sdf):
+        try:
+            if float(np.min(field)) < 0.0 < float(np.max(field)):
+                verts, faces, _, _ = marching_cubes(field, level=0.0)
+                if len(faces) > 0:
+                    mesh = trimesh.Trimesh(vertices=verts * ((2.0 * ext) / (res - 1)) - ext, faces=faces, process=True)
+                    trimesh.repair.fix_normals(mesh)
+                    if len(mesh.faces) > 0:
+                        return mesh
+        except ValueError:
+            continue
+    raise ValueError("SDF has no zero level set even after fallback")
+
+
 def _shell_cutaway(r_in: float, r_out: float, cut_octant: bool = True, res: int = 80, ext: float = 1.05) -> trimesh.Trimesh:
     lin = np.linspace(-ext, ext, res)
     X, Y, Z = np.meshgrid(lin, lin, lin, indexing="ij")
@@ -107,7 +127,7 @@ def _build_node_parts(
         liq_color = colors.get(p.get("liquid_color_key", "precursor_liquid"), "#4C9BE8")
         # All insets/fins scale with the beaker size: thin or small validated beakers stay
         # watertight and no part (rim, ticks, stir bar, liquid, clusters) escapes the glass.
-        r_inner = max(1e-4, r_in)
+        r_inner = float(r_in)
         eps_g = min(0.004, max(1e-4, r_inner * 0.15))
         base_fillet = min(0.04, r_out * 0.15)
         rim = min(0.055, r_out * 0.18)
@@ -227,11 +247,8 @@ def _build_node_parts(
             cl2 = float(np.dot(cpt, cpt)) + 1e-12
             t = np.clip((X * cpt[0] + Y * cpt[1] + Z * cpt[2]) / cl2, 0.25, 1.0)
             sdf = np.maximum(sdf, -(np.sqrt((X - t * cpt[0]) ** 2 + (Y - t * cpt[1]) ** 2 + (Z - t * cpt[2]) ** 2) - pr * 0.52))
-        verts, faces, _, _ = marching_cubes(sdf, level=0.0)
-        mesh = trimesh.Trimesh(vertices=verts * ((2.0 * ext) / (res - 1)) - ext, faces=faces, process=True)
-        trimesh.repair.fix_normals(mesh)
+        mesh = _marching_sdf_mesh(sdf, R - radius, ext, res)
         return [("porous_sphere", _make_pbr_mesh(mesh, "porous_sphere", col, 0.18, 0.45, 1.0), False)]
-
     if gen == "substrate_slab":
         size = p.get("size", [2.2, 1.5, 0.28])
         col = colors.get(p.get("color_key", "substrate"), "#5C677D")
@@ -507,9 +524,7 @@ def _build_node_parts(
             sdf = np.maximum(sdf, -(np.sqrt((X - cpt[0]) ** 2 + (Y - cpt[1]) ** 2 + (Z - cpt[2]) ** 2) - pr))
         if cut_octant:
             sdf = np.maximum(sdf, np.minimum(np.minimum(X, -Y), Z))
-        verts, faces, _, _ = marching_cubes(sdf, level=0.0)
-        mesh = trimesh.Trimesh(vertices=verts * ((2.0 * ext) / (res - 1)) - ext, faces=faces, process=True)
-        trimesh.repair.fix_normals(mesh)
+        mesh = _marching_sdf_mesh(sdf, R - radius, ext, res)
         return [("hierarchical_porous_matrix", _make_pbr_mesh(mesh, "hierarchical_porous_matrix", col, 0.18, 0.44, 1.0), False)]
 
     if gen == "particle_array":

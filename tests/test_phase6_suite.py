@@ -1039,7 +1039,7 @@ def test_beaker_and_core_shell_consistency() -> None:
     beaker_cases = [
         {"radius": 0.5, "height": 1.0, "wall_thickness": 0.05, "liquid_fill": 0.0},
         {"radius": 0.5, "height": 1.0, "wall_thickness": 0.05, "liquid_fill": 0.02},
-        {"radius": 0.101, "wall_thickness": 0.1, "height": 0.6, "liquid_fill": 0.5},
+        {"radius": 0.12, "wall_thickness": 0.115, "height": 0.6, "liquid_fill": 0.5},
     ]
     for params in beaker_cases:
         assert generator_param_errors("beaker_liquid", params) == []
@@ -1076,7 +1076,7 @@ def test_beaker_and_core_shell_consistency() -> None:
     from sci_fig.backends.geometry_python import _build_node_parts
 
     beaker3d = [
-        {"radius": 0.101, "wall_thickness": 0.1, "height": 1.0},
+        {"radius": 0.101, "wall_thickness": 0.0985, "height": 1.0},
         {"radius": 0.01, "wall_thickness": 0.005, "height": 0.2},
         {"radius": 0.5, "height": 1.0, "wall_thickness": 0.05, "liquid_fill": 0.0},
         {"radius": 0.5, "height": 1.0, "wall_thickness": 0.05, "liquid_fill": 0.05},
@@ -1144,10 +1144,102 @@ def test_beaker_and_core_shell_consistency() -> None:
     print("PASS test_beaker_and_core_shell_consistency")
 
 
+def test_porous_budget_and_micro_particle_boundaries() -> None:
+    """Over-carved porous generators fail fast; tiny-but-valid particle rods stay precise and disjoint."""
+    from sci_fig.backends.geometry_python import _build_node_parts
+
+    # 1. Pore coverage budget: accepted params must keep a meshable solid; overload is rejected.
+    over_p = {"radius": 0.85, "pore_radius": 0.6, "pore_count": 28}
+    errs_p = generator_param_errors("porous_sphere", over_p)
+    assert errs_p and "pore coverage too high" in errs_p[0], errs_p
+    over_h = {"radius": 0.88, "macro_radius": 0.8, "meso_radius": 0.085, "macro_pores": 16, "meso_pores": 38, "res": 80}
+    errs_h = generator_param_errors("hierarchical_porous", over_h)
+    assert errs_h and "pore coverage too high" in errs_h[0], errs_h
+
+    colors = {"porous_matrix": "#2A6F7F"}
+    cam = {"eye": [3, -3, 2], "target": [0, 0, 0], "up": [0, 0, 1], "fov_deg": 35, "resolution": [512, 512]}
+    valid_porous = [
+        ("porous_sphere", {"radius": 0.85, "pore_radius": 0.19, "pore_count": 28}),
+        ("porous_sphere", {"radius": 1.0, "pore_radius": 0.1, "pore_count": 200}),
+        ("hierarchical_porous", {}),
+        ("hierarchical_porous", {"radius": 0.88, "macro_radius": 0.25, "meso_radius": 0.09, "macro_pores": 4, "meso_pores": 6}),
+    ]
+    for gen, params in valid_porous:
+        assert generator_param_errors(gen, params) == [], (gen, params, generator_param_errors(gen, params))
+        node = {"object_id": "x", "entity_id": "e1", "generator": gen, "params": params}
+        parts = _build_node_parts(node, colors, {}, {}, base_dir=ROOT)
+        assert len(parts) == 1
+        mesh = parts[0][1]
+        assert len(mesh.vertices) > 0 and len(mesh.faces) > 0, f"{gen} built empty mesh for {params}"
+        assert float(mesh.extents.max()) > 0.05, f"{gen} collapsed mesh for {params}"
+        grp = {"group_id": "g_p", "member_object_ids": ["x"], "camera": cam}
+        obj = {"object_id": "x", "entity_id": "e1", "generator": gen, "params": params}
+        svg = render_svg_vector2d(grp, {"x": obj}, colors, 0.0, 0.0, 80.0, 80.0, modality="vector_2d")
+        circles = [e for e in svg.iter() if e.tag.endswith("circle")]
+        assert circles, f"{gen} 2D SVG missing circles"
+
+    # 2. Near-equal beaker wall is rejected (meshable inner radius); generator validation throws fail-fast.
+    for bad in (
+        {"radius": 0.10001, "wall_thickness": 0.1, "height": 0.3},
+        {"radius": 0.1, "wall_thickness": 0.0985, "height": 0.3},
+    ):
+        errs = generator_param_errors("beaker_liquid", bad)
+        assert errs and "inner radius" in errs[0], (bad, errs)
+        node = {"object_id": "b", "entity_id": "e1", "generator": "beaker_liquid", "params": bad}
+        grp = {"group_id": "g_bad", "member_object_ids": ["b"], "camera": cam}
+        try:
+            render_svg_vector2d(grp, {"b": node}, colors, 0.0, 0.0, 40.0, 40.0, modality="vector_2d")
+            raise AssertionError(f"beaker near-equal wall accepted by renderer: {bad}")
+        except ValueError as e:
+            assert "GENERATOR_PARAM_INVALID beaker_liquid" in str(e)
+
+    # 3. particle_array micro rods: unrenderably thin height rejected; valid tiny rod renders with
+    #    distinct, non-overlapping rows and positive shape sizes in SVG & PPTX.
+    bad_rod = {"shape": "nanorod", "grid": [1, 2], "spacing": 0.0002, "radius": 0.0001, "height": 1e-9, "jitter": 0.0, "base_slab": True, "base_thickness": 0.14}
+    errs_r = generator_param_errors("particle_array", bad_rod)
+    assert errs_r and "rod height" in errs_r[0], errs_r
+    tiny = {"shape": "nanorod", "grid": [1, 2], "spacing": 0.0002, "radius": 0.0001, "height": 0.02, "jitter": 0.0, "base_slab": True, "base_thickness": 0.14}
+    assert generator_param_errors("particle_array", tiny) == [], generator_param_errors("particle_array", tiny)
+    pa_colors = {"catalyst_particle": "#D97706", "substrate": "#475569"}
+    pa_grp = {"group_id": "g_tiny", "member_object_ids": ["obj"], "camera": cam}
+    pa_obj = {"object_id": "obj", "entity_id": "e1", "generator": "particle_array", "params": tiny}
+    for modality in ("vector_2d", "2.5d"):
+        for size in (31.5, 80.0):
+            svg = render_svg_vector2d(pa_grp, {"obj": pa_obj}, pa_colors, 0.0, 0.0, size, size, modality=modality)
+            rects = [_svg_painted_outer_bbox(e) for e in svg.iter() if e.attrib.get("data-particle") == "1" and e.tag.endswith("rect")]
+            assert len(rects) == 2, f"micro rod count {len(rects)}"
+            caps = [_svg_painted_outer_bbox(e) for e in svg.iter() if e.attrib.get("data-particle-cap") == "1"]
+            assert len(caps) == (2 if modality == "2.5d" else 0)
+            assert all(r[2] > 1e-5 and r[3] > 1e-4 for r in rects), f"micro rod collapsed: {rects}"
+            assert abs(rects[0][1] - rects[1][1]) > 1e-4, f"micro rod rows collapsed onto same coordinate: {rects}"
+            # Painted outer extents: upper union (rod + cap) must not overlap the other rod.
+            for i in range(2):
+                u_top = rects[i][1]
+                if caps:
+                    cap = min(caps, key=lambda cb: abs((cb[0] + cb[2] * 0.5) - (rects[i][0] + rects[i][2] * 0.5)))
+                    u_top = min(u_top, cap[1])
+                for j in range(2):
+                    if i == j:
+                        continue
+                    if rects[i][0] < rects[j][0] + rects[j][2] and rects[j][0] < rects[i][0] + rects[i][2]:
+                        # same column x-overlap only allowed for the same rod; rows differ in y
+                        overlap = min(rects[i][1] + rects[i][3], rects[j][1] + rects[j][3]) - max(u_top, rects[j][1])
+                        assert overlap <= 3e-5, f"micro rod rows overlap {overlap}"
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        render_pptx_vector2d(slide, pa_grp, {"obj": pa_obj}, pa_colors, 0.0, 0.0, 31.5, 31.5, modality=modality)
+        tiny_shapes = [sh for sh in slide.shapes if sh.name.startswith("particle_obj_") or sh.name.startswith("particle_cap_obj_")]
+        assert tiny_shapes and all(sh.width > 0 and sh.height > 0 for sh in tiny_shapes)
+        rod_tops = sorted(sh.top for sh in slide.shapes if sh.name.startswith("particle_obj_"))
+        assert len(rod_tops) == 2 and abs(rod_tops[0] - rod_tops[1]) > 100, f"micro rod PPTX rows collapsed: {rod_tops}"
+    print("PASS test_porous_budget_and_micro_particle_boundaries")
+
+
 if __name__ == "__main__":
     test_membrane_bilayer_2d_overlap_boundary_matrix()
     test_generator_parameter_boundary_matrix()
     test_beaker_and_core_shell_consistency()
+    test_porous_budget_and_micro_particle_boundaries()
     test_example_25d_oblique_slab_alignment()
     test_annotation_text_color_and_example_contrast()
     test_gitattributes_pins_cif_bytes()

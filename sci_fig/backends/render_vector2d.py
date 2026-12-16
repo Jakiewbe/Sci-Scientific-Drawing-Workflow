@@ -785,22 +785,26 @@ def _render_svg_single_member(
         rsw = layout["rect_stroke"]
         csw = layout["cap_stroke"]
         dark = _darken_hex(col, 0.65)
+        # Tiny-but-valid particles need sub-micron coordinate precision in SVG; .2f rounding
+        # would collapse adjacent rows onto the same coordinate and make them overlap.
+        fnum = (lambda v: f"{v:.2f}") if pr >= 0.05 else (lambda v: f"{v:.5f}")
+        fsw = (lambda v: f"{v:.3f}") if pr >= 0.05 else (lambda v: f"{v:.5f}")
         for it in layout["items"]:
             px = it["px"]
             rb = it["row_base_y"]
             if shape in ("cylinder", "nanorod"):
                 # Stroke is painted inside the [2*pr x rod_h] physical envelope.
-                g.append(_el("rect", {"data-particle": "1", "x": f"{px - pr + rsw * 0.5:.2f}", "y": f"{rb - rh + rsw * 0.5:.2f}", "width": f"{pr * 2 - rsw:.2f}", "height": f"{rh - rsw:.2f}", "rx": "0.4", "fill": col, "stroke": dark, "stroke-width": f"{rsw:.3f}"}))
+                g.append(_el("rect", {"data-particle": "1", "x": fnum(px - pr + rsw * 0.5), "y": fnum(rb - rh + rsw * 0.5), "width": fnum(pr * 2 - rsw), "height": fnum(rh - rsw), "rx": (("0.4" if pr >= 0.05 else fnum(min(0.4, pr * 0.4)))), "fill": col, "stroke": dark, "stroke-width": fsw(rsw)}))
                 if is_25d:
-                    eryth = max(0.01, pr * 0.35 - csw * 0.5)
-                    g.append(_el("ellipse", {"data-particle-cap": "1", "cx": f"{px:.2f}", "cy": f"{rb - rh:.2f}", "rx": f"{pr - csw * 0.5:.2f}", "ry": f"{eryth:.2f}", "fill": _lighten_hex(col, 0.30), "stroke": dark, "stroke-width": f"{csw:.3f}"}))
+                    eryth = max(1e-6, pr * 0.35 - csw * 0.5)
+                    g.append(_el("ellipse", {"data-particle-cap": "1", "cx": fnum(px), "cy": fnum(rb - rh), "rx": fnum(pr - csw * 0.5), "ry": fnum(eryth), "fill": _lighten_hex(col, 0.30), "stroke": dark, "stroke-width": fsw(csw)}))
             elif shape == "cube":
-                g.append(_el("rect", {"data-particle": "1", "x": f"{px - pr + rsw * 0.5:.2f}", "y": f"{rb - 2 * pr + rsw * 0.5:.2f}", "width": f"{pr * 2 - rsw:.2f}", "height": f"{pr * 2 - rsw:.2f}", "fill": col, "stroke": dark, "stroke-width": f"{rsw:.3f}"}))
+                g.append(_el("rect", {"data-particle": "1", "x": fnum(px - pr + rsw * 0.5), "y": fnum(rb - 2 * pr + rsw * 0.5), "width": fnum(pr * 2 - rsw), "height": fnum(pr * 2 - rsw), "fill": col, "stroke": dark, "stroke-width": fsw(rsw)}))
             else:
                 # Outer painted radius = (pr - sw/2) + sw/2 = pr exactly.
-                g.append(_el("circle", {"data-particle": "1", "cx": f"{px:.2f}", "cy": f"{it['py']:.2f}", "r": f"{pr - sw * 0.5:.2f}", "fill": col, "stroke": dark, "stroke-width": f"{sw:.3f}"}))
+                g.append(_el("circle", {"data-particle": "1", "cx": fnum(px), "cy": fnum(it["py"]), "r": fnum(pr - sw * 0.5), "fill": col, "stroke": dark, "stroke-width": fsw(sw)}))
                 if is_25d:
-                    g.append(_el("circle", {"cx": f"{px - pr * 0.28:.2f}", "cy": f"{it['py'] - pr * 0.28:.2f}", "r": f"{pr * 0.30:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.45"}))
+                    g.append(_el("circle", {"cx": fnum(px - pr * 0.28), "cy": fnum(it["py"] - pr * 0.28), "r": fnum(pr * 0.30), "fill": "#FFFFFF", "fill-opacity": "0.45"}))
 
     elif gen == "membrane_bilayer":
         layout = _membrane_2d_layout(p0, x, y, w, h)
@@ -1229,8 +1233,8 @@ def render_pptx_vector2d(
                 if shape in ("cylinder", "nanorod"):
                     _rect(px - pr + rsw_mm * 0.5, rb - rh + rsw_mm * 0.5, pr * 2 - rsw_mm, rh - rsw_mm, col, dark, rounded=True, sw=rsw_pt, name=pname)
                     if is_25d:
-                        eryth = max(0.01, pr * 0.35 - csw_mm * 0.5)
-                        _ellipse(px, rb - rh, pr - csw_mm * 0.5, eryth, _lighten_hex(col, 0.30), dark, sw=csw_pt, name=f"particle_cap_{node['object_id']}_{it['ix']}_{it['iy']}")
+                        eryth = max(1e-6, pr * 0.35 - csw_mm * 0.5)
+                        _ellipse(px, rb - rh, max(1e-6, pr - csw_mm * 0.5), eryth, _lighten_hex(col, 0.30), dark, sw=csw_pt, name=f"particle_cap_{node['object_id']}_{it['ix']}_{it['iy']}")
                 elif shape == "cube":
                     _rect(px - pr + rsw_mm * 0.5, rb - 2.0 * pr + rsw_mm * 0.5, pr * 2 - rsw_mm, pr * 2 - rsw_mm, col, dark, sw=rsw_pt, name=pname)
                 else:

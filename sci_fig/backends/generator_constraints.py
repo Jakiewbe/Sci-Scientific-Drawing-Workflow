@@ -251,6 +251,15 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
             errs.append(
                 f"wall_thickness must be < radius (effective wall_thickness={eff['wall_thickness']!r}, radius={eff['radius']!r})"
             )
+        else:
+            r_inner = eff["radius"] - eff["wall_thickness"]
+            min_inner = max(0.002, 0.02 * eff["radius"])
+            if r_inner < min_inner - 1e-12:
+                errs.append(
+                    f"wall_thickness leaves inner radius {r_inner!r} below the meshable minimum "
+                    f"max(0.002, 2% of radius)={min_inner!r} "
+                    f"(radius={eff['radius']!r}, wall_thickness={eff['wall_thickness']!r})"
+                )
         if eff["height"] < eff["wall_thickness"] + 0.15:
             errs.append(
                 f"height must be >= wall_thickness + 0.15 (effective height={eff['height']!r}, wall_thickness={eff['wall_thickness']!r})"
@@ -291,6 +300,17 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                 errs.append(
                     f"pore_radius must be < radius (effective pore_radius={eff['pore_radius']!r}, radius={eff['radius']!r})"
                 )
+            # Carved pore budget: the geometry carves up to 1.15*pore_radius per pore. Extreme
+            # over-carving (summed pore volume > 6x sphere) is rejected; borderline cases are
+            # still guaranteed meshable by the backend's solid fallback in `_marching_sdf_mesh`.
+            pore_budget = eff["pore_count"] * (1.15 * eff["pore_radius"]) ** 3
+            pore_limit = 6.0 * eff["radius"] ** 3
+            if pore_budget > pore_limit + 1e-12:
+                errs.append(
+                    f"pore coverage too high: pore_count*(1.15*pore_radius)^3={pore_budget:.6g} "
+                    f"must be <= 6 * radius^3={pore_limit:.6g} (pore_count={eff['pore_count']}, "
+                    f"pore_radius={eff['pore_radius']!r}, radius={eff['radius']!r})"
+                )
         else:
             # Geometry clamps macro_pores >= 4 and meso_pores >= 6; validator uses the same floors
             # so requested pore counts always match what is rendered.
@@ -306,6 +326,20 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
             for k in ("macro_radius", "meso_radius"):
                 if eff[k] >= eff["radius"]:
                     errs.append(f"{k} must be < radius (effective {k}={eff[k]!r}, radius={eff['radius']!r})")
+            # Macro (incl. channels) + meso carved pore budget: reject extreme over-carving
+            # (> 8x sphere); accepted borderline sets are meshable via `_marching_sdf_mesh`.
+            carve_budget = (
+                1.2 * eff["macro_pores"] * (1.12 * eff["macro_radius"]) ** 3
+                + eff["meso_pores"] * (1.18 * eff["meso_radius"]) ** 3
+            )
+            carve_limit = 8.0 * eff["radius"] ** 3
+            if carve_budget > carve_limit + 1e-12:
+                errs.append(
+                    f"pore coverage too high: 1.2*macro_pores*(1.12*macro_radius)^3 + "
+                    f"meso_pores*(1.18*meso_radius)^3={carve_budget:.6g} must be <= 8 * radius^3="
+                    f"{carve_limit:.6g} (macro_pores={eff['macro_pores']}, macro_radius={eff['macro_radius']!r}, "
+                    f"meso_pores={eff['meso_pores']}, meso_radius={eff['meso_radius']!r}, radius={eff['radius']!r})"
+                )
 
     elif gen == "nanosheet_wrinkled":
         if "layers" in params and not (_is_int(params["layers"]) and 1 <= params["layers"] <= 6):
@@ -351,6 +385,11 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
             errs.append(
                 f"particles overlap; spacing must be >= 2*radius + 2*jitter "
                 f"(effective spacing={eff['spacing']!r}, radius={eff['radius']!r}, jitter={eff['jitter']!r})"
+            )
+        if eff["shape"] in ("cylinder", "nanorod") and eff["height"] < 0.02 - 1e-12:
+            errs.append(
+                f"rod height must be >= 0.02 so the 2D/2.5D rod body and cap stay renderable "
+                f"(effective height={eff['height']!r}, shape={eff['shape']!r})"
             )
 
     elif gen == "membrane_bilayer":
