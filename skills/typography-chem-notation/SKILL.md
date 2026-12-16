@@ -6,6 +6,7 @@ description: Enforce publication-grade typography, font floors, chemical formula
 # Typography & Chemical Notation Skill (L2/L4)
 
 ## Hard Rules (Enforced by Engine)
+- **Strict 2-font whitelist (`DISALLOWED_FONT_FAMILY`)**: Only `"Arial"` (default) and `"Times New Roman"` are permitted across SVG, PPTX, and PDF outputs. Set `meta.font_family` (figure-wide) or `layout.nodes[].style.font_family` (per-node override, e.g. `Times New Roman` on `formula_box` inside an `Arial` figure) in IR `1.1.0`. Never emit fallback stacks such as `"Arial, Helvetica, sans-serif"`.
 - **Font size floor**: Engine hard floor is `6.0 pt` (`constraints.hard.min_font_pt >= 6.0`); recommended `7.0 pt` for callouts/sublabels, `7.5 pt` bold for panel titles, `9.5–10.0 pt` bold for figure titles. (Some journals like Nature permit down to `5.0 pt`, but `sci-fig` keeps `6.0 pt` as its stricter legibility floor.)
 - **Zero overlap**: Keep panel titles concise (<= 22 characters) so PowerPoint and SVG stay single-line with zero wrapping collisions.
 

@@ -22,6 +22,7 @@ from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
+from sci_fig.compositor.chem_text import ALLOWED_FONT_FAMILIES
 from sci_fig.validation.render_audit import resolve_project_assets_dir, validate_png_bytes
 
 # Publisher figure dimension limits (mm):
@@ -517,6 +518,8 @@ def _walk_svg_text_nodes(
     vb_diag: float,
     collected_pts: List[float],
     visible_chunks: List[str],
+    inherited_font_family: Optional[str] = None,
+    collected_families: Optional[List[str]] = None,
 ) -> None:
     """Recursively traverse `<text>` and nested `<tspan>` children respecting visibility, paint, and CSS cascade."""
     if _is_svg_element_hidden(el):
@@ -529,18 +532,35 @@ def _walk_svg_text_nodes(
     own_user = _parse_svg_font_size_user(_get_svg_prop(el, "font-size"), parent_user)
     eff_user = own_user if own_user is not None else parent_user
     eff_pt = eff_user * mm_per_user_unit * (72.0 / 25.4)
+    own_ff = _get_svg_prop(el, "font-family")
+    eff_ff = own_ff.strip() if (own_ff and own_ff.strip()) else inherited_font_family
 
     if painted and (el.text or "").strip():
         visible_chunks.append(el.text.strip())
+        if collected_families is not None:
+            collected_families.append(eff_ff or "")
         if not is_sub:
             collected_pts.append(eff_pt)
 
     for child in el:
         ctag = _local_tag(child.tag)
         if ctag == "tspan":
-            _walk_svg_text_nodes(child, eff_user, is_sub, mm_per_user_unit, next_paint, vb_diag, collected_pts, visible_chunks)
+            _walk_svg_text_nodes(
+                child,
+                eff_user,
+                is_sub,
+                mm_per_user_unit,
+                next_paint,
+                vb_diag,
+                collected_pts,
+                visible_chunks,
+                inherited_font_family=eff_ff,
+                collected_families=collected_families,
+            )
         if painted and (child.tail or "").strip():
             visible_chunks.append(child.tail.strip())
+            if collected_families is not None:
+                collected_families.append(eff_ff or "")
             if not is_sub:
                 collected_pts.append(eff_pt)
 
@@ -572,6 +592,34 @@ def _iter_pptx_shapes(
             yield from _iter_pptx_shapes(sh.shapes, acc_sx * gsx, acc_sy * gsy)
         else:
             yield (sh, acc_sx, acc_sy)
+
+
+def _extract_pptx_run_font_name(para, run) -> Optional[str]:
+    """Resolve effective PPTX run font family: run.font -> XML rPr/latin -> para.font -> XML defRPr/latin."""
+    if run.font.name:
+        return str(run.font.name).strip()
+    rpr = run._r.find(f"{_A_NS}rPr")
+    if rpr is not None:
+        lat = rpr.find(f"{_A_NS}latin")
+        if lat is not None and lat.get("typeface"):
+            return str(lat.get("typeface")).strip()
+    if para.font.name:
+        return str(para.font.name).strip()
+    ppr = para._p.find(f"{_A_NS}pPr")
+    if ppr is not None:
+        def_rpr = ppr.find(f"{_A_NS}defRPr")
+        if def_rpr is not None:
+            lat = def_rpr.find(f"{_A_NS}latin")
+            if lat is not None and lat.get("typeface"):
+                return str(lat.get("typeface")).strip()
+    return None
+
+
+def _is_allowed_font_family(raw: Optional[str]) -> bool:
+    if not raw or not str(raw).strip():
+        return False
+    cleaned = str(raw).strip().strip("'\"")
+    return cleaned in ALLOWED_FONT_FAMILIES
 
 
 def _extract_pptx_run_font_pt(para, run) -> Optional[float]:
@@ -677,6 +725,9 @@ def audit_publication_compliance(
     svg_path = project_dir / "figure_editable.svg"
     svg_ok = False
     svg_min_font_pt: Optional[float] = None
+    svg_font_families: set[str] = set()
+    pptx_font_families: set[str] = set()
+    disallowed_fonts: set[str] = set()
     if not svg_path.exists():
         issues.append(
             {
@@ -727,6 +778,7 @@ def audit_publication_compliance(
                     paint_state: Tuple[str, str, float, float, float],
                     inherited_linecap: str,
                     inherited_fill_rule: str,
+                    inherited_font_family: Optional[str] = None,
                 ) -> None:
                     nonlocal min_eff_ppi, observed_ppi_sources
                     if _is_svg_element_hidden(el):
@@ -747,14 +799,34 @@ def audit_publication_compliance(
                     cur_fill_rule = _resolve_paint_prop(_get_svg_prop(el, "fill-rule"), inherited_fill_rule)
                     own_font_user = _parse_svg_font_size_user(_get_svg_prop(el, "font-size"), inherited_font_user)
                     cur_font_user = own_font_user if own_font_user is not None else inherited_font_user
+                    own_ff = _get_svg_prop(el, "font-family")
+                    cur_ff = own_ff.strip() if (own_ff and own_ff.strip()) else inherited_font_family
 
                     if tag == "text":
                         t_pts: List[float] = []
                         t_chunks: List[str] = []
-                        _walk_svg_text_nodes(el, inherited_font_user, False, loc_font_mm, paint_state, vb_diag, t_pts, t_chunks)
+                        t_fams: List[str] = []
+                        _walk_svg_text_nodes(
+                            el,
+                            inherited_font_user,
+                            False,
+                            loc_font_mm,
+                            paint_state,
+                            vb_diag,
+                            t_pts,
+                            t_chunks,
+                            inherited_font_family=inherited_font_family,
+                            collected_families=t_fams,
+                        )
                         if t_chunks:
                             all_visible_texts.extend(t_chunks)
                             svg_font_pts.extend(t_pts)
+                            for ff in t_fams:
+                                ff_clean = ff.strip().strip("'\"")
+                                if ff_clean:
+                                    svg_font_families.add(ff_clean)
+                                if not _is_allowed_font_family(ff):
+                                    disallowed_fonts.add(f"SVG:{ff or '<missing>'}")
                             if active_layer in layer_visible_primitives:
                                 layer_visible_primitives[active_layer] += 1
                         return
@@ -826,7 +898,7 @@ def audit_publication_compliance(
                         next_layer = active_layer
                         if el is root and _local_tag(child.tag) == "g" and child.get("id") in layer_visible_primitives:
                             next_layer = child.get("id")
-                        _walk_svg(child, cur_mat, next_layer, cur_font_user, next_paint, cur_linecap, cur_fill_rule)
+                        _walk_svg(child, cur_mat, next_layer, cur_font_user, next_paint, cur_linecap, cur_fill_rule, cur_ff)
 
                 _walk_svg(root, (1.0, 0.0, 0.0, 1.0), None, _SVG_INITIAL_FONT_USER, ("black", "none", 1.0, 1.0, 1.0), "butt", "nonzero")
 
@@ -958,6 +1030,11 @@ def audit_publication_compliance(
                             for run in para.runs:
                                 if not run.text.strip():
                                     continue
+                                fn_val = _extract_pptx_run_font_name(para, run)
+                                if fn_val:
+                                    pptx_font_families.add(fn_val.strip().strip("'\""))
+                                if not _is_allowed_font_family(fn_val):
+                                    disallowed_fonts.add(f"PPTX:{fn_val or '<missing>'}")
                                 rpr = run._r.find(f"{_A_NS}rPr")
                                 baseline = int(rpr.get("baseline", "0")) if (rpr is not None and rpr.get("baseline")) else 0
                                 if baseline != 0:
@@ -1014,6 +1091,21 @@ def audit_publication_compliance(
                         "suggested_patch": {"group_id": gid, "hint": "Increase camera.resolution"},
                     }
                 )
+
+    if disallowed_fonts:
+        issues.append(
+            {
+                "layer": "L5_PUBLICATION",
+                "code": "DISALLOWED_FONT_FAMILY",
+                "severity": "error",
+                "target_id": "typography",
+                "message": (
+                    f"Disallowed font families detected ({sorted(disallowed_fonts)}); "
+                    f"only {list(ALLOWED_FONT_FAMILIES)} are permitted."
+                ),
+                "suggested_patch": {"meta.font_family": "Arial"},
+            }
+        )
 
     observed_fonts = [v for v in (svg_min_font_pt, pptx_min_font_pt) if v is not None]
     min_rendered_font = min(observed_fonts) if observed_fonts else None
@@ -1151,6 +1243,7 @@ def audit_publication_compliance(
         "dpi": dpi,
         "min_effective_ppi": round(min_eff_ppi, 2) if min_eff_ppi is not None else None,
         "min_rendered_font_pt": round(min_rendered_font, 2) if min_rendered_font is not None else None,
+        "observed_font_families": sorted(svg_font_families | pptx_font_families),
         "svg_valid": svg_ok,
         "pptx_native_text_shapes": pptx_text_shapes,
         "stray_tmp_count": len(tmp_files),

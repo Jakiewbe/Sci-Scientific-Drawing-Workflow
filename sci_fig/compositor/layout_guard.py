@@ -9,10 +9,18 @@ BBox = Tuple[float, float, float, float]
 Segment = Tuple[float, float, float, float]
 
 
-def estimate_text_bbox_mm(x: float, y: float, text: str, font_pt: float, anchor: str = "middle") -> BBox:
+def estimate_text_bbox_mm(
+    x: float,
+    y: float,
+    text: str,
+    font_pt: float,
+    anchor: str = "middle",
+    font_family: str = "Arial",
+) -> BBox:
     clean = re.sub(r"[_^{}]", "", text)
     h_mm = font_pt * 0.3528 * 1.15
-    w_mm = len(clean) * font_pt * 0.3528 * 0.54
+    width_factor = 0.50 if font_family == "Times New Roman" else 0.54
+    w_mm = len(clean) * font_pt * 0.3528 * width_factor
     if anchor == "middle":
         return (x - w_mm / 2, y - h_mm * 0.8, x + w_mm / 2, y + h_mm * 0.25)
     if anchor == "end":

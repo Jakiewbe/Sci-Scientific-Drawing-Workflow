@@ -5,9 +5,10 @@
     "title": "Targeted mRNA-LNP Receptor Docking & Acid-Triggered Endosomal Escape",
     "target_venue": "nature_double",
     "style_profile": "nature",
+    "font_family": "Arial",
     "canvas_mm": {
       "width": 183.0,
-      "height": 114.0
+      "height": 109.0
     },
     "dpi": 300
   },
@@ -45,6 +46,15 @@
       "relation_type": "multiscale_zoom",
       "label": "",
       "conditions": "Local curvature at receptor-binding site",
+      "evidence_type": "schematic"
+    },
+    {
+      "id": "rel_acidify",
+      "source_id": "ent_bilayer",
+      "target_id": "ent_bilayer",
+      "relation_type": "acidification",
+      "label": "",
+      "conditions": "Endosomal acidification",
       "evidence_type": "schematic"
     },
     {
@@ -95,7 +105,7 @@
     {
       "ext_id": "lnp_receptor_docking",
       "entry": "extensions/lnp_receptor_docking.py",
-      "sha256": "781042a23f618be8fce76d18cc579fb6e9ce143e528adea6edb2a2492057ea2f",
+      "sha256": "bd998084ad0a6d3e8d2699726c0ec866a81c427f4a44f41594cc83f2b7e0bd37",
       "api_version": "1.0",
       "evidence_type": "schematic",
       "outputs": [
@@ -208,24 +218,24 @@
       "shadow_catcher_z": -0.68,
       "camera": {
         "eye": [
-          3.55,
-          -4.15,
-          2.05
+          2.35,
+          -3.05,
+          1.45
         ],
         "target": [
           0.0,
           0.0,
-          0.0
+          -0.04
         ],
         "up": [
           0.0,
           0.0,
           1.0
         ],
-        "fov_deg": 34.0,
+        "fov_deg": 32.0,
         "resolution": [
-          512,
-          512
+          960,
+          384
         ]
       },
       "lighting": {
@@ -244,23 +254,23 @@
       "camera": {
         "eye": [
           0.0,
-          -2.55,
+          -2.95,
           0.28
         ],
         "target": [
           0.0,
           0.0,
-          0.0
+          0.05
         ],
         "up": [
           0.0,
           0.0,
           1.0
         ],
-        "fov_deg": 32.0,
+        "fov_deg": 30.0,
         "resolution": [
-          512,
-          512
+          960,
+          352
         ]
       }
     }
@@ -271,25 +281,12 @@
         "node_id": "node_title",
         "kind": "title",
         "label": "Targeted mRNA-LNP Receptor Docking & Acid-Triggered Endosomal Escape",
-        "x_mm": 4.0,
+        "x_mm": 3.5,
         "y_mm": 2.0,
-        "w_mm": 175.0,
-        "h_mm": 7.5,
+        "w_mm": 176.0,
+        "h_mm": 7.0,
         "style": {
           "font_size_pt": 9.5
-        }
-      },
-      {
-        "node_id": "node_right_zone",
-        "kind": "panel",
-        "label": "Interfacial Mechanism",
-        "x_mm": 106.0,
-        "y_mm": 11.5,
-        "w_mm": 73.0,
-        "h_mm": 85.0,
-        "style": {
-          "bg_color": "#F8FAFC",
-          "border_color": "#E2E8F0"
         }
       },
       {
@@ -298,11 +295,11 @@
         "ref_id": "grp_hero_dock",
         "entity_id": "ent_docking",
         "label": "Targeted LNP–Endosome Docking",
-        "sublabel": "Extension-mode helical mRNA + curved bilayer",
-        "x_mm": 4.0,
-        "y_mm": 11.5,
-        "w_mm": 92.0,
-        "h_mm": 85.0,
+        "sublabel": "Helical mRNA cargo & curved receptor site",
+        "x_mm": 3.5,
+        "y_mm": 10.5,
+        "w_mm": 86.0,
+        "h_mm": 84.5,
         "style": {
           "chrome": "none",
           "numbering": "panel_letter",
@@ -317,12 +314,11 @@
         "ref_id": "grp_zoom_bilayer",
         "entity_id": "ent_bilayer",
         "label": "Curved Bilayer Packing",
-        "sublabel": "Organic undulating tails",
-        "parent_id": "node_right_zone",
-        "x_mm": 109.0,
-        "y_mm": 17.5,
-        "w_mm": 67.0,
-        "h_mm": 34.0,
+        "sublabel": "Organic undulating lipid tails",
+        "x_mm": 100.5,
+        "y_mm": 10.5,
+        "w_mm": 79.0,
+        "h_mm": 36.0,
         "style": {
           "chrome": "frame",
           "numbering": "panel_letter",
@@ -338,15 +334,14 @@
         "kind": "formula_box",
         "label": "R-N(CH_3)_2 + H^+  →  R-NH^+(CH_3)_2",
         "sublabel": "Endosomal acidification (pH 6.5 → 5.5)",
-        "parent_id": "node_right_zone",
-        "x_mm": 109.0,
-        "y_mm": 53.5,
-        "w_mm": 67.0,
+        "x_mm": 104.5,
+        "y_mm": 51.0,
+        "w_mm": 71.0,
         "h_mm": 10.5,
         "style": {
-          "bg_color": "#FFFFFF",
+          "bg_color": "#F8FAFC",
           "border_color": "#CBD5E1",
-          "font_size_pt": 7.2
+          "font_size_pt": 7.5
         }
       },
       {
@@ -356,28 +351,25 @@
         "entity_id": "ent_escape",
         "label": "Proposed Acid-Catalyzed Step",
         "sublabel": "HCOOH (proposed proxy)",
-        "parent_id": "node_right_zone",
-        "x_mm": 109.0,
-        "y_mm": 66.0,
-        "w_mm": 67.0,
+        "x_mm": 100.5,
+        "y_mm": 66.5,
+        "w_mm": 79.0,
         "h_mm": 28.5,
         "style": {
-          "chrome": "frame",
+          "chrome": "none",
           "numbering": "panel_letter",
           "panel_letter": "c",
           "evidence_display": "chip",
-          "asset_fit": "fill",
-          "bg_color": "#FFFFFF",
-          "border_color": "#CBD5E1"
+          "asset_fit": "fill"
         }
       },
       {
         "node_id": "node_legend",
         "kind": "legend",
-        "x_mm": 4.0,
-        "y_mm": 100.5,
-        "w_mm": 175.0,
-        "h_mm": 10.0
+        "x_mm": 3.5,
+        "y_mm": 98.0,
+        "w_mm": 176.0,
+        "h_mm": 8.0
       }
     ],
     "connectors": [
@@ -397,6 +389,28 @@
           0.88,
           0.84
         ]
+      },
+      {
+        "connector_id": "conn_to_formula",
+        "relation_id": "rel_acidify",
+        "from_node_id": "node_zoom_bilayer",
+        "to_node_id": "node_formula",
+        "from_port": "bottom",
+        "to_port": "top",
+        "label": "",
+        "sublabel": "",
+        "style": "solid_arrow"
+      },
+      {
+        "connector_id": "conn_to_escape",
+        "relation_id": "rel_escape",
+        "from_node_id": "node_formula",
+        "to_node_id": "node_escape",
+        "from_port": "bottom",
+        "to_port": "top",
+        "label": "pH 5.5?",
+        "sublabel": "",
+        "style": "dashed_arrow"
       }
     ],
     "annotations": [
@@ -405,8 +419,8 @@
         "anchor_id": "anc_mrna_coil",
         "text": "mRNA helix",
         "offset_mm": [
-          -24.0,
-          -16.0
+          -22.0,
+          -14.0
         ],
         "semantic_color_key": "mrna_cargo",
         "text_color": "#7C2D12"
@@ -417,7 +431,7 @@
         "text": "PEG-ligand",
         "offset_mm": [
           12.0,
-          -14.0
+          -12.0
         ],
         "semantic_color_key": "targeting_ligand",
         "text_color": "#92400E"
@@ -427,13 +441,92 @@
         "anchor_id": "anc_receptor",
         "text": "Receptor",
         "offset_mm": [
-          -20.0,
-          12.0
+          -19.0,
+          11.0
         ],
         "semantic_color_key": "receptor",
         "text_color": "#334155"
       }
-    ]
+    ],
+    "modality_overrides": {
+      "vector": {
+        "canvas_mm": {
+          "width": 183.0,
+          "height": 95.0
+        },
+        "nodes": [
+          {
+            "node_id": "node_hero",
+            "x_mm": 3.5,
+            "y_mm": 10.5,
+            "w_mm": 82.0,
+            "h_mm": 70.5
+          },
+          {
+            "node_id": "node_zoom_bilayer",
+            "x_mm": 97.5,
+            "y_mm": 10.5,
+            "w_mm": 82.0,
+            "h_mm": 27.5
+          },
+          {
+            "node_id": "node_formula",
+            "x_mm": 101.5,
+            "y_mm": 42.5,
+            "w_mm": 74.0,
+            "h_mm": 10.5
+          },
+          {
+            "node_id": "node_escape",
+            "x_mm": 97.5,
+            "y_mm": 57.5,
+            "w_mm": 82.0,
+            "h_mm": 23.5
+          },
+          {
+            "node_id": "node_legend",
+            "x_mm": 3.5,
+            "y_mm": 84.0,
+            "w_mm": 176.0,
+            "h_mm": 8.0
+          }
+        ],
+        "connectors": [
+          {
+            "connector_id": "conn_zoom",
+            "zoom_box_uv": [
+              0.56,
+              0.63,
+              0.91,
+              0.89
+            ]
+          }
+        ],
+        "annotations": [
+          {
+            "annotation_id": "ann_mrna",
+            "offset_mm": [
+              -22.0,
+              -13.0
+            ]
+          },
+          {
+            "annotation_id": "ann_ligand",
+            "offset_mm": [
+              8.5,
+              -6.5
+            ]
+          },
+          {
+            "annotation_id": "ann_receptor",
+            "offset_mm": [
+              -16.0,
+              -8.5
+            ]
+          }
+        ]
+      }
+    }
   },
   "anchors": [
     {
@@ -446,8 +539,8 @@
         0.62
       ],
       "projected_uv": [
-        0.51,
-        0.39
+        0.5,
+        0.36
       ]
     },
     {
@@ -460,8 +553,8 @@
         0.92
       ],
       "projected_uv": [
-        0.74,
-        0.32
+        0.747,
+        0.217
       ]
     },
     {
@@ -474,8 +567,8 @@
         -0.45
       ],
       "projected_uv": [
-        0.41,
-        0.72
+        0.422,
+        0.675
       ]
     }
   ],
@@ -497,7 +590,7 @@
       {
         "ext_id": "lnp_receptor_docking",
         "entry": "extensions/lnp_receptor_docking.py",
-        "sha256": "781042a23f618be8fce76d18cc579fb6e9ce143e528adea6edb2a2492057ea2f",
+        "sha256": "bd998084ad0a6d3e8d2699726c0ec866a81c427f4a44f41594cc83f2b7e0bd37",
         "api_version": "1.0"
       }
     ]

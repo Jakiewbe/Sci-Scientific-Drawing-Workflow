@@ -20,4 +20,5 @@ Use MCP tools when connected to `sci-fig-mcp`, or the identical `sci-fig <comman
 ## Authoring Rules
 - Read `sci-fig://schema/v1` (or `sci_fig/ir/schema_v1.json`) and load the relevant modular Design Skills (`scientific-semantics`, `visual-narrative-composition`, `semantic-color-lookdev`, `reference-analysis`, `typography-chem-notation`, `publication-compliance`, `figure-critique-compliance`, `optoelectronic-device-figures`, `biomedical-delivery-figures`) before drafting IR.
 - In MCP mode, keep all IRs, `data_file` inputs (`.cif`, `.pdb`, etc.), `out_dir`, and `project_dir` paths strictly inside the configured `--workspace` directory.
+- Lock typography to `Arial` (default) or `Times New Roman` via `meta.font_family` / `node.style.font_family`; use `layout.modality_overrides` and `sci-fig layout --preset ... --modality ...` so 2D/2.5D and 3D each get aspect-matched compositions instead of reusing a single 3D layout verbatim.
 - Never claim completion from `build` success alone; always run `audit` and visually inspect rendered SVG/PPTX outputs.

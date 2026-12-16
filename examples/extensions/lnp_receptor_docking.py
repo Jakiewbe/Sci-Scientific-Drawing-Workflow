@@ -135,28 +135,85 @@ def build(params: dict, rng: np.random.Generator) -> dict:
         rec_pts.append(_make_tube(np.vstack([p0, p1, p2]), radius=0.048, sections=10))
     receptor_mesh = trimesh.util.concatenate(rec_pts)
 
-    # Matching clean 2D vector primitives (normalized [0,1]^2) for vector_2d / 2.5d modality parity
+    # Publication-grade 2D/2.5D biological cross-section primitives (normalized [0,1]^2)
     svg_prims = [
-        # Soft membrane band & curved heads
-        {"type": "ellipse", "cx": 0.50, "cy": 0.77, "rx": 0.42, "ry": 0.075, "fill_key": "membrane_tail", "stroke_key": "none", "opacity": 0.35},
+        # Soft translucent hydrophobic core band between membrane leaflets
+        {"type": "ellipse", "cx": 0.50, "cy": 0.77, "rx": 0.44, "ry": 0.082, "fill_key": "membrane_tail", "stroke_key": "none", "opacity": 0.16},
     ]
-    for k in range(9):
-        u = 0.14 + k * (0.72 / 8.0)
-        dip = 0.045 * math.exp(-((u - 0.50) ** 2) / 0.04)
-        svg_prims.append({"type": "circle", "cx": round(u, 4), "cy": round(0.71 + dip, 4), "r": 0.028, "fill_key": "membrane_head", "stroke_key": "ink", "stroke_width_mm": 0.22})
-        svg_prims.append({"type": "circle", "cx": round(u, 4), "cy": round(0.81 + dip, 4), "r": 0.028, "fill_key": "membrane_head", "stroke_key": "ink", "stroke_width_mm": 0.22})
-    # Receptor arms
+    # Undulating double-leaflet endosomal bilayer with hydrophobic tails + shaded polar heads
+    n_m = 13
+    for k in range(n_m):
+        u = 0.09 + k * (0.82 / float(n_m - 1))
+        dip = 0.042 * math.exp(-((u - 0.50) ** 2) / 0.036)
+        y_top = 0.705 + dip
+        y_bot = 0.835 + dip
+        for dx in (-0.008, 0.008):
+            svg_prims.append({
+                "type": "line",
+                "x1": round(u + dx, 4),
+                "y1": round(y_top + 0.018, 4),
+                "x2": round(u + dx * 0.75, 4),
+                "y2": round(0.768 + dip, 4),
+                "stroke_key": "membrane_tail",
+                "stroke_width_mm": 0.34,
+            })
+            svg_prims.append({
+                "type": "line",
+                "x1": round(u + dx, 4),
+                "y1": round(y_bot - 0.018, 4),
+                "x2": round(u + dx * 0.75, 4),
+                "y2": round(0.772 + dip, 4),
+                "stroke_key": "membrane_tail",
+                "stroke_width_mm": 0.34,
+            })
+        svg_prims.append({"type": "circle", "cx": round(u, 4), "cy": round(y_top, 4), "r": 0.023, "fill_key": "membrane_head", "stroke_key": "ink", "stroke_width_mm": 0.18})
+        svg_prims.append({"type": "circle", "cx": round(u, 4), "cy": round(y_bot, 4), "r": 0.023, "fill_key": "membrane_head", "stroke_key": "ink", "stroke_width_mm": 0.18})
+
+    # Transmembrane docking receptor pocket (crisp V-shaped transmembrane arms with extracellular binding cups)
     svg_prims.extend([
-        {"type": "line", "x1": 0.43, "y1": 0.84, "x2": 0.39, "y2": 0.66, "stroke_key": "receptor", "stroke_width_mm": 0.9},
-        {"type": "line", "x1": 0.57, "y1": 0.84, "x2": 0.61, "y2": 0.66, "stroke_key": "receptor", "stroke_width_mm": 0.9},
-        # LNP outer shell + core + coiled mRNA + ligands
-        {"type": "circle", "cx": 0.50, "cy": 0.38, "r": 0.23, "fill_key": "lnp_lipid", "stroke_key": "ink", "stroke_width_mm": 0.35},
-        {"type": "circle", "cx": 0.50, "cy": 0.38, "r": 0.16, "fill_key": "white", "stroke_key": "lnp_lipid", "stroke_width_mm": 0.25, "opacity": 0.82},
-        {"type": "polyline", "points": [[0.42, 0.31], [0.56, 0.34], [0.43, 0.39], [0.57, 0.42], [0.45, 0.46]], "fill_key": "none", "stroke_key": "mrna_cargo", "stroke_width_mm": 0.85},
-        {"type": "circle", "cx": 0.26, "cy": 0.32, "r": 0.022, "fill_key": "targeting_ligand", "stroke_key": "ink", "stroke_width_mm": 0.18},
-        {"type": "circle", "cx": 0.74, "cy": 0.32, "r": 0.022, "fill_key": "targeting_ligand", "stroke_key": "ink", "stroke_width_mm": 0.18},
-        {"type": "circle", "cx": 0.50, "cy": 0.13, "r": 0.022, "fill_key": "targeting_ligand", "stroke_key": "ink", "stroke_width_mm": 0.18},
+        {"type": "polyline", "points": [[0.435, 0.865], [0.445, 0.735], [0.405, 0.625]], "fill_key": "none", "stroke_key": "receptor", "stroke_width_mm": 0.95},
+        {"type": "polyline", "points": [[0.565, 0.865], [0.555, 0.735], [0.595, 0.625]], "fill_key": "none", "stroke_key": "receptor", "stroke_width_mm": 0.95},
+        {"type": "circle", "cx": 0.405, "cy": 0.620, "r": 0.018, "fill_key": "receptor", "stroke_key": "ink", "stroke_width_mm": 0.18},
+        {"type": "circle", "cx": 0.595, "cy": 0.620, "r": 0.018, "fill_key": "receptor", "stroke_key": "ink", "stroke_width_mm": 0.18},
     ])
+
+    # LNP core-shell body + beaded lipid corona + radial PEG-ligands + double-strand helical mRNA cargo
+    cx_lnp, cy_lnp = 0.50, 0.36
+    # Outer PEG-ligand stalks & gold terminal buds
+    for deg in (-150.0, -118.0, -62.0, -30.0, 22.0, 158.0, 110.0, 70.0):
+        ang = math.radians(deg)
+        x0 = cx_lnp + 0.215 * math.cos(ang)
+        y0 = cy_lnp + 0.215 * math.sin(ang)
+        x1 = cx_lnp + 0.285 * math.cos(ang)
+        y1 = cy_lnp + 0.285 * math.sin(ang)
+        svg_prims.append({"type": "line", "x1": round(x0, 4), "y1": round(y0, 4), "x2": round(x1, 4), "y2": round(y1, 4), "stroke_key": "targeting_ligand", "stroke_width_mm": 0.38})
+        svg_prims.append({"type": "circle", "cx": round(x1, 4), "cy": round(y1, 4), "r": 0.019, "fill_key": "targeting_ligand", "stroke_key": "ink", "stroke_width_mm": 0.16})
+
+    # Soft lipid shell & translucent aqueous core
+    svg_prims.extend([
+        {"type": "circle", "cx": cx_lnp, "cy": cy_lnp, "r": 0.225, "fill_key": "lnp_lipid", "stroke_key": "ink", "stroke_width_mm": 0.26, "opacity": 0.28},
+        {"type": "circle", "cx": cx_lnp, "cy": cy_lnp, "r": 0.165, "fill_key": "white", "stroke_key": "lnp_lipid", "stroke_width_mm": 0.24, "opacity": 0.92},
+    ])
+    # Lipid headgroup ring around LNP perimeter (reads unmistakably as a lipid nanoparticle in 2D)
+    n_ring = 22
+    for j in range(n_ring):
+        ang = 2.0 * math.pi * j / float(n_ring)
+        bx = cx_lnp + 0.195 * math.cos(ang)
+        by = cy_lnp + 0.195 * math.sin(ang)
+        svg_prims.append({"type": "circle", "cx": round(bx, 4), "cy": round(by, 4), "r": 0.025, "fill_key": "lnp_lipid", "stroke_key": "ink", "stroke_width_mm": 0.16})
+
+    # Smooth sinusoidal mRNA helix coiled inside lumen
+    helix_a = []
+    helix_b = []
+    for s_i in range(25):
+        t = s_i / 24.0
+        yy = (cy_lnp - 0.105) + t * 0.210
+        xx_a = cx_lnp + 0.078 * math.sin(t * 2.5 * 2.0 * math.pi)
+        xx_b = cx_lnp - 0.078 * math.sin(t * 2.5 * 2.0 * math.pi)
+        helix_a.append([round(xx_a, 4), round(yy, 4)])
+        helix_b.append([round(xx_b, 4), round(yy, 4)])
+    svg_prims.append({"type": "polyline", "points": helix_b, "fill_key": "none", "stroke_key": "mrna_cargo", "stroke_width_mm": 0.42, "opacity": 0.50})
+    svg_prims.append({"type": "polyline", "points": helix_a, "fill_key": "none", "stroke_key": "mrna_cargo", "stroke_width_mm": 0.68})
 
     return {
         "parts": [
@@ -170,8 +227,8 @@ def build(params: dict, rng: np.random.Generator) -> dict:
         ],
         "svg_primitives": svg_prims,
         "anchors": {
-            "anc_mrna_coil": [0.51, 0.39],
-            "anc_ligand": [0.74, 0.32],
-            "anc_receptor": [0.41, 0.72],
+            "anc_mrna_coil": [0.50, 0.36],
+            "anc_ligand": [0.747, 0.217],
+            "anc_receptor": [0.422, 0.675],
         },
     }

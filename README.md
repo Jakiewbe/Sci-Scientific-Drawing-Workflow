@@ -40,8 +40,8 @@ Same scientific `Figure IR v1` ([`examples/electrocatalysis_nanosheet.figure.jso
 
 ![mRNA-LNP Delivery 2.5D Vector Preview](examples/out_mrna_lnp_25d.project/qa_phase5_bio_25d_ppt_and_chrome.jpg)
 
-### Flagship Nature Editorial Showcase (Phase 7: IR v1.1.0, Frameless Hero + Zoom Inset + Extension Mode + Bio Lookdev + PDF/300–600 DPI Export)
-[`examples/targeted_lnp_mechanism.figure.json`](examples/targeted_lnp_mechanism.figure.json) breaks out of fixed 4-card templates using `style_profile: "nature"` (frameless hero panel `a` + `zoom_inset` magnification rays + `panel` container + `formula_box` + `panel_letter` + compact evidence chips), sandboxed **Extension Mode** ([`examples/extensions/lnp_receptor_docking.py`](examples/extensions/lnp_receptor_docking.py)), `bio_translucent` Blender lookdev + `rim_dominant` lighting, organic curved `membrane_bilayer`, and deterministic `sci-fig export` (`figure.pdf` + 300/600 DPI `PNG`/`TIFF`):
+### Flagship Nature Editorial Showcase (Phase 7–8: IR v1.1.0, Dual-Modality Layout Decoupling, Strict Arial/Times New Roman, Non-Square 3D Framing & PDF/300–600 DPI Export)
+[`examples/targeted_lnp_mechanism.figure.json`](examples/targeted_lnp_mechanism.figure.json) breaks out of fixed 4-card templates using `style_profile: "nature"` (frameless hero panel `a` top-aligned with single-hairline zoomed inset `b`, clean vertical mechanistic arrows through `formula_box` to `c`, frameless capitalized legend, strict `Arial` / `Times New Roman` typography whitelist), non-square aspect-matched 3D cameras (`[960, 384]`, `[960, 352]`), dedicated 2.5D/2D composition via `layout.modality_overrides.vector`, sandboxed **Extension Mode** ([`examples/extensions/lnp_receptor_docking.py`](examples/extensions/lnp_receptor_docking.py)), `bio_translucent` Blender lookdev + `rim_dominant` lighting, organic curved `membrane_bilayer`, and deterministic `sci-fig export` (`figure.pdf` + 300/600 DPI `PNG`/`TIFF`):
 
 ![Targeted LNP Mechanism Hybrid 3D Preview](examples/out_targeted_lnp_3d.project/qa_phase7_flagship_3d.jpg)
 

@@ -340,6 +340,10 @@ def validate_ir_v1(
     if ir_ver == "1.0.0":
         if "style_profile" in ir.get("meta", {}):
             errors.append("VERSION_FEATURE_GATE meta.style_profile requires ir_version '1.1.0'")
+        if "font_family" in ir.get("meta", {}):
+            errors.append("VERSION_FEATURE_GATE meta.font_family requires ir_version '1.1.0'")
+        if "modality_overrides" in ir.get("layout", {}):
+            errors.append("VERSION_FEATURE_GATE layout.modality_overrides requires ir_version '1.1.0'")
         if "extensions" in ir:
             errors.append("VERSION_FEATURE_GATE extensions[] requires ir_version '1.1.0'")
         for n in ir.get("layout", {}).get("nodes", []):
@@ -511,8 +515,14 @@ def validate_ir_v1(
         res = cam.get("resolution", [0, 0])
         if len(res) != 2 or res[0] <= 0 or res[1] <= 0:
             errors.append(f"SCENE_GROUP '{gid}' invalid camera resolution {res}")
-        elif res[0] != res[1]:
-            errors.append(f"SCENE_GROUP '{gid}' non-square resolution {res} unsupported (require W == H)")
+        elif ir_ver == "1.0.0" and res[0] != res[1]:
+            errors.append(f"SCENE_GROUP '{gid}' non-square resolution {res} unsupported in ir_version '1.0.0' (require W == H or upgrade to '1.1.0')")
+        elif res[0] > 4096 or res[1] > 4096:
+            errors.append(f"SCENE_GROUP '{gid}' camera resolution {res} exceeds 4096 px limit")
+        else:
+            aspect_r = float(res[0]) / float(res[1])
+            if aspect_r < 0.25 or aspect_r > 4.0:
+                errors.append(f"SCENE_GROUP '{gid}' camera aspect ratio {aspect_r:.3f} outside supported [0.25, 4.0] range")
         up = cam.get("up", [0.0, 0.0, 1.0])
         if len(up) == 3 and (abs(up[0]) > 1e-6 or abs(up[1]) > 1e-6 or up[2] <= 0.0):
             errors.append(f"SCENE_GROUP '{gid}' camera.up={up} must be Z-up [0, 0, 1] for Blender/Jolteon parity")
@@ -574,7 +584,9 @@ def validate_ir_v1(
                     f"('{node_ent['evidence_type']}') > scene_group '{n['ref_id']}' effective tier ('{grp_tier}')"
                 )
 
+    conn_ids = set()
     for conn in ir.get("layout", {}).get("connectors", []):
+        conn_ids.add(conn["connector_id"])
         _claim_editable_id(conn["connector_id"], "layout.connectors")
         if conn["from_node_id"] not in node_ids or conn["to_node_id"] not in node_ids:
             errors.append(f"CONNECTOR '{conn['connector_id']}' binds unknown node")
@@ -586,8 +598,35 @@ def validate_ir_v1(
             if not (0.0 <= zuv[0] < zuv[2] <= 1.0 and 0.0 <= zuv[1] < zuv[3] <= 1.0):
                 errors.append(f"CONNECTOR '{conn['connector_id']}' zoom_box_uv={zuv} must satisfy 0<=u0<u1<=1 and 0<=v0<v1<=1")
 
+    ann_ids = set()
     for ann in ir.get("layout", {}).get("annotations", []):
+        ann_ids.add(ann["annotation_id"])
         _claim_editable_id(ann["annotation_id"], "layout.annotations")
+
+    # Validate layout.modality_overrides references & zoom_box_uv invariants
+    mod_ov = ir.get("layout", {}).get("modality_overrides") or {}
+    if isinstance(mod_ov, dict):
+        for mkey, mpatch in mod_ov.items():
+            if not isinstance(mpatch, dict):
+                continue
+            for npatch in mpatch.get("nodes", []):
+                nid_p = npatch.get("node_id")
+                if nid_p not in node_ids:
+                    errors.append(f"MODALITY_OVERRIDE '{mkey}' references unknown node_id '{nid_p}'")
+                pid_p = npatch.get("parent_id")
+                if pid_p is not None and (pid_p == nid_p or pid_p not in layout_node_map or layout_node_map[pid_p].get("kind") != "panel"):
+                    errors.append(f"MODALITY_OVERRIDE '{mkey}' node '{nid_p}' invalid parent_id '{pid_p}'")
+            for cpatch in mpatch.get("connectors", []):
+                cid_p = cpatch.get("connector_id")
+                if cid_p not in conn_ids:
+                    errors.append(f"MODALITY_OVERRIDE '{mkey}' references unknown connector_id '{cid_p}'")
+                zuv_p = cpatch.get("zoom_box_uv")
+                if zuv_p is not None and not (0.0 <= zuv_p[0] < zuv_p[2] <= 1.0 and 0.0 <= zuv_p[1] < zuv_p[3] <= 1.0):
+                    errors.append(f"MODALITY_OVERRIDE '{mkey}' connector '{cid_p}' invalid zoom_box_uv={zuv_p}")
+            for apatch in mpatch.get("annotations", []):
+                aid_p = apatch.get("annotation_id")
+                if aid_p not in ann_ids:
+                    errors.append(f"MODALITY_OVERRIDE '{mkey}' references unknown annotation_id '{aid_p}'")
 
     anchor_map: Dict[str, Dict[str, Any]] = {}
     for anc in ir.get("anchors", []):

@@ -76,6 +76,7 @@ def resolve_node_style(node: Dict[str, Any], style_profile: str = "legacy_card")
             "bg_color",
             "border_color",
             "font_size_pt",
+            "font_family",
             "label_position",
         ):
             if k in override and override[k] is not None:
@@ -89,6 +90,9 @@ def resolve_node_chrome(
     style_profile: str,
     step_idx: int,
     tier: str,
+    *,
+    camera_aspect: Optional[float] = None,
+    is_vector: bool = False,
 ) -> Dict[str, Any]:
     """Resolve exact mm geometry for a `scene_group` node across SVG, PPTX, anchors & guards."""
     x = float(node["x_mm"])
@@ -102,6 +106,12 @@ def resolve_node_chrome(
     asset_fit = st["asset_fit"]
     label_pos = st["label_position"]
     has_label = bool(node.get("label")) or bool(node.get("sublabel"))
+    inline_top_header = (
+        label_pos == "top"
+        and numbering == "panel_letter"
+        and style_profile == "science"
+        and not node.get("sublabel")
+    )
 
     # Legacy exact formula (must remain bit-exact for Phase 1-6)
     is_legacy_geom = (
@@ -122,19 +132,26 @@ def resolve_node_chrome(
         ev_x, ev_y = x + w - ev_w - 1.2, y + 1.3
         ev_bbox: Optional[Tuple[float, float, float, float]] = (ev_x, ev_y, ev_x + ev_w, ev_y + 4.0)
         ly, sy = y + h - 6.8, y + h - 2.4
+        lx = x + w * 0.5
+        l_anchor = "middle"
         letter_txt = str(step_idx)
     else:
+        pad_x = 1.6 if chrome in ("frame", "card") else 0.8
         top_pad = 1.2
         bot_pad = 1.2
         if label_pos == "top" and has_label:
-            top_pad = 13.2 if node.get("sublabel") else 9.8
+            if inline_top_header:
+                top_pad = 6.2
+            else:
+                top_pad = 12.6 if node.get("sublabel") else 9.4
         elif label_pos == "bottom" and has_label:
-            bot_pad = 10.5 if node.get("sublabel") else 6.5
+            bot_pad = 8.4 if node.get("sublabel") else 5.0
 
         if numbering == "panel_letter":
-            top_pad = max(top_pad, 5.2)
+            top_pad = max(top_pad, 4.8)
             letter_txt = str(st.get("panel_letter") or default_panel_letter(step_idx, style_profile))
-            num_bbox = (x + 0.6, y + 0.4, x + 5.0, y + 5.0)
+            lx_badge = x + (1.4 if chrome in ("frame", "card") else 0.4)
+            num_bbox = (lx_badge, y + 0.4, lx_badge + 4.2, y + 4.8)
         elif numbering == "step":
             top_pad = max(top_pad, 5.2)
             letter_txt = str(step_idx)
@@ -148,23 +165,33 @@ def resolve_node_chrome(
             ev_x, ev_y = x + w - ev_w - 1.2, y + 1.3
             ev_bbox = (ev_x, ev_y, ev_x + ev_w, ev_y + 4.0)
         elif ev_disp == "chip":
-            ev_w = 5.4 if tier != "hypothetical" else 6.6
-            ev_x, ev_y = x + w - ev_w - 0.8, y + 0.8
-            ev_bbox = (ev_x, ev_y, ev_x + ev_w, ev_y + 3.8)
+            ev_w = 4.6 if tier != "hypothetical" else 5.8
+            ev_x, ev_y = x + w - ev_w - (1.2 if chrome in ("frame", "card") else 0.6), y + 0.9
+            ev_bbox = (ev_x, ev_y, ev_x + ev_w, ev_y + 3.4)
         else:
-            # glyph: tiny 3.2x3.2 corner marker (non-text visual symbol + data-evidence-tier)
-            ev_x, ev_y = x + w - 4.0, y + 0.8
-            ev_bbox = (ev_x, ev_y, ev_x + 3.2, ev_y + 3.2)
+            # glyph: subtle 2.6x2.6 corner cue (non-text visual symbol + data-evidence-tier)
+            ev_x, ev_y = x + w - (3.8 if chrome in ("frame", "card") else 3.0), y + 1.0
+            ev_bbox = (ev_x, ev_y, ev_x + 2.6, ev_y + 2.6)
 
-        avail_w = max(4.0, w - 2.0)
+        avail_w = max(4.0, w - 2.0 * pad_x)
         avail_h = max(4.0, h - top_pad - bot_pad)
         if asset_fit == "fill":
-            # Keep square aspect centered inside available box (3D renders are square 1:1)
-            side = min(avail_w, avail_h)
-            img_w = side
-            img_h = side
-            img_x = x + (w - img_w) * 0.5
-            img_y = y + top_pad + (avail_h - img_h) * 0.5
+            if is_vector:
+                img_w = avail_w
+                img_h = avail_h
+                img_x = x + pad_x
+                img_y = y + top_pad
+            else:
+                cam_ar = float(camera_aspect) if (camera_aspect is not None and camera_aspect > 1e-6) else 1.0
+                box_ar = avail_w / avail_h
+                if box_ar >= cam_ar:
+                    img_h = avail_h
+                    img_w = avail_h * cam_ar
+                else:
+                    img_w = avail_w
+                    img_h = avail_w / cam_ar
+                img_x = x + (w - img_w) * 0.5
+                img_y = y + top_pad + (avail_h - img_h) * 0.5
         else:
             side = min(avail_w, avail_h)
             img_w = side
@@ -172,12 +199,21 @@ def resolve_node_chrome(
             img_x = x + (w - side) * 0.5
             img_y = y + top_pad
 
-        if label_pos == "top":
-            ly = y + 7.4
-            sy = y + 11.2
+        if inline_top_header:
+            lx = x + 6.4
+            ly = y + 4.2
+            sy = y + 7.6
+            l_anchor = "start"
+        elif label_pos == "top":
+            lx = x + w * 0.5
+            ly = y + 7.5
+            sy = y + 11.1
+            l_anchor = "middle"
         else:
-            ly = y + h - 6.2 if node.get("sublabel") else y + h - 2.6
-            sy = y + h - 2.2
+            lx = x + w * 0.5
+            ly = y + h - 5.2 if node.get("sublabel") else y + h - 2.0
+            sy = y + h - 1.8
+            l_anchor = "middle"
 
     return {
         "style": st,
@@ -187,11 +223,14 @@ def resolve_node_chrome(
         "evidence_display": ev_disp,
         "asset_fit": asset_fit,
         "label_position": label_pos,
+        "inline_top_header": bool(not is_legacy_geom and inline_top_header),
         "card_bbox": (x, y, x + w, y + h),
         "img_rect": (img_x, img_y, img_w, img_h),
         "num_badge_bbox": num_bbox,
         "ev_badge_bbox": ev_bbox,
+        "label_x": lx,
         "label_y": ly,
         "sublabel_y": sy,
+        "label_anchor": l_anchor,
         "is_legacy_geom": is_legacy_geom,
     }

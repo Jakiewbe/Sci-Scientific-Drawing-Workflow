@@ -60,6 +60,67 @@ def effective_node_evidence_tier(
     return min(tiers, key=lambda t: EVIDENCE_RANK[t])
 
 
+def _apply_modality_layout_overrides(out: Dict[str, Any]) -> None:
+    """Apply `layout.modality_overrides` for the active modality without clobbering `edit_state.user_overrides`."""
+    mod_ov = out.get("layout", {}).get("modality_overrides")
+    if not isinstance(mod_ov, dict) or not mod_ov:
+        return
+    modality = out.get("visual_direction", {}).get("modality", "hybrid_3d")
+    keys = (["vector", modality] if modality in ("vector_2d", "2.5d") else ["3d", modality])
+    user_ov = out.get("edit_state", {}).get("user_overrides") or {}
+    if not isinstance(user_ov, dict):
+        user_ov = {}
+
+    node_by_id = {n["node_id"]: n for n in out.get("layout", {}).get("nodes", [])}
+    conn_by_id = {c["connector_id"]: c for c in out.get("layout", {}).get("connectors", [])}
+    ann_by_id = {a["annotation_id"]: a for a in out.get("layout", {}).get("annotations", [])}
+
+    for key in keys:
+        patch = mod_ov.get(key)
+        if not isinstance(patch, dict):
+            continue
+        if isinstance(patch.get("canvas_mm"), dict):
+            out.setdefault("meta", {})["canvas_mm"] = copy.deepcopy(patch["canvas_mm"])
+        for npatch in patch.get("nodes", []):
+            nid = npatch.get("node_id")
+            if nid not in node_by_id:
+                continue
+            target = node_by_id[nid]
+            u_ov = user_ov.get(nid) if isinstance(user_ov.get(nid), dict) else {}
+            for k, v in npatch.items():
+                if k == "node_id":
+                    continue
+                if k == "style" and isinstance(v, dict):
+                    u_st = u_ov.get("style") if isinstance(u_ov.get("style"), dict) else {}
+                    dst_st = target.setdefault("style", {})
+                    for sk, sv in v.items():
+                        if sk not in u_st:
+                            dst_st[sk] = copy.deepcopy(sv)
+                elif k not in u_ov:
+                    if k == "parent_id" and v is None:
+                        target.pop("parent_id", None)
+                    else:
+                        target[k] = copy.deepcopy(v)
+        for cpatch in patch.get("connectors", []):
+            cid = cpatch.get("connector_id")
+            if cid not in conn_by_id:
+                continue
+            target = conn_by_id[cid]
+            u_ov = user_ov.get(cid) if isinstance(user_ov.get(cid), dict) else {}
+            for k, v in cpatch.items():
+                if k != "connector_id" and k not in u_ov:
+                    target[k] = copy.deepcopy(v)
+        for apatch in patch.get("annotations", []):
+            aid = apatch.get("annotation_id")
+            if aid not in ann_by_id:
+                continue
+            target = ann_by_id[aid]
+            u_ov = user_ov.get(aid) if isinstance(user_ov.get(aid), dict) else {}
+            for k, v in apatch.items():
+                if k != "annotation_id" and k not in u_ov:
+                    target[k] = copy.deepcopy(v)
+
+
 def resolve_ssot_layout(ir: Dict[str, Any]) -> Dict[str, Any]:
     """Derive default layout node/connector text & dashed style from scientific_entities/relations.
 
@@ -67,6 +128,7 @@ def resolve_ssot_layout(ir: Dict[str, Any]) -> Dict[str, Any]:
     while omitted labels/sublabels/styles are automatically synthesized from SSOT entities & relations.
     """
     out = copy.deepcopy(ir)
+    _apply_modality_layout_overrides(out)
     entity_map = {e["id"]: e for e in out.get("scientific_entities", [])}
     rel_map = {r["id"]: r for r in out.get("scientific_relations", [])}
     obj_map = {o["object_id"]: o for o in out.get("geometry_nodes", [])}
@@ -87,9 +149,10 @@ def resolve_ssot_layout(ir: Dict[str, Any]) -> Dict[str, Any]:
             if first_oid in obj_map and obj_map[first_oid]["entity_id"] in entity_map:
                 ent = entity_map[obj_map[first_oid]["entity_id"]]
         if ent is not None:
-            if not node.get("label"):
-                node["label"] = ent["name"]
-            if not node.get("sublabel") and ent.get("formula"):
+            if "label" not in node or not node.get("label"):
+                if "label" not in node:
+                    node["label"] = ent["name"]
+            if "sublabel" not in node and ent.get("formula"):
                 node["sublabel"] = ent["formula"]
         node_tier[node["node_id"]] = effective_node_evidence_tier(node, group_map, obj_map, entity_map)
 

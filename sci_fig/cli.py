@@ -169,6 +169,8 @@ def main(argv=None) -> int:
     p_lay.add_argument("--width-mm", type=float, default=183.0)
     p_lay.add_argument("--panels", type=int, default=4)
     p_lay.add_argument("--style-profile", default="nature", choices=["legacy_card", "nature", "science", "minimal"])
+    p_lay.add_argument("--modality", default="hybrid_3d", choices=["vector_2d", "2.5d", "hybrid_3d", "full_3d"])
+    p_lay.add_argument("--font-family", default="Arial", choices=["Arial", "Times New Roman"])
     p_lay.add_argument("--no-legend", action="store_true")
 
     p_ext = sub.add_parser("ext", help="Inspect, determinism-check, or approve Extension Mode Python Mesh scripts")
@@ -225,6 +227,8 @@ def main(argv=None) -> int:
             n_panels=args.panels,
             include_legend=not args.no_legend,
             style_profile=args.style_profile,
+            modality=args.modality,
+            font_family=args.font_family,
         )
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0

@@ -30,6 +30,7 @@
         "title": { "type": "string", "minLength": 1 },
         "target_venue": { "type": "string" },
         "style_profile": { "enum": ["legacy_card", "nature", "science", "minimal"] },
+        "font_family": { "enum": ["Arial", "Times New Roman"] },
         "canvas_mm": {
           "type": "object",
           "additionalProperties": false,
@@ -201,6 +202,7 @@
                   "bg_color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
                   "border_color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
                   "font_size_pt": { "type": "number", "minimum": 6.0, "maximum": 24.0 },
+                  "font_family": { "enum": ["Arial", "Times New Roman"] },
                   "label_position": { "enum": ["bottom", "top", "none"] }
                 }
               }
@@ -246,6 +248,18 @@
               "semantic_color_key": { "type": "string" },
               "text_color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
             }
+          }
+        },
+        "modality_overrides": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "vector": { "$ref": "#/$defs/modality_layout_override" },
+            "vector_2d": { "$ref": "#/$defs/modality_layout_override" },
+            "2.5d": { "$ref": "#/$defs/modality_layout_override" },
+            "3d": { "$ref": "#/$defs/modality_layout_override" },
+            "hybrid_3d": { "$ref": "#/$defs/modality_layout_override" },
+            "full_3d": { "$ref": "#/$defs/modality_layout_override" }
           }
         }
       }
@@ -331,6 +345,94 @@
         "user_overrides": { "type": "object" },
         "render_cache": { "type": "object" },
         "revision_log": { "type": "array", "items": { "type": "object" } }
+      }
+    }
+  },
+  "$defs": {
+    "modality_layout_override": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "canvas_mm": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["width", "height"],
+          "properties": {
+            "width": { "type": "number", "minimum": 40 },
+            "height": { "type": "number", "minimum": 30 }
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["node_id"],
+            "properties": {
+              "node_id": { "type": "string", "minLength": 1 },
+              "x_mm": { "type": "number" },
+              "y_mm": { "type": "number" },
+              "w_mm": { "type": "number", "exclusiveMinimum": 0 },
+              "h_mm": { "type": "number", "exclusiveMinimum": 0 },
+              "z_index": { "type": "integer" },
+              "parent_id": { "type": ["string", "null"] },
+              "label": { "type": "string" },
+              "sublabel": { "type": "string" },
+              "style": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "chrome": { "enum": ["card", "frame", "none", "underline"] },
+                  "numbering": { "enum": ["step", "panel_letter", "none"] },
+                  "panel_letter": { "type": "string", "minLength": 1, "maxLength": 4 },
+                  "evidence_display": { "enum": ["stamp", "chip", "glyph"] },
+                  "asset_fit": { "enum": ["square", "fill"] },
+                  "bg_color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+                  "border_color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+                  "font_size_pt": { "type": "number", "minimum": 6.0, "maximum": 24.0 },
+                  "font_family": { "enum": ["Arial", "Times New Roman"] },
+                  "label_position": { "enum": ["bottom", "top", "none"] }
+                }
+              }
+            }
+          }
+        },
+        "connectors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["connector_id"],
+            "properties": {
+              "connector_id": { "type": "string", "minLength": 1 },
+              "from_port": { "enum": ["right", "left", "top", "bottom"] },
+              "to_port": { "enum": ["right", "left", "top", "bottom"] },
+              "label": { "type": "string" },
+              "sublabel": { "type": "string" },
+              "style": { "enum": ["auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "curved_arrow", "zoom_inset"] },
+              "zoom_box_uv": {
+                "type": "array",
+                "items": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                "minItems": 4,
+                "maxItems": 4
+              }
+            }
+          }
+        },
+        "annotations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["annotation_id"],
+            "properties": {
+              "annotation_id": { "type": "string", "minLength": 1 },
+              "offset_mm": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              "text": { "type": "string", "minLength": 1 },
+              "text_color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+            }
+          }
+        }
       }
     }
   }

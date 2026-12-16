@@ -15,6 +15,7 @@ import copy
 import hashlib
 import io
 import json
+import math
 import os
 import tempfile
 import time
@@ -50,7 +51,13 @@ from sci_fig.compositor.cache import (
     validate_locks_and_apply_overrides,
     verify_png_file,
 )
-from sci_fig.compositor.chem_text import add_pptx_rich_text, append_svg_rich_text, hex_to_rgb
+from sci_fig.compositor.chem_text import (
+    DEFAULT_FONT_FAMILY,
+    add_pptx_rich_text,
+    append_svg_rich_text,
+    hex_to_rgb,
+    normalize_font_family,
+)
 from sci_fig.compositor.chrome import EVIDENCE_CHIP_TEXT, resolve_node_chrome, resolve_node_style
 from sci_fig.compositor.layout_guard import (
     BBox,
@@ -78,6 +85,140 @@ def _port_coords(node: Dict[str, Any], port: str) -> Tuple[float, float]:
 
 def _port_idx_pptx(port: str) -> int:
     return {"top": 0, "left": 1, "bottom": 2, "right": 3}.get(port, 3)
+
+
+_SCI_ACRONYMS = {
+    "lnp": "LNP",
+    "mrna": "mRNA",
+    "dna": "DNA",
+    "rna": "RNA",
+    "peg": "PEG",
+    "sei": "SEI",
+    "mof": "MOF",
+    "cof": "COF",
+    "qd": "QD",
+    "qds": "QDs",
+    "ph": "pH",
+    "cu": "Cu",
+    "au": "Au",
+    "ag": "Ag",
+    "pt": "Pt",
+    "li": "Li",
+    "na": "Na",
+    "fe": "Fe",
+    "si": "Si",
+    "ti": "Ti",
+    "co2": "CO_2",
+    "h2o": "H_2O",
+    "hcooh": "HCOOH",
+    "etoh": "EtOH",
+}
+
+
+def _format_legend_label(key: str, style_profile: str) -> str:
+    if style_profile == "legacy_card":
+        return key.replace("_", " ")
+    words = [w for w in key.split("_") if w]
+    if not words:
+        return key
+    out: List[str] = []
+    for idx, w in enumerate(words):
+        lw = w.lower()
+        if lw in _SCI_ACRONYMS:
+            out.append(_SCI_ACRONYMS[lw])
+        elif idx == 0:
+            out.append(w[0].upper() + w[1:].lower())
+        else:
+            out.append(lw)
+    return " ".join(out)
+
+
+def _resolve_font_family(eff: Dict[str, Any], node: Optional[Dict[str, Any]] = None) -> str:
+    base_ff = normalize_font_family(eff.get("meta", {}).get("font_family", DEFAULT_FONT_FAMILY))
+    if isinstance(node, dict):
+        nst = node.get("style")
+        if isinstance(nst, dict) and nst.get("font_family"):
+            return normalize_font_family(nst["font_family"])
+    return base_ff
+
+
+def _nudge_port(x: float, y: float, port: str, pad: float) -> Tuple[float, float]:
+    """Offset a connector endpoint cleanly along the port's outward normal."""
+    if port == "right":
+        return (x + pad, y)
+    if port == "left":
+        return (x - pad, y)
+    if port == "bottom":
+        return (x, y + pad)
+    if port == "top":
+        return (x, y - pad)
+    return (x, y)
+
+
+def _compute_legend_items_layout(
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    colors: Dict[str, str],
+    style_profile: str,
+    font_family: str,
+) -> List[Dict[str, Any]]:
+    items = list(colors.items())
+    if not items:
+        return []
+    if style_profile == "legacy_card":
+        step_x = (w - 6.0) / max(1, len(items))
+        out = []
+        for idx, (k, hex_c) in enumerate(items):
+            ix, iy = x + 3.5 + idx * step_x, y + h * 0.5
+            out.append({
+                "key": k,
+                "hex": hex_c,
+                "label": _format_legend_label(k, style_profile),
+                "swatch_x": ix,
+                "swatch_y": iy - 1.7,
+                "swatch_size": 3.4,
+                "text_x": ix + 4.2,
+                "text_y": iy + 0.9,
+                "slot_w": step_x - 4.0,
+            })
+        return out
+
+    # Publication legend: compact swatches + content-balanced horizontal spacing centered cleanly in `w`
+    swatch_sz = 2.8
+    swatch_text_gap = 1.3
+    labels = [_format_legend_label(k, style_profile) for k, _ in items]
+    text_ws = [
+        estimate_text_bbox_mm(0.0, 0.0, lbl, 7.0, anchor="start", font_family=font_family)[2]
+        for lbl in labels
+    ]
+    item_ws = [swatch_sz + swatch_text_gap + tw for tw in text_ws]
+    n = len(items)
+    gap = 6.2
+    total_w = sum(item_ws) + gap * max(0, n - 1)
+    max_usable = max(10.0, w - 4.0)
+    if total_w > max_usable and n > 1:
+        gap = max(2.2, (max_usable - sum(item_ws)) / float(n - 1))
+        total_w = sum(item_ws) + gap * (n - 1)
+    start_x = x + max(2.0, (w - total_w) * 0.5)
+    iy = y + h * 0.52
+    out = []
+    cur_x = start_x
+    for (k, hex_c), lbl, tw, iw in zip(items, labels, text_ws, item_ws):
+        out.append({
+            "key": k,
+            "hex": hex_c,
+            "label": lbl,
+            "swatch_x": cur_x,
+            "swatch_y": iy - swatch_sz * 0.5,
+            "swatch_size": swatch_sz,
+            "text_x": cur_x + swatch_sz + swatch_text_gap,
+            "text_y": iy + 0.85,
+            "slot_w": tw + 2.5,
+        })
+        cur_x += iw + gap
+    return out
 
 
 def _resolve_group_preferred_backend(group: Dict[str, Any], obj_map: Dict[str, Dict[str, Any]], global_backend: str) -> str:
@@ -215,13 +356,22 @@ def _build_node_chrome_map(
     entity_map: Dict[str, Dict[str, Any]],
 ) -> Dict[str, Dict[str, Any]]:
     style_profile = eff["meta"].get("style_profile", "legacy_card")
+    is_vec = eff.get("visual_direction", {}).get("modality", "hybrid_3d") in VECTOR_MODALITIES
     out: Dict[str, Dict[str, Any]] = {}
     step_num = 0
     for node in eff["layout"]["nodes"]:
         if node.get("kind") == "scene_group":
             step_num += 1
             tier = effective_node_evidence_tier(node, group_map, obj_map, entity_map)
-            out[node["node_id"]] = resolve_node_chrome(node, style_profile, step_num, tier)
+            cam_ar: Optional[float] = None
+            gid = node.get("ref_id")
+            if gid and gid in group_map:
+                res = group_map[gid].get("camera", {}).get("resolution")
+                if isinstance(res, list) and len(res) == 2 and float(res[1]) > 0:
+                    cam_ar = float(res[0]) / float(res[1])
+            out[node["node_id"]] = resolve_node_chrome(
+                node, style_profile, step_num, tier, camera_aspect=cam_ar, is_vector=is_vec
+            )
     return out
 
 
@@ -255,6 +405,11 @@ def check_effective_ir_layout_hard_constraints(
     for anc in eff.get("anchors", []):
         gid = anc["group_id"]
         obj = obj_map[anc["object_id"]]
+        node = group_to_node.get(gid)
+        panel_sz = None
+        if node:
+            _, _, _iw, _ih = chrome_map[node["node_id"]]["img_rect"]
+            panel_sz = (_iw, _ih)
         if modality in VECTOR_MODALITIES:
             u, v = project_anchor_vector2d(
                 anc,
@@ -269,16 +424,18 @@ def check_effective_ir_layout_hard_constraints(
                 allow_extensions=allow_extensions,
                 trust_mode=trust_mode,
                 approval_registry_path=approval_registry_path,
+                panel_size_mm=panel_sz,
             )
         else:
             local_3d = _effective_anchor_local_3d(anc, obj)
             u, v, _, _ = project_anchor_to_uv(local_3d, obj.get("transform"), group_map[gid]["camera"])
-        node = group_to_node.get(gid)
         if node:
             img_x, img_y, img_w, img_h = chrome_map[node["node_id"]]["img_rect"]
             anchor_canvas_mm[anc["anchor_id"]] = (img_x + u * img_w, img_y + v * img_h)
 
     W = float(eff["meta"]["canvas_mm"]["width"])
+    style_profile = eff["meta"].get("style_profile", "legacy_card")
+    fig_font = _resolve_font_family(eff)
     has_title_node = any(n.get("kind") == "title" for n in eff["layout"]["nodes"])
     text_bboxes: List[Tuple[str, BBox]] = []
     conn_label_bboxes: List[Tuple[str, BBox]] = []
@@ -287,11 +444,12 @@ def check_effective_ir_layout_hard_constraints(
     leader_segments: List[Tuple[str, Segment]] = []
     font_sizes_seen: List[float] = []
     if not has_title_node:
-        text_bboxes.append(("title", estimate_text_bbox_mm(W * 0.5, 8.2, eff["meta"]["title"], 9.5)))
+        text_bboxes.append(("title", estimate_text_bbox_mm(W * 0.5, 8.2, eff["meta"]["title"], 9.5, font_family=fig_font)))
         font_sizes_seen.append(9.5)
 
     for node in eff["layout"]["nodes"]:
         nid = node["node_id"]
+        nfont = _resolve_font_family(eff, node)
         x, y, w, h = node["x_mm"], node["y_mm"], node["w_mm"], node["h_mm"]
         if node["kind"] == "scene_group":
             ch = chrome_map[nid]
@@ -307,15 +465,15 @@ def check_effective_ir_layout_hard_constraints(
                     font_sizes_seen.append(7.0)
             if ch["label_position"] != "none":
                 if node.get("label"):
-                    text_bboxes.append((f"{nid}_label", estimate_text_bbox_mm(x + w * 0.5, ch["label_y"], node["label"], 7.5)))
+                    text_bboxes.append((f"{nid}_label", estimate_text_bbox_mm(ch["label_x"], ch["label_y"], node["label"], 7.5, anchor=ch["label_anchor"], font_family=nfont)))
                     font_sizes_seen.append(7.5)
                 if node.get("sublabel"):
-                    text_bboxes.append((f"{nid}_sub", estimate_text_bbox_mm(x + w * 0.5, ch["sublabel_y"], node["sublabel"], 7.0)))
+                    text_bboxes.append((f"{nid}_sub", estimate_text_bbox_mm(x + w * 0.5, ch["sublabel_y"], node["sublabel"], 7.0, font_family=nfont)))
                     font_sizes_seen.append(7.0)
         elif node["kind"] == "title":
             fs = float((node.get("style") or {}).get("font_size_pt", 9.5))
             txt = node.get("label") or eff["meta"]["title"]
-            text_bboxes.append((f"{nid}_title", estimate_text_bbox_mm(x + w * 0.5, y + h * 0.65, txt, fs)))
+            text_bboxes.append((f"{nid}_title", estimate_text_bbox_mm(x + w * 0.5, y + h * 0.65, txt, fs, font_family=nfont)))
             font_sizes_seen.append(fs)
         elif node["kind"] == "formula_box":
             fs = float((node.get("style") or {}).get("font_size_pt", 7.5))
@@ -323,35 +481,34 @@ def check_effective_ir_layout_hard_constraints(
             ftxt = node.get("label") or ent.get("formula") or ent.get("name") or ""
             fy = y + (h * 0.40 if node.get("sublabel") else h * 0.56)
             if ftxt:
-                text_bboxes.append((f"{nid}_formula", estimate_text_bbox_mm(x + w * 0.5, fy, ftxt, fs)))
+                text_bboxes.append((f"{nid}_formula", estimate_text_bbox_mm(x + w * 0.5, fy, ftxt, fs, font_family=nfont)))
                 font_sizes_seen.append(fs)
             if node.get("sublabel"):
-                text_bboxes.append((f"{nid}_fsub", estimate_text_bbox_mm(x + w * 0.5, y + h - 1.8, node["sublabel"], 7.0)))
+                text_bboxes.append((f"{nid}_fsub", estimate_text_bbox_mm(x + w * 0.5, y + h - 1.8, node["sublabel"], 7.0, font_family=nfont)))
                 font_sizes_seen.append(7.0)
         elif node["kind"] == "panel":
             if node.get("label"):
-                text_bboxes.append((f"{nid}_panel_lbl", estimate_text_bbox_mm(x + 2.0, y + 4.0, node["label"], 7.5, anchor="start")))
+                text_bboxes.append((f"{nid}_panel_lbl", estimate_text_bbox_mm(x + 2.0, y + 4.0, node["label"], 7.5, anchor="start", font_family=nfont)))
                 font_sizes_seen.append(7.5)
         elif node["kind"] == "legend":
-            items = list(colors.items())
-            step_x = (w - 6.0) / max(1, len(items))
-            for idx, (k, _) in enumerate(items):
-                ix, iy = x + 3.5 + idx * step_x, y + h * 0.5
-                pretty = k.replace("_", " ")
-                text_bboxes.append((f"legend_{k}", estimate_text_bbox_mm(ix + 4.2, iy + 0.9, pretty, 7.0, anchor="start")))
+            for it in _compute_legend_items_layout(x, y, w, h, colors, style_profile, nfont):
+                text_bboxes.append((f"legend_{it['key']}", estimate_text_bbox_mm(it["text_x"], it["text_y"], it["label"], 7.0, anchor="start", font_family=nfont)))
                 font_sizes_seen.append(7.0)
 
     for conn in eff["layout"]["connectors"]:
         x1, y1 = _port_coords(node_map[conn["from_node_id"]], conn.get("from_port", "right"))
         x2, y2 = _port_coords(node_map[conn["to_node_id"]], conn.get("to_port", "left"))
         mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
+        is_vert = abs(x2 - x1) < 2.0 and abs(y2 - y1) >= 2.0
         if conn.get("label"):
-            bb = estimate_text_bbox_mm(mx, my - 2.6, conn["label"], 7.0)
+            lx_c, ly_c, anc_c = (mx + 2.2, my + 0.8, "start") if is_vert else (mx, my - 2.6, "middle")
+            bb = estimate_text_bbox_mm(lx_c, ly_c, conn["label"], 7.0, anchor=anc_c, font_family=fig_font)
             text_bboxes.append((f"{conn['connector_id']}_lbl", bb))
             conn_label_bboxes.append((f"{conn['connector_id']}_lbl", bb))
             font_sizes_seen.append(7.0)
         if conn.get("sublabel"):
-            bb = estimate_text_bbox_mm(mx, my + 4.0, conn["sublabel"], 7.0)
+            sx_c, sy_c, anc_c = (mx + 2.2, my + 4.0, "start") if is_vert else (mx, my + 4.0, "middle")
+            bb = estimate_text_bbox_mm(sx_c, sy_c, conn["sublabel"], 7.0, anchor=anc_c, font_family=fig_font)
             text_bboxes.append((f"{conn['connector_id']}_sub", bb))
             conn_label_bboxes.append((f"{conn['connector_id']}_sub", bb))
             font_sizes_seen.append(7.0)
@@ -365,7 +522,7 @@ def check_effective_ir_layout_hard_constraints(
         tx, ty = ax + ox, ay + oy
         leader_segments.append((f"leader_{ann['annotation_id']}", (tx, ty, ax, ay)))
         al = "start" if ox >= 0 else "end"
-        text_bboxes.append((ann["annotation_id"], estimate_text_bbox_mm(tx, ty + 0.8, ann["text"], 7.0, anchor=al)))
+        text_bboxes.append((ann["annotation_id"], estimate_text_bbox_mm(tx, ty + 0.8, ann["text"], 7.0, anchor=al, font_family=fig_font)))
         font_sizes_seen.append(7.0)
 
     min_font_req = float(eff["constraints"]["hard"].get("min_font_pt", 7.0))
@@ -456,6 +613,11 @@ def compile_figure_v1(
     for anc in eff.get("anchors", []):
         gid = anc["group_id"]
         obj = obj_map[anc["object_id"]]
+        node = group_to_node.get(gid)
+        panel_sz = None
+        if node:
+            _, _, _iw, _ih = chrome_map[node["node_id"]]["img_rect"]
+            panel_sz = (_iw, _ih)
         if modality in VECTOR_MODALITIES:
             u, v = project_anchor_vector2d(
                 anc,
@@ -470,13 +632,13 @@ def compile_figure_v1(
                 allow_extensions=allow_extensions,
                 trust_mode=trust_mode,
                 approval_registry_path=approval_registry_path,
+                panel_size_mm=panel_sz,
             )
         else:
             local_3d = _effective_anchor_local_3d(anc, obj)
             u, v, _, world_3d = project_anchor_to_uv(local_3d, obj.get("transform"), group_map[gid]["camera"])
             probe_anchors_by_group.setdefault(gid, {})[anc["anchor_id"]] = world_3d
         anc["projected_uv"] = [u, v]
-        node = group_to_node.get(gid)
         if node:
             img_x, img_y, img_w, img_h = chrome_map[node["node_id"]]["img_rect"]
             anchor_canvas_mm[anc["anchor_id"]] = (img_x + u * img_w, img_y + v * img_h)
@@ -619,30 +781,34 @@ def compile_figure_v1(
     leader_segments: List[Tuple[str, Segment]] = []
     font_sizes_seen: List[float] = []
 
+    style_profile = eff["meta"].get("style_profile", "legacy_card")
+    fig_font = _resolve_font_family(eff)
     has_title_node = any(n.get("kind") == "title" for n in eff["layout"]["nodes"])
     if not has_title_node:
-        append_svg_rich_text(g_labels, W * 0.5, 8.2, eff["meta"]["title"], 9.5, font_sizes_seen, weight="bold")
-        text_bboxes.append(("title", estimate_text_bbox_mm(W * 0.5, 8.2, eff["meta"]["title"], 9.5)))
+        append_svg_rich_text(g_labels, W * 0.5, 8.2, eff["meta"]["title"], 9.5, font_sizes_seen, weight="bold", font_family=fig_font)
+        text_bboxes.append(("title", estimate_text_bbox_mm(W * 0.5, 8.2, eff["meta"]["title"], 9.5, font_family=fig_font)))
 
     # Render `panel` grouping containers first so child nodes sit cleanly above them
     for node in eff["layout"]["nodes"]:
         if node.get("kind") != "panel":
             continue
         nid = node["node_id"]
+        nfont = _resolve_font_family(eff, node)
         x, y, w, h = node["x_mm"], node["y_mm"], node["w_mm"], node["h_mm"]
         nst = node.get("style") or {}
         bg_c = nst.get("bg_color", "#F8FAFC")
         bd_c = nst.get("border_color", "#E2E8F0")
         ET.SubElement(
             g_panels, "rect",
-            {"id": f"panel_{nid}", "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "rx": "1.6", "fill": bg_c, "stroke": bd_c, "stroke-width": "0.28"},
+            {"id": f"panel_{nid}", "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "rx": "1.2", "fill": bg_c, "stroke": bd_c, "stroke-width": "0.25"},
         )
         if node.get("label"):
-            append_svg_rich_text(g_labels, x + 2.0, y + 4.0, node["label"], 7.5, font_sizes_seen, fill="#334155", anchor="start", weight="bold")
-            text_bboxes.append((f"{nid}_panel_lbl", estimate_text_bbox_mm(x + 2.0, y + 4.0, node["label"], 7.5, anchor="start")))
+            append_svg_rich_text(g_labels, x + 2.0, y + 4.0, node["label"], 7.5, font_sizes_seen, fill="#334155", anchor="start", weight="bold", font_family=nfont)
+            text_bboxes.append((f"{nid}_panel_lbl", estimate_text_bbox_mm(x + 2.0, y + 4.0, node["label"], 7.5, anchor="start", font_family=nfont)))
 
     for node in eff["layout"]["nodes"]:
         nid = node["node_id"]
+        nfont = _resolve_font_family(eff, node)
         x, y, w, h = node["x_mm"], node["y_mm"], node["w_mm"], node["h_mm"]
         if node["kind"] == "scene_group":
             gid = node["ref_id"]
@@ -653,7 +819,7 @@ def compile_figure_v1(
             nst = ch["style"]
             chrome_kind = ch["chrome"]
             bg_c = nst.get("bg_color", "#FFFFFF")
-            bd_c = nst.get("border_color", "#CBD5E1" if chrome_kind == "card" else "#94A3B8")
+            bd_c = nst.get("border_color", "#CBD5E1" if chrome_kind in ("card", "frame") else "#94A3B8")
 
             panel_attrs = {"id": f"panel_{nid}", "data-evidence-tier": tier}
             if chrome_kind == "card":
@@ -662,15 +828,14 @@ def compile_figure_v1(
                     {**panel_attrs, "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "rx": "2.4", "fill": bg_c, "stroke": bd_c, "stroke-width": "0.35"},
                 )
             elif chrome_kind == "frame":
-                f_attr = {**panel_attrs, "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "rx": "0.6", "fill": bg_c, "stroke": bd_c, "stroke-width": "0.28"}
+                f_attr = {**panel_attrs, "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "rx": "0.5", "fill": bg_c, "stroke": bd_c, "stroke-width": "0.24"}
                 if tier == "hypothetical" and ch["evidence_display"] == "glyph":
                     f_attr["stroke-dasharray"] = "1.4,0.9"
                 ET.SubElement(g_panels, "rect", f_attr)
             elif chrome_kind == "underline":
                 g_u = ET.SubElement(g_panels, "g", panel_attrs)
-                ET.SubElement(g_u, "line", {"x1": f"{x:.2f}", "y1": f"{y + h:.2f}", "x2": f"{x + w:.2f}", "y2": f"{y + h:.2f}", "stroke": bd_c, "stroke-width": "0.30"})
+                ET.SubElement(g_u, "line", {"x1": f"{x:.2f}", "y1": f"{y + h:.2f}", "x2": f"{x + w:.2f}", "y2": f"{y + h:.2f}", "stroke": bd_c, "stroke-width": "0.26"})
             else:
-                # Frameless Nature style: borderless white backdrop keeps clickable bounds & layer_panels populated cleanly
                 ET.SubElement(
                     g_panels, "rect",
                     {**panel_attrs, "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "fill": bg_c, "stroke": "none"},
@@ -701,21 +866,22 @@ def compile_figure_v1(
                         allow_extensions=allow_extensions,
                         trust_mode=trust_mode,
                         approval_registry_path=approval_registry_path,
+                        font_family=nfont,
                     )
                 )
 
-            # Numbering / panel letter in g_badges (above assets)
             if ch["numbering"] == "step" and ch["num_badge_bbox"] is not None:
                 ET.SubElement(g_badges, "circle", {"cx": f"{x + 3.4:.2f}", "cy": f"{y + 3.4:.2f}", "r": "2.1", "fill": "#1E293B"})
-                append_svg_rich_text(g_badges, x + 3.4, y + 4.2, ch["panel_letter_text"], 7.0, font_sizes_seen, fill="#FFFFFF", weight="bold")
+                append_svg_rich_text(g_badges, x + 3.4, y + 4.2, ch["panel_letter_text"], 7.0, font_sizes_seen, fill="#FFFFFF", weight="bold", font_family=nfont)
                 text_bboxes.append((f"badge_{nid}", ch["num_badge_bbox"]))
                 badge_bboxes.append((f"badge_{nid}", ch["num_badge_bbox"]))
             elif ch["numbering"] == "panel_letter" and ch["num_badge_bbox"] is not None:
-                append_svg_rich_text(g_badges, x + 1.0, y + 4.0, ch["panel_letter_text"], 9.0, font_sizes_seen, fill="#0F172A", anchor="start", weight="bold")
+                nb_x = ch["num_badge_bbox"][0]
+                nb_y = y + (4.2 if ch["inline_top_header"] else 3.8)
+                append_svg_rich_text(g_badges, nb_x, nb_y, ch["panel_letter_text"], 9.0, font_sizes_seen, fill="#0F172A", anchor="start", weight="bold", font_family=nfont)
                 text_bboxes.append((f"badge_{nid}", ch["num_badge_bbox"]))
                 badge_bboxes.append((f"badge_{nid}", ch["num_badge_bbox"]))
 
-            # Evidence tier display in g_badges (above assets, always carries data-evidence-tier)
             ev_txt, ev_fg, ev_bg = EVIDENCE_BADGE_STYLE[tier]
             ev_bb = ch["ev_badge_bbox"]
             if ev_bb is not None:
@@ -726,22 +892,21 @@ def compile_figure_v1(
                         g_badges, "rect",
                         {"id": f"ev_badge_{nid}", "data-evidence-tier": tier, "x": f"{ev_x:.2f}", "y": f"{ev_y:.2f}", "width": f"{ev_w:.2f}", "height": f"{ev_h:.2f}", "rx": "1.2", "fill": ev_bg, "stroke": ev_fg, "stroke-width": "0.22"},
                     )
-                    append_svg_rich_text(g_badges, ev_x + ev_w * 0.5, ev_y + 2.85, ev_txt, 7.0, font_sizes_seen, fill=ev_fg, weight="bold")
+                    append_svg_rich_text(g_badges, ev_x + ev_w * 0.5, ev_y + 2.85, ev_txt, 7.0, font_sizes_seen, fill=ev_fg, weight="bold", font_family=nfont)
                 elif ch["evidence_display"] == "chip":
                     chip_txt = EVIDENCE_CHIP_TEXT[tier]
                     ET.SubElement(
                         g_badges, "rect",
-                        {"id": f"ev_badge_{nid}", "data-evidence-tier": tier, "x": f"{ev_x:.2f}", "y": f"{ev_y:.2f}", "width": f"{ev_w:.2f}", "height": f"{ev_h:.2f}", "rx": "1.0", "fill": ev_bg, "stroke": ev_fg, "stroke-width": "0.20"},
+                        {"id": f"ev_badge_{nid}", "data-evidence-tier": tier, "x": f"{ev_x:.2f}", "y": f"{ev_y:.2f}", "width": f"{ev_w:.2f}", "height": f"{ev_h:.2f}", "rx": "0.8", "fill": ev_bg, "stroke": ev_fg, "stroke-width": "0.18"},
                     )
-                    append_svg_rich_text(g_badges, ev_x + ev_w * 0.5, ev_y + 2.7, chip_txt, 7.0, font_sizes_seen, fill=ev_fg, weight="bold")
+                    append_svg_rich_text(g_badges, ev_x + ev_w * 0.5, ev_y + 2.6, chip_txt, 7.0, font_sizes_seen, fill=ev_fg, weight="bold", font_family=nfont)
                 else:
-                    # glyph: solid square (data), hollow outline square (schematic), dashed square (hypothetical)
-                    g_attr = {"id": f"ev_badge_{nid}", "data-evidence-tier": tier, "x": f"{ev_x:.2f}", "y": f"{ev_y:.2f}", "width": f"{ev_w:.2f}", "height": f"{ev_h:.2f}", "rx": "0.4", "stroke": ev_fg, "stroke-width": "0.35"}
+                    g_attr = {"id": f"ev_badge_{nid}", "data-evidence-tier": tier, "x": f"{ev_x:.2f}", "y": f"{ev_y:.2f}", "width": f"{ev_w:.2f}", "height": f"{ev_h:.2f}", "rx": "0.35", "stroke": ev_fg, "stroke-width": "0.28"}
                     if tier == "data_derived":
                         g_attr["fill"] = ev_fg
                     elif tier == "hypothetical":
                         g_attr["fill"] = ev_bg
-                        g_attr["stroke-dasharray"] = "0.9,0.5"
+                        g_attr["stroke-dasharray"] = "0.8,0.45"
                     else:
                         g_attr["fill"] = "#FFFFFF"
                     ET.SubElement(g_badges, "rect", g_attr)
@@ -749,99 +914,137 @@ def compile_figure_v1(
                 badge_bboxes.append((f"ev_badge_{nid}", ev_bb))
 
             if ch["label_position"] != "none":
-                ly, sy = ch["label_y"], ch["sublabel_y"]
+                lx, ly, sy, l_anc = ch["label_x"], ch["label_y"], ch["sublabel_y"], ch["label_anchor"]
                 if node.get("label"):
-                    append_svg_rich_text(g_labels, x + w * 0.5, ly, node["label"], 7.5, font_sizes_seen, weight="bold")
-                    text_bboxes.append((f"{nid}_label", estimate_text_bbox_mm(x + w * 0.5, ly, node["label"], 7.5)))
+                    append_svg_rich_text(g_labels, lx, ly, node["label"], 7.5, font_sizes_seen, anchor=l_anc, weight="bold", font_family=nfont)
+                    text_bboxes.append((f"{nid}_label", estimate_text_bbox_mm(lx, ly, node["label"], 7.5, anchor=l_anc, font_family=nfont)))
                 if node.get("sublabel"):
-                    append_svg_rich_text(g_labels, x + w * 0.5, sy, node["sublabel"], 7.0, font_sizes_seen, fill="#475569")
-                    text_bboxes.append((f"{nid}_sub", estimate_text_bbox_mm(x + w * 0.5, sy, node["sublabel"], 7.0)))
+                    append_svg_rich_text(g_labels, x + w * 0.5, sy, node["sublabel"], 7.0, font_sizes_seen, fill="#475569", font_family=nfont)
+                    text_bboxes.append((f"{nid}_sub", estimate_text_bbox_mm(x + w * 0.5, sy, node["sublabel"], 7.0, font_family=nfont)))
 
         elif node["kind"] == "title":
             nst = node.get("style") or {}
             fs = float(nst.get("font_size_pt", 9.5))
             txt = node.get("label") or eff["meta"]["title"]
-            append_svg_rich_text(g_labels, x + w * 0.5, y + h * 0.65, txt, fs, font_sizes_seen, weight="bold")
-            text_bboxes.append((f"{nid}_title", estimate_text_bbox_mm(x + w * 0.5, y + h * 0.65, txt, fs)))
+            append_svg_rich_text(g_labels, x + w * 0.5, y + h * 0.65, txt, fs, font_sizes_seen, weight="bold", font_family=nfont)
+            text_bboxes.append((f"{nid}_title", estimate_text_bbox_mm(x + w * 0.5, y + h * 0.65, txt, fs, font_family=nfont)))
 
         elif node["kind"] == "formula_box":
             nst = node.get("style") or {}
             fs = float(nst.get("font_size_pt", 7.5))
             bg_c = nst.get("bg_color", "#F8FAFC")
             bd_c = nst.get("border_color", "#CBD5E1")
+            fchrome = nst.get("chrome", "frame")
             ent = entity_map.get(node.get("entity_id", ""), {})
             ftxt = node.get("label") or ent.get("formula") or ent.get("name") or ""
-            ET.SubElement(
-                g_panels, "rect",
-                {"id": f"formula_{nid}", "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "rx": "1.2", "fill": bg_c, "stroke": bd_c, "stroke-width": "0.28"},
-            )
+            if fchrome != "none":
+                ET.SubElement(
+                    g_panels, "rect",
+                    {"id": f"formula_{nid}", "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "rx": "0.6", "fill": bg_c, "stroke": bd_c, "stroke-width": "0.24"},
+                )
+            else:
+                ET.SubElement(
+                    g_panels, "rect",
+                    {"id": f"formula_{nid}", "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "fill": bg_c, "stroke": "none"},
+                )
             fy = y + (h * 0.40 if node.get("sublabel") else h * 0.56)
             if ftxt:
-                append_svg_rich_text(g_labels, x + w * 0.5, fy, ftxt, fs, font_sizes_seen, weight="bold")
-                text_bboxes.append((f"{nid}_formula", estimate_text_bbox_mm(x + w * 0.5, fy, ftxt, fs)))
+                append_svg_rich_text(g_labels, x + w * 0.5, fy, ftxt, fs, font_sizes_seen, weight="bold", font_family=nfont)
+                text_bboxes.append((f"{nid}_formula", estimate_text_bbox_mm(x + w * 0.5, fy, ftxt, fs, font_family=nfont)))
             if node.get("sublabel"):
-                append_svg_rich_text(g_labels, x + w * 0.5, y + h - 1.8, node["sublabel"], 7.0, font_sizes_seen, fill="#475569")
-                text_bboxes.append((f"{nid}_fsub", estimate_text_bbox_mm(x + w * 0.5, y + h - 1.8, node["sublabel"], 7.0)))
+                append_svg_rich_text(g_labels, x + w * 0.5, y + h - 1.8, node["sublabel"], 7.0, font_sizes_seen, fill="#475569", font_family=nfont)
+                text_bboxes.append((f"{nid}_fsub", estimate_text_bbox_mm(x + w * 0.5, y + h - 1.8, node["sublabel"], 7.0, font_family=nfont)))
 
         elif node["kind"] == "legend":
-            ET.SubElement(
-                g_legend, "rect",
-                {"id": f"box_{nid}", "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "rx": "1.8", "fill": "#F8FAFC", "stroke": "#E2E8F0", "stroke-width": "0.3"},
-            )
-            items = list(colors.items())
-            step_x = (w - 6.0) / max(1, len(items))
-            for idx, (k, hex_c) in enumerate(items):
-                ix, iy = x + 3.5 + idx * step_x, y + h * 0.5
-                ET.SubElement(g_legend, "rect", {"id": f"swatch_{k}", "x": f"{ix:.2f}", "y": f"{iy - 1.7:.2f}", "width": "3.4", "height": "3.4", "rx": "0.6", "fill": hex_c, "stroke": "#334155", "stroke-width": "0.2"})
-                pretty = k.replace("_", " ")
-                append_svg_rich_text(g_legend, ix + 4.2, iy + 0.9, pretty, 7.0, font_sizes_seen, anchor="start")
-                text_bboxes.append((f"legend_{k}", estimate_text_bbox_mm(ix + 4.2, iy + 0.9, pretty, 7.0, anchor="start")))
+            if style_profile == "legacy_card":
+                ET.SubElement(
+                    g_legend, "rect",
+                    {"id": f"box_{nid}", "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "rx": "1.8", "fill": "#F8FAFC", "stroke": "#E2E8F0", "stroke-width": "0.3"},
+                )
+            elif style_profile == "science":
+                ET.SubElement(
+                    g_legend, "rect",
+                    {"id": f"box_{nid}", "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "rx": "0.5", "fill": "#F8FAFC", "stroke": "#CBD5E1", "stroke-width": "0.24"},
+                )
+            else:
+                ET.SubElement(
+                    g_legend, "line",
+                    {"id": f"box_{nid}", "x1": f"{x:.2f}", "y1": f"{y + 0.5:.2f}", "x2": f"{x + w:.2f}", "y2": f"{y + 0.5:.2f}", "stroke": "#CBD5E1", "stroke-width": "0.22"},
+                )
+            for it in _compute_legend_items_layout(x, y, w, h, colors, style_profile, nfont):
+                sw_sz = it["swatch_size"]
+                ET.SubElement(
+                    g_legend,
+                    "rect",
+                    {
+                        "id": f"swatch_{it['key']}",
+                        "x": f"{it['swatch_x']:.2f}",
+                        "y": f"{it['swatch_y']:.2f}",
+                        "width": f"{sw_sz:.2f}",
+                        "height": f"{sw_sz:.2f}",
+                        "rx": "0.5",
+                        "fill": it["hex"],
+                        "stroke": "#334155",
+                        "stroke-width": "0.18",
+                    },
+                )
+                append_svg_rich_text(g_legend, it["text_x"], it["text_y"], it["label"], 7.0, font_sizes_seen, anchor="start", font_family=nfont)
+                text_bboxes.append((f"legend_{it['key']}", estimate_text_bbox_mm(it["text_x"], it["text_y"], it["label"], 7.0, anchor="start", font_family=nfont)))
 
     for conn in eff["layout"]["connectors"]:
         fn = node_map[conn["from_node_id"]]
         tn = node_map[conn["to_node_id"]]
         cstyle = conn.get("style", "solid_arrow")
         is_dashed_c = cstyle == "dashed_arrow" or conn.get("_effective_evidence_type") == "hypothetical"
-        x1, y1 = _port_coords(fn, conn.get("from_port", "right"))
-        x2, y2 = _port_coords(tn, conn.get("to_port", "left"))
+        from_p = conn.get("from_port", "right")
+        to_p = conn.get("to_port", "left")
+        x1, y1 = _port_coords(fn, from_p)
+        x2, y2 = _port_coords(tn, to_p)
+        tx1, ty1 = _nudge_port(x1, y1, from_p, 0.8)
+        tx2, ty2 = _nudge_port(x2, y2, to_p, 1.2)
         if cstyle == "zoom_inset" and fn["node_id"] in chrome_map:
             u0, v0, u1, v1 = conn.get("zoom_box_uv") or [0.55, 0.25, 0.88, 0.62]
             ix, iy, iw, ih = chrome_map[fn["node_id"]]["img_rect"]
             bx0, by0, bx1, by1 = ix + u0 * iw, iy + v0 * ih, ix + u1 * iw, iy + v1 * ih
             ET.SubElement(
                 g_conns, "rect",
-                {"id": f"{conn['connector_id']}_box", "x": f"{bx0:.2f}", "y": f"{by0:.2f}", "width": f"{bx1 - bx0:.2f}", "height": f"{by1 - by0:.2f}", "rx": "0.8", "fill": "none", "stroke": "#334155", "stroke-width": "0.42", "stroke-dasharray": "1.4,0.9"},
+                {"id": f"{conn['connector_id']}_box", "x": f"{bx0:.2f}", "y": f"{by0:.2f}", "width": f"{bx1 - bx0:.2f}", "height": f"{by1 - by0:.2f}", "rx": "0.6", "fill": "none", "stroke": "#475569", "stroke-width": "0.35", "stroke-dasharray": "1.2,0.8"},
             )
-            tx0, ty0, tw0, th0 = tn["x_mm"], tn["y_mm"], tn["w_mm"], tn["h_mm"]
-            # Connect right edge of zoom box to left edge of target panel
-            ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray1", "x1": f"{bx1:.2f}", "y1": f"{by0:.2f}", "x2": f"{tx0:.2f}", "y2": f"{ty0 + 2.0:.2f}", "stroke": "#64748B", "stroke-width": "0.35", "stroke-dasharray": "1.2,0.8"})
-            ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray2", "x1": f"{bx1:.2f}", "y1": f"{by1:.2f}", "x2": f"{tx0:.2f}", "y2": f"{ty0 + th0 - 2.0:.2f}", "stroke": "#64748B", "stroke-width": "0.35", "stroke-dasharray": "1.2,0.8"})
+            if tn["node_id"] in chrome_map and chrome_map[tn["node_id"]]["chrome"] == "none":
+                tx0, ty0, tw0, th0 = chrome_map[tn["node_id"]]["img_rect"]
+            else:
+                tx0, ty0, tw0, th0 = tn["x_mm"], tn["y_mm"], tn["w_mm"], tn["h_mm"]
+            ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray1", "x1": f"{bx1:.2f}", "y1": f"{by0:.2f}", "x2": f"{tx0:.2f}", "y2": f"{ty0 + 1.2:.2f}", "stroke": "#64748B", "stroke-width": "0.30", "stroke-dasharray": "1.2,0.8"})
+            ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray2", "x1": f"{bx1:.2f}", "y1": f"{by1:.2f}", "x2": f"{tx0:.2f}", "y2": f"{ty0 + th0 - 1.2:.2f}", "stroke": "#64748B", "stroke-width": "0.30", "stroke-dasharray": "1.2,0.8"})
         elif cstyle == "elbow_arrow":
-            xm = (x1 + x2) * 0.5
-            p_attr = {"id": conn["connector_id"], "d": f"M {x1 + 0.6:.2f} {y1:.2f} L {xm:.2f} {y1:.2f} L {xm:.2f} {y2:.2f} L {x2 - 1.0:.2f} {y2:.2f}", "fill": "none", "stroke": "#334155", "stroke-width": "0.55", "marker-end": "url(#sci_arrow)"}
+            xm = (tx1 + tx2) * 0.5
+            p_attr = {"id": conn["connector_id"], "d": f"M {tx1:.2f} {ty1:.2f} L {xm:.2f} {ty1:.2f} L {xm:.2f} {ty2:.2f} L {tx2:.2f} {ty2:.2f}", "fill": "none", "stroke": "#334155", "stroke-width": "0.52", "marker-end": "url(#sci_arrow)"}
             if is_dashed_c:
                 p_attr["stroke-dasharray"] = "1.6,1.0"
             ET.SubElement(g_conns, "path", p_attr)
         elif cstyle == "curved_arrow":
-            mx_c, my_c = (x1 + x2) * 0.5, (y1 + y2) * 0.5 - 5.5
-            p_attr = {"id": conn["connector_id"], "d": f"M {x1 + 0.6:.2f} {y1:.2f} Q {mx_c:.2f} {my_c:.2f} {x2 - 1.0:.2f} {y2:.2f}", "fill": "none", "stroke": "#334155", "stroke-width": "0.55", "marker-end": "url(#sci_arrow)"}
+            mx_c, my_c = (tx1 + tx2) * 0.5, (ty1 + ty2) * 0.5 - 5.5
+            p_attr = {"id": conn["connector_id"], "d": f"M {tx1:.2f} {ty1:.2f} Q {mx_c:.2f} {my_c:.2f} {tx2:.2f} {ty2:.2f}", "fill": "none", "stroke": "#334155", "stroke-width": "0.52", "marker-end": "url(#sci_arrow)"}
             if is_dashed_c:
                 p_attr["stroke-dasharray"] = "1.6,1.0"
             ET.SubElement(g_conns, "path", p_attr)
         else:
-            attr = {"id": conn["connector_id"], "x1": f"{x1 + 0.8:.2f}", "y1": f"{y1:.2f}", "x2": f"{x2 - 1.2:.2f}", "y2": f"{y2:.2f}", "stroke": "#334155", "stroke-width": "0.55", "marker-end": "url(#sci_arrow)"}
+            attr = {"id": conn["connector_id"], "x1": f"{tx1:.2f}", "y1": f"{ty1:.2f}", "x2": f"{tx2:.2f}", "y2": f"{ty2:.2f}", "stroke": "#334155", "stroke-width": "0.52", "marker-end": "url(#sci_arrow)"}
             if is_dashed_c:
                 attr["stroke-dasharray"] = "1.6,1.0"
             ET.SubElement(g_conns, "line", attr)
         mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
+        is_vert = abs(x2 - x1) < 2.0 and abs(y2 - y1) >= 2.0
         if conn.get("label"):
-            append_svg_rich_text(g_conns, mx, my - 2.6, conn["label"], 7.0, font_sizes_seen, weight="bold")
-            bb = estimate_text_bbox_mm(mx, my - 2.6, conn["label"], 7.0)
+            lx_c, ly_c, anc_c = (mx + 2.2, my + 0.8, "start") if is_vert else (mx, my - 2.6, "middle")
+            append_svg_rich_text(g_conns, lx_c, ly_c, conn["label"], 7.0, font_sizes_seen, anchor=anc_c, weight="bold", font_family=fig_font)
+            bb = estimate_text_bbox_mm(lx_c, ly_c, conn["label"], 7.0, anchor=anc_c, font_family=fig_font)
             text_bboxes.append((f"{conn['connector_id']}_lbl", bb))
             conn_label_bboxes.append((f"{conn['connector_id']}_lbl", bb))
         if conn.get("sublabel"):
-            append_svg_rich_text(g_conns, mx, my + 4.0, conn["sublabel"], 7.0, font_sizes_seen, fill="#475569")
-            bb = estimate_text_bbox_mm(mx, my + 4.0, conn["sublabel"], 7.0)
+            sx_c, sy_c, anc_c = (mx + 2.2, my + 4.0, "start") if is_vert else (mx, my + 4.0, "middle")
+            append_svg_rich_text(g_conns, sx_c, sy_c, conn["sublabel"], 7.0, font_sizes_seen, fill="#475569", anchor=anc_c, font_family=fig_font)
+            bb = estimate_text_bbox_mm(sx_c, sy_c, conn["sublabel"], 7.0, anchor=anc_c, font_family=fig_font)
             text_bboxes.append((f"{conn['connector_id']}_sub", bb))
             conn_label_bboxes.append((f"{conn['connector_id']}_sub", bb))
 
@@ -854,12 +1057,12 @@ def compile_figure_v1(
         tx, ty = ax + ox, ay + oy
         col = colors.get(ann.get("semantic_color_key", ""), "#1E293B")
         text_col = ann.get("text_color") or col
-        ET.SubElement(g_ann, "line", {"id": f"leader_{ann['annotation_id']}", "x1": f"{tx:.2f}", "y1": f"{ty:.2f}", "x2": f"{ax:.2f}", "y2": f"{ay:.2f}", "stroke": col, "stroke-width": "0.4"})
+        ET.SubElement(g_ann, "line", {"id": f"leader_{ann['annotation_id']}", "x1": f"{tx:.2f}", "y1": f"{ty:.2f}", "x2": f"{ax:.2f}", "y2": f"{ay:.2f}", "stroke": col, "stroke-width": "0.38"})
         leader_segments.append((f"leader_{ann['annotation_id']}", (tx, ty, ax, ay)))
-        ET.SubElement(g_ann, "circle", {"cx": f"{ax:.2f}", "cy": f"{ay:.2f}", "r": "0.8", "fill": col, "stroke": "#FFFFFF", "stroke-width": "0.25"})
+        ET.SubElement(g_ann, "circle", {"cx": f"{ax:.2f}", "cy": f"{ay:.2f}", "r": "0.75", "fill": col, "stroke": "#FFFFFF", "stroke-width": "0.24"})
         al = "start" if ox >= 0 else "end"
-        append_svg_rich_text(g_ann, tx + (0.6 if ox >= 0 else -0.6), ty + 0.8, ann["text"], 7.0, font_sizes_seen, fill=text_col, anchor=al, weight="bold")
-        text_bboxes.append((ann["annotation_id"], estimate_text_bbox_mm(tx, ty + 0.8, ann["text"], 7.0, anchor=al)))
+        append_svg_rich_text(g_ann, tx + (0.6 if ox >= 0 else -0.6), ty + 0.8, ann["text"], 7.0, font_sizes_seen, fill=text_col, anchor=al, weight="bold", font_family=fig_font)
+        text_bboxes.append((ann["annotation_id"], estimate_text_bbox_mm(tx, ty + 0.8, ann["text"], 7.0, anchor=al, font_family=fig_font)))
 
     # 6. Build Native Editable PPTX (matching SVG z-order, chrome styles, panel/title/formula_box, zoom_inset, and native 2D shapes)
     prs = Presentation()
@@ -867,20 +1070,21 @@ def compile_figure_v1(
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     if not has_title_node:
         tb = slide.shapes.add_textbox(Mm(4.0), Mm(2.0), Mm(W - 8.0), Mm(8.0))
-        add_pptx_rich_text(tb.text_frame, eff["meta"]["title"], 10.0, font_sizes_seen, bold=True)
+        add_pptx_rich_text(tb.text_frame, eff["meta"]["title"], 10.0, font_sizes_seen, bold=True, font_family=fig_font)
 
     # Render `panel` containers first
     for node in eff["layout"]["nodes"]:
         if node.get("kind") != "panel":
             continue
         nid = node["node_id"]
+        nfont = _resolve_font_family(eff, node)
         x, y, w, h = node["x_mm"], node["y_mm"], node["w_mm"], node["h_mm"]
         nst = node.get("style") or {}
         bg_c = nst.get("bg_color", "#F8FAFC")
         bd_c = nst.get("border_color", "#E2E8F0")
         psh = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Mm(x), Mm(y), Mm(w), Mm(h))
         psh.name = f"panel_{nid}"
-        psh.adjustments[0] = 0.04
+        psh.adjustments[0] = 0.03
         strip_pptx_shadow(psh)
         psh.fill.solid()
         psh.fill.fore_color.rgb = RGBColor(*hex_to_rgb(bg_c))
@@ -889,11 +1093,12 @@ def compile_figure_v1(
         if node.get("label"):
             ptb = slide.shapes.add_textbox(Mm(x + 1.5), Mm(y + 0.6), Mm(w - 3.0), Mm(5.2))
             ptb.name = f"panel_lbl_{nid}"
-            add_pptx_rich_text(ptb.text_frame, node["label"], 7.5, font_sizes_seen, color_hex="#334155", bold=True, align=PP_ALIGN.LEFT)
+            add_pptx_rich_text(ptb.text_frame, node["label"], 7.5, font_sizes_seen, color_hex="#334155", bold=True, align=PP_ALIGN.LEFT, font_family=nfont)
 
     pptx_node_shapes: Dict[str, Any] = {}
     for node in eff["layout"]["nodes"]:
         nid = node["node_id"]
+        nfont = _resolve_font_family(eff, node)
         x, y, w, h = node["x_mm"], node["y_mm"], node["w_mm"], node["h_mm"]
         if node["kind"] == "scene_group":
             gid = node["ref_id"]
@@ -903,7 +1108,7 @@ def compile_figure_v1(
             nst = ch["style"]
             chrome_kind = ch["chrome"]
             bg_c = nst.get("bg_color", "#FFFFFF")
-            bd_c = nst.get("border_color", "#CBD5E1" if chrome_kind == "card" else "#94A3B8")
+            bd_c = nst.get("border_color", "#CBD5E1" if chrome_kind in ("card", "frame") else "#94A3B8")
 
             if chrome_kind == "card":
                 card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Mm(x), Mm(y), Mm(w), Mm(h))
@@ -929,6 +1134,7 @@ def compile_figure_v1(
             elif chrome_kind == "underline":
                 ul = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(x), Mm(y + h), Mm(x + w), Mm(y + h))
                 ul.name = nid
+                strip_pptx_shadow(ul)
                 ul.line.color.rgb = RGBColor(*hex_to_rgb(bd_c))
                 ul.line.width = Pt(0.6)
 
@@ -954,6 +1160,7 @@ def compile_figure_v1(
                     allow_extensions=allow_extensions,
                     trust_mode=trust_mode,
                     approval_registry_path=approval_registry_path,
+                    font_family=nfont,
                 )
 
             if ch["numbering"] == "step" and ch["num_badge_bbox"] is not None:
@@ -964,12 +1171,13 @@ def compile_figure_v1(
                 pill.fill.fore_color.rgb = RGBColor(0x1E, 0x29, 0x3B)
                 pill.line.fill.background()
                 pill.text_frame.margin_left = pill.text_frame.margin_right = pill.text_frame.margin_top = pill.text_frame.margin_bottom = 0
-                add_pptx_rich_text(pill.text_frame, ch["panel_letter_text"], 7.0, font_sizes_seen, color_hex="#FFFFFF", bold=True)
+                add_pptx_rich_text(pill.text_frame, ch["panel_letter_text"], 7.0, font_sizes_seen, color_hex="#FFFFFF", bold=True, font_family=nfont)
             elif ch["numbering"] == "panel_letter" and ch["num_badge_bbox"] is not None:
-                pltb = slide.shapes.add_textbox(Mm(x + 0.5), Mm(y + 0.2), Mm(5.2), Mm(5.2))
+                nb_x = ch["num_badge_bbox"][0]
+                pltb = slide.shapes.add_textbox(Mm(max(0.0, nb_x - 0.2)), Mm(y + 0.3), Mm(5.0), Mm(5.0))
                 pltb.name = f"badge_{nid}"
                 pltb.text_frame.margin_left = pltb.text_frame.margin_top = Mm(0.1)
-                add_pptx_rich_text(pltb.text_frame, ch["panel_letter_text"], 9.0, font_sizes_seen, color_hex="#0F172A", bold=True, align=PP_ALIGN.LEFT)
+                add_pptx_rich_text(pltb.text_frame, ch["panel_letter_text"], 9.0, font_sizes_seen, color_hex="#0F172A", bold=True, align=PP_ALIGN.LEFT, font_family=nfont)
 
             ev_txt, ev_fg, ev_bg = EVIDENCE_BADGE_STYLE[tier]
             ev_bb = ch["ev_badge_bbox"]
@@ -981,14 +1189,14 @@ def compile_figure_v1(
                     ev_sh = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Mm(ev_x), Mm(ev_y), Mm(ev_w), Mm(ev_h))
                     ev_sh.name = f"ev_badge_{nid}"
                     ev_sh._element.nvSpPr.cNvPr.set("descr", f"evidence-tier:{tier}")
-                    ev_sh.adjustments[0] = 0.28
+                    ev_sh.adjustments[0] = 0.25
                     strip_pptx_shadow(ev_sh)
                     ev_sh.fill.solid()
                     ev_sh.fill.fore_color.rgb = RGBColor(*hex_to_rgb(ev_bg))
                     ev_sh.line.color.rgb = RGBColor(*hex_to_rgb(ev_fg))
                     ev_sh.line.width = Pt(0.45)
                     ev_sh.text_frame.margin_left = ev_sh.text_frame.margin_right = ev_sh.text_frame.margin_top = ev_sh.text_frame.margin_bottom = 0
-                    add_pptx_rich_text(ev_sh.text_frame, disp_txt, 7.0, font_sizes_seen, color_hex=ev_fg, bold=True)
+                    add_pptx_rich_text(ev_sh.text_frame, disp_txt, 7.0, font_sizes_seen, color_hex=ev_fg, bold=True, font_family=nfont)
                 else:
                     ev_sh = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Mm(ev_x), Mm(ev_y), Mm(ev_w), Mm(ev_h))
                     ev_sh.name = f"ev_badge_{nid}"
@@ -997,20 +1205,28 @@ def compile_figure_v1(
                     ev_sh.fill.solid()
                     ev_sh.fill.fore_color.rgb = RGBColor(*hex_to_rgb(ev_fg if tier == "data_derived" else (ev_bg if tier == "hypothetical" else "#FFFFFF")))
                     ev_sh.line.color.rgb = RGBColor(*hex_to_rgb(ev_fg))
-                    ev_sh.line.width = Pt(0.7)
+                    ev_sh.line.width = Pt(0.6)
                     if tier == "hypothetical":
                         lxml_et.SubElement(ev_sh.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
 
             if ch["label_position"] != "none" and (node.get("label") or node.get("sublabel")):
-                ltb_y = (y + 5.0) if ch["label_position"] == "top" else (y + h - 10.5)
-                ltb = slide.shapes.add_textbox(Mm(x + 0.5), Mm(ltb_y), Mm(w - 1.0), Mm(9.5))
-                ltb.name = f"label_{nid}"
-                ltb.text_frame.word_wrap = True
-                ltb.text_frame.margin_top = ltb.text_frame.margin_bottom = Mm(0.2)
-                if node.get("label"):
-                    add_pptx_rich_text(ltb.text_frame, node["label"], 7.5, font_sizes_seen, bold=True, first_para=True)
-                if node.get("sublabel"):
-                    add_pptx_rich_text(ltb.text_frame, node["sublabel"], 7.0, font_sizes_seen, color_hex="#475569", first_para=not bool(node.get("label")))
+                if ch["inline_top_header"]:
+                    ltb = slide.shapes.add_textbox(Mm(x + 6.0), Mm(y + 0.5), Mm(max(8.0, w - 14.0)), Mm(5.2))
+                    ltb.name = f"label_{nid}"
+                    ltb.text_frame.word_wrap = False
+                    ltb.text_frame.margin_left = ltb.text_frame.margin_top = ltb.text_frame.margin_bottom = Mm(0.2)
+                    add_pptx_rich_text(ltb.text_frame, node["label"], 7.5, font_sizes_seen, bold=True, align=PP_ALIGN.LEFT, first_para=True, font_family=nfont)
+                else:
+                    ltb_y = (y + 4.4) if ch["label_position"] == "top" else (y + h - (9.2 if node.get("sublabel") else 5.2))
+                    ltb_h = 8.8 if node.get("sublabel") else 5.0
+                    ltb = slide.shapes.add_textbox(Mm(x + 0.5), Mm(ltb_y), Mm(w - 1.0), Mm(ltb_h))
+                    ltb.name = f"label_{nid}"
+                    ltb.text_frame.word_wrap = True
+                    ltb.text_frame.margin_top = ltb.text_frame.margin_bottom = Mm(0.15)
+                    if node.get("label"):
+                        add_pptx_rich_text(ltb.text_frame, node["label"], 7.5, font_sizes_seen, bold=True, first_para=True, font_family=nfont)
+                    if node.get("sublabel"):
+                        add_pptx_rich_text(ltb.text_frame, node["sublabel"], 7.0, font_sizes_seen, color_hex="#475569", first_para=not bool(node.get("label")), font_family=nfont)
 
         elif node["kind"] == "title":
             nst = node.get("style") or {}
@@ -1018,62 +1234,82 @@ def compile_figure_v1(
             txt = node.get("label") or eff["meta"]["title"]
             ttb = slide.shapes.add_textbox(Mm(x), Mm(y), Mm(w), Mm(h))
             ttb.name = nid
-            add_pptx_rich_text(ttb.text_frame, txt, fs, font_sizes_seen, bold=True)
+            add_pptx_rich_text(ttb.text_frame, txt, fs, font_sizes_seen, bold=True, font_family=nfont)
 
         elif node["kind"] == "formula_box":
             nst = node.get("style") or {}
             fs = float(nst.get("font_size_pt", 7.5))
             bg_c = nst.get("bg_color", "#F8FAFC")
             bd_c = nst.get("border_color", "#CBD5E1")
+            fchrome = nst.get("chrome", "frame")
             ent = entity_map.get(node.get("entity_id", ""), {})
             ftxt = node.get("label") or ent.get("formula") or ent.get("name") or ""
-            fsh = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Mm(x), Mm(y), Mm(w), Mm(h))
+            fsh = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Mm(x), Mm(y), Mm(w), Mm(h))
             fsh.name = nid
-            fsh.adjustments[0] = 0.12
             strip_pptx_shadow(fsh)
             fsh.fill.solid()
             fsh.fill.fore_color.rgb = RGBColor(*hex_to_rgb(bg_c))
-            fsh.line.color.rgb = RGBColor(*hex_to_rgb(bd_c))
-            fsh.line.width = Pt(0.55)
+            if fchrome != "none":
+                fsh.line.color.rgb = RGBColor(*hex_to_rgb(bd_c))
+                fsh.line.width = Pt(0.55)
+            else:
+                fsh.line.fill.background()
             fsh.text_frame.word_wrap = True
             if ftxt:
-                add_pptx_rich_text(fsh.text_frame, ftxt, fs, font_sizes_seen, bold=True, first_para=True)
+                add_pptx_rich_text(fsh.text_frame, ftxt, fs, font_sizes_seen, bold=True, first_para=True, font_family=nfont)
             if node.get("sublabel"):
-                add_pptx_rich_text(fsh.text_frame, node["sublabel"], 7.0, font_sizes_seen, color_hex="#475569", first_para=not bool(ftxt))
+                add_pptx_rich_text(fsh.text_frame, node["sublabel"], 7.0, font_sizes_seen, color_hex="#475569", first_para=not bool(ftxt), font_family=nfont)
 
         elif node["kind"] == "legend":
-            lbox = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Mm(x), Mm(y), Mm(w), Mm(h))
-            lbox.name = nid
-            lbox.adjustments[0] = 0.14
-            strip_pptx_shadow(lbox)
-            lbox.fill.solid()
-            lbox.fill.fore_color.rgb = RGBColor(0xF8, 0xFA, 0xFC)
-            lbox.line.color.rgb = RGBColor(0xE2, 0xE8, 0xF0)
-            lbox.line.width = Pt(0.6)
-            items = list(colors.items())
-            step_x = (w - 6.0) / max(1, len(items))
-            for idx, (k, hex_c) in enumerate(items):
-                ix, iy = x + 3.5 + idx * step_x, y + h * 0.5 - 1.8
-                sw = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Mm(ix), Mm(iy), Mm(3.6), Mm(3.6))
-                sw.name = f"swatch_{k}"
-                sw.adjustments[0] = 0.2
+            if style_profile == "legacy_card":
+                lbox = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Mm(x), Mm(y), Mm(w), Mm(h))
+                lbox.name = nid
+                lbox.adjustments[0] = 0.14
+                strip_pptx_shadow(lbox)
+                lbox.fill.solid()
+                lbox.fill.fore_color.rgb = RGBColor(0xF8, 0xFA, 0xFC)
+                lbox.line.color.rgb = RGBColor(0xE2, 0xE8, 0xF0)
+                lbox.line.width = Pt(0.6)
+            elif style_profile == "science":
+                lbox = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Mm(x), Mm(y), Mm(w), Mm(h))
+                lbox.name = nid
+                strip_pptx_shadow(lbox)
+                lbox.fill.solid()
+                lbox.fill.fore_color.rgb = RGBColor(0xF8, 0xFA, 0xFC)
+                lbox.line.color.rgb = RGBColor(0xCB, 0xD5, 0xE1)
+                lbox.line.width = Pt(0.55)
+            else:
+                lline = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(x), Mm(y + 0.5), Mm(x + w), Mm(y + 0.5))
+                lline.name = nid
+                strip_pptx_shadow(lline)
+                lline.line.color.rgb = RGBColor(0xCB, 0xD5, 0xE1)
+                lline.line.width = Pt(0.5)
+            for it in _compute_legend_items_layout(x, y, w, h, colors, style_profile, nfont):
+                sw_sz = it["swatch_size"]
+                sw = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Mm(it["swatch_x"]), Mm(it["swatch_y"]), Mm(sw_sz), Mm(sw_sz))
+                sw.name = f"swatch_{it['key']}"
+                sw.adjustments[0] = 0.18
                 strip_pptx_shadow(sw)
                 sw.fill.solid()
-                sw.fill.fore_color.rgb = RGBColor(*hex_to_rgb(hex_c))
+                sw.fill.fore_color.rgb = RGBColor(*hex_to_rgb(it["hex"]))
                 sw.line.color.rgb = RGBColor(0x33, 0x41, 0x55)
-                sw.line.width = Pt(0.5)
-                st = slide.shapes.add_textbox(Mm(ix + 3.8), Mm(iy - 1.2), Mm(step_x - 4.0), Mm(6.2))
-                st.text_frame.margin_left, st.text_frame.margin_right = Mm(0.4), Mm(0.2)
-                st.text_frame.word_wrap = False
-                add_pptx_rich_text(st.text_frame, k.replace("_", " "), 7.0, font_sizes_seen, align=PP_ALIGN.LEFT)
+                sw.line.width = Pt(0.45)
+                st_tb = slide.shapes.add_textbox(Mm(it["text_x"] - 0.3), Mm(it["swatch_y"] - 1.3), Mm(max(12.0, it["slot_w"] + 2.0)), Mm(6.0))
+                st_tb.text_frame.margin_left, st_tb.text_frame.margin_right = Mm(0.3), Mm(0.2)
+                st_tb.text_frame.word_wrap = False
+                add_pptx_rich_text(st_tb.text_frame, it["label"], 7.0, font_sizes_seen, align=PP_ALIGN.LEFT, font_family=nfont)
 
     for conn in eff["layout"]["connectors"]:
         fn = node_map[conn["from_node_id"]]
         tn = node_map[conn["to_node_id"]]
         cstyle = conn.get("style", "solid_arrow")
         is_dashed_c = cstyle == "dashed_arrow" or conn.get("_effective_evidence_type") == "hypothetical"
-        x1, y1 = _port_coords(fn, conn.get("from_port", "right"))
-        x2, y2 = _port_coords(tn, conn.get("to_port", "left"))
+        from_p = conn.get("from_port", "right")
+        to_p = conn.get("to_port", "left")
+        x1, y1 = _port_coords(fn, from_p)
+        x2, y2 = _port_coords(tn, to_p)
+        tx1, ty1 = _nudge_port(x1, y1, from_p, 0.8)
+        tx2, ty2 = _nudge_port(x2, y2, to_p, 1.0)
         if cstyle == "zoom_inset" and fn["node_id"] in chrome_map:
             u0, v0, u1, v1 = conn.get("zoom_box_uv") or [0.55, 0.25, 0.88, 0.62]
             ix, iy, iw, ih = chrome_map[fn["node_id"]]["img_rect"]
@@ -1082,22 +1318,25 @@ def compile_figure_v1(
             zbox.name = f"{conn['connector_id']}_box"
             strip_pptx_shadow(zbox)
             zbox.fill.background()
-            zbox.line.color.rgb = RGBColor(0x33, 0x41, 0x55)
-            zbox.line.width = Pt(0.95)
+            zbox.line.color.rgb = RGBColor(0x47, 0x55, 0x69)
+            zbox.line.width = Pt(0.8)
             lxml_et.SubElement(zbox.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
-            tx0, ty0, tw0, th0 = tn["x_mm"], tn["y_mm"], tn["w_mm"], tn["h_mm"]
-            for r_i, (rx1, ry1, rx2, ry2) in enumerate(((bx1, by0, tx0, ty0 + 2.0), (bx1, by1, tx0, ty0 + th0 - 2.0)), start=1):
+            if tn["node_id"] in chrome_map and chrome_map[tn["node_id"]]["chrome"] == "none":
+                tx0, ty0, tw0, th0 = chrome_map[tn["node_id"]]["img_rect"]
+            else:
+                tx0, ty0, tw0, th0 = tn["x_mm"], tn["y_mm"], tn["w_mm"], tn["h_mm"]
+            for r_i, (rx1, ry1, rx2, ry2) in enumerate(((bx1, by0, tx0, ty0 + 1.2), (bx1, by1, tx0, ty0 + th0 - 1.2)), start=1):
                 ray = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(rx1), Mm(ry1), Mm(rx2), Mm(ry2))
                 ray.name = f"{conn['connector_id']}_ray{r_i}"
                 ray.line.color.rgb = RGBColor(0x64, 0x74, 0x8B)
-                ray.line.width = Pt(0.8)
+                ray.line.width = Pt(0.7)
                 lxml_et.SubElement(ray.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
         else:
             conn_type = MSO_CONNECTOR.ELBOW if cstyle == "elbow_arrow" else (MSO_CONNECTOR.CURVE if cstyle == "curved_arrow" else MSO_CONNECTOR.STRAIGHT)
-            c_sh = slide.shapes.add_connector(conn_type, Mm(x1), Mm(y1), Mm(x2), Mm(y2))
+            c_sh = slide.shapes.add_connector(conn_type, Mm(tx1), Mm(ty1), Mm(tx2), Mm(ty2))
             c_sh.name = conn["connector_id"]
             c_sh.line.color.rgb = RGBColor(0x33, 0x41, 0x55)
-            c_sh.line.width = Pt(1.25)
+            c_sh.line.width = Pt(1.15)
             ln = c_sh.line._get_or_add_ln()
             if is_dashed_c:
                 lxml_et.SubElement(ln, "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
@@ -1109,17 +1348,31 @@ def compile_figure_v1(
                 c_sh.begin_connect(pptx_node_shapes[conn["from_node_id"]], _port_idx_pptx(conn.get("from_port", "right")))
                 c_sh.end_connect(pptx_node_shapes[conn["to_node_id"]], _port_idx_pptx(conn.get("to_port", "left")))
 
-        mx, my, gw = (x1 + x2) * 0.5, (y1 + y2) * 0.5, max(12.0, abs(x2 - x1) - 1.0)
+        mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
+        is_vert = abs(x2 - x1) < 2.0 and abs(y2 - y1) >= 2.0
+        gw = max(12.0, abs(x2 - x1) - 1.0)
         if conn.get("label"):
-            ct = slide.shapes.add_textbox(Mm(mx - gw * 0.5), Mm(my - 6.8), Mm(gw), Mm(5.2))
-            ct.name = f"lbl_{conn['connector_id']}"
-            ct.text_frame.margin_left = ct.text_frame.margin_right = Mm(0.2)
-            add_pptx_rich_text(ct.text_frame, conn["label"], 7.0, font_sizes_seen, bold=True)
+            if is_vert:
+                ct = slide.shapes.add_textbox(Mm(mx + 1.8), Mm(my - 2.4), Mm(24.0), Mm(5.0))
+                ct.name = f"lbl_{conn['connector_id']}"
+                ct.text_frame.margin_left = ct.text_frame.margin_right = Mm(0.2)
+                add_pptx_rich_text(ct.text_frame, conn["label"], 7.0, font_sizes_seen, bold=True, align=PP_ALIGN.LEFT, font_family=fig_font)
+            else:
+                ct = slide.shapes.add_textbox(Mm(mx - gw * 0.5), Mm(my - 6.8), Mm(gw), Mm(5.2))
+                ct.name = f"lbl_{conn['connector_id']}"
+                ct.text_frame.margin_left = ct.text_frame.margin_right = Mm(0.2)
+                add_pptx_rich_text(ct.text_frame, conn["label"], 7.0, font_sizes_seen, bold=True, font_family=fig_font)
         if conn.get("sublabel"):
-            cb = slide.shapes.add_textbox(Mm(mx - gw * 0.5), Mm(my + 1.2), Mm(gw), Mm(5.2))
-            cb.name = f"sub_{conn['connector_id']}"
-            cb.text_frame.margin_left = cb.text_frame.margin_right = Mm(0.2)
-            add_pptx_rich_text(cb.text_frame, conn["sublabel"], 7.0, font_sizes_seen, color_hex="#475569")
+            if is_vert:
+                cb = slide.shapes.add_textbox(Mm(mx + 1.8), Mm(my + 0.8), Mm(24.0), Mm(5.0))
+                cb.name = f"sub_{conn['connector_id']}"
+                cb.text_frame.margin_left = cb.text_frame.margin_right = Mm(0.2)
+                add_pptx_rich_text(cb.text_frame, conn["sublabel"], 7.0, font_sizes_seen, color_hex="#475569", align=PP_ALIGN.LEFT, font_family=fig_font)
+            else:
+                cb = slide.shapes.add_textbox(Mm(mx - gw * 0.5), Mm(my + 1.2), Mm(gw), Mm(5.2))
+                cb.name = f"sub_{conn['connector_id']}"
+                cb.text_frame.margin_left = cb.text_frame.margin_right = Mm(0.2)
+                add_pptx_rich_text(cb.text_frame, conn["sublabel"], 7.0, font_sizes_seen, color_hex="#475569", font_family=fig_font)
 
     for ann in eff["layout"]["annotations"]:
         aid = ann["anchor_id"]
@@ -1134,19 +1387,19 @@ def compile_figure_v1(
         ldr = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(tx), Mm(ty), Mm(ax), Mm(ay))
         ldr.name = f"leader_{ann['annotation_id']}"
         ldr.line.color.rgb = rgb
-        ldr.line.width = Pt(0.9)
-        dot = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(ax - 0.8), Mm(ay - 0.8), Mm(1.6), Mm(1.6))
+        ldr.line.width = Pt(0.85)
+        dot = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(ax - 0.75), Mm(ay - 0.75), Mm(1.5), Mm(1.5))
         dot.name = f"dot_{ann['annotation_id']}"
         strip_pptx_shadow(dot)
         dot.fill.solid()
         dot.fill.fore_color.rgb = rgb
         dot.line.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
-        atb = slide.shapes.add_textbox(Mm(tx - (0 if ox >= 0 else 20)), Mm(ty - 2.6), Mm(20.0), Mm(5.2))
+        atb = slide.shapes.add_textbox(Mm(tx - (0 if ox >= 0 else 22)), Mm(ty - 2.6), Mm(22.0), Mm(5.2))
         atb.name = f"ann_{ann['annotation_id']}"
         atb.text_frame.margin_left = atb.text_frame.margin_right = Mm(0.3)
         atb.text_frame.margin_top = atb.text_frame.margin_bottom = Mm(0.2)
         atb.text_frame.word_wrap = False
-        add_pptx_rich_text(atb.text_frame, ann["text"], 7.0, font_sizes_seen, color_hex=text_hex, bold=True, align=PP_ALIGN.LEFT if ox >= 0 else PP_ALIGN.RIGHT)
+        add_pptx_rich_text(atb.text_frame, ann["text"], 7.0, font_sizes_seen, color_hex=text_hex, bold=True, align=PP_ALIGN.LEFT if ox >= 0 else PP_ALIGN.RIGHT, font_family=fig_font)
 
     # 7. Hard layout, canvas bounds & leader-vs-badge intersection check (FAIL-FAST!)
     min_font_req = float(eff["constraints"]["hard"].get("min_font_pt", 7.0))

@@ -2,12 +2,27 @@
 from __future__ import annotations
 
 import re
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 from xml.etree import ElementTree as ET
 
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Pt
+
+ALLOWED_FONT_FAMILIES: Tuple[str, ...] = ("Arial", "Times New Roman")
+DEFAULT_FONT_FAMILY: str = "Arial"
+
+
+def normalize_font_family(font_family: Optional[str]) -> str:
+    """Enforce the global publication font whitelist (`Arial` or `Times New Roman` only)."""
+    if font_family is None or not str(font_family).strip():
+        return DEFAULT_FONT_FAMILY
+    cleaned = str(font_family).strip().strip("'\"")
+    if cleaned not in ALLOWED_FONT_FAMILIES:
+        raise ValueError(
+            f"DISALLOWED_FONT_FAMILY font_family={font_family!r}; allowed values are {list(ALLOWED_FONT_FAMILIES)}"
+        )
+    return cleaned
 
 # Unbraced subscripts match digits ONLY (Fe_3O_4 -> Fe + sub(3) + O + sub(4));
 # unbraced superscripts match ion charges (Li^+, Fe^3+, SO_4^2-) or digits; braces allow arbitrary text.
@@ -48,8 +63,9 @@ def append_svg_rich_text(
     fill: str = "#0F172A",
     anchor: str = "middle",
     weight: str = "normal",
-    font_family: str = "Arial, Helvetica, sans-serif",
+    font_family: str = DEFAULT_FONT_FAMILY,
 ) -> ET.Element:
+    ff = normalize_font_family(font_family)
     font_tracker.append(float(font_pt))
     t = ET.SubElement(
         parent,
@@ -57,7 +73,7 @@ def append_svg_rich_text(
         {
             "x": f"{x:.2f}",
             "y": f"{y:.2f}",
-            "font-family": font_family,
+            "font-family": ff,
             "font-size": f"{font_pt * 0.3528:.2f}",
             "font-weight": weight,
             "fill": fill,
@@ -90,7 +106,9 @@ def add_pptx_rich_text(
     bold: bool = False,
     align=PP_ALIGN.CENTER,
     first_para: bool = True,
+    font_family: str = DEFAULT_FONT_FAMILY,
 ) -> None:
+    ff = normalize_font_family(font_family)
     font_tracker.append(float(font_pt))
     p = text_frame.paragraphs[0] if first_para else text_frame.add_paragraph()
     p.alignment = align
@@ -98,7 +116,7 @@ def add_pptx_rich_text(
     for seg, mode in parse_chem_runs(text):
         run = p.add_run()
         run.text = seg
-        run.font.name = "Arial"
+        run.font.name = ff
         run.font.size = Pt(font_pt)
         run.font.bold = bold
         run.font.color.rgb = rgb

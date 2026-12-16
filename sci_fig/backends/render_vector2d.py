@@ -36,6 +36,7 @@ from sci_fig.backends.molecule_adapter import (
     resolve_molecule_anchor_atom,
     resolve_molecule_graph,
 )
+from sci_fig.compositor.chem_text import DEFAULT_FONT_FAMILY, normalize_font_family
 from sci_fig.ir.validator import resolve_scientific_data_file
 from sci_fig.projection import project_anchor_to_uv
 
@@ -322,9 +323,13 @@ def _membrane_2d_layout(params: Dict[str, Any], x: float, y: float, w: float, h:
     tail_half_extent = 2.55 * tail_r3
     world_w = 2.0 * max(width * 0.5 + head_r3, width * 0.5 + tail_half_extent)
     world_h = 2.0 * max(z_head + head_r3, z_head - 0.55 * head_r3 + tail_r3)
-    scale = min((w * 0.82) / world_w, (h * 0.36) / world_h)
+    if w > h * 1.25:
+        scale = min((w * 0.86) / world_w, (h * 0.66) / world_h)
+        mid_y = y + h * 0.50
+    else:
+        scale = min((w * 0.82) / world_w, (h * 0.36) / world_h)
+        mid_y = y + h * 0.425
     cx = x + w * 0.5
-    mid_y = y + h * 0.425
     if n_lipids > 1:
         local_xs = [-width * 0.5 + i * (width / (n_lipids - 1)) for i in range(n_lipids)]
     else:
@@ -542,6 +547,7 @@ def project_anchor_vector2d(
     allow_extensions: bool = False,
     trust_mode: str = "cli",
     approval_registry_path: Optional[Path] = None,
+    panel_size_mm: Optional[Tuple[float, float]] = None,
 ) -> Tuple[float, float]:
     """Return normalized (u, v) in [0, 1]^2 matching exact drawn feature locations in vector_2d / 2.5d modalities.
 
@@ -648,16 +654,21 @@ def project_anchor_vector2d(
         return (round(best["px"], 5), round(best["tip_y"], 5))
 
     if gen == "molecule_2d":
+        pw_m, ph_m = panel_size_mm if panel_size_mm is not None else (1.0, 1.0)
+        ms_m = min(pw_m, ph_m)
+        wide_m = pw_m > ph_m * 1.25
+        mol_r = ms_m * (0.38 if wide_m else 0.30)
+        cy_m = ph_m * (0.50 if wide_m else 0.52)
         best = resolve_molecule_anchor_atom(p, anchor)
-        u0 = 0.5 + best["xy"][0] * 0.30
-        v0 = 0.52 - best["xy"][1] * 0.30
+        u0 = (pw_m * 0.5 + best["xy"][0] * mol_r) / pw_m
+        v0 = (cy_m - best["xy"][1] * mol_r) / ph_m
         # Offset anchor dot onto outer perimeter of the atom circle so it NEVER occludes the element letter!
         dx_o, dy_o = annotation_offset_mm if annotation_offset_mm is not None else (0.35, 0.94)
         norm_o = math.hypot(dx_o, dy_o)
         if norm_o > 1e-6:
-            r_edge = 0.095 if best["symbol"] != "H" else 0.072
-            u0 = float(np.clip(u0 + (dx_o / norm_o) * r_edge, 0.05, 0.95))
-            v0 = float(np.clip(v0 + (dy_o / norm_o) * r_edge, 0.05, 0.95))
+            r_edge_mm = (0.095 if best["symbol"] != "H" else 0.072) * ms_m
+            u0 = float(np.clip(u0 + (dx_o / norm_o) * (r_edge_mm / pw_m), 0.05, 0.95))
+            v0 = float(np.clip(v0 + (dy_o / norm_o) * (r_edge_mm / ph_m), 0.05, 0.95))
         return (round(u0, 5), round(v0, 5))
 
     if gen == "crystal_cif":
@@ -669,7 +680,8 @@ def project_anchor_vector2d(
         return (round(u_fit, 5), round(v_fit, 5))
 
     if gen == "membrane_bilayer":
-        layout = _membrane_2d_layout(p, 0.0, 0.0, 1.0, 1.0)
+        pw_b, ph_b = panel_size_mm if panel_size_mm is not None else (1.0, 1.0)
+        layout = _membrane_2d_layout(p, 0.0, 0.0, pw_b, ph_b)
         n_lipids = layout["n_lipids"]
         width = float(layout["eff"]["width"])
         local = anchor.get("local_3d", [0.0, 0.0, 0.0])
@@ -691,10 +703,10 @@ def project_anchor_vector2d(
             -(0.5 * width + 2.55 * float(layout["eff"]["tail_radius"])),
             min(0.5 * width + 2.55 * float(layout["eff"]["tail_radius"]), lx),
         )
-        u = layout["cx"] + lx_clamped * layout["scale"]
+        u = (layout["cx"] + lx_clamped * layout["scale"]) / pw_b
         z_head = float(layout["z_head"])
         lz_clamped = max(-z_head, min(z_head, lz))
-        v = layout["mid_y"] - lz_clamped * layout["scale"]
+        v = (layout["mid_y"] - lz_clamped * layout["scale"]) / ph_b
         return (round(u, 5), round(v, 5))
 
     return (0.5, 0.52)
@@ -737,7 +749,9 @@ def _render_svg_single_member(
     allow_extensions: bool = False,
     trust_mode: str = "cli",
     approval_registry_path: Optional[Path] = None,
+    font_family: str = DEFAULT_FONT_FAMILY,
 ) -> None:
+    ff = normalize_font_family(font_family)
     gen = node["generator"]
     p0 = node.get("params", {})
     if isinstance(gen, str) and gen.startswith("ext:"):
@@ -946,8 +960,6 @@ def _render_svg_single_member(
         mid = layout["mid_y"]
         organic = bool(p0.get("organic_style", False))
         undul_px = float(p0.get("undulation", 0.12 if organic else 0.0)) * layout["scale"] if organic else 0.0
-        if is_25d:
-            g.append(_el("ellipse", {"cx": f"{cx:.2f}", "cy": f"{y + h * 0.80:.2f}", "rx": f"{w * 0.38:.2f}", "ry": f"{h * 0.045:.2f}", "fill": "#CBD5E1", "fill-opacity": "0.35"}))
         for i in range(n_lipids):
             hx = layout["centers"][i]
             dy_wave = undul_px * math.sin(math.pi * (i / float(max(1, n_lipids - 1)) * 2.0 - 1.0)) if organic else 0.0
@@ -1011,8 +1023,10 @@ def _render_svg_single_member(
 
     elif gen == "molecule_2d":
         graph = resolve_molecule_graph(p0)
-        mol_r = s * 0.30
-        pts = [(cx + a["xy"][0] * mol_r, cy - a["xy"][1] * mol_r) for a in graph["atoms"]]
+        wide_m = w > h * 1.25
+        mol_r = s * (0.38 if wide_m else 0.30)
+        cy_m = y + h * (0.50 if wide_m else 0.52)
+        pts = [(cx + a["xy"][0] * mol_r, cy_m - a["xy"][1] * mol_r) for a in graph["atoms"]]
         for b in graph["bonds"]:
             x1, y1 = pts[b["i"]]
             x2, y2 = pts[b["j"]]
@@ -1020,15 +1034,15 @@ def _render_svg_single_member(
             dist = math.hypot(dx, dy) or 1.0
             nx_v, ny_v = -dy / dist, dx / dist
             order = b["order"]
-            offs = [0.0] if order == 1 else ([-0.75, 0.75] if order == 2 else [-1.1, 0.0, 1.1])
+            offs = [0.0] if order == 1 else ([-0.65, 0.65] if order == 2 else [-1.0, 0.0, 1.0])
             for off in offs:
-                g.append(_el("line", {"x1": f"{x1+nx_v*off:.2f}", "y1": f"{y1+ny_v*off:.2f}", "x2": f"{x2+nx_v*off:.2f}", "y2": f"{y2+ny_v*off:.2f}", "stroke": "#334155", "stroke-width": "0.52", "stroke-linecap": "round"}))
+                g.append(_el("line", {"x1": f"{x1+nx_v*off:.2f}", "y1": f"{y1+ny_v*off:.2f}", "x2": f"{x2+nx_v*off:.2f}", "y2": f"{y2+ny_v*off:.2f}", "stroke": "#334155", "stroke-width": "0.48", "stroke-linecap": "round"}))
         for a, (px, py) in zip(graph["atoms"], pts):
             sym = a["symbol"]
-            ac = _mol_atom_color(sym, p0, colors)
-            rad = min(2.4 if sym != "H" else 1.8, max(0.9, mol_r * (0.36 if sym != "H" else 0.27)))
-            g.append(_el("circle", {"cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{rad:.2f}", "fill": "#FFFFFF", "stroke": ac, "stroke-width": "0.45"}))
-            t_el = _el("text", {"x": f"{px:.2f}", "y": f"{py + 0.85:.2f}", "font-family": "Arial, Helvetica, sans-serif", "font-size": "2.47", "font-weight": "bold", "fill": ac, "text-anchor": "middle"})
+            ac = "#475569" if sym == "H" else _mol_atom_color(sym, p0, colors)
+            rad = min(2.0 if sym != "H" else 1.5, max(0.85, mol_r * (0.28 if sym != "H" else 0.22)))
+            g.append(_el("circle", {"cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{rad:.2f}", "fill": "#FFFFFF", "stroke": ac, "stroke-width": "0.42"}))
+            t_el = _el("text", {"x": f"{px:.2f}", "y": f"{py + 0.85:.2f}", "font-family": ff, "font-size": "2.47", "font-weight": "bold", "fill": ac, "text-anchor": "middle"})
             t_el.text = sym
             g.append(t_el)
 
@@ -1075,24 +1089,32 @@ def render_svg_vector2d(
     allow_extensions: bool = False,
     trust_mode: str = "cli",
     approval_registry_path: Optional[Path] = None,
+    font_family: str = DEFAULT_FONT_FAMILY,
 ) -> ET.Element:
+    ff = normalize_font_family(font_family)
     is_25d = modality == "2.5d"
     cx, s = x + w * 0.5, min(w, h)
     coupled = _is_coupled_interface_group(group, obj_map)
-    kind_label = "solid_liquid_interface" if coupled else ",".join(obj_map[oid]["generator"] for oid in group["member_object_ids"])
+    member_gens = [obj_map[oid]["generator"] for oid in group["member_object_ids"]]
+    kind_label = "solid_liquid_interface" if coupled else ",".join(member_gens)
     g = _el("g", {"id": f"vec2d_{group['group_id']}", "data-kind": kind_label, "data-modality": modality})
 
-    if is_25d:
+    skip_generic_shadow = (
+        not coupled
+        and len(member_gens) == 1
+        and (member_gens[0] in ("molecule_2d", "membrane_bilayer") or member_gens[0].startswith("ext:"))
+    )
+    if is_25d and not skip_generic_shadow:
         g.append(
             _el(
                 "ellipse",
                 {
                     "cx": f"{cx:.2f}",
                     "cy": f"{y + h * 0.87:.2f}",
-                    "rx": f"{s * 0.34:.2f}",
-                    "ry": f"{s * 0.065:.2f}",
-                    "fill": "#CBD5E1",
-                    "fill-opacity": "0.45",
+                    "rx": f"{s * 0.32:.2f}",
+                    "ry": f"{min(h * 0.038, s * 0.052):.2f}",
+                    "fill": "#94A3B8",
+                    "fill-opacity": "0.22",
                 },
             )
         )
@@ -1137,6 +1159,7 @@ def render_svg_vector2d(
                     member_g, m, group["camera"], colors,
                     zone_x, zone_y, zone_s, zone_s,
                     is_25d=is_25d, evidence_map=evidence_map, entity_map=entity_map, base_dir=base_dir,
+                    font_family=ff,
                 )
             g.append(member_g)
         # 4. Mobile ions on top
@@ -1169,6 +1192,7 @@ def render_svg_vector2d(
             allow_extensions=allow_extensions,
             trust_mode=trust_mode,
             approval_registry_path=approval_registry_path,
+            font_family=ff,
         )
         g.append(member_g)
     return g
@@ -1192,7 +1216,9 @@ def render_pptx_vector2d(
     allow_extensions: bool = False,
     trust_mode: str = "cli",
     approval_registry_path: Optional[Path] = None,
+    font_family: str = DEFAULT_FONT_FAMILY,
 ) -> None:
+    ff = normalize_font_family(font_family)
     is_25d = modality == "2.5d"
     cx, cy, s = x + w * 0.5, y + h * 0.52, min(w, h)
 
@@ -1280,8 +1306,15 @@ def render_pptx_vector2d(
             lxml_et.SubElement(ln_el, "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
         return ln
 
-    if is_25d:
-        _ellipse(cx, y + h * 0.87, s * 0.34, s * 0.065, "#CBD5E1", None, alpha=0.45)
+    coupled_pptx = _is_coupled_interface_group(group, obj_map)
+    member_gens_pptx = [obj_map[oid]["generator"] for oid in group["member_object_ids"]]
+    skip_generic_shadow_pptx = (
+        not coupled_pptx
+        and len(member_gens_pptx) == 1
+        and (member_gens_pptx[0] in ("molecule_2d", "membrane_bilayer") or member_gens_pptx[0].startswith("ext:"))
+    )
+    if is_25d and not skip_generic_shadow_pptx:
+        _ellipse(cx, y + h * 0.87, s * 0.32, min(h * 0.038, s * 0.052), "#94A3B8", None, alpha=0.22)
 
     def _render_pptx_member(node: Dict[str, Any], mx: float, my: float, mw: float, mh: float) -> None:
         mcx, mcy, ms = mx + mw * 0.5, my + mh * 0.52, min(mw, mh)
@@ -1475,8 +1508,6 @@ def render_pptx_vector2d(
             mid = layout["mid_y"]
             organic = bool(p0.get("organic_style", False))
             undul_px = float(p0.get("undulation", 0.12 if organic else 0.0)) * layout["scale"] if organic else 0.0
-            if is_25d:
-                _ellipse(mcx, my + mh * 0.80, mw * 0.38, mh * 0.045, "#CBD5E1", None, alpha=0.35)
             for i in range(n_lipids):
                 hx = layout["centers"][i]
                 dy_wave = undul_px * math.sin(math.pi * (i / float(max(1, n_lipids - 1)) * 2.0 - 1.0)) if organic else 0.0
@@ -1501,8 +1532,10 @@ def render_pptx_vector2d(
 
         elif gen == "molecule_2d":
             graph = resolve_molecule_graph(p0)
-            mol_r = ms * 0.30
-            pts = [(mcx + a["xy"][0] * mol_r, mcy - a["xy"][1] * mol_r) for a in graph["atoms"]]
+            wide_m = mw > mh * 1.25
+            mol_r = ms * (0.38 if wide_m else 0.30)
+            mcy_m = my + mh * (0.50 if wide_m else 0.52)
+            pts = [(mcx + a["xy"][0] * mol_r, mcy_m - a["xy"][1] * mol_r) for a in graph["atoms"]]
             for b in graph["bonds"]:
                 x1, y1 = pts[b["i"]]
                 x2, y2 = pts[b["j"]]
@@ -1510,13 +1543,13 @@ def render_pptx_vector2d(
                 dist = math.hypot(dx, dy) or 1.0
                 nx_v, ny_v = -dy / dist, dx / dist
                 order = b["order"]
-                offs = [0.0] if order == 1 else ([-0.75, 0.75] if order == 2 else [-1.1, 0.0, 1.1])
+                offs = [0.0] if order == 1 else ([-0.65, 0.65] if order == 2 else [-1.0, 0.0, 1.0])
                 for off in offs:
-                    _line(x1 + nx_v * off, y1 + ny_v * off, x2 + nx_v * off, y2 + ny_v * off, "#334155", sw=1.1)
+                    _line(x1 + nx_v * off, y1 + ny_v * off, x2 + nx_v * off, y2 + ny_v * off, "#334155", sw=1.0)
             for a, (px, py) in zip(graph["atoms"], pts):
                 sym = a["symbol"]
-                ac = _mol_atom_color(sym, p0, colors)
-                rad = min(2.4 if sym != "H" else 1.8, max(0.9, mol_r * (0.36 if sym != "H" else 0.27)))
+                ac = "#475569" if sym == "H" else _mol_atom_color(sym, p0, colors)
+                rad = min(2.0 if sym != "H" else 1.5, max(0.85, mol_r * (0.28 if sym != "H" else 0.22)))
                 sh = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(px - rad), Mm(py - rad), Mm(2 * rad), Mm(2 * rad))
                 sh.name = f"mol_atom_{node['object_id']}_{sym}"
                 strip_pptx_shadow(sh)
@@ -1530,7 +1563,7 @@ def render_pptx_vector2d(
                 p_el.alignment = PP_ALIGN.CENTER
                 r_el = p_el.add_run()
                 r_el.text = sym
-                r_el.font.name = "Arial"
+                r_el.font.name = ff
                 r_el.font.size = Pt(7.0)
                 r_el.font.bold = True
                 r_el.font.color.rgb = RGBColor(*_hex_rgb(ac))
