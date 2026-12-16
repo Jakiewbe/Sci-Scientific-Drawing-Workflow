@@ -28,6 +28,7 @@ from sci_fig.backends.capabilities import (
 )
 from sci_fig.backends.render_engines import (
     _WORKER_POOL,
+    _PersistentCyclesWorker,
     resolve_quality_settings,
     shutdown_persistent_workers,
 )
@@ -50,9 +51,12 @@ def test_p111_quality_ssot_and_geometry_cache_hash() -> None:
     assert pub["resolution"] == [1056, 1152] and pub["samples"] == 20 and pub["save_blend"] is True
     dft = resolve_quality_settings(cam, quality="draft")
     assert dft["resolution"] == [528, 576] and dft["samples"] == 8 and dft["save_blend"] is False
-    # Min resolution clamp >= 320 for small canvases
+    # Min resolution clamp >= 320 for small canvases AND aspect ratio preservation on non-square canvases
     small_dft = resolve_quality_settings({"resolution": [480, 480]}, quality="draft")
     assert small_dft["resolution"] == [320, 320]
+    wide_dft = resolve_quality_settings({"resolution": [900, 400]}, quality="draft")
+    assert wide_dft["resolution"] == [720, 320], wide_dft
+    assert abs((wide_dft["resolution"][0] / wide_dft["resolution"][1]) - (900.0 / 400.0)) < 0.01
     try:
         resolve_quality_settings(cam, quality="ultra_bogus")
         raise AssertionError("Expected INVALID_RENDER_QUALITY")
@@ -91,6 +95,28 @@ def test_p111_quality_ssot_and_geometry_cache_hash() -> None:
         grp, obj_map, ent_map, ev_map, colors, "blender_cpu", render_params={"samples": 8, "quality": "draft"}
     )
     assert rh_pub != rh_dft
+
+    # Extension trust boundary MUST still trigger even when geometry cache files exist on disk
+    from sci_fig.compositor.compiler import make_default_render_fn
+
+    ir_ext = json.loads((EXAMPLES / "perovskite_materials_v3.figure.json").read_text(encoding="utf-8"))
+    ext_map = {e["ext_id"]: e for e in ir_ext["extensions"]}
+    grp_ext = next(g for g in ir_ext["scene_groups"] if g["group_id"] == "grp_device")
+    om_ext = {o["object_id"]: o for o in ir_ext["geometry_nodes"]}
+    em_ext = {e["id"]: e for e in ir_ext["scientific_entities"]}
+    ev_ext = {e["id"]: e for e in ir_ext["evidence"]}
+    col_ext = ir_ext["visual_direction"]["color_semantics"]
+    gh_ext = compute_geometry_hash(grp_ext, om_ext, em_ext, ev_ext, col_ext, ext_map=ext_map)
+    with tempfile.TemporaryDirectory(prefix="scifig_p111_ext_") as td:
+        ad = Path(td)
+        (ad / f"grp_device_geom_{gh_ext}.glb").write_bytes(b"glTFdummy")
+        (ad / f"grp_device_geom_{gh_ext}.geom.json").write_text('{"has_transparent_materials": true}', encoding="utf-8")
+        rfn = make_default_render_fn(ext_map=ext_map, allow_extensions=False, trust_mode="cli")
+        try:
+            rfn(grp_ext, om_ext, em_ext, ev_ext, col_ext, ad / "out.png", asset_stem=ad / "grp_device_x")
+            raise AssertionError("Expected EXT_DISABLED even on geometry cache hit")
+        except PermissionError as exc:
+            assert "EXT_DISABLED" in str(exc), exc
     print("PASS test_p111_quality_ssot_and_geometry_cache_hash")
 
 
@@ -192,6 +218,45 @@ def test_p113_persistent_worker_draft_pub_and_geometry_cache_hit() -> None:
             # Audit now has ZERO draft errors
             rep_pub = audit_figure_project(pdir, journal_preset="nature_double", base_dir=EXAMPLES)
             assert not any(i["code"] == "DRAFT_QUALITY_NOT_FOR_PUBLICATION" for i in rep_pub["issues"]), rep_pub["issues"]
+
+            # 5. Blocker 1 regression test: persistent worker recycle (max_jobs=2 across 3 renders) + crash recovery
+            sel = select_cycles_runtime("auto")
+            assert sel is not None
+            rt_kind, exe_p = sel
+            glb_sample = next((pdir / "assets").glob("*_geom_*.glb"))
+            w_cyc = _PersistentCyclesWorker(rt_kind, exe_p, max_jobs=2)
+            try:
+                base_j = {
+                    "glb_path": str(glb_sample.resolve()),
+                    "camera": ir["scene_groups"][0]["camera"],
+                    "resolution": [160, 160],
+                    "samples": 4,
+                    "adaptive_threshold": 0.08,
+                    "max_bounces": 2,
+                    "shadow_catcher_z": None,
+                    "save_blend": None,
+                    "probe_points_3d": None,
+                    "probe_out_json": None,
+                    "lookdev": None,
+                }
+                pids = []
+                for idx in range(3):
+                    out_p = Path(td) / f"rec_{idx}.png"
+                    r_rec = w_cyc.render({**base_j, "out_png": str(out_p.resolve())})
+                    assert r_rec["exit_code"] == 0 and out_p.is_file(), (idx, r_rec)
+                    assert w_cyc._proc is not None
+                    pids.append(w_cyc._proc.pid)
+                assert pids[0] == pids[1] and pids[2] != pids[1], f"Expected clean recycle after max_jobs=2, got PIDs {pids}"
+
+                # Simulate unexpected worker kill between calls -> must respawn cleanly and succeed
+                assert w_cyc._proc is not None
+                w_cyc._proc.kill()
+                w_cyc._proc.wait(timeout=5)
+                out_respawn = Path(td) / "rec_respawn.png"
+                r_respawn = w_cyc.render({**base_j, "out_png": str(out_respawn.resolve())})
+                assert r_respawn["exit_code"] == 0 and out_respawn.is_file(), r_respawn
+            finally:
+                w_cyc.shutdown()
     finally:
         shutdown_persistent_workers()
         assert not _WORKER_POOL, "shutdown_persistent_workers must clear pool cleanly"

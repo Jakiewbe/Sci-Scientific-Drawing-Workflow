@@ -160,8 +160,8 @@ def probe_capabilities(*, redact_paths: bool = False) -> Dict[str, Any]:
         },
         "render": {
             "blender_cpu": {
-                "available": blender is not None or bpy_py is not None,
-                **_bin_fields(blender if blender is not None else bpy_py),
+                "available": active_cycles is not None,
+                **_bin_fields(active_cycles[1] if active_cycles else None),
                 "runtime": active_cycles[0] if active_cycles else None,
                 "supports_transparency": True,
                 "role": "default_publication_quality",

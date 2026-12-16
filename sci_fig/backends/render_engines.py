@@ -57,8 +57,10 @@ def resolve_quality_settings(
     scale = float(preset["resolution_scale"])
     min_dim = int(preset["min_resolution"])
     if scale < 1.0:
-        w = min(w0, max(min_dim, int(round(w0 * scale))))
-        h = min(h0, max(min_dim, int(round(h0 * scale))))
+        min_side = max(1, min(w0, h0))
+        eff_scale = max(scale, min(1.0, float(min_dim) / float(min_side)))
+        w = min(w0, max(1, int(round(w0 * eff_scale))))
+        h = min(h0, max(1, int(round(h0 * eff_scale))))
     else:
         w, h = w0, h0
     eff_samples = int(samples) if samples is not None else int(preset["default_samples"])
@@ -128,8 +130,10 @@ class _PersistentCyclesWorker:
 
     def _start_locked(self, startup_timeout_sec: float = 45.0) -> None:
         self._kill_locked()
-        self._events = queue.Queue()
-        self._stderr_tail.clear()
+        evq: "queue.Queue[Tuple[str, str]]" = queue.Queue()
+        err_buf: Deque[str] = collections.deque(maxlen=40)
+        self._events = evq
+        self._stderr_tail = err_buf
         self._ready = False
         self.jobs_served = 0
         cmd = _cycles_cmd(self.runtime_kind, self.exe_path, ["--serve"])
@@ -145,26 +149,26 @@ class _PersistentCyclesWorker:
         )
         self._proc = proc
 
-        def _drain_stdout(pipe) -> None:
+        def _drain_stdout(pipe, target_q: "queue.Queue[Tuple[str, str]]") -> None:
             try:
                 for line in pipe:
                     s = line.strip()
                     if s.startswith(_READY_SENTINEL):
-                        self._events.put(("ready", s))
+                        target_q.put(("ready", s))
                     elif s.startswith(_REPLY_SENTINEL):
-                        self._events.put(("reply", s))
+                        target_q.put(("reply", s))
             finally:
-                self._events.put(("eof", ""))
+                target_q.put(("eof", ""))
 
-        def _drain_stderr(pipe) -> None:
+        def _drain_stderr(pipe, target_buf: Deque[str]) -> None:
             try:
                 for line in pipe:
-                    self._stderr_tail.append(line.rstrip("\r\n"))
+                    target_buf.append(line.rstrip("\r\n"))
             except Exception:
                 pass
 
-        threading.Thread(target=_drain_stdout, args=(proc.stdout,), daemon=True).start()
-        threading.Thread(target=_drain_stderr, args=(proc.stderr,), daemon=True).start()
+        threading.Thread(target=_drain_stdout, args=(proc.stdout, evq), daemon=True).start()
+        threading.Thread(target=_drain_stderr, args=(proc.stderr, err_buf), daemon=True).start()
 
         deadline = time.perf_counter() + startup_timeout_sec
         while True:
@@ -173,10 +177,10 @@ class _PersistentCyclesWorker:
                 self._kill_locked()
                 raise RuntimeError(f"Persistent Cycles worker ({self.runtime_kind}) startup timed out")
             try:
-                kind, payload = self._events.get(timeout=min(0.25, rem))
+                kind, payload = evq.get(timeout=min(0.25, rem))
             except queue.Empty:
                 if proc.poll() is not None:
-                    tail = "\n".join(self._stderr_tail)[-400:]
+                    tail = "\n".join(err_buf)[-400:]
                     self._kill_locked()
                     raise RuntimeError(f"Persistent Cycles worker exited early ({proc.returncode}): {tail}")
                 continue
@@ -184,7 +188,7 @@ class _PersistentCyclesWorker:
                 self._ready = True
                 return
             if kind == "eof":
-                tail = "\n".join(self._stderr_tail)[-400:]
+                tail = "\n".join(err_buf)[-400:]
                 self._kill_locked()
                 raise RuntimeError(f"Persistent Cycles worker closed stdout before ready: {tail}")
 
@@ -238,15 +242,28 @@ class _PersistentCyclesWorker:
             except psutil.Error:
                 ps_p = None
             try:
+                evq = self._events
+                err_buf = self._stderr_tail
                 # Drain any stale events before sending request
                 while True:
                     try:
-                        self._events.get_nowait()
+                        evq.get_nowait()
                     except queue.Empty:
                         break
                 msg = {"cmd": "render", "id": req_id, "job": job, "reply_json": str(reply_json.resolve())}
-                proc.stdin.write(json.dumps(msg) + "\n")
-                proc.stdin.flush()
+                try:
+                    proc.stdin.write(json.dumps(msg) + "\n")
+                    proc.stdin.flush()
+                except (BrokenPipeError, OSError) as exc:
+                    tail = "\n".join(err_buf)[-600:] or str(exc)
+                    self._kill_locked()
+                    return {
+                        "exit_code": 1,
+                        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                        "peak_rss_mb": round(peak_rss / (1024 * 1024), 2),
+                        "stderr_tail": tail,
+                        "probe_uvs": {},
+                    }
 
                 deadline = time.perf_counter() + timeout_sec
                 status_tag = None
@@ -268,10 +285,10 @@ class _PersistentCyclesWorker:
                             "probe_uvs": {},
                         }
                     try:
-                        kind, payload = self._events.get(timeout=min(0.05, rem))
+                        kind, payload = evq.get(timeout=min(0.05, rem))
                     except queue.Empty:
                         if proc.poll() is not None:
-                            tail = "\n".join(self._stderr_tail)[-600:]
+                            tail = "\n".join(err_buf)[-600:]
                             self._kill_locked()
                             return {
                                 "exit_code": proc.returncode or 1,
@@ -282,7 +299,7 @@ class _PersistentCyclesWorker:
                             }
                         continue
                     if kind == "eof":
-                        tail = "\n".join(self._stderr_tail)[-600:]
+                        tail = "\n".join(err_buf)[-600:]
                         rc = proc.poll()
                         self._kill_locked()
                         return {

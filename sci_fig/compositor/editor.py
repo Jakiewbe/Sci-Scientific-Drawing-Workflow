@@ -548,16 +548,13 @@ def apply_incremental_edit(
         eff_render_params["quality"] = inferred_quality
     elif explicit_quality is None:
         eff_render_params.pop("quality", None)
-    eff_q = eff_render_params.get("quality", "publication")
-    quality_changed = explicit_quality is not None and inferred_quality is not None and explicit_quality != inferred_quality
+    inferred_q_eff = inferred_quality or "publication"
+    quality_changed = explicit_quality is not None and explicit_quality != inferred_q_eff
     if "samples" not in eff_render_params or eff_render_params["samples"] is None:
         if inferred_samples is not None and not quality_changed:
             eff_render_params["samples"] = inferred_samples
         else:
             eff_render_params.pop("samples", None)
-    # When upgrading from draft to publication without explicit samples, ensure publication default applies (not draft's 8 spp)
-    if eff_q == "publication" and quality_changed and "samples" not in eff_render_params:
-        eff_render_params["samples"] = 20
 
     compile_res = compile_figure_v1(
         work_ir,

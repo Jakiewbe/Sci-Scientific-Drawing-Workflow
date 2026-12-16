@@ -327,6 +327,29 @@ def make_default_render_fn(
         geometry_cache_hit = False
         mesh_meta: Optional[Dict[str, Any]] = None
         if glb_path.is_file() and glb_path.stat().st_size > 0 and geom_meta_path.is_file():
+            # Enforce Extension Mode trust boundary BEFORE accepting cached geometry for any ext: member
+            ext_members = [
+                obj_map[oid]
+                for oid in group["member_object_ids"]
+                if isinstance(obj_map[oid].get("generator"), str) and obj_map[oid]["generator"].startswith("ext:")
+            ]
+            if ext_members:
+                if not allow_extensions:
+                    raise PermissionError(
+                        "EXT_DISABLED Extension Mode is disabled by default; pass `--allow-extensions` (CLI) "
+                        "or start MCP with `--enable-extensions` + human-approved SHA-256."
+                    )
+                if trust_mode == "mcp" and ext_map:
+                    from sci_fig.backends.extension_runner import is_extension_approved
+
+                    for em in ext_members:
+                        eid = em["generator"][4:]
+                        spec = ext_map.get(eid) or {}
+                        sha = str(spec.get("sha256", "")).lower()
+                        if not sha or not is_extension_approved(sha, registry_path=approval_registry_path):
+                            raise PermissionError(
+                                f"EXT_PENDING_APPROVAL extension '{eid}' (sha256={sha}) is not approved in MCP registry"
+                            )
             try:
                 loaded_gm = json.loads(geom_meta_path.read_text(encoding="utf-8"))
                 if isinstance(loaded_gm, dict) and "has_transparent_materials" in loaded_gm:
