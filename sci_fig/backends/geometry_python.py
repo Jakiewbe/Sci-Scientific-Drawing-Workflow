@@ -67,26 +67,6 @@ def _lathe(profile_rz: List[Tuple[float, float]], sections: int = 64) -> trimesh
     return mesh
 
 
-def _marching_sdf_mesh(sdf: "np.ndarray", fallback_sdf: "np.ndarray", ext: float, res: int) -> trimesh.Trimesh:
-    """Marching-cubes mesh with a guaranteed-meshable fallback (prevents empty/throw meshes).
-
-    If the carved SDF lost its zero level set (fully eaten by pores), fall back to the plain
-    outer solid SDF so any accepted parameter set always yields a non-empty mesh.
-    """
-    for field in (sdf, fallback_sdf):
-        try:
-            if float(np.min(field)) < 0.0 < float(np.max(field)):
-                verts, faces, _, _ = marching_cubes(field, level=0.0)
-                if len(faces) > 0:
-                    mesh = trimesh.Trimesh(vertices=verts * ((2.0 * ext) / (res - 1)) - ext, faces=faces, process=True)
-                    trimesh.repair.fix_normals(mesh)
-                    if len(mesh.faces) > 0:
-                        return mesh
-        except ValueError:
-            continue
-    raise ValueError("SDF has no zero level set even after fallback")
-
-
 def _shell_cutaway(r_in: float, r_out: float, cut_octant: bool = True, res: int = 80, ext: float = 1.05) -> trimesh.Trimesh:
     lin = np.linspace(-ext, ext, res)
     X, Y, Z = np.meshgrid(lin, lin, lin, indexing="ij")
@@ -121,9 +101,18 @@ def _build_node_parts(
         r_in = r_out - wall
         fill = float(p.get("liquid_fill", 0.62))
         has_liquid = fill > 1e-6
-        # Empty beaker (fill=0) renders glass only; any positive fill gets at least a hairline
-        # liquid body so the lathe profile stays non-inverted for very low fill levels.
-        liq_h = max(wall + fill * (h - wall - 0.15), wall + 0.006) if has_liquid else wall
+        usable_h = max(1e-4, h - wall)
+        # Keep the liquid base strictly above the inner floor and below the rim for every valid
+        # height, so positive fills (including h = wall + 0.15) never coincide with the bottom
+        # ring (which would weld the lathe into a non-watertight mesh).
+        bottom_gap = min(0.006, usable_h * 0.05)
+        top_margin = min(0.15, usable_h * 0.25)
+        liq_base_z = wall + bottom_gap
+        liq_span = max(1e-4, usable_h - bottom_gap - top_margin)
+        if has_liquid:
+            liq_h = liq_base_z + max(fill * liq_span, min(0.004 * usable_h, liq_span * 0.5))
+        else:
+            liq_h = liq_base_z
         liq_color = colors.get(p.get("liquid_color_key", "precursor_liquid"), "#4C9BE8")
         # All insets/fins scale with the beaker size: thin or small validated beakers stay
         # watertight and no part (rim, ticks, stir bar, liquid, clusters) escapes the glass.
@@ -192,7 +181,7 @@ def _build_node_parts(
         if has_liquid:
             dome = min(0.065, max(0.002, 0.08 * (h - wall)), max(0.002, 0.5 * max(h - liq_h, 0.0)))
             meniscus = [(eps_l + (k / 11.0) * (r_liq - eps_l), liq_h + dome * ((k / 11.0) ** 4)) for k in range(12)]
-            liq = _lathe([(eps_l, wall + 0.006), (r_liq, wall + 0.006)] + list(reversed(meniscus)), 64)
+            liq = _lathe([(eps_l, liq_base_z), (r_liq, liq_base_z)] + list(reversed(meniscus)), 64)
             parts.append(("precursor_liquid", _make_pbr_mesh(liq, "precursor_liquid", liq_color, 0.0, 0.06, 0.72), True))
         parts.append(("beaker_graduations", _make_pbr_mesh(trimesh.util.concatenate(ticks), "beaker_graduations", "#FFFFFF", 0.0, 0.35, 1.0), False))
         if clusters:
@@ -227,27 +216,42 @@ def _build_node_parts(
         pore_count = max(1, int(p.get("pore_count", 28)))
         pore_radius = float(p.get("pore_radius", 0.19))
         col = colors.get(p.get("matrix_color_key", "porous_matrix"), "#2A6F7F")
-        rng = np.random.default_rng(seed)
         res = 84
         ext = radius + 0.14
         lin = np.linspace(-ext, ext, res)
         X, Y, Z = np.meshgrid(lin, lin, lin, indexing="ij")
         R = np.sqrt(X * X + Y * Y + Z * Z)
-        sdf = np.maximum(R - radius, -(R - radius * 0.38))
+        base_sdf = np.maximum(R - radius, -(R - radius * 0.38))
         golden = math.pi * (3.0 - math.sqrt(5.0))
-        for i in range(pore_count):
-            yf = 1.0 - (i / float(max(1, pore_count - 1))) * 2.0
-            rf = math.sqrt(max(0.0, 1.0 - yf * yf))
-            th = golden * i + rng.uniform(-0.18, 0.18)
-            v = np.array([math.cos(th) * rf, yf, math.sin(th) * rf]) + rng.normal(scale=0.08, size=3)
-            v /= np.linalg.norm(v) + 1e-12
-            cpt = v * (radius * rng.uniform(0.78, 0.94))
-            pr = pore_radius * rng.uniform(0.78, 1.15)
-            sdf = np.maximum(sdf, -(np.sqrt((X - cpt[0]) ** 2 + (Y - cpt[1]) ** 2 + (Z - cpt[2]) ** 2) - pr))
-            cl2 = float(np.dot(cpt, cpt)) + 1e-12
-            t = np.clip((X * cpt[0] + Y * cpt[1] + Z * cpt[2]) / cl2, 0.25, 1.0)
-            sdf = np.maximum(sdf, -(np.sqrt((X - t * cpt[0]) ** 2 + (Y - t * cpt[1]) ** 2 + (Z - t * cpt[2]) ** 2) - pr * 0.52))
-        mesh = _marching_sdf_mesh(sdf, R - radius, ext, res)
+        mesh = None
+        # Progressively attenuate the carved pores until the SDF keeps a valid zero level set:
+        # this always produces a porous mesh (never a silent solid sphere) and never fails on a
+        # validated parameter set.
+        for carve_scale in (1.0, 0.85, 0.7, 0.55, 0.4, 0.3, 0.2, 0.1, 0.04):
+            rng = np.random.default_rng(seed)
+            sdf = base_sdf.copy()
+            for i in range(pore_count):
+                yf = 1.0 - (i / float(max(1, pore_count - 1))) * 2.0
+                rf = math.sqrt(max(0.0, 1.0 - yf * yf))
+                th = golden * i + rng.uniform(-0.18, 0.18)
+                v = np.array([math.cos(th) * rf, yf, math.sin(th) * rf]) + rng.normal(scale=0.08, size=3)
+                v /= np.linalg.norm(v) + 1e-12
+                cpt = v * (radius * rng.uniform(0.78, 0.94))
+                pr = pore_radius * rng.uniform(0.78, 1.15) * carve_scale
+                sdf = np.maximum(sdf, -(np.sqrt((X - cpt[0]) ** 2 + (Y - cpt[1]) ** 2 + (Z - cpt[2]) ** 2) - pr))
+                cl2 = float(np.dot(cpt, cpt)) + 1e-12
+                t = np.clip((X * cpt[0] + Y * cpt[1] + Z * cpt[2]) / cl2, 0.25, 1.0)
+                sdf = np.maximum(sdf, -(np.sqrt((X - t * cpt[0]) ** 2 + (Y - t * cpt[1]) ** 2 + (Z - t * cpt[2]) ** 2) - pr * 0.52))
+            if float(np.min(sdf)) < 0.0 < float(np.max(sdf)):
+                verts, faces, _, _ = marching_cubes(sdf, level=0.0)
+                if len(faces) > 0:
+                    mesh = trimesh.Trimesh(vertices=verts * ((2.0 * ext) / (res - 1)) - ext, faces=faces, process=True)
+                    trimesh.repair.fix_normals(mesh)
+                    break
+        if mesh is None:
+            raise ValueError(
+                f"POROUS_MESH_FAILED porous_sphere radius={radius!r} pore_radius={pore_radius!r} pore_count={pore_count!r}"
+            )
         return [("porous_sphere", _make_pbr_mesh(mesh, "porous_sphere", col, 0.18, 0.45, 1.0), False)]
     if gen == "substrate_slab":
         size = p.get("size", [2.2, 1.5, 0.28])
@@ -495,36 +499,49 @@ def _build_node_parts(
         cut_octant = bool(p.get("cut_octant", True))
         col = colors.get(p.get("matrix_color_key", "porous_matrix"), "#2A6F7F")
         res = max(56, min(100, int(p.get("res", 80))))
-        rng = np.random.default_rng(seed)
         ext = radius + 0.14
         lin = np.linspace(-ext, ext, res)
         X, Y, Z = np.meshgrid(lin, lin, lin, indexing="ij")
         R = np.sqrt(X * X + Y * Y + Z * Z)
-        sdf = np.maximum(R - radius, -(R - radius * 0.26))
+        base_sdf = np.maximum(R - radius, -(R - radius * 0.26))
         golden = math.pi * (3.0 - math.sqrt(5.0))
-        # Macropores with radial interconnected channels
-        for i in range(macro_n):
-            yf = 1.0 - (i / float(max(1, macro_n - 1))) * 2.0
-            rf = math.sqrt(max(0.0, 1.0 - yf * yf))
-            th = golden * i + rng.uniform(-0.15, 0.15)
-            v = np.array([math.cos(th) * rf, yf, math.sin(th) * rf])
-            v /= np.linalg.norm(v) + 1e-12
-            cpt = v * (radius * rng.uniform(0.74, 0.92))
-            pr = macro_r * rng.uniform(0.85, 1.12)
-            sdf = np.maximum(sdf, -(np.sqrt((X - cpt[0]) ** 2 + (Y - cpt[1]) ** 2 + (Z - cpt[2]) ** 2) - pr))
-            cl2 = float(np.dot(cpt, cpt)) + 1e-12
-            t = np.clip((X * cpt[0] + Y * cpt[1] + Z * cpt[2]) / cl2, 0.22, 1.0)
-            sdf = np.maximum(sdf, -(np.sqrt((X - t * cpt[0]) ** 2 + (Y - t * cpt[1]) ** 2 + (Z - t * cpt[2]) ** 2) - pr * 0.48))
-        # Secondary mesopores distributed inside shell walls
-        for i in range(meso_n):
-            vec = rng.normal(size=3)
-            vec /= np.linalg.norm(vec) + 1e-12
-            cpt = vec * (radius * rng.uniform(0.42, 0.95))
-            pr = meso_r * rng.uniform(0.82, 1.18)
-            sdf = np.maximum(sdf, -(np.sqrt((X - cpt[0]) ** 2 + (Y - cpt[1]) ** 2 + (Z - cpt[2]) ** 2) - pr))
-        if cut_octant:
-            sdf = np.maximum(sdf, np.minimum(np.minimum(X, -Y), Z))
-        mesh = _marching_sdf_mesh(sdf, R - radius, ext, res)
+        mesh = None
+        # Attenuate carving progressively until the SDF keeps a valid zero level set, keeping the
+        # octant cut and pore structure rather than silently collapsing to a solid sphere.
+        for carve_scale in (1.0, 0.85, 0.7, 0.55, 0.4, 0.3, 0.2, 0.1, 0.04):
+            rng = np.random.default_rng(seed)
+            sdf = base_sdf.copy()
+            for i in range(macro_n):
+                yf = 1.0 - (i / float(max(1, macro_n - 1))) * 2.0
+                rf = math.sqrt(max(0.0, 1.0 - yf * yf))
+                th = golden * i + rng.uniform(-0.15, 0.15)
+                v = np.array([math.cos(th) * rf, yf, math.sin(th) * rf])
+                v /= np.linalg.norm(v) + 1e-12
+                cpt = v * (radius * rng.uniform(0.74, 0.92))
+                pr = macro_r * rng.uniform(0.85, 1.12) * carve_scale
+                sdf = np.maximum(sdf, -(np.sqrt((X - cpt[0]) ** 2 + (Y - cpt[1]) ** 2 + (Z - cpt[2]) ** 2) - pr))
+                cl2 = float(np.dot(cpt, cpt)) + 1e-12
+                t = np.clip((X * cpt[0] + Y * cpt[1] + Z * cpt[2]) / cl2, 0.22, 1.0)
+                sdf = np.maximum(sdf, -(np.sqrt((X - t * cpt[0]) ** 2 + (Y - t * cpt[1]) ** 2 + (Z - t * cpt[2]) ** 2) - pr * 0.48))
+            for i in range(meso_n):
+                vec = rng.normal(size=3)
+                vec /= np.linalg.norm(vec) + 1e-12
+                cpt = vec * (radius * rng.uniform(0.42, 0.95))
+                pr = meso_r * rng.uniform(0.82, 1.18) * carve_scale
+                sdf = np.maximum(sdf, -(np.sqrt((X - cpt[0]) ** 2 + (Y - cpt[1]) ** 2 + (Z - cpt[2]) ** 2) - pr))
+            if cut_octant:
+                sdf = np.maximum(sdf, np.minimum(np.minimum(X, -Y), Z))
+            if float(np.min(sdf)) < 0.0 < float(np.max(sdf)):
+                verts, faces, _, _ = marching_cubes(sdf, level=0.0)
+                if len(faces) > 0:
+                    mesh = trimesh.Trimesh(vertices=verts * ((2.0 * ext) / (res - 1)) - ext, faces=faces, process=True)
+                    trimesh.repair.fix_normals(mesh)
+                    break
+        if mesh is None:
+            raise ValueError(
+                f"POROUS_MESH_FAILED hierarchical_porous radius={radius!r} macro_radius={macro_r!r} "
+                f"meso_radius={meso_r!r}"
+            )
         return [("hierarchical_porous_matrix", _make_pbr_mesh(mesh, "hierarchical_porous_matrix", col, 0.18, 0.44, 1.0), False)]
 
     if gen == "particle_array":

@@ -147,11 +147,14 @@ def _pptx_shapes_by_prefix(prs, prefix: str):
 def _pptx_tail_capsules(prs, prefix: str):
     out = []
     for sh in _pptx_shapes_by_prefix(prs, prefix):
+        ln_el = sh.line._get_or_add_ln()
+        # ECMA-376 DrawingML ST_LineCap requires "rnd" (PowerPoint rejects "round" as corrupted XML).
+        assert ln_el.get("cap") == "rnd", f"PPTX tail connector {sh.name} missing OOXML round cap 'rnd' (cap={ln_el.get('cap')!r})"
         gain = _line_width_mm_pptx(sh)
         half = gain * 0.5
         x, y = sh.left / 36000.0, sh.top / 36000.0
         w, h = sh.width / 36000.0, sh.height / 36000.0
-        # Membrane tails are vertical connectors; stroke adds `half` beyond both endpoints and sides.
+        # Membrane tails are vertical connectors; round caps add `half` beyond both endpoints and sides.
         out.append((x + w * 0.5, y - half, y + h + half, half))
     return out
 
@@ -1286,11 +1289,175 @@ def test_porous_budget_and_micro_particle_boundaries() -> None:
     print("PASS test_porous_budget_and_micro_particle_boundaries")
 
 
+def test_round8_export_edge_boundaries() -> None:
+    """Round-8 blockers: cube/cap layout parity, spacing-boundary rounding, outer tail anchor,
+    crystal transform scaling, low-fill beaker watertightness, coupled direct-entry validation."""
+    cam = {"eye": [3, -3, 2], "target": [0, 0, 0], "up": [0, 0, 1], "fov_deg": 35, "resolution": [512, 512]}
+
+    # 1. particle_array: cube side uses 1.8*radius (matches 3D), cap uses layout cap_px,
+    #    spacing-boundary circles stay disjoint with 4-dp precision, huge spacing/radius rejected.
+    pa_colors = {"catalyst_particle": "#D97706", "substrate": "#475569"}
+    grp_pa = {"group_id": "g_pa8", "member_object_ids": ["obj"], "camera": cam}
+    cube_params = {"shape": "cube", "grid": [2, 2], "spacing": 0.5, "radius": 0.11, "jitter": 0.0, "base_slab": False}
+    assert generator_param_errors("particle_array", cube_params) == []
+    lay_cube = _particle_array_2d_layout(cube_params, 0.0, 0.0, 80.0, 80.0, False)
+    svg_cube = render_svg_vector2d(grp_pa, {"obj": {"object_id": "obj", "entity_id": "e1", "generator": "particle_array", "params": cube_params}}, pa_colors, 0.0, 0.0, 80.0, 80.0, modality="vector_2d")
+    cube_boxes = [_svg_painted_outer_bbox(e) for e in svg_cube.iter() if e.attrib.get("data-particle") == "1"]
+    assert len(cube_boxes) == 4
+    for b in cube_boxes:
+        assert abs(b[2] - 1.8 * lay_cube["pr"]) <= 0.02 and abs(b[3] - 1.8 * lay_cube["pr"]) <= 0.02, (
+            f"cube side painted {b[2]:.3f}x{b[3]:.3f} != 1.8*pr {1.8 * lay_cube['pr']:.3f}"
+        )
+    prs_cube = Presentation(); slide_cube = prs_cube.slides.add_slide(prs_cube.slide_layouts[6])
+    render_pptx_vector2d(slide_cube, grp_pa, {"obj": {"object_id": "obj", "entity_id": "e1", "generator": "particle_array", "params": cube_params}}, pa_colors, 0.0, 0.0, 80.0, 80.0, modality="vector_2d")
+    for sh in slide_cube.shapes:
+        if sh.name.startswith("particle_obj_"):
+            assert abs(_pptx_outer_bbox(sh)[2] - 1.8 * lay_cube["pr"]) <= 0.02
+
+    edge_params = {"shape": "sphere", "grid": [3, 1], "spacing": 0.1, "radius": 0.05, "jitter": 0.0, "base_slab": False}
+    assert generator_param_errors("particle_array", edge_params) == []
+    for size in (31.5, 80.0):
+        svg_e = render_svg_vector2d(grp_pa, {"obj": {"object_id": "obj", "entity_id": "e1", "generator": "particle_array", "params": edge_params}}, pa_colors, 0.0, 0.0, size, size, modality="vector_2d")
+        circles_e = [
+            (float(e.attrib["cx"]), float(e.attrib["cy"]), _svg_painted_outer_radius(e))
+            for e in svg_e.iter() if e.attrib.get("data-particle") == "1" and e.tag.endswith("circle")
+        ]
+        assert len(circles_e) == 3
+        _assert_no_circle_overlap(circles_e, f"edge_spacing/{size}", tol=0.001)
+    big_params = {"shape": "sphere", "grid": [20, 20], "spacing": 5.0, "radius": 0.0001, "jitter": 0.0, "base_slab": False}
+    errs_big = generator_param_errors("particle_array", big_params)
+    assert errs_big and "spacing must be <= 500 * radius" in errs_big[0], errs_big
+
+    # Short rod (radius=0.6, height=0.02): cap bottom must not protrude below the rod base in 2.5D.
+    short_params = {"shape": "nanorod", "grid": [1, 1], "spacing": 1.2, "radius": 0.6, "height": 0.02, "jitter": 0.0, "base_slab": False}
+    assert generator_param_errors("particle_array", short_params) == [], generator_param_errors("particle_array", short_params)
+    lay_short = _particle_array_2d_layout(short_params, 0.0, 0.0, 31.5, 31.5, True)
+    it_short = lay_short["items"][0]
+    assert it_short["row_base_y"] - lay_short["rod_h"] + lay_short["cap_px"] <= it_short["row_base_y"] + 1e-9, (
+        "2.5D short-rod cap protrudes below the rod base in shared layout"
+    )
+    svg_short = render_svg_vector2d(grp_pa, {"obj": {"object_id": "obj", "entity_id": "e1", "generator": "particle_array", "params": short_params}}, pa_colors, 0.0, 0.0, 31.5, 31.5, modality="2.5d")
+    short_rect = [_svg_painted_outer_bbox(e) for e in svg_short.iter() if e.attrib.get("data-particle") == "1"][0]
+    short_cap = [_svg_painted_outer_bbox(e) for e in svg_short.iter() if e.attrib.get("data-particle-cap") == "1"][0]
+    assert short_cap[1] + short_cap[3] <= short_rect[1] + short_rect[3] + 0.02, (
+        f"short rod cap bottom {short_cap[1] + short_cap[3]:.3f} below rod base {short_rect[1] + short_rect[3]:.3f}"
+    )
+
+    # 2. Membrane outer tail anchor and tiny tail_radius rejection.
+    ir0 = _load_ir("mrna_lnp_delivery")
+    node0, oid, grp_m, colors_m = _membrane_setup(ir0)
+    width_m = float(node0["params"]["width"]); tr_m = float(node0["params"]["tail_radius"])
+    outer_lx = 0.5 * width_m + 1.55 * tr_m
+    uv_out = project_anchor_vector2d(
+        {"anchor_id": "anc_outer_tail", "group_id": grp_m["group_id"], "object_id": oid, "local_3d": [outer_lx, 0.0, 0.1]},
+        grp_m, {oid: node0}, modality="2.5d",
+    )
+    svg_m = render_svg_vector2d(grp_m, {oid: node0}, colors_m, 0.0, 0.0, 31.5, 31.5, modality="2.5d")
+    ox, oy = uv_out[0] * 31.5, uv_out[1] * 31.5
+    tails_m = [e for e in svg_m.iter() if e.attrib.get("data-membrane-tail") == "1"]
+    assert any(
+        abs(float(e.attrib["x1"]) - ox) <= 0.02
+        and min(float(e.attrib["y1"]), float(e.attrib["y2"])) - float(e.attrib["stroke-width"]) * 0.5 <= oy
+        <= max(float(e.attrib["y1"]), float(e.attrib["y2"])) + float(e.attrib["stroke-width"]) * 0.5
+        for e in tails_m
+    ), f"outer membrane tail anchor ({ox:.3f},{oy:.3f}) missed drawn tail"
+    errs_tiny_tail = generator_param_errors("membrane_bilayer", {**node0["params"], "tail_radius": 0.000001})
+    assert errs_tiny_tail and "tail_radius must be >=" in errs_tiny_tail[0], errs_tiny_tail
+
+    # 3. Crystal with transform.scale=[0.1,0.1,0.1] keeps atom radii proportional and inside panel.
+    qd_ir = _load_ir("perovskite_qd_solar_cell")
+    cif_node = next(n for n in qd_ir["geometry_nodes"] if n["generator"] == "crystal_cif")
+    cif_oid = cif_node["object_id"]
+    cif_grp = next(g for g in qd_ir["scene_groups"] if cif_oid in g["member_object_ids"])
+    cif_colors = qd_ir["visual_direction"]["color_semantics"]
+    ent_map = {e["id"]: e for e in qd_ir["scientific_entities"]}
+    ev_map = {e["id"]: e for e in qd_ir["evidence"]}
+
+    def _atom_radii_for_scale(scale_vec):
+        obj = {"object_id": cif_oid, "entity_id": cif_node["entity_id"], "generator": "crystal_cif", "params": dict(cif_node["params"])}
+        if scale_vec is not None:
+            obj["transform"] = {"scale": scale_vec}
+        svg = render_svg_vector2d(cif_grp, {cif_oid: obj}, cif_colors, 0.0, 0.0, 31.5, 31.5, modality="2.5d", evidence_map=ev_map, entity_map=ent_map, base_dir=EXAMPLES)
+        rs = []
+        for e in svg.iter():
+            if "data-atom-sym" in e.attrib:
+                rs.append((float(e.attrib["r"]), _svg_painted_outer_bbox(e)))
+        return rs
+
+    base_atoms = _atom_radii_for_scale(None)
+    scaled_atoms = _atom_radii_for_scale([0.1, 0.1, 0.1])
+    base_max_r = max(r for r, _b in base_atoms)
+    scaled_max_r = max(r for r, _b in scaled_atoms)
+    assert scaled_max_r <= base_max_r * 1.15 + 0.05, (
+        f"scaled crystal atoms blew up: {scaled_max_r:.3f} vs baseline {base_max_r:.3f}"
+    )
+    for _r, b in scaled_atoms:
+        _assert_boxes_inside_panel([b], 0.0, 0.0, 31.5, 31.5, "crystal_scaled_2.5d", tol=0.3)
+
+    # 4. Beaker 3D low-fill liquid is watertight and distinct from full fill at minimum height.
+    from sci_fig.backends.geometry_python import _build_node_parts
+
+    beaker_colors = {"precursor_liquid": "#4C9BE8"}
+    low_def = {"radius": 0.5, "height": 1.0, "wall_thickness": 0.05, "liquid_fill": 0.001}
+    min_low = {"radius": 0.5, "height": 0.21, "wall_thickness": 0.06, "liquid_fill": 0.001}
+    min_full = {"radius": 0.5, "height": 0.21, "wall_thickness": 0.06, "liquid_fill": 1.0}
+    liquid_bounds = {}
+    for label, params in (("low_def", low_def), ("min_low", min_low), ("min_full", min_full)):
+        assert generator_param_errors("beaker_liquid", params) == [], params
+        parts = _build_node_parts({"object_id": "b", "entity_id": "e1", "generator": "beaker_liquid", "params": params}, beaker_colors, {}, {}, base_dir=ROOT)
+        by_name = {nm.split("__", 1)[-1]: mesh for nm, mesh, _ in parts}
+        assert "precursor_liquid" in by_name, f"{label}: liquid mesh missing"
+        liq = by_name["precursor_liquid"]
+        assert liq.is_watertight, f"{label}: liquid mesh not watertight"
+        assert float(liq.volume) > 0.0, f"{label}: liquid volume {liq.volume}"
+        for name, mesh in by_name.items():
+            if name != "precursor_clusters":
+                assert mesh.is_watertight, f"{label}: {name} not watertight"
+        liquid_bounds[label] = tuple(round(float(v), 5) for v in list(liq.bounds[0]) + list(liq.bounds[1]))
+    assert liquid_bounds["min_low"] != liquid_bounds["min_full"], f"min-height beaker low/full liquid identical: {liquid_bounds}"
+
+    # 5. Coupled interface direct render/anchor entries enforce the shared generator validation.
+    coupled_colors = {"core_material": "#C95B3C", "carbon_shell": "#3D5A80", "substrate": "#5C677D", "electrolyte": "#A8D5E5", "sei_layer": "#67B99A", "li_ion": "#E6A817"}
+    base_members = {
+        "sub": {"object_id": "sub", "entity_id": "e1", "generator": "substrate_slab", "params": {"size": [2.0, 1.0, 0.3]}},
+        "elec": {"object_id": "elec", "entity_id": "e1", "generator": "electrolyte_slab", "params": {"size": [2.0, 1.0, 0.6]}},
+        "sei": {"object_id": "sei", "entity_id": "e1", "generator": "sei_ring", "params": {"r_min": 0.28, "r_max": 0.52, "height": 0.06}},
+        "ion": {"object_id": "ion", "entity_id": "e1", "generator": "ion_cluster", "params": {"radius": 0.082, "coords": [[0.0, 0.0, 0.0]]}},
+        "cs": {"object_id": "cs", "entity_id": "e1", "generator": "core_shell_cutaway", "params": {"core_radius": 0.52, "shell_thickness": 0.24, "outer_coating": 0.12}},
+    }
+    coupled_grp = {"group_id": "g_coupled8", "member_object_ids": list(base_members.keys()), "camera": cam}
+    for bad_oid, bad_params in (
+        ("sub", {"size": [0.0, 1.0, 0.3]}),
+        ("sei", {"r_min": 0.5, "r_max": 0.3, "height": 0.06}),
+        ("ion", {"coords": []}),
+        ("cs", {"core_radius": 0.0}),
+    ):
+        bad_map = copy.deepcopy(base_members)
+        bad_map[bad_oid]["params"] = bad_params
+        prs_bad = Presentation()
+        slide_bad = prs_bad.slides.add_slide(prs_bad.slide_layouts[6])
+        for fn in (
+            lambda bm=bad_map: render_svg_vector2d(coupled_grp, bm, coupled_colors, 0.0, 0.0, 80.0, 80.0, modality="vector_2d"),
+            lambda bm=bad_map, sb=slide_bad: render_pptx_vector2d(sb, coupled_grp, bm, coupled_colors, 0.0, 0.0, 80.0, 80.0, modality="vector_2d"),
+            lambda bm=bad_map, bo=bad_oid: project_anchor_vector2d(
+                {"anchor_id": "anc_x", "group_id": coupled_grp["group_id"], "object_id": bo, "local_3d": [0.0, 0.0, 0.0]},
+                coupled_grp, bm, modality="vector_2d",
+            ),
+        ):
+            try:
+                fn()
+                raise AssertionError(f"coupled direct entry accepted invalid member {bad_oid} {bad_params}")
+            except ValueError as ex:
+                assert "GENERATOR_PARAM_INVALID" in str(ex), str(ex)
+    print("PASS test_round8_export_edge_boundaries")
+
+
 if __name__ == "__main__":
     test_membrane_bilayer_2d_overlap_boundary_matrix()
     test_generator_parameter_boundary_matrix()
     test_beaker_and_core_shell_consistency()
     test_porous_budget_and_micro_particle_boundaries()
+    test_round8_export_edge_boundaries()
     test_example_25d_oblique_slab_alignment()
     test_annotation_text_color_and_example_contrast()
     test_gitattributes_pins_cif_bytes()

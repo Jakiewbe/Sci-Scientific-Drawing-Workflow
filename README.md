@@ -96,6 +96,11 @@ py -3.12 -m venv .venv            # Linux/macOS: python3.12 -m venv .venv
 .venv/Scripts/python.exe -m pip install -r requirements-lock.txt
 .venv/Scripts/python.exe -m pip install -e . --no-deps
 
+# Activate it for the short `sci-fig` commands below:
+#   Windows:    .venv\Scripts\activate
+#   Linux/macOS: source .venv/bin/activate
+# (or replace `sci-fig` with `.venv/Scripts/python.exe -m sci_fig.cli`)
+
 # 2. Probe local render & geometry capabilities
 .venv/Scripts/python.exe -m sci_fig.cli probe
 

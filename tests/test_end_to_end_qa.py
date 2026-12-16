@@ -47,10 +47,17 @@ def ensure_example_builds() -> None:
     for proj_name, fig_stem, modality, backend in BUILD_SPECS:
         pdir = ROOT / "examples" / proj_name
         missing = not all((pdir / f).is_file() for f in ("figure_ir.json", "figure_editable.pptx", "figure_editable.svg"))
-        if "3d" in proj_name:
-            assets = pdir / "assets"
-            if (not assets.is_dir()) or not list(assets.glob("*.png")):
+        if not missing:
+            try:
+                cached_ir = json.loads((pdir / "figure_ir.json").read_text(encoding="utf-8"))
+            except Exception:
                 missing = True
+            else:
+                for cache_entry in cached_ir.get("edit_state", {}).get("render_cache", {}).values():
+                    rel_png = cache_entry.get("png_rel_path") if isinstance(cache_entry, dict) else None
+                    if rel_png and not (pdir / rel_png).is_file():
+                        missing = True
+                        break
         if missing:
             r = subprocess.run(
                 [sys.executable, "-m", "sci_fig.cli", "build", f"examples/{fig_stem}.figure.json",
@@ -59,7 +66,7 @@ def ensure_example_builds() -> None:
             )
             assert r.returncode == 0, f"QA rebuild failed for {proj_name}: {r.stdout[-1500:]} {r.stderr[-800:]}"
             built += 1
-    print(f"PASS ensure_example_builds ({built} rebuilt from missing deliverables/assets, {len(BUILD_SPECS) - built} present)")
+    print(f"PASS ensure_example_builds ({built} rebuilt from missing deliverables/referenced assets, {len(BUILD_SPECS) - built} present)")
 
 
 def verify_multi_point_oracle() -> None:
@@ -105,8 +112,12 @@ def export_ppts_batch(pairs: list[tuple[Path, Path]]) -> None:
 
 
 def render_chrome_svg(svg_path: Path, out_png: Path) -> None:
+    import uuid
+
     assert CHROME_BIN.is_file(), "chrome.exe not found"
-    html = svg_path.with_suffix(".qa.html")
+    # Unique sibling wrapper page: never collide with (overwrite and then delete) a pre-existing
+    # `figure_editable.qa.html` in the project directory.
+    html = svg_path.with_name(f"{svg_path.name}.qa.{uuid.uuid4().hex}.html")
     html.write_text(
         '<!doctype html><html><body style="margin:0;background:#fff;">'
         f'<img src="{svg_path.name}" style="width:1568px;height:784px;display:block;"/>'

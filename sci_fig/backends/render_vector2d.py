@@ -239,8 +239,8 @@ def _particle_array_2d_layout(
                 # Anchors target the rod tip (top face) just like the 3D tip coordinate.
                 tip_y = row_base_y - rod_h
             elif is_cube:
-                py = row_base_y - pr
-                tip_y = row_base_y - 2.0 * pr
+                py = row_base_y - 0.9 * pr
+                tip_y = row_base_y - 1.8 * pr
             else:
                 py = row_base_y - pr
                 tip_y = py
@@ -441,6 +441,13 @@ def _extract_cif_2d_projection(
     cov_r = {s: float(covalent_radii[atomic_numbers.get(s, 6)]) or 1.0 for s in unique_syms}
 
     tr = node.get("transform")
+    # Object transform scale shrinks/expands atom positions in world space; radii must follow the
+    # same uniform scale so scaled crystals do not blow up or clip out of the panel after fitting.
+    t_scale = 1.0
+    if isinstance(tr, dict):
+        sc_vec = tr.get("scale")
+        if isinstance(sc_vec, list) and len(sc_vec) == 3 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in sc_vec):
+            t_scale = max(1e-6, float(sum(abs(float(v)) for v in sc_vec)) / 3.0)
     proj_atoms: List[Dict[str, Any]] = []
     for idx, (sym, pos) in enumerate(zip(symbols, pos_s)):
         u, v, depth, _ = project_anchor_to_uv(pos.tolist(), tr, camera)
@@ -452,6 +459,7 @@ def _extract_cif_2d_projection(
         if r_cap_world is not None:
             # Dense supercells shrink atom spheres in world space instead of intersecting in 3D.
             r_vis = max(1e-4, min(r_vis, r_cap_world))
+        r_vis = max(1e-5, r_vis * t_scale)
         proj_atoms.append({"idx": idx, "symbol": sym, "u": u, "v": v, "depth": depth, "r_vis": r_vis, "color": sym_color[sym]})
 
     proj_bonds: List[Tuple[float, float, float, float, float]] = []
@@ -539,10 +547,14 @@ def project_anchor_vector2d(
     obj = obj_map[anchor["object_id"]]
     gen = obj["generator"]
     p = obj.get("params", {})
+    assert_generator_valid(gen, p)
     aid = anchor["anchor_id"].lower()
     is_25d = modality == "2.5d"
 
     if _is_coupled_interface_group(group, obj_map):
+        for _oid in group["member_object_ids"]:
+            _m = obj_map[_oid]
+            assert_generator_valid(_m["generator"], _m.get("params", {}))
         if gen == "ion_cluster":
             return (0.46, 0.38)
         if gen == "sei_ring":
@@ -650,7 +662,10 @@ def project_anchor_vector2d(
         idx = int(round(ratio * (n_lipids - 1))) if n_lipids > 1 else 0
         # Continuous x projection: anchors taken from tail lines (x = column +/- 1.55*tail_r)
         # land on the drawn tail, not snapped to the head-centre column gap between tails.
-        lx_clamped = max(-0.5 * width, min(0.5 * width, lx))
+        lx_clamped = max(
+            -(0.5 * width + 2.55 * float(layout["eff"]["tail_radius"])),
+            min(0.5 * width + 2.55 * float(layout["eff"]["tail_radius"]), lx),
+        )
         u = layout["cx"] + lx_clamped * layout["scale"]
         z_head = float(layout["z_head"])
         lz_clamped = max(-z_head, min(z_head, lz))
@@ -795,21 +810,23 @@ def _render_svg_single_member(
         rsw = layout["rect_stroke"]
         csw = layout["cap_stroke"]
         dark = _darken_hex(col, 0.65)
-        # Tiny-but-valid particles need sub-micron coordinate precision in SVG; .2f rounding
-        # would collapse adjacent rows onto the same coordinate and make them overlap.
-        fnum = (lambda v: f"{v:.2f}") if pr >= 0.05 else (lambda v: f"{v:.5f}")
-        fsw = (lambda v: f"{v:.3f}") if pr >= 0.05 else (lambda v: f"{v:.5f}")
+        # Use 4-decimal mm precision for every particle coordinate/size so even a spacing-boundary
+        # layout (e.g. spacing=0.1, radius=0.05) serializes without rounding-induced overlap.
+        fnum = lambda v: f"{v:.4f}"
+        fsw = lambda v: f"{v:.4f}"
+        cap_outer = layout["cap_px"]
         for it in layout["items"]:
             px = it["px"]
             rb = it["row_base_y"]
             if shape in ("cylinder", "nanorod"):
                 # Stroke is painted inside the [2*pr x rod_h] physical envelope.
-                g.append(_el("rect", {"data-particle": "1", "x": fnum(px - pr + rsw * 0.5), "y": fnum(rb - rh + rsw * 0.5), "width": fnum(pr * 2 - rsw), "height": fnum(rh - rsw), "rx": (("0.4" if pr >= 0.05 else fnum(min(0.4, pr * 0.4)))), "fill": col, "stroke": dark, "stroke-width": fsw(rsw)}))
+                g.append(_el("rect", {"data-particle": "1", "x": fnum(px - pr + rsw * 0.5), "y": fnum(rb - rh + rsw * 0.5), "width": fnum(pr * 2 - rsw), "height": fnum(rh - rsw), "rx": ("0.4" if pr >= 0.05 else fnum(min(0.4, pr * 0.4))), "fill": col, "stroke": dark, "stroke-width": fsw(rsw)}))
                 if is_25d:
-                    eryth = max(1e-6, pr * 0.35 - csw * 0.5)
+                    eryth = max(1e-6, cap_outer - csw * 0.5)
                     g.append(_el("ellipse", {"data-particle-cap": "1", "cx": fnum(px), "cy": fnum(rb - rh), "rx": fnum(pr - csw * 0.5), "ry": fnum(eryth), "fill": _lighten_hex(col, 0.30), "stroke": dark, "stroke-width": fsw(csw)}))
             elif shape == "cube":
-                g.append(_el("rect", {"data-particle": "1", "x": fnum(px - pr + rsw * 0.5), "y": fnum(rb - 2 * pr + rsw * 0.5), "width": fnum(pr * 2 - rsw), "height": fnum(pr * 2 - rsw), "fill": col, "stroke": dark, "stroke-width": fsw(rsw)}))
+                side = 1.8 * pr
+                g.append(_el("rect", {"data-particle": "1", "x": fnum(px - 0.9 * pr + rsw * 0.5), "y": fnum(rb - side + rsw * 0.5), "width": fnum(side - rsw), "height": fnum(side - rsw), "fill": col, "stroke": dark, "stroke-width": fsw(rsw)}))
             else:
                 # Outer painted radius = (pr - sw/2) + sw/2 = pr exactly.
                 g.append(_el("circle", {"data-particle": "1", "cx": fnum(px), "cy": fnum(it["py"]), "r": fnum(pr - sw * 0.5), "fill": col, "stroke": dark, "stroke-width": fsw(sw)}))
@@ -956,6 +973,8 @@ def render_svg_vector2d(
         zone_x, zone_y, zone_s = _coupled_active_zone(x, y, w, h)
         # Render actual members in interface layer order so replaced members (e.g. molecule_2d) are NEVER dropped!
         members = [obj_map[oid] for oid in group["member_object_ids"]]
+        for _m in members:
+            assert_generator_valid(_m["generator"], _m.get("params", {}))
         # 1. Background electrolyte & substrate slabs
         for m in members:
             mg, mp = m["generator"], m.get("params", {})
@@ -1110,14 +1129,17 @@ def render_pptx_vector2d(
             sh.line.fill.background()
         return sh
 
-    def _line(x1, y1, x2, y2, stroke="#334155", sw=0.8, dashed=False, name=None):
+    def _line(x1, y1, x2, y2, stroke="#334155", sw=0.8, dashed=False, name=None, round_cap=False):
         ln = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(x1), Mm(y1), Mm(x2), Mm(y2))
         if name:
             ln.name = name
         ln.line.color.rgb = RGBColor(*_hex_rgb(stroke))
         ln.line.width = Pt(sw)
+        ln_el = ln.line._get_or_add_ln()
+        if round_cap:
+            # ECMA-376 DrawingML ST_LineCap enum: "rnd" | "sq" | "flat" ("round" corrupts PPTX in PowerPoint)
+            ln_el.set("cap", "rnd")
         if dashed:
-            ln_el = ln.line._get_or_add_ln()
             lxml_et.SubElement(ln_el, "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
         return ln
 
@@ -1246,10 +1268,11 @@ def render_pptx_vector2d(
                 if shape in ("cylinder", "nanorod"):
                     _rect(px - pr + rsw_mm * 0.5, rb - rh + rsw_mm * 0.5, pr * 2 - rsw_mm, rh - rsw_mm, col, dark, rounded=True, sw=rsw_pt, name=pname)
                     if is_25d:
-                        eryth = max(1e-6, pr * 0.35 - csw_mm * 0.5)
+                        eryth = max(1e-6, layout["cap_px"] - csw_mm * 0.5)
                         _ellipse(px, rb - rh, max(1e-6, pr - csw_mm * 0.5), eryth, _lighten_hex(col, 0.30), dark, sw=csw_pt, name=f"particle_cap_{node['object_id']}_{it['ix']}_{it['iy']}")
                 elif shape == "cube":
-                    _rect(px - pr + rsw_mm * 0.5, rb - 2.0 * pr + rsw_mm * 0.5, pr * 2 - rsw_mm, pr * 2 - rsw_mm, col, dark, sw=rsw_pt, name=pname)
+                    cube_side = 1.8 * pr
+                    _rect(px - 0.9 * pr + rsw_mm * 0.5, rb - cube_side + rsw_mm * 0.5, cube_side - rsw_mm, cube_side - rsw_mm, col, dark, sw=rsw_pt, name=pname)
                 else:
                     _oval(px, it["py"], pr - sw_mm * 0.5, col, dark, sw=sw_pt, name=pname)
 
@@ -1276,6 +1299,7 @@ def render_pptx_vector2d(
                             hx + off, y_from, hx + off, y_end, tail_col,
                             sw=sw * 72.0 / 25.4,
                             name=f"membrane_tail_{node['object_id']}_{i}_{leaflet}_{t_idx}",
+                            round_cap=True,
                         )
                     _oval(
                         hx, hy, hr, head_col, _darken_hex(head_col, 0.45), sw=h_sw * 72.0 / 25.4,
@@ -1346,6 +1370,8 @@ def render_pptx_vector2d(
         y_sub = y + h * 0.72
         zone_x, zone_y, zone_s = _coupled_active_zone(x, y, w, h)
         members = [obj_map[oid] for oid in group["member_object_ids"]]
+        for _m in members:
+            assert_generator_valid(_m["generator"], _m.get("params", {}))
         for m in members:
             if m["generator"] == "electrolyte_slab":
                 _rect(x + 2, y_sub - h * 0.48, w - 4, h * 0.48, colors.get(m.get("params", {}).get("color_key", "electrolyte"), "#A8D5E5"), "#64748B", alpha=0.42, sw=0.4)

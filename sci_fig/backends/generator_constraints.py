@@ -317,11 +317,11 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                 # over-carving (summed pore volume > 6x sphere) is rejected; borderline cases are
                 # still guaranteed meshable by the backend's solid fallback in `_marching_sdf_mesh`.
                 pore_budget = eff["pore_count"] * (1.15 * eff["pore_radius"]) ** 3
-                pore_limit = 6.0 * eff["radius"] ** 3
+                pore_limit = 1.2 * eff["radius"] ** 3
                 if pore_budget > pore_limit + 1e-12:
                     errs.append(
                         f"pore coverage too high: pore_count*(1.15*pore_radius)^3={pore_budget:.6g} "
-                        f"must be <= 6 * radius^3={pore_limit:.6g} (pore_count={eff['pore_count']}, "
+                        f"must be <= 1.2 * radius^3={pore_limit:.6g} (pore_count={eff['pore_count']}, "
                         f"pore_radius={eff['pore_radius']!r}, radius={eff['radius']!r})"
                     )
         else:
@@ -348,11 +348,11 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                     1.2 * eff["macro_pores"] * (1.12 * eff["macro_radius"]) ** 3
                     + eff["meso_pores"] * (1.18 * eff["meso_radius"]) ** 3
                 )
-                carve_limit = 8.0 * eff["radius"] ** 3
+                carve_limit = 5.0 * eff["radius"] ** 3
                 if carve_budget > carve_limit + 1e-12:
                     errs.append(
                         f"pore coverage too high: 1.2*macro_pores*(1.12*macro_radius)^3 + "
-                        f"meso_pores*(1.18*meso_radius)^3={carve_budget:.6g} must be <= 8 * radius^3="
+                        f"meso_pores*(1.18*meso_radius)^3={carve_budget:.6g} must be <= 5 * radius^3="
                         f"{carve_limit:.6g} (macro_pores={eff['macro_pores']}, macro_radius={eff['macro_radius']!r}, "
                         f"meso_pores={eff['meso_pores']}, meso_radius={eff['meso_radius']!r}, radius={eff['radius']!r})"
                     )
@@ -412,6 +412,11 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                 f"radius must be >= 0.0001 so particles/rods remain renderable in SVG/PPTX physical units "
                 f"(effective radius={eff['radius']!r})"
             )
+        if eff["spacing"] > 500.0 * eff["radius"] + 1e-12:
+            errs.append(
+                f"spacing must be <= 500 * radius so rendered particles keep non-zero size at sample panel scales "
+                f"(effective spacing={eff['spacing']!r}, radius={eff['radius']!r})"
+            )
 
     elif gen == "membrane_bilayer":
         if "n_lipids" in params and not (_is_int(params["n_lipids"]) and 2 <= params["n_lipids"] <= 40):
@@ -434,6 +439,11 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                 f"(effective thickness={eff['thickness']!r}, head_radius={eff['head_radius']!r})"
             )
         tail_r_val = float(eff["tail_radius"])
+        if tail_r_val < 0.002 - 1e-12 or tail_r_val < 0.05 * hr - 1e-12:
+            errs.append(
+                f"tail_radius must be >= max(0.002, 5% of head_radius) so 2D/3D tail strokes are visible "
+                f"(effective tail_radius={eff['tail_radius']!r}, head_radius={eff['head_radius']!r})"
+            )
         tail_len_val = z_head - hr * 0.55
         if tail_len_val < 1.05 * tail_r_val * tolerance:
             errs.append(
