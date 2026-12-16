@@ -1,0 +1,369 @@
+{
+  "ir_version": "1.1.0",
+  "meta": {
+    "figure_id": "fig_asslb_science_v1",
+    "title": "All-Solid-State Li | Li_6PS_5Cl | NCM811 Architecture and LiF Interfacial Barrier Suppression",
+    "target_venue": "Science Double-Column (175 mm)",
+    "style_profile": "science",
+    "font_family": "Arial",
+    "canvas_mm": {
+      "width": 175.0,
+      "height": 104.0
+    },
+    "dpi": 300
+  },
+  "extensions": [
+    {
+      "ext_id": "asslb_cell_science_3d",
+      "entry": "extensions/asslb_cell_science_3d.py",
+      "sha256": "018a09cf22e490abeb77fb783e1098b9c359f49eb81e70e0968e95ef76feca16",
+      "api_version": "1.0",
+      "evidence_type": "schematic"
+    }
+  ],
+  "scientific_entities": [
+    {
+      "id": "ent_asslb_stack",
+      "name": "Li | Li_6PS_5Cl | NCM811 Cell",
+      "formula": "Li | LiF | Li_6PS_5Cl | NCM811 | Al",
+      "kind": "solid_state_battery",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_asslb_arch"
+    },
+    {
+      "id": "ent_lif_crystal",
+      "name": "LiF Passivation Interlayer",
+      "formula": "LiF (Fm-3m)",
+      "kind": "crystal_structure",
+      "evidence_type": "data_derived",
+      "evidence_ref": "ev_lif_cif"
+    },
+    {
+      "id": "ent_barrier_profile",
+      "name": "Interfacial Li^+ Migration Barrier",
+      "formula": "ΔE_a = −0.34 eV",
+      "kind": "activation_barrier",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_barrier_calc"
+    }
+  ],
+  "scientific_relations": [
+    {
+      "id": "rel_sei_zoom",
+      "source_id": "ent_asslb_stack",
+      "target_id": "ent_lif_crystal",
+      "relation_type": "interlayer_structure",
+      "label": "",
+      "evidence_type": "schematic"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev_asslb_arch",
+      "tier": "schematic",
+      "source": "Schematic L-cutaway solid-state cell stack illustrating LiF-rich SEI passivation between metallic Li anode and argyrodite Li6PS5Cl electrolyte."
+    },
+    {
+      "id": "ev_lif_cif",
+      "tier": "data_derived",
+      "source": "Rocksalt LiF crystal structure (Fm-3m, a = 4.027 A), COD 9008667.",
+      "data_file": "examples/data/lif_rocksalt_cod9008667.cif",
+      "sha256": "0c22a16b9d902f91e00412e469aee64cecd6eea7d14d5839e0cf8ee8dce9a98b"
+    },
+    {
+      "id": "ev_barrier_calc",
+      "tier": "schematic",
+      "source": "Illustrative interfacial Li+ migration barrier reduction enabled by electronic insulation of a thin LiF passivation interlayer."
+    }
+  ],
+  "visual_direction": {
+    "modality": "hybrid_3d",
+    "narrative_flow": "architecture_lattice_energetics",
+    "abstraction_level": "cell_to_atomic_to_barrier",
+    "color_semantics": {
+      "metal_silver": "#CBD5E1",
+      "cathode_navy": "#1E293B",
+      "ncm_blue": "#2563EB",
+      "se_teal": "#14B8A6",
+      "li_amber": "#F59E0B",
+      "lif_emerald": "#15803D",
+      "cu_bronze": "#9A3412"
+    },
+    "lookdev": {
+      "preset": "calibrated_materials",
+      "exposure": 0.22,
+      "world_strength": 0.88
+    }
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_asslb_stack",
+      "entity_id": "ent_asslb_stack",
+      "generator": "ext:asslb_cell_science_3d",
+      "params": {
+        "width": 2.10,
+        "depth": 1.76
+      },
+      "seed": 2026,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "blender"
+    },
+    {
+      "object_id": "obj_lif_cif",
+      "entity_id": "ent_lif_crystal",
+      "generator": "crystal_cif",
+      "params": {
+        "cif_file": "examples/data/lif_rocksalt_cod9008667.cif",
+        "supercell": [3, 2, 2],
+        "cation_color_key": "li_amber",
+        "anion_color_key": "lif_emerald"
+      },
+      "seed": 1,
+      "evidence_type": "data_derived",
+      "preferred_geometry_backend": "python_mesh",
+      "preferred_render_backend": "blender"
+    },
+    {
+      "object_id": "obj_barrier_ep",
+      "entity_id": "ent_barrier_profile",
+      "generator": "energy_profile",
+      "params": {
+        "states": ["Bulk SE", "Interface TS", "Li metal"],
+        "y_label": "E_a (eV)",
+        "x_label": "Transport coordinate",
+        "y_min": -0.05,
+        "y_max": 0.86,
+        "y_step": 0.2,
+        "show_values": true,
+        "pathways": [
+          {
+            "label": "LiF-passivated",
+            "values": [0.0, 0.28, 0.05],
+            "color_key": "lif_emerald",
+            "dashed": false
+          },
+          {
+            "label": "Bare Li | LPSCl",
+            "values": [0.0, 0.62, 0.05],
+            "color_key": "cathode_navy",
+            "dashed": true
+          }
+        ],
+        "delta_callout": {
+          "state_index": 1,
+          "prefix": "ΔE_a",
+          "color_key": "ncm_blue"
+        }
+      },
+      "seed": 1,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "vector2d",
+      "preferred_render_backend": "vector2d"
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_asslb_3d",
+      "member_object_ids": ["obj_asslb_stack"],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [4.95, -5.85, 2.58],
+        "target": [-0.30, 0.10, -0.04],
+        "up": [0.0, 0.0, 1.0],
+        "fov_deg": 32.0,
+        "resolution": [920, 1120]
+      }
+    },
+    {
+      "group_id": "grp_lif_cif",
+      "member_object_ids": ["obj_lif_cif"],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [3.20, -4.05, 1.65],
+        "target": [-0.20, 0.04, 0.0],
+        "up": [0.0, 0.0, 1.0],
+        "fov_deg": 24.5,
+        "resolution": [1024, 512]
+      }
+    },
+    {
+      "group_id": "grp_barrier",
+      "member_object_ids": ["obj_barrier_ep"],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [0.0, -2.0, 0.0],
+        "target": [0.0, 0.0, 0.0],
+        "up": [0.0, 0.0, 1.0],
+        "fov_deg": 32.0,
+        "resolution": [800, 460]
+      }
+    }
+  ],
+  "anchors": [
+    {
+      "anchor_id": "anc_al",
+      "group_id": "grp_asslb_3d",
+      "object_id": "obj_asslb_stack",
+      "local_3d": [-0.85, -0.60, 0.88]
+    },
+    {
+      "anchor_id": "anc_ncm",
+      "group_id": "grp_asslb_3d",
+      "object_id": "obj_asslb_stack",
+      "local_3d": [-0.65, -0.87, 0.46]
+    },
+    {
+      "anchor_id": "anc_se",
+      "group_id": "grp_asslb_3d",
+      "object_id": "obj_asslb_stack",
+      "local_3d": [-0.65, -0.87, -0.16]
+    },
+    {
+      "anchor_id": "anc_lif",
+      "group_id": "grp_asslb_3d",
+      "object_id": "obj_asslb_stack",
+      "local_3d": [-0.65, -0.87, -0.49]
+    },
+    {
+      "anchor_id": "anc_li",
+      "group_id": "grp_asslb_3d",
+      "object_id": "obj_asslb_stack",
+      "local_3d": [-0.65, -0.87, -0.76]
+    },
+    {
+      "anchor_id": "anc_cu",
+      "group_id": "grp_asslb_3d",
+      "object_id": "obj_asslb_stack",
+      "local_3d": [-0.65, -0.87, -1.04]
+    },
+    {
+      "anchor_id": "anc_li_ion",
+      "group_id": "grp_lif_cif",
+      "object_id": "obj_lif_cif",
+      "local_3d": [-0.45, -0.30, 0.30]
+    },
+    {
+      "anchor_id": "anc_f_ion",
+      "group_id": "grp_lif_cif",
+      "object_id": "obj_lif_cif",
+      "local_3d": [-0.45, -0.30, 0.0]
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "node_id": "node_cell",
+        "kind": "scene_group",
+        "ref_id": "grp_asslb_3d",
+        "x_mm": 2.5,
+        "y_mm": 2.5,
+        "w_mm": 80.0,
+        "h_mm": 99.0,
+        "label": "Solid-state L-cutaway cell",
+        "sublabel": ""
+      },
+      {
+        "node_id": "node_lif",
+        "kind": "scene_group",
+        "ref_id": "grp_lif_cif",
+        "x_mm": 85.5,
+        "y_mm": 2.5,
+        "w_mm": 87.0,
+        "h_mm": 48.0,
+        "label": "LiF (Fm-3m) passivation",
+        "sublabel": ""
+      },
+      {
+        "node_id": "node_barrier",
+        "kind": "scene_group",
+        "ref_id": "grp_barrier",
+        "x_mm": 85.5,
+        "y_mm": 53.5,
+        "w_mm": 87.0,
+        "h_mm": 48.0,
+        "label": "Li^+ migration barrier",
+        "sublabel": ""
+      }
+    ],
+    "connectors": [],
+    "annotations": [
+      {
+        "annotation_id": "ann_al",
+        "anchor_id": "anc_al",
+        "text": "Al foil",
+        "offset_mm": [-12.5, -2.5],
+        "text_color": "#334155"
+      },
+      {
+        "annotation_id": "ann_ncm",
+        "anchor_id": "anc_ncm",
+        "text": "NCM811",
+        "offset_mm": [-13.0, -1.0],
+        "text_color": "#1E293B"
+      },
+      {
+        "annotation_id": "ann_se",
+        "anchor_id": "anc_se",
+        "text": "Li_6PS_5Cl",
+        "offset_mm": [-12.5, 0.0],
+        "text_color": "#0F766E"
+      },
+      {
+        "annotation_id": "ann_lif",
+        "anchor_id": "anc_lif",
+        "text": "LiF SEI",
+        "offset_mm": [-13.5, 1.5],
+        "text_color": "#15803D"
+      },
+      {
+        "annotation_id": "ann_li",
+        "anchor_id": "anc_li",
+        "text": "Li metal",
+        "offset_mm": [-13.0, 3.0],
+        "text_color": "#334155"
+      },
+      {
+        "annotation_id": "ann_cu",
+        "anchor_id": "anc_cu",
+        "text": "Cu foil",
+        "offset_mm": [-13.5, 4.5],
+        "text_color": "#9A3412"
+      },
+      {
+        "annotation_id": "ann_li_ion",
+        "anchor_id": "anc_li_ion",
+        "text": "Li^+",
+        "offset_mm": [-15.0, -3.5],
+        "text_color": "#B45309"
+      },
+      {
+        "annotation_id": "ann_f_ion",
+        "anchor_id": "anc_f_ion",
+        "text": "F^-",
+        "offset_mm": [-15.0, 4.0],
+        "text_color": "#15803D"
+      }
+    ]
+  },
+  "constraints": {
+    "hard": {
+      "min_font_pt": 6.0,
+      "forbid_text_overlap": true,
+      "require_evidence_tagging": true,
+      "forbid_hypothetical_overclaim": true
+    },
+    "soft": {
+      "journal_style": "Science sharp clean double-column architectural cutaway + CIF + kinetic barrier"
+    }
+  },
+  "provenance": {
+    "engine_version": "0.2.0",
+    "journal_ai_policy_notice": "Deterministic procedural & data-derived crystal geometry; verify target journal editorial policy before submission."
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {}
+  }
+}

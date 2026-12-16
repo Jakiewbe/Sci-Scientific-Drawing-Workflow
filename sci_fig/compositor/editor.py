@@ -543,10 +543,13 @@ def apply_incremental_edit(
     # Inherit existing render quality & samples when caller did not override them (preserves cache hits!)
     eff_render_params = dict(render_params or {})
     inferred_samples, inferred_quality = _infer_existing_render_state(raw_ir)
-    explicit_quality = eff_render_params.get("quality")
-    if explicit_quality is None and inferred_quality is not None:
+    raw_explicit_q = eff_render_params.get("quality")
+    explicit_quality = raw_explicit_q.strip().lower() if isinstance(raw_explicit_q, str) else raw_explicit_q
+    if explicit_quality is not None:
+        eff_render_params["quality"] = explicit_quality
+    elif inferred_quality is not None:
         eff_render_params["quality"] = inferred_quality
-    elif explicit_quality is None:
+    else:
         eff_render_params.pop("quality", None)
     inferred_q_eff = inferred_quality or "publication"
     quality_changed = explicit_quality is not None and explicit_quality != inferred_q_eff

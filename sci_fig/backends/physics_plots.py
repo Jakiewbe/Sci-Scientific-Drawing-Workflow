@@ -498,7 +498,7 @@ def render_svg_energy_profile(
         if abs(v_cur) < 1e-6:
             parent.append(_el("line", {"x1": f"{px0:.2f}", "y1": f"{yy:.2f}", "x2": f"{px1:.2f}", "y2": f"{yy:.2f}", "stroke": "#CBD5E1", "stroke-width": "0.24", "stroke-dasharray": "1.2,1.0"}))
         v_lbl = _fmt_tick_minus(v_cur, decimals=1)
-        append_svg_rich_text(parent, px0 - 1.9, yy + 0.72, v_lbl, 5.8, fs_seen, fill="#1E293B", anchor="end", font_family=ff)
+        append_svg_rich_text(parent, px0 - 1.9, yy + 0.72, v_lbl, 6.0, fs_seen, fill="#1E293B", anchor="end", font_family=ff)
 
     ymid = (py0 + py1) * 0.5
     parent.append(
@@ -530,7 +530,7 @@ def render_svg_energy_profile(
                 is_lower = (p_i == 0 and len(pathways) > 1 and i < len(pathways[1]["values"]) and vals[i] < float(pathways[1]["values"][i]) - 0.12)
                 vy_lbl = yv + 3.2 if is_lower else yv - 1.5
                 v_col = "#1E293B" if is_shared else col
-                append_svg_rich_text(parent, cx, vy_lbl, _fmt_tick_minus(vals[i], decimals=2), 5.6, fs_seen, fill=v_col, weight="bold" if (not is_d or is_shared) else "normal", anchor="middle", font_family=ff)
+                append_svg_rich_text(parent, cx, vy_lbl, _fmt_tick_minus(vals[i], decimals=2), 6.0, fs_seen, fill=v_col, weight="bold" if (not is_d or is_shared) else "normal", anchor="middle", font_family=ff)
             if i + 1 < min(n_st, len(vals)):
                 nx, ny = centers[i + 1], gy(vals[i + 1])
                 la = {"x1": f"{cx + seg_w * 0.5:.2f}", "y1": f"{yv:.2f}", "x2": f"{nx - seg_w * 0.5:.2f}", "y2": f"{ny:.2f}", "stroke": col, "stroke-width": "0.34"}
@@ -542,7 +542,7 @@ def render_svg_energy_profile(
         if is_d:
             l_at["stroke-dasharray"] = "1.3,0.8"
         parent.append(_el("line", l_at))
-        append_svg_rich_text(parent, lx + 6.0, ly + 0.72, str(pw_spec.get("label", f"Path {p_i + 1}")), 5.8, fs_seen, fill="#0F172A" if not is_d else "#475569", weight="bold" if not is_d else "normal", anchor="start", font_family=ff)
+        append_svg_rich_text(parent, lx + 6.0, ly + 0.72, str(pw_spec.get("label", f"Path {p_i + 1}")), 6.0, fs_seen, fill="#0F172A" if not is_d else "#475569", weight="bold" if not is_d else "normal", anchor="start", font_family=ff)
 
     dc = params.get("delta_callout")
     if isinstance(dc, dict) and len(pathways) >= 2:
@@ -578,8 +578,8 @@ def render_svg_energy_profile(
                 )
                 y_mid_d = (y_hi + y_lo) * 0.5
                 prefix_clean = str(dc.get("prefix", "ΔΔG")).replace("=", "").strip()
-                append_svg_rich_text(parent, dx_a + 1.2, y_mid_d - 1.0, prefix_clean, 5.6, fs_seen, fill=d_col, weight="bold", anchor="start", font_family=ff)
-                append_svg_rich_text(parent, dx_a + 1.2, y_mid_d + 2.2, f"{_fmt_tick_minus(ddg, decimals=2)} eV", 5.6, fs_seen, fill=d_col, weight="bold", anchor="start", font_family=ff)
+                append_svg_rich_text(parent, dx_a + 1.2, y_mid_d - 1.0, prefix_clean, 6.0, fs_seen, fill=d_col, weight="bold", anchor="start", font_family=ff)
+                append_svg_rich_text(parent, dx_a + 1.2, y_mid_d + 2.2, f"{_fmt_tick_minus(ddg, decimals=2)} eV", 6.0, fs_seen, fill=d_col, weight="bold", anchor="start", font_family=ff)
 
     for i, st_lbl in enumerate(states):
         append_svg_rich_text(parent, centers[i], py1 + 3.8, st_lbl, 6.0, fs_seen, fill="#0F172A", weight="bold", anchor="middle", font_family=ff)
@@ -648,7 +648,7 @@ def render_pptx_energy_profile(
         _line(px0 - 1.1, yy, px0, yy, "#0F172A", pt_w=0.78)
         if abs(v_cur) < 1e-6:
             _line(px0, yy, px1, yy, "#CBD5E1", pt_w=0.65, dashed=True)
-        _tb(px0 - 9.0, yy - 1.5, 7.0, 3.0, _fmt_tick_minus(v_cur, decimals=1), 5.8, col="#1E293B", align=PP_ALIGN.RIGHT)
+        _tb(px0 - 9.0, yy - 1.5, 7.0, 3.0, _fmt_tick_minus(v_cur, decimals=1), 6.0, col="#1E293B", align=PP_ALIGN.RIGHT)
 
     yl = _tb(x - 1.5, (py0 + py1) * 0.5 - 2.0, 14.0, 4.0, y_label, 6.5, col="#0F172A", bold=True)
     yl.rotation = 270
@@ -671,12 +671,12 @@ def render_pptx_energy_profile(
                 is_lower = (p_i == 0 and len(pathways) > 1 and i < len(pathways[1]["values"]) and vals[i] < float(pathways[1]["values"][i]) - 0.12)
                 vy_lbl = yv + 0.6 if is_lower else yv - 3.6
                 v_col = "#1E293B" if is_shared else col
-                _tb(cx - 5.5, vy_lbl, 11.0, 3.2, _fmt_tick_minus(vals[i], decimals=2), 5.6, col=v_col, bold=(not is_d or is_shared))
+                _tb(cx - 5.5, vy_lbl, 11.0, 3.2, _fmt_tick_minus(vals[i], decimals=2), 6.0, col=v_col, bold=(not is_d or is_shared))
             if i + 1 < min(n_st, len(vals)):
                 _line(cx + seg_w * 0.5, yv, centers[i + 1] - seg_w * 0.5, gy(vals[i + 1]), col, pt_w=0.95, dashed=is_d)
         lx, ly = px1 - 24.0, py0 + 1.8 + p_i * 4.2
         _line(lx, ly, lx + 5.0, ly, col, pt_w=1.9, dashed=is_d)
-        _tb(lx + 5.8, ly - 1.6, 18.0, 3.4, str(pw_spec.get("label", f"Path {p_i + 1}")), 5.8, col="#0F172A" if not is_d else "#475569", bold=not is_d, align=PP_ALIGN.LEFT)
+        _tb(lx + 5.8, ly - 1.6, 18.0, 3.4, str(pw_spec.get("label", f"Path {p_i + 1}")), 6.0, col="#0F172A" if not is_d else "#475569", bold=not is_d, align=PP_ALIGN.LEFT)
 
     dc = params.get("delta_callout")
     if isinstance(dc, dict) and len(pathways) >= 2:
@@ -692,8 +692,8 @@ def render_pptx_energy_profile(
                 _line(dx_a, y_hi + 1.1, dx_a, y_lo - 1.1, d_col, pt_w=1.0, arrow_both=True)
                 y_mid_d = (y_hi + y_lo) * 0.5
                 prefix_clean = str(dc.get("prefix", "ΔΔG")).replace("=", "").strip()
-                _tb(dx_a + 1.0, y_mid_d - 3.4, 14.0, 3.0, prefix_clean, 5.6, col=d_col, bold=True, align=PP_ALIGN.LEFT)
-                _tb(dx_a + 1.0, y_mid_d - 0.3, 14.0, 3.0, f"{_fmt_tick_minus(ddg, decimals=2)} eV", 5.6, col=d_col, bold=True, align=PP_ALIGN.LEFT)
+                _tb(dx_a + 1.0, y_mid_d - 3.4, 14.0, 3.0, prefix_clean, 6.0, col=d_col, bold=True, align=PP_ALIGN.LEFT)
+                _tb(dx_a + 1.0, y_mid_d - 0.3, 14.0, 3.0, f"{_fmt_tick_minus(ddg, decimals=2)} eV", 6.0, col=d_col, bold=True, align=PP_ALIGN.LEFT)
 
     for i, st_lbl in enumerate(states):
         _tb(centers[i] - seg_w * 0.85, py1 + 1.2, seg_w * 1.7, 3.8, st_lbl, 6.0, col="#0F172A", bold=True)

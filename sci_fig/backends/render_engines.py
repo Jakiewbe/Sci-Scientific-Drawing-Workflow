@@ -217,6 +217,13 @@ class _PersistentCyclesWorker:
                 proc.kill()
             except Exception:
                 pass
+        finally:
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
 
     def shutdown(self) -> None:
         with self._lock:

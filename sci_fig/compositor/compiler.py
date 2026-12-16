@@ -339,12 +339,16 @@ def make_default_render_fn(
                         "EXT_DISABLED Extension Mode is disabled by default; pass `--allow-extensions` (CLI) "
                         "or start MCP with `--enable-extensions` + human-approved SHA-256."
                     )
-                if trust_mode == "mcp" and ext_map:
+                for em in ext_members:
+                    eid = em["generator"][4:]
+                    if not ext_map or eid not in ext_map:
+                        raise ValueError(f"EXT_UNKNOWN extension '{eid}' is not declared in IR extensions")
+                if trust_mode == "mcp":
                     from sci_fig.backends.extension_runner import is_extension_approved
 
                     for em in ext_members:
                         eid = em["generator"][4:]
-                        spec = ext_map.get(eid) or {}
+                        spec = ext_map[eid]
                         sha = str(spec.get("sha256", "")).lower()
                         if not sha or not is_extension_approved(sha, registry_path=approval_registry_path):
                             raise PermissionError(

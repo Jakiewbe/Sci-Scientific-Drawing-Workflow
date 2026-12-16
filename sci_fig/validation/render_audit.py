@@ -25,6 +25,105 @@ _PNG_TEXT_CHUNKS = {b"tEXt", b"iTXt", b"zTXt"}
 _UV_TOL = Decimal("0.002")
 
 
+def _comp_white_f32(rgba: np.ndarray) -> np.ndarray:
+    """Composite uint8 or float32 RGBA image onto pure white (1, 1, 1) in float32 [0, 1]."""
+    arr = rgba.astype(np.float32, copy=False)
+    if arr.max() > 1.0 or rgba.dtype == np.uint8:
+        arr = arr / 255.0
+    a = np.clip(arr[:, :, 3:4], 0.0, 1.0)
+    rgb = np.clip(arr[:, :, :3], 0.0, 1.0)
+    return rgb * a + (1.0 - a) * 1.0
+
+
+def _sobel_mag(gray: np.ndarray) -> np.ndarray:
+    """3x3 Sobel gradient magnitude over interior (h-2, w-2) slice."""
+    gx = (
+        -gray[:-2, :-2] + gray[:-2, 2:]
+        - 2.0 * gray[1:-1, :-2] + 2.0 * gray[1:-1, 2:]
+        - gray[2:, :-2] + gray[2:, 2:]
+    )
+    gy = (
+        -gray[:-2, :-2] - 2.0 * gray[:-2, 1:-1] - gray[:-2, 2:]
+        + gray[2:, :-2] + 2.0 * gray[2:, 1:-1] + gray[2:, 2:]
+    )
+    return np.hypot(gx, gy)
+
+
+def _laplacian(gray: np.ndarray) -> np.ndarray:
+    """Discrete 4-neighbor Laplacian over interior (h-2, w-2) slice."""
+    return (
+        -4.0 * gray[1:-1, 1:-1]
+        + gray[:-2, 1:-1] + gray[2:, 1:-1]
+        + gray[1:-1, :-2] + gray[1:-1, 2:]
+    )
+
+
+def compare_render_fidelity(ref_rgba: np.ndarray, cand_rgba: np.ndarray) -> Dict[str, float]:
+    """Compare two equal-resolution RGBA renders on geometry, edge preservation, HF sharpness & smooth noise."""
+    if ref_rgba.shape != cand_rgba.shape:
+        raise ValueError(f"RENDER_COMPARE_SHAPE_MISMATCH {ref_rgba.shape} != {cand_rgba.shape}")
+    if ref_rgba.ndim != 3 or ref_rgba.shape[2] != 4:
+        raise ValueError(f"RENDER_COMPARE_INVALID_CHANNELS expected HxWx4 RGBA, got {ref_rgba.shape}")
+
+    m_ref = ref_rgba[:, :, 3] > 12.0
+    m_cand = cand_rgba[:, :, 3] > 12.0
+    union = np.logical_or(m_ref, m_cand)
+    inter = np.logical_and(m_ref, m_cand)
+    iou = float(inter.sum() / max(1, union.sum())) if union.any() else 1.0
+
+    ref_w = _comp_white_f32(ref_rgba)
+    cand_w = _comp_white_f32(cand_rgba)
+    diff_u8 = np.abs(ref_w - cand_w) * 255.0
+    fg_diff = diff_u8[union] if union.any() else diff_u8
+    mae = float(fg_diff.mean())
+    mse = float((fg_diff ** 2).mean())
+    psnr = 99.0 if mse < 1e-6 else float(10.0 * math.log10((255.0 ** 2) / mse))
+
+    y_ref = 0.2126 * ref_w[:, :, 0] + 0.7152 * ref_w[:, :, 1] + 0.0722 * ref_w[:, :, 2]
+    y_cand = 0.2126 * cand_w[:, :, 0] + 0.7152 * cand_w[:, :, 1] + 0.0722 * cand_w[:, :, 2]
+
+    if ref_rgba.shape[0] >= 5 and ref_rgba.shape[1] >= 5:
+        s_ref = _sobel_mag(y_ref)
+        s_cand = _sobel_mag(y_cand)
+        m_inner = m_ref[1:-1, 1:-1]
+        thr = max(0.08, float(np.percentile(s_ref[m_inner], 75)) if m_inner.any() else 0.1)
+        e_ref = (s_ref > thr) & m_inner
+        e_cand = (s_cand > thr) & m_inner
+        denom_edges = int(e_ref.sum() + e_cand.sum())
+        if denom_edges == 0:
+            edge_f1 = 1.0
+        else:
+            tp_r = int(np.logical_and(e_ref, e_cand).sum())
+            edge_f1 = float((2.0 * tp_r) / denom_edges)
+
+        lap_ref = np.abs(_laplacian(y_ref))
+        lap_cand = np.abs(_laplacian(y_cand))
+        hf_ref = float(lap_ref[m_inner].mean()) if m_inner.any() else 1e-6
+        hf_cand = float(lap_cand[m_inner].mean()) if m_inner.any() else 1e-6
+        hf_ratio = float(hf_cand / max(1e-6, hf_ref))
+
+        smooth_mask = m_inner & (s_ref < 0.04)
+        noise_ref = float(np.median(lap_ref[smooth_mask])) if smooth_mask.any() else 0.0
+        noise_cand = float(np.median(lap_cand[smooth_mask])) if smooth_mask.any() else 0.0
+    else:
+        edge_f1, hf_ratio, noise_ref, noise_cand = 1.0, 1.0, 0.0, 0.0
+
+    yc_fg = y_cand[m_cand] if m_cand.any() else y_cand.ravel()
+    yr_fg = y_ref[m_ref] if m_ref.any() else y_ref.ravel()
+    return {
+        "silhouette_iou": round(iou, 4),
+        "fg_mae_255": round(mae, 2),
+        "fg_psnr_db": round(psnr, 2),
+        "edge_f1": round(edge_f1, 3),
+        "hf_lap_ratio": round(hf_ratio, 3),
+        "smooth_noise_ref": round(noise_ref, 5),
+        "smooth_noise_cand": round(noise_cand, 5),
+        "ref_luma_p50": round(float(np.percentile(yr_fg, 50)), 3),
+        "cand_luma_p50": round(float(np.percentile(yc_fg, 50)), 3),
+        "cand_clip_pct": round(float((yc_fg > 0.985).mean() * 100.0), 2),
+    }
+
+
 def _is_finite_number(v: Any) -> bool:
     if not isinstance(v, (int, float)) or isinstance(v, bool):
         return False
@@ -300,6 +399,92 @@ def audit_single_render_png(png_path: Path, group_id: str) -> Tuple[List[Dict[st
             }
         )
 
+    smooth_noise_mad = 0.0
+    smooth_px = 0
+    edge_density = 0.0
+    edge_sharpness_p99 = 0.0
+    edge_hf_ratio = 0.0
+    if h >= 5 and w >= 5:
+        comp_w = _comp_white_f32(rgba)
+        y_img = 0.2126 * comp_w[:, :, 0] + 0.7152 * comp_w[:, :, 1] + 0.0722 * comp_w[:, :, 2]
+        sobel = _sobel_mag(y_img)
+        lap = np.abs(_laplacian(y_img))
+
+        core_inner = (
+            core_mask[:-2, :-2] & core_mask[:-2, 1:-1] & core_mask[:-2, 2:]
+            & core_mask[1:-1, :-2] & core_mask[1:-1, 1:-1] & core_mask[1:-1, 2:]
+            & core_mask[2:, :-2] & core_mask[2:, 1:-1] & core_mask[2:, 2:]
+        )
+        smooth_mask = core_inner & (sobel < 0.08)
+        smooth_px = int(np.count_nonzero(smooth_mask))
+        if smooth_px >= 64:
+            smooth_noise_mad = float(np.median(lap[smooth_mask]))
+            if smooth_noise_mad > 0.045:
+                issues.append(
+                    {
+                        "layer": "L3_RENDER",
+                        "code": "RENDER_EXCESSIVE_NOISE",
+                        "severity": "error",
+                        "target_id": group_id,
+                        "message": (
+                            f"Subject in '{group_id}' has excessive residual path-tracing noise "
+                            f"(smooth_noise_mad={smooth_noise_mad:.4f} > 0.045)."
+                        ),
+                        "suggested_patch": {
+                            "group_id": group_id,
+                            "hint": "Increase samples, enable OIDN with albedo/normal guides, or use publication quality",
+                        },
+                    }
+                )
+            elif smooth_noise_mad > 0.020:
+                issues.append(
+                    {
+                        "layer": "L3_RENDER",
+                        "code": "RENDER_RESIDUAL_NOISE",
+                        "severity": "warning",
+                        "target_id": group_id,
+                        "message": (
+                            f"Subject in '{group_id}' shows visible residual noise in smooth regions "
+                            f"(smooth_noise_mad={smooth_noise_mad:.4f} > 0.020)."
+                        ),
+                        "suggested_patch": {
+                            "group_id": group_id,
+                            "hint": "Increase render samples or ensure OIDN denoiser passes cleanly",
+                        },
+                    }
+                )
+
+        fg_band = (
+            fg_mask[:-2, :-2] | fg_mask[:-2, 1:-1] | fg_mask[:-2, 2:]
+            | fg_mask[1:-1, :-2] | fg_mask[1:-1, 1:-1] | fg_mask[1:-1, 2:]
+            | fg_mask[2:, :-2] | fg_mask[2:, 1:-1] | fg_mask[2:, 2:]
+        )
+        if fg_count >= 256 and (1.0 - srgb_p10) > 0.15 and fg_band.any():
+            sob_fg = sobel[fg_band]
+            edge_density = float(np.mean(sob_fg > 0.12))
+            edge_sharpness_p99 = float(np.percentile(sob_fg, 99))
+            strong_thr = max(0.05, float(np.percentile(sob_fg, 98)))
+            strong = fg_band & (sobel >= strong_thr)
+            if strong.any():
+                edge_hf_ratio = float(np.mean(lap[strong]) / max(1e-6, float(np.mean(sobel[strong]))))
+            if (edge_hf_ratio < 0.045 and edge_sharpness_p99 < 1.0) or (edge_sharpness_p99 < 0.35 and edge_hf_ratio < 0.16):
+                issues.append(
+                    {
+                        "layer": "L3_RENDER",
+                        "code": "RENDER_OVERBLURRED",
+                        "severity": "warning",
+                        "target_id": group_id,
+                        "message": (
+                            f"Subject in '{group_id}' appears over-blurred with softened small-feature edges "
+                            f"(edge_sharpness_p99={edge_sharpness_p99:.3f}, edge_hf_ratio={edge_hf_ratio:.3f})."
+                        ),
+                        "suggested_patch": {
+                            "group_id": group_id,
+                            "hint": "Use higher samples or albedo/normal-guided OIDN so micro-features stay sharp",
+                        },
+                    }
+                )
+
     stats = {
         "exists": True,
         "resolution": [w, h],
@@ -312,6 +497,11 @@ def audit_single_render_png(png_path: Path, group_id: str) -> Tuple[List[Dict[st
         "srgb_p99": round(srgb_p99, 4),
         "crushed_dark_ratio": round(crushed_dark, 4),
         "clipped_white_ratio": round(clipped_white, 4),
+        "smooth_noise_mad": round(smooth_noise_mad, 5),
+        "smooth_pixel_count": smooth_px,
+        "edge_density": round(edge_density, 4),
+        "edge_sharpness_p99": round(edge_sharpness_p99, 4),
+        "edge_hf_ratio": round(edge_hf_ratio, 4),
     }
     return issues, stats
 
