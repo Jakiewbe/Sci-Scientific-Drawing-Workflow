@@ -953,10 +953,13 @@ def run_mcp_server(
             if resp is not None:
                 _emit(resp)
     finally:
-        from sci_fig.backends.render_ospray import shutdown_ospray_runtimes
-
         shutdown_persistent_workers()
-        shutdown_ospray_runtimes()
+        try:
+            from sci_fig.backends.render_ospray import shutdown_ospray_runtimes
+
+            shutdown_ospray_runtimes()
+        except Exception:
+            pass
     return 0
 
 

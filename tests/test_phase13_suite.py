@@ -47,16 +47,8 @@ from sci_fig.validation.render_audit import audit_single_render_png, compare_ren
 
 
 def _ensure_ospray_env_if_present() -> Path | None:
-    lib = find_ospray_lib()
-    if lib is not None:
-        return lib
-    scratch_bin = Path(
-        r"C:\Users\chs\.gemini\antigravity\brain\db6e6243-48df-4faf-b00f-6d14f28180c7\scratch\step2_raytrace_poc\ospray_bin\ospray-3.2.0.x86_64.windows\bin"
-    )
-    if (scratch_bin / "ospray.dll").is_file():
-        os.environ["OSPRAY_BIN"] = str(scratch_bin)
-        return find_ospray_lib()
-    return None
+    """Locate Intel OSPRay 3.2 library via standard `OSPRAY_BIN` / `~/.sci-fig/ospray/` / PATH lookup."""
+    return find_ospray_lib()
 
 
 def test_p131_render_scene_ir_and_analytic_extraction() -> None:
@@ -203,6 +195,7 @@ def test_p133_ospray_end_to_end_and_oracle_parity() -> None:
         assert cif_meta["render_engine"] == "ospray_pathtracer_cpu"
         assert cif_meta["render_oidn_denoised"] is True
         assert cif_meta["render_analytic_spheres"] == 64
+        assert cif_meta["render_shadow_catcher_ignored"] is True
 
         aud_pub = audit_figure_project(p_osp, journal_preset="custom", base_dir=ROOT)
         assert aud_pub["overall_status"] in ("PASS", "WARN"), json.dumps(aud_pub, indent=2)
@@ -227,6 +220,7 @@ def test_p133_ospray_end_to_end_and_oracle_parity() -> None:
         compile_figure_v1(copy.deepcopy(ir_cif), p_osp_cif, backend_tag="ospray", render_params={"quality": "publication"}, base_dir=ROOT)
         cyc_ir = json.loads((p_cyc / "figure_ir.json").read_text(encoding="utf-8"))
         osp_cif_ir = json.loads((p_osp_cif / "figure_ir.json").read_text(encoding="utf-8"))
+        assert osp_cif_ir["edit_state"]["render_cache"]["grp_step4_cif"]["render_meta"]["render_shadow_catcher_ignored"] is False
         from PIL import Image
         ref_rgba = np.asarray(Image.open(p_cyc / cyc_ir["edit_state"]["render_cache"]["grp_step4_cif"]["png_rel_path"]).convert("RGBA"), dtype=np.uint8)
         cand_rgba = np.asarray(Image.open(p_osp_cif / osp_cif_ir["edit_state"]["render_cache"]["grp_step4_cif"]["png_rel_path"]).convert("RGBA"), dtype=np.uint8)

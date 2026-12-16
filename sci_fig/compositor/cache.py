@@ -182,7 +182,8 @@ def sanitize_render_meta(meta: Any) -> Dict[str, Any]:
     clean: Dict[str, Any] = {}
     allowed_scalar = (
         "engine", "runtime", "ospray_version", "persistent", "quality", "res", "samples", "spp",
-        "oidn_denoised", "analytic_spheres", "mesh_parts", "exit_code", "elapsed_ms", "peak_rss_mb",
+        "oidn_denoised", "analytic_spheres", "mesh_parts", "shadow_catcher_ignored",
+        "exit_code", "elapsed_ms", "peak_rss_mb",
         "members_count", "parts_count", "vertices", "faces", "has_transparent_materials",
         "geometry_hash", "geometry_cache_hit",
     )

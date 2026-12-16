@@ -137,10 +137,14 @@ def find_ospray_lib() -> Optional[Path]:
         if hit is not None:
             return hit
 
-    for ln in lib_names:
-        w = shutil.which(ln)
-        if w and Path(w).is_file():
-            return Path(w)
+    for path_entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not path_entry:
+            continue
+        p_dir = Path(path_entry)
+        for ln in lib_names:
+            cand = p_dir / ln
+            if cand.is_file():
+                return cand
     return None
 
 

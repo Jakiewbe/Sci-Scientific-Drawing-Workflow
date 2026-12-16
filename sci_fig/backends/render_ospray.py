@@ -90,7 +90,8 @@ class _OSPRayRuntime:
         sz = ctypes.c_size_t
 
         bin_str = str(self.bin_dir)
-        os.environ["PATH"] = bin_str + os.pathsep + os.environ.get("PATH", "")
+        old_path = os.environ.get("PATH")
+        os.environ["PATH"] = bin_str + os.pathsep + (old_path or "")
         if hasattr(os, "add_dll_directory"):
             self._dll_dir_handle = os.add_dll_directory(bin_str)
         if os.name == "nt":
@@ -201,6 +202,16 @@ class _OSPRayRuntime:
         finally:
             if os.name == "nt":
                 ctypes.windll.kernel32.SetDllDirectoryW(None)
+            if old_path is None:
+                os.environ.pop("PATH", None)
+            else:
+                os.environ["PATH"] = old_path
+            if not self._initialized and self._dll_dir_handle is not None:
+                try:
+                    self._dll_dir_handle.close()
+                except Exception:
+                    pass
+                self._dll_dir_handle = None
 
     def ensure_ready(self) -> None:
         with self._lock:
@@ -630,6 +641,7 @@ def render_scene_ir_with_ospray(
         "oidn_denoised": oidn_used,
         "analytic_spheres": total_spheres,
         "mesh_parts": len(scene_ir.meshes),
+        "shadow_catcher_ignored": bool(scene_ir.shadow_catcher_z is not None),
         "elapsed_ms": round((t_end - t0) * 1000.0, 2),
         "probe_uvs": probe_uvs,
         "probe_world_coords": probe_world,
