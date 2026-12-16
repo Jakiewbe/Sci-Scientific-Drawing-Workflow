@@ -258,6 +258,15 @@ def test_membrane_bilayer_2d_overlap_boundary_matrix() -> None:
         ("minimum", {**base_params, "n_lipids": 2, "width": 0.22, "n_rows": 1, "depth": 0.5}),
         ("thickness_floor", {**base_params, "thickness": 10.0 / 3.0 * 0.11 + 1e-6}),
         ("tail_boundary", {**base_params, "tail_radius": (0.4 / 5.1) * 0.999}),
+        # Tail-dominated envelopes (tail_radius >> head_radius) must still fit inside the panel.
+        (
+            "tail_dominated_envelope",
+            {**base_params, "n_lipids": 3, "n_rows": 2, "width": 2.0, "depth": 1.2, "thickness": 0.64, "head_radius": 0.02, "tail_radius": 0.196},
+        ),
+        (
+            "two_lipid_tail_limit",
+            {**base_params, "n_lipids": 2, "n_rows": 3, "width": 2.0, "depth": 2.0, "thickness": 0.64, "head_radius": 0.02, "tail_radius": (1.0 / 5.1) * 0.999},
+        ),
     ]
 
     for case_name, params in valid_cases:
@@ -410,6 +419,7 @@ def test_generator_parameter_boundary_matrix() -> None:
         ("particle_array", {"shape": "cube", "grid": [1, 1], "spacing": 0.46, "radius": 0.11, "jitter": 0.0, "base_slab": False}),
         ("membrane_bilayer", {"n_lipids": 2, "n_rows": 1, "width": 0.22, "thickness": 0.367, "head_radius": 0.11, "tail_radius": 0.036}),
         ("membrane_bilayer", {"n_lipids": 7, "n_rows": 2, "width": 2.4, "thickness": 0.64, "head_radius": 0.02, "tail_radius": 0.078}),
+        ("membrane_bilayer", {"n_lipids": 3, "n_rows": 2, "width": 2.0, "depth": 1.2, "thickness": 0.64, "head_radius": 0.02, "tail_radius": 0.196}),
         ("substrate_slab", {"size": [0.1, 0.1, 0.1]}),
         ("electrolyte_slab", {"size": [3.0, 2.0, 1.0]}),
         ("sei_ring", {"r_min": 0.1, "r_max": 0.11, "height": 0.01}),
@@ -620,6 +630,20 @@ def test_generator_parameter_boundary_matrix() -> None:
     for u in unions_p:
         assert abs(u[2] - 2.0 * layout_t["pr"]) <= 0.05, f"PPTX rod painted width {u[2]:.3f} != 2*pr {2 * layout_t['pr']:.3f}"
         assert abs(u[3] - (layout_t["rod_h"] + layout_t["cap_px"])) <= 0.05, f"PPTX rod painted height {u[3]:.3f} != envelope"
+
+    # nanosheet_wrinkled: extreme valid wrinkle_amplitude must stay inside the SVG panel (amplitude clamped to panel budget).
+    import re as _re
+
+    ns_params = {"layers": 1, "wrinkle_amplitude": 5.0, "grid_n": 12, "alpha": 1.0}
+    ns_obj = {"object_id": "obj", "entity_id": "e1", "generator": "nanosheet_wrinkled", "params": ns_params}
+    svg_ns = render_svg_vector2d(pa_grp, {"obj": ns_obj}, colors, 0.0, 0.0, 80.0, 80.0, modality="vector_2d")
+    ns_coords = []
+    for pe in svg_ns.iter():
+        if pe.tag.endswith("path"):
+            nums = _re.findall(r"-?\d+\.\d+", pe.attrib.get("d", ""))
+            ns_coords.extend((float(nums[i]), float(nums[i + 1])) for i in range(0, len(nums) - 1, 2))
+    assert ns_coords, "nanosheet SVG path missing"
+    _assert_inside_panel(ns_coords, 0.0, 0.0, 80.0, 80.0, "nanosheet_extreme_amplitude")
 
     # particle_array anchor must still land on an actual particle center (2x2 regression from Phase 3)
     pa22 = {"object_id": "o22", "entity_id": "e1", "generator": "particle_array", "params": {"shape": "sphere", "grid": [2, 2], "spacing": 0.5, "radius": 0.11, "jitter": 0.0, "base_slab": False}}
@@ -951,15 +975,16 @@ def test_example_25d_oblique_slab_alignment() -> None:
             shp = {sh.name: sh for sl in prs.slides for sh in sl.shapes}
             for face in ("top", "front", "right"):
                 assert f"slab_{obj_id}_{face}" in shp, f"{name}: PPTX slab face {face} missing"
-            tb = _pptx_outer_bbox(shp[f"slab_{obj_id}_top"])
+            sh_top = shp[f"slab_{obj_id}_top"]
+            tb = (sh_top.left / 36000.0, sh_top.top / 36000.0, sh_top.width / 36000.0, sh_top.height / 36000.0)
             ex = (
                 min(p[0] for p in exp_top),
                 min(p[1] for p in exp_top),
                 max(p[0] for p in exp_top) - min(p[0] for p in exp_top),
                 max(p[1] for p in exp_top) - min(p[1] for p in exp_top),
             )
-            assert abs(tb[0] - ex[0]) <= 0.5 and abs(tb[1] - ex[1]) <= 0.5 and abs(tb[2] - ex[2]) <= 0.7 and abs(tb[3] - ex[3]) <= 0.7, (
-                f"{name}: PPTX slab top bbox {tb} inconsistent with shared layout bbox {ex}"
+            assert abs(tb[0] - ex[0]) <= 0.15 and abs(tb[1] - ex[1]) <= 0.15 and abs(tb[2] - ex[2]) <= 0.15 and abs(tb[3] - ex[3]) <= 0.15, (
+                f"{name}: PPTX slab top geometry bbox {tb} inconsistent with shared layout bbox {ex}"
             )
             pptx_particles = [sh for sh in shp.values() if sh.name.startswith(f"particle_{obj_id}_")]
             assert len(pptx_particles) == layout["nx"] * layout["ny"]

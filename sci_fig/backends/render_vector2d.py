@@ -160,7 +160,6 @@ def _particle_array_2d_layout(
     base_stroke = min(0.28, max(0.05, 0.35 * pr), 0.8 * pr) if pr > 0 else 0.05
     rect_stroke = min(base_stroke, 0.4 * rod_h) if is_rod else min(base_stroke, 0.8 * pr)
     cap_stroke = min(base_stroke, 0.49 * pr) if is_rod else 0.0
-
     items: List[Dict[str, float]] = []
     # Painter's order: deepest (back) row first so front rows draw on top.
     for iy in reversed(range(ny)):
@@ -227,6 +226,7 @@ def _particle_array_2d_layout(
         "stroke": base_stroke,
         "rect_stroke": rect_stroke,
         "cap_stroke": cap_stroke,
+        "slab_stroke": 0.42,
         "cap_px": cap_px,
         "oblique_k": oblique_k,
         "slab": slab,
@@ -251,8 +251,12 @@ def _membrane_2d_layout(params: Dict[str, Any], x: float, y: float, w: float, h:
     head_r3 = float(eff["head_radius"])
     tail_r3 = float(eff["tail_radius"])
     z_head = membrane_head_z(head_r3, thickness)
-    world_w = width + 2.0 * head_r3
-    world_h = 2.0 * (z_head + head_r3)
+    # Painted envelope must cover BOTH heads and tail capsules (tails extend 1.55*tail_r + tail_r
+    # horizontally from each lipid centre, and their round cap can rise above the head top when
+    # tail_radius > 1.55 * head_radius), so fit the larger of the two extents into the panel.
+    tail_half_extent = 2.55 * tail_r3
+    world_w = 2.0 * max(width * 0.5 + head_r3, width * 0.5 + tail_half_extent)
+    world_h = 2.0 * max(z_head + head_r3, z_head - 0.55 * head_r3 + tail_r3)
     scale = min((w * 0.82) / world_w, (h * 0.36) / world_h)
     cx = x + w * 0.5
     mid_y = y + h * 0.425
@@ -666,6 +670,8 @@ def _render_svg_single_member(
             raise ValueError(f"GENERATOR_PARAM_INVALID nanosheet_wrinkled layers={raw_layers!r} must be int in [1, 6]")
         layers = raw_layers
         amp = float(p0.get("wrinkle_amplitude", 0.14))
+        # Cap the 2D wave amplitude inside the panel so extreme valid amplitudes never draw outside.
+        wave_amp_px = min(amp * s * 0.45, 0.10 * s)
         alpha_s = float(p0.get("alpha", 0.92))
         w_s = s * 0.74
         x0 = cx - w_s * 0.5
@@ -680,7 +686,7 @@ def _render_svg_single_member(
             for k in range(n_seg + 1):
                 t = k / float(n_seg)
                 px = x0 + t * w_s + (li * 1.2 if is_25d else 0.0)
-                wave = math.sin(t * 2.4 * math.pi + li * 0.9) * (amp * s * 0.45)
+                wave = math.sin(t * 2.4 * math.pi + li * 0.9) * wave_amp_px
                 pts_top.append((px, yl + wave - band_h * 0.5))
                 pts_bot.append((px, yl + wave + band_h * 0.5))
             poly_pts = pts_top + list(reversed(pts_bot))
@@ -693,6 +699,7 @@ def _render_svg_single_member(
         base_col = colors.get(p0.get("base_color_key", "substrate"), "#475569")
         layout = _particle_array_2d_layout(p0, x, y, w, h, is_25d)
         slab = layout["slab"]
+        slab_sw = layout["slab_stroke"]
         if slab is not None:
             if is_25d:
                 for face_key, fill_hex in (
@@ -701,10 +708,10 @@ def _render_svg_single_member(
                     ("top", _lighten_hex(base_col, 0.18)),
                 ):
                     pts = " ".join(f"{px:.2f},{py:.2f}" for px, py in slab[face_key])
-                    g.append(_el("polygon", {"data-slab": face_key, "points": pts, "fill": fill_hex, "stroke": "#1E293B", "stroke-width": "0.42"}))
+                    g.append(_el("polygon", {"data-slab": face_key, "points": pts, "fill": fill_hex, "stroke": "#1E293B", "stroke-width": f"{slab_sw:.3f}"}))
             else:
                 bx, by, bw, bh = slab["bbox"]
-                g.append(_el("rect", {"data-slab": "top", "x": f"{bx:.2f}", "y": f"{by:.2f}", "width": f"{bw:.2f}", "height": f"{bh:.2f}", "rx": "0.8", "fill": base_col, "stroke": "#1E293B", "stroke-width": "0.45"}))
+                g.append(_el("rect", {"data-slab": "top", "x": f"{bx:.2f}", "y": f"{by:.2f}", "width": f"{bw:.2f}", "height": f"{bh:.2f}", "rx": "0.8", "fill": base_col, "stroke": "#1E293B", "stroke-width": f"{slab_sw:.3f}"}))
         pr = layout["pr"]
         rh = layout["rod_h"]
         shape = layout["shape"]
@@ -992,8 +999,15 @@ def render_pptx_vector2d(
             sh.line.fill.background()
 
     def _poly(points, fill, stroke=None, alpha=1.0, sw=0.6, name=None):
-        builder = slide.shapes.build_freeform(points[0][0], points[0][1], scale=Mm(1))
-        builder.add_line_segments([(px, py) for px, py in points[1:]], close=True)
+        # `build_freeform` rounds local coordinates to integers, so use 0.01 mm local units
+        # (scale = 360 EMU per unit) instead of bare mm to avoid 0.5 mm vertex snapping.
+        local_per_mm = 100.0
+        builder = slide.shapes.build_freeform(
+            points[0][0] * local_per_mm, points[0][1] * local_per_mm, scale=Mm(1) / local_per_mm
+        )
+        builder.add_line_segments(
+            [(px * local_per_mm, py * local_per_mm) for px, py in points[1:]], close=True
+        )
         sh = builder.convert_to_shape()
         if name:
             sh.name = name
@@ -1111,17 +1125,18 @@ def render_pptx_vector2d(
             base_col = colors.get(p0.get("base_color_key", "substrate"), "#475569")
             layout = _particle_array_2d_layout(p0, mx, my, mw, mh, is_25d)
             slab = layout["slab"]
+            slab_sw_pt = layout["slab_stroke"] * 72.0 / 25.4
             if slab is not None:
                 if is_25d:
-                    for face_key, fill_hex, sw_pt in (
-                        ("right", _darken_hex(base_col, 0.82), 0.60),
-                        ("front", _darken_hex(base_col, 0.65), 0.60),
-                        ("top", _lighten_hex(base_col, 0.18), 0.60),
+                    for face_key, fill_hex in (
+                        ("right", _darken_hex(base_col, 0.82)),
+                        ("front", _darken_hex(base_col, 0.65)),
+                        ("top", _lighten_hex(base_col, 0.18)),
                     ):
-                        _poly(slab[face_key], fill_hex, "#1E293B", sw=sw_pt, name=f"slab_{node['object_id']}_{face_key}")
+                        _poly(slab[face_key], fill_hex, "#1E293B", sw=slab_sw_pt, name=f"slab_{node['object_id']}_{face_key}")
                 else:
                     bx, by, bw, bh = slab["bbox"]
-                    _rect(bx, by, bw, bh, base_col, "#1E293B", rounded=True, sw=0.6, name=f"slab_{node['object_id']}_top")
+                    _rect(bx, by, bw, bh, base_col, "#1E293B", rounded=True, sw=slab_sw_pt, name=f"slab_{node['object_id']}_top")
             pr = layout["pr"]
             rh = layout["rod_h"]
             shape = layout["shape"]

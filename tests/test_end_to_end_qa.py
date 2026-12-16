@@ -101,20 +101,29 @@ def render_chrome_svg(svg_path: Path, out_png: Path) -> None:
 def verify_asset_hygiene() -> None:
     from sci_fig.validation.render_audit import find_png_text_chunks
 
+    # Scan every example project deliverable for host path leakage and temp-file leftovers.
+    for proj_name, _has_svg, _jpg in PROJECTS:
+        pdir = ROOT / "examples" / proj_name
+        for fname in ("figure_ir.json", "figure_editable.svg", "figure_editable.pptx"):
+            fp = pdir / fname
+            assert fp.is_file(), f"Missing deliverable {fp}"
+            raw = fp.read_bytes()
+            assert b"D:\\" not in raw and b"C:\\" not in raw, f"Host path leak inside {proj_name}/{fname}"
+        assets_dir = pdir / "assets"
+        if assets_dir.is_dir():
+            assert not list(assets_dir.glob("*.tmp.*")), f"Found stray .tmp.* files in {assets_dir}"
+            for pf in assets_dir.glob("*.png"):
+                chunks = find_png_text_chunks(pf)
+                assert not chunks, f"PNG stream text chunk leak in {proj_name}/assets/{pf.name}: {chunks}"
+                with Image.open(pf) as im:
+                    im.load()
+                    assert not im.info, f"PNG metadata leak in {proj_name}/assets/{pf.name}: {im.info}"
+                raw = pf.read_bytes()
+                assert b"D:\\" not in raw and b"C:\\" not in raw, f"Host path leak inside PNG bytes of {proj_name}/assets/{pf.name}"
+
     assets = P3_DIR / "assets"
-    tmp_leftovers = list(assets.glob("*.tmp.*"))
-    assert not tmp_leftovers, f"Found stray .tmp.* files in {assets}: {tmp_leftovers}"
-    for pf in assets.glob("*.png"):
-        chunks = find_png_text_chunks(pf)
-        assert not chunks, f"PNG stream text chunk leak in {pf.name}: {chunks}"
-        with Image.open(pf) as im:
-            im.load()
-            assert not im.info, f"PNG metadata leak in {pf.name}: {im.info}"
-        raw = pf.read_bytes()
-        assert b"D:\\" not in raw and b"C:\\" not in raw, f"Host path leak inside PNG bytes of {pf.name}"
-    ir_txt = (P3_DIR / "figure_ir.json").read_text(encoding="utf-8")
-    assert "D:\\\\" not in ir_txt and "C:\\\\" not in ir_txt, "Host path leak inside figure_ir.json"
-    print("PASS verify_asset_hygiene (zero .tmp.* files, zero pre/post-IDAT PNG tEXt or host-path leaks)")
+    assert not list(assets.glob("*.tmp.*")), f"Found stray .tmp.* files in {assets}"
+    print("PASS verify_asset_hygiene (all 8 projects: zero .tmp.* files, zero PNG tEXt or host-path leaks)")
 
 
 def _assert_rendered_nonblank(png_path: Path, label: str) -> Image.Image:
