@@ -24,10 +24,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from sci_fig.backends.capabilities import find_sculta_bin
-from sci_fig.backends.extension_runner import check_extension_determinism, run_extension_script
+from sci_fig.backends.extension_runner import _check_declared_bbox, check_extension_determinism, run_extension_script
 from sci_fig.backends.geometry_python import _build_node_parts
 from sci_fig.backends.geometry_sculta import SCULTA_SUPPORTED_GENERATORS, build_sculta_node_parts
 from sci_fig.backends.lookdev import LOOKDEV_PRESETS, resolve_lookdev
+from sci_fig.backends.physics_plots import _energy_ticks
 from sci_fig.compositor.chem_text import parse_chem_runs
 from sci_fig.compositor.compiler import _should_show_auto_title, compile_figure_v1
 from sci_fig.export.publication import export_figure_project
@@ -61,11 +62,43 @@ def test_p101_catalytic_cycle_energy_profile_chem_and_eg_guard() -> None:
     bad_ads = copy.deepcopy(ir_cat)
     bad_ads["geometry_nodes"][0]["params"]["steps"][0]["adsorbate"] = "unknown_mol"
     assert any("adsorbate" in e for e in validate_ir_v1(bad_ads, base_dir=EXAMPLES))
-    for bad_ystep in (-0.5, 0.0, 0.001):
+    for bad_ystep in (-0.5, 0.0, 0.001, None):
         bad_ep = copy.deepcopy(ir_cat)
         bad_ep["geometry_nodes"][1]["params"]["y_step"] = bad_ystep
         errs_ys = validate_ir_v1(bad_ep, base_dir=EXAMPLES)
         assert any("y_step" in e for e in errs_ys), (bad_ystep, errs_ys)
+    # Omitted y_step with huge y_max -> default 0.5 would generate >40 ticks (must reject!)
+    bad_huge_default = copy.deepcopy(ir_cat)
+    bad_huge_default["geometry_nodes"][1]["params"].pop("y_step", None)
+    bad_huge_default["geometry_nodes"][1]["params"]["y_max"] = 1e9
+    errs_hd = validate_ir_v1(bad_huge_default, base_dir=EXAMPLES)
+    assert any("too many ticks" in e for e in errs_hd), errs_hd
+    # Float precision stall at 1e17 with step=1.0 (1e17 + 32.0 > 1e17, but 1e17 + 1.0 == 1e17)
+    bad_ulp = copy.deepcopy(ir_cat)
+    bad_ulp["geometry_nodes"][1]["params"]["y_min"] = 1e17
+    bad_ulp["geometry_nodes"][1]["params"]["y_max"] = 1e17 + 32.0
+    bad_ulp["geometry_nodes"][1]["params"]["y_step"] = 1.0
+    errs_ulp = validate_ir_v1(bad_ulp, base_dir=EXAMPLES)
+    assert any("precision" in e for e in errs_ulp), errs_ulp
+    assert len(_energy_ticks(1e17, 1e17 + 1e6, 1.0)) <= 41
+    # Explicit None on y_min / y_max must fail validation
+    bad_null_ymin = copy.deepcopy(ir_cat)
+    bad_null_ymin["geometry_nodes"][1]["params"]["y_min"] = None
+    assert any("y_min" in e for e in validate_ir_v1(bad_null_ymin, base_dir=EXAMPLES))
+    # Omitted states (default 4) + 5-value pathways + state_index=4 must fail validation
+    bad_si = copy.deepcopy(ir_cat)
+    ep_p = bad_si["geometry_nodes"][1]["params"]
+    ep_p.pop("states", None)
+    for pw in ep_p["pathways"]:
+        pw["values"] = [0.0, 0.5, 0.2, 0.1, 0.0]
+    ep_p["delta_callout"] = {"state_index": 4}
+    assert any("state_index" in e for e in validate_ir_v1(bad_si, base_dir=EXAMPLES))
+    # _check_declared_bbox rejects non-6 length with EXT_BBOX_INVALID
+    try:
+        _check_declared_bbox(np.zeros((2, 3), dtype=np.float64), [0, 0, 0, 1])
+        raise AssertionError("Expected EXT_BBOX_INVALID for 4-element bbox")
+    except ValueError as exc:
+        assert "EXT_BBOX_INVALID" in str(exc), exc
     bad_len = copy.deepcopy(ir_cat)
     bad_len["geometry_nodes"][1]["params"]["pathways"][1]["values"] = [0.0, 1.42, 0.36, 0.20, 0.10]
     assert any("length" in e for e in validate_ir_v1(bad_len, base_dir=EXAMPLES))

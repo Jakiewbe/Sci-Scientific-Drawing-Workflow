@@ -5,7 +5,7 @@
 - Phase 10 deliverables:
   1. Native `catalytic_cycle` 2D vector generator (`sci_fig/backends/catalytic_plots.py`) + upgraded `energy_profile` (`physics_plots.py`: PPTX y-axis ticks, zero line, auto-derived `delta_callout`, Unicode minus `−` ticks) + `chem_text.py` `^−` superscript support + `band_alignment` `eg_label` consistency check (`generator_constraints.py`).
   2. Formal `Sculta` pure-Rust CAD geometry adapter (`sci_fig/backends/geometry_sculta.py`) with isolated CLI subprocess (`--scene --no-fs --strict`, stdin piping, exact `_YUP_TO_ZUP` coordinate round-trip), supporting built-in CAD generators (`preferred_geometry_backend: "sculta"`) and controlled `.sculta` Extension Mode (`extension_runner.py`, `validator.py`).
-  3. `molecular_satin` Blender lookdev preset (`lookdev.py`) for 3D ball-and-stick specular/shadow sculpting + Jolteon Key+Rim rig upgrade (`render_engines.py`) + top-flush auto-title suppression (`compiler.py`, `publication_audit.py`) + PPTX `preserve_aspect` parity (`render_vector2d.py`).
+  3. `molecular_satin` Blender lookdev preset (`lookdev.py`) for 3D ball-and-stick specular/shadow sculpting + top-flush auto-title suppression (`compiler.py`, `publication_audit.py`) + PPTX `preserve_aspect` parity (`render_vector2d.py`).
   4. Native Nature Minimalist 2D (`examples/catalysis_nature_v3.figure.json`) & 3D (`examples/catalysis_nature_3d_v3.figure.json` + `examples/extensions/catalysis_ni_n4_3d.py`) flagships + `tests/test_phase10_suite.py`.
 
 ## High-Priority Review Focus

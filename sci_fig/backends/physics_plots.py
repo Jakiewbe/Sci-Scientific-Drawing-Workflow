@@ -434,6 +434,23 @@ def render_pptx_band_alignment(
             add_pptx_rich_text(ov_h.text_frame, "h^+", 5.4, fs_seen, color_hex="#B8381E", bold=True, font_family=ff)
 
 
+def _energy_ticks(g_min: float, g_max: float, step_v: float, max_ticks: int = 41) -> List[float]:
+    """Return bounded, integer-indexed y-axis tick values (guaranteed finite termination)."""
+    if not (math.isfinite(g_min) and math.isfinite(g_max) and math.isfinite(step_v) and step_v > 0.0 and g_max > g_min):
+        return []
+    k_start = math.ceil(g_min / step_v - 1e-9)
+    k_end = math.floor(g_max / step_v + 1e-9)
+    if k_end < k_start:
+        return []
+    count = min(max_ticks, k_end - k_start + 1)
+    ticks: List[float] = []
+    for i in range(count):
+        v = (k_start + i) * step_v
+        if v <= g_max + 1e-6:
+            ticks.append(v)
+    return ticks
+
+
 def render_svg_energy_profile(
     parent: ET.Element,
     params: Dict[str, Any],
@@ -456,8 +473,11 @@ def render_svg_energy_profile(
     y_label = str(params.get("y_label", "ΔG (eV)"))
     x_label = str(params.get("x_label", "Reaction coordinate"))
     all_vals = [float(v) for pw in pathways for v in pw["values"]]
-    g_min = float(params.get("y_min", min(-0.3, min(all_vals) - 0.3)))
-    g_max = float(params.get("y_max", max(1.6, max(all_vals) + 0.3)))
+    y_min_raw = params.get("y_min")
+    y_max_raw = params.get("y_max")
+    y_step_raw = params.get("y_step")
+    g_min = float(y_min_raw) if y_min_raw is not None else min(-0.3, min(all_vals) - 0.3)
+    g_max = float(y_max_raw) if y_max_raw is not None else max(1.6, max(all_vals) + 0.3)
 
     pad_l, pad_r, pad_t, pad_b = 11.2, 3.0, 5.0, 11.0
     px0, px1 = x + pad_l, x + w - pad_r
@@ -471,16 +491,14 @@ def render_svg_energy_profile(
     parent.append(_el("line", {"x1": f"{px0:.2f}", "y1": f"{py0:.2f}", "x2": f"{px0:.2f}", "y2": f"{py1:.2f}", "stroke": "#0F172A", "stroke-width": "0.34"}))
     parent.append(_el("line", {"x1": f"{px0:.2f}", "y1": f"{py1:.2f}", "x2": f"{px1:.2f}", "y2": f"{py1:.2f}", "stroke": "#0F172A", "stroke-width": "0.34"}))
 
-    step_v = float(params.get("y_step", 0.5))
-    v_cur = math.ceil(g_min / step_v) * step_v
-    while v_cur <= g_max + 1e-6:
+    step_v = float(y_step_raw) if y_step_raw is not None else 0.5
+    for v_cur in _energy_ticks(g_min, g_max, step_v):
         yy = gy(v_cur)
         parent.append(_el("line", {"x1": f"{px0 - 1.1:.2f}", "y1": f"{yy:.2f}", "x2": f"{px0:.2f}", "y2": f"{yy:.2f}", "stroke": "#0F172A", "stroke-width": "0.28"}))
         if abs(v_cur) < 1e-6:
             parent.append(_el("line", {"x1": f"{px0:.2f}", "y1": f"{yy:.2f}", "x2": f"{px1:.2f}", "y2": f"{yy:.2f}", "stroke": "#CBD5E1", "stroke-width": "0.24", "stroke-dasharray": "1.2,1.0"}))
         v_lbl = _fmt_tick_minus(v_cur, decimals=1)
         append_svg_rich_text(parent, px0 - 1.9, yy + 0.72, v_lbl, 5.8, fs_seen, fill="#1E293B", anchor="end", font_family=ff)
-        v_cur += step_v
 
     ymid = (py0 + py1) * 0.5
     parent.append(
@@ -529,7 +547,7 @@ def render_svg_energy_profile(
     dc = params.get("delta_callout")
     if isinstance(dc, dict) and len(pathways) >= 2:
         st_idx = int(dc.get("state_index", 1))
-        if 0 <= st_idx < min(len(pathways[0]["values"]), len(pathways[1]["values"])):
+        if 0 <= st_idx < min(n_st, len(pathways[0]["values"]), len(pathways[1]["values"])):
             v0 = float(pathways[0]["values"][st_idx])
             v1 = float(pathways[1]["values"][st_idx])
             ddg = v0 - v1
@@ -588,8 +606,11 @@ def render_pptx_energy_profile(
     y_label = str(params.get("y_label", "ΔG (eV)"))
     x_label = str(params.get("x_label", "Reaction coordinate"))
     all_vals = [float(v) for pw in pathways for v in pw["values"]]
-    g_min = float(params.get("y_min", min(-0.3, min(all_vals) - 0.3)))
-    g_max = float(params.get("y_max", max(1.6, max(all_vals) + 0.3)))
+    y_min_raw = params.get("y_min")
+    y_max_raw = params.get("y_max")
+    y_step_raw = params.get("y_step")
+    g_min = float(y_min_raw) if y_min_raw is not None else min(-0.3, min(all_vals) - 0.3)
+    g_max = float(y_max_raw) if y_max_raw is not None else max(1.6, max(all_vals) + 0.3)
 
     pad_l, pad_r, pad_t, pad_b = 11.2, 3.0, 5.0, 11.0
     px0, px1 = x + pad_l, x + w - pad_r
@@ -621,15 +642,13 @@ def render_pptx_energy_profile(
 
     _line(px0, py0, px0, py1, "#0F172A", pt_w=0.95)
     _line(px0, py1, px1, py1, "#0F172A", pt_w=0.95)
-    step_v = float(params.get("y_step", 0.5))
-    v_cur = math.ceil(g_min / step_v) * step_v
-    while v_cur <= g_max + 1e-6:
+    step_v = float(y_step_raw) if y_step_raw is not None else 0.5
+    for v_cur in _energy_ticks(g_min, g_max, step_v):
         yy = gy(v_cur)
         _line(px0 - 1.1, yy, px0, yy, "#0F172A", pt_w=0.78)
         if abs(v_cur) < 1e-6:
             _line(px0, yy, px1, yy, "#CBD5E1", pt_w=0.65, dashed=True)
         _tb(px0 - 9.0, yy - 1.5, 7.0, 3.0, _fmt_tick_minus(v_cur, decimals=1), 5.8, col="#1E293B", align=PP_ALIGN.RIGHT)
-        v_cur += step_v
 
     yl = _tb(x - 1.5, (py0 + py1) * 0.5 - 2.0, 14.0, 4.0, y_label, 6.5, col="#0F172A", bold=True)
     yl.rotation = 270
@@ -662,7 +681,7 @@ def render_pptx_energy_profile(
     dc = params.get("delta_callout")
     if isinstance(dc, dict) and len(pathways) >= 2:
         st_idx = int(dc.get("state_index", 1))
-        if 0 <= st_idx < min(len(pathways[0]["values"]), len(pathways[1]["values"])):
+        if 0 <= st_idx < min(n_st, len(pathways[0]["values"]), len(pathways[1]["values"])):
             v0 = float(pathways[0]["values"][st_idx])
             v1 = float(pathways[1]["values"][st_idx])
             ddg = v0 - v1

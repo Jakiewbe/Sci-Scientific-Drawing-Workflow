@@ -591,23 +591,28 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                         all_vals_chk.extend(float(v) for v in pw["values"])
         if isinstance(states, list) and pw_len is not None and len(states) != pw_len:
             errs.append(f"params.states length ({len(states)}) must match pathway values length ({pw_len})")
+        if "y_min" in params and not _is_finite_number(params["y_min"]):
+            errs.append(f"params.y_min={params['y_min']!r} must be a finite number")
+        if "y_max" in params and not _is_finite_number(params["y_max"]):
+            errs.append(f"params.y_max={params['y_max']!r} must be a finite number")
+        if "y_step" in params and not _is_pos_num(params["y_step"]):
+            errs.append(f"params.y_step={params['y_step']!r} must be a finite positive number (> 0)")
         y_min_p = params.get("y_min")
         y_max_p = params.get("y_max")
-        if y_min_p is not None and not _is_finite_number(y_min_p):
-            errs.append(f"params.y_min={y_min_p!r} must be a finite number")
-        if y_max_p is not None and not _is_finite_number(y_max_p):
-            errs.append(f"params.y_max={y_max_p!r} must be a finite number")
+        y_step_p = params.get("y_step")
         g_min_eff = float(y_min_p) if _is_finite_number(y_min_p) else (min(-0.3, min(all_vals_chk) - 0.3) if all_vals_chk else -0.3)
         g_max_eff = float(y_max_p) if _is_finite_number(y_max_p) else (max(1.6, max(all_vals_chk) + 0.3) if all_vals_chk else 1.6)
         if g_max_eff <= g_min_eff:
             errs.append(f"params.y_max ({g_max_eff}) must be > y_min ({g_min_eff})")
-        y_step_p = params.get("y_step")
-        if y_step_p is not None:
-            if not _is_pos_num(y_step_p):
-                errs.append(f"params.y_step={y_step_p!r} must be a finite positive number (> 0)")
-            elif g_max_eff > g_min_eff and ((g_max_eff - g_min_eff) / float(y_step_p)) > 40.0:
+        step_v_eff = float(y_step_p) if _is_pos_num(y_step_p) else (0.5 if "y_step" not in params else None)
+        if step_v_eff is not None and g_max_eff > g_min_eff:
+            if not (g_min_eff + step_v_eff > g_min_eff and g_max_eff - step_v_eff < g_max_eff):
                 errs.append(
-                    f"params.y_step={y_step_p!r} generates too many ticks (> 40) for y range [{g_min_eff}, {g_max_eff}]"
+                    f"params.y_step={step_v_eff!r} is below float precision at y range [{g_min_eff}, {g_max_eff}]"
+                )
+            elif ((g_max_eff - g_min_eff) / step_v_eff) > 40.0:
+                errs.append(
+                    f"params.y_step={step_v_eff!r} generates too many ticks (> 40) for y range [{g_min_eff}, {g_max_eff}]"
                 )
         dc_p = params.get("delta_callout")
         if dc_p is not None:
@@ -615,7 +620,9 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                 errs.append("params.delta_callout must be an object")
             elif "state_index" in dc_p:
                 si = dc_p["state_index"]
-                max_idx = (pw_len - 1) if pw_len is not None else 3
+                n_states_eff = len(states) if isinstance(states, list) else 4
+                pw_len_eff = pw_len if pw_len is not None else 4
+                max_idx = min(pw_len_eff, n_states_eff) - 1
                 if not _is_int(si) or si < 0 or si > max_idx:
                     errs.append(f"params.delta_callout.state_index={si!r} must be integer in [0, {max_idx}]")
 

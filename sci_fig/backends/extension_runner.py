@@ -296,7 +296,11 @@ def _resolve_script_path(entry: str, base_dir: Path) -> Path:
 
 def _check_declared_bbox(verts: np.ndarray, declared_bbox: Any) -> None:
     """Enforce 6-tuple [xmin, ymin, zmin, xmax, ymax, zmax] bounds consistently for .py and .sculta extensions."""
-    if declared_bbox is not None and len(declared_bbox) == 6:
+    if declared_bbox is not None:
+        if not isinstance(declared_bbox, (list, tuple)) or len(declared_bbox) != 6:
+            raise ValueError(
+                f"EXT_BBOX_INVALID declared_bbox must be a 6-number [xmin, ymin, zmin, xmax, ymax, zmax] list, got {declared_bbox!r}"
+            )
         bmin = np.asarray(declared_bbox[:3], dtype=np.float64)
         bmax = np.asarray(declared_bbox[3:], dtype=np.float64)
         vmin = verts.min(axis=0)
