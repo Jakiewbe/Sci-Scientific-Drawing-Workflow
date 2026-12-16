@@ -42,7 +42,7 @@ from sci_fig.ir.ssot import (
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema_v1.json"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_DERIVED_GENERATORS = frozenset({"crystal_cif"})
-PURE_VECTOR_2D_GENERATORS = frozenset({"band_alignment", "energy_profile"})
+PURE_VECTOR_2D_GENERATORS = frozenset({"band_alignment", "energy_profile", "catalytic_cycle"})
 
 
 def is_vector_group(
@@ -78,6 +78,7 @@ SUPPORTED_GENERATORS = frozenset(
         "membrane_bilayer",
         "band_alignment",
         "energy_profile",
+        "catalytic_cycle",
     }
 )
 _FORMULA_STOPWORDS = frozenset({"A", "I", "In", "At", "As", "No", "He", "Be", "Am", "Or", "So", "By", "To", "Of", "On", "Up"})
@@ -384,8 +385,8 @@ def validate_ir_v1(
             continue
         ext_map[eid] = ext
         entry_p = Path(ext["entry"])
-        if entry_p.is_absolute() or ".." in entry_p.parts or entry_p.suffix.lower() != ".py":
-            errors.append(f"EXT_UNSAFE_PATH extension '{eid}' entry '{ext['entry']}' must be a safe relative .py path")
+        if entry_p.is_absolute() or ".." in entry_p.parts or entry_p.suffix.lower() not in (".py", ".sculta"):
+            errors.append(f"EXT_UNSAFE_PATH extension '{eid}' entry '{ext['entry']}' must be a safe relative .py or .sculta path")
         if ext["evidence_type"] == "data_derived":
             ev_ref = ext.get("evidence_ref")
             ev = evidence_map.get(ev_ref, {}) if ev_ref else {}
@@ -496,6 +497,15 @@ def validate_ir_v1(
                                 )
                 except ValueError as mol_ex:
                     errors.append(f"MOLECULE node '{oid}': {mol_ex}")
+        if not is_ext_gen and node.get("preferred_geometry_backend") == "sculta":
+            from sci_fig.backends.geometry_sculta import SCULTA_SUPPORTED_GENERATORS
+
+            if node["generator"] not in SCULTA_SUPPORTED_GENERATORS:
+                errors.append(
+                    f"SCULTA_UNSUPPORTED_GENERATOR node '{oid}' generator '{node['generator']}' "
+                    f"is not supported by preferred_geometry_backend='sculta' "
+                    f"(supported: {sorted(SCULTA_SUPPORTED_GENERATORS)})"
+                )
         tr = node.get("transform")
         if tr and "scale" in tr:
             sc = tr["scale"]

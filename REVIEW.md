@@ -1,19 +1,18 @@
-# REVIEW.md — Phase 8–9 Typography, Modality Decoupling & Multi-Register Aesthetic Engine
+# REVIEW.md — Phase 10 Nature Minimalist Register, Sculta Adapter & Molecular Satin Lookdev
 
 ## Scope & Baseline
-- Baseline is `74042d0` (`origin/main`). Frozen `poc/` and `vendor/` MUST remain untouched.
-- Phase 8–9 deliverables:
-  1. Strict 2-font whitelist (`Arial` / `Times New Roman`) across SVG, PPTX, layout guards & `publication_audit` (legacy examples re-baselined cleanly to pure `Arial`).
-  2. Non-square 3D/2D aspect framing (`CAMERA_ASPECT_REQUIRES_FILL` on base & `modality_overrides`, non-square 3D auto-routed to Blender CPU, aspect-aware fallback PPI, uniform `svg_primitives` `preserve_aspect`).
-  3. Multi-register editorial engine: `style_profile: "advanced_materials"` (zero auto-title banner, zero UI pills), `evidence_display: "none"` (metadata preserved in SVG `data-evidence-tier` & PPTX `descr`), `chrome: "loupe"` (circular magnifier + exact tangent `zoom_inset`), and non-templated layout presets (`hero_loupe_band`, `cycle_plus_profile`, `science_infographic`).
-  4. Calibrated 3D lookdev (`calibrated_materials`, `stylized_matte`, `editorial_bio`, procedural `studio_dome` off-mirror-axis lighting, dihedral `flat_angle_deg` normal splitting) + quantitative luminance/clipping QA gates in `render_audit.py`.
-  5. Native hybrid 3D + 2D quantitative physics plots (`band_alignment`, `energy_profile`) in SVG & editable PPTX + flagship `examples/perovskite_materials_v3.figure.json` + `tests/test_phase8_suite.py` & `tests/test_phase9_suite.py`.
+- Baseline is `cf425e1` (`origin/main` after Phase 9 PASS). Frozen `poc/` and `vendor/` MUST remain untouched.
+- Phase 10 deliverables:
+  1. Native `catalytic_cycle` 2D vector generator (`sci_fig/backends/catalytic_plots.py`) + upgraded `energy_profile` (`physics_plots.py`: PPTX y-axis ticks, zero line, auto-derived `delta_callout`, Unicode minus `−` ticks) + `chem_text.py` `^−` superscript support + `band_alignment` `eg_label` consistency check (`generator_constraints.py`).
+  2. Formal `Sculta` pure-Rust CAD geometry adapter (`sci_fig/backends/geometry_sculta.py`) with isolated CLI subprocess (`--scene --no-fs --strict`, stdin piping, exact `_YUP_TO_ZUP` coordinate round-trip), supporting built-in CAD generators (`preferred_geometry_backend: "sculta"`) and controlled `.sculta` Extension Mode (`extension_runner.py`, `validator.py`).
+  3. `molecular_satin` Blender lookdev preset (`lookdev.py`) for 3D ball-and-stick specular/shadow sculpting + Jolteon Key+Rim rig upgrade (`render_engines.py`) + top-flush auto-title suppression (`compiler.py`, `publication_audit.py`) + PPTX `preserve_aspect` parity (`render_vector2d.py`).
+  4. Native Nature Minimalist 2D (`examples/catalysis_nature_v3.figure.json`) & 3D (`examples/catalysis_nature_3d_v3.figure.json` + `examples/extensions/catalysis_ni_n4_3d.py`) flagships + `tests/test_phase10_suite.py`.
 
 ## High-Priority Review Focus
-1. **Backwards Compatibility**: `ir_version: "1.0.0"` rejects v1.1.0 features (`VERSION_FEATURE_GATE`); `legacy_card`, `nature`, `science`, `minimal` preserve existing Phase 1–7 contracts.
-2. **Evidence & Security Integrity**: `evidence_display="none"` never drops machine-auditable `data-evidence-tier` / PPTX `descr`; procedural generators cannot launder `data_derived` evidence; Extension Mode sandbox/SHA boundary untouched.
-3. **Hybrid 3D + 2D Parity & Audit Accuracy**: Pure-2D groups inside `hybrid_3d` figures render cleanly in SVG & PPTX and are handled consistently by `render_audit.py` and `publication_audit.py`.
-4. **Quantitative Luminance & Font Gates**: Overexposed specular blowouts (`>5%`) and muddy dark renders (`srgb_p50 < 0.34 & srgb_p95 < 0.56`) trigger deterministic `render_audit` warnings; non-Arial/TNR fonts fail hard.
+1. **Security & Isolation (`geometry_sculta.py`, `extension_runner.py`, `validator.py`)**: `.sculta` extensions enforce SHA-256 tamper check, CLI `--allow-extensions` / MCP human approval, `--no-fs` sandboxing, `max_faces` & `declared_bbox` bounds; unsupported built-in generators fail fast with `SCULTA_UNSUPPORTED_GENERATOR`.
+2. **Coordinate & Anchor Parity**: Sculta GLB `_YUP_TO_ZUP` matches `geometry_python.py` `z_to_y` inverse; `catalytic_cycle` anchors project cleanly without errors; `preserve_aspect` matches across SVG and PPTX.
+3. **Backwards Compatibility**: Legacy `y_mm >= 12` figures retain auto-title banner; Phase 1–9 suites and existing lookdev presets remain unaffected.
+4. **Scientific Integrity**: `eg_label` disagrees check catches mismatched `cb - vb`; `delta_callout` derives `ΔΔG` strictly from plotted pathway numbers.
 
 ## Noise Reduction
 - Skip pure style nitpicks. Merge findings sharing one root cause. Cite exact file paths and line numbers; distinguish verified facts from inferences.

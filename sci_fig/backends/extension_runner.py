@@ -331,13 +331,52 @@ def run_extension_script(
         )
 
     src = script_path.read_text(encoding="utf-8")
-    ast_errs = scan_extension_source(src)
-    if ast_errs:
-        raise ValueError("; ".join(ast_errs))
-
     max_wall_s = min(HARD_MAX_WALL_S, max(1.0, float(ext_spec.get("max_wall_s", DEFAULT_MAX_WALL_S))))
     max_faces = min(HARD_MAX_FACES, max(1, int(ext_spec.get("max_faces", DEFAULT_MAX_FACES))))
     declared_bbox = ext_spec.get("declared_bbox")
+
+    if script_path.suffix.lower() == ".sculta":
+        from sci_fig.backends.geometry_sculta import eval_sculta_source
+
+        raw_parts = eval_sculta_source(src, timeout_s=max_wall_s, strict=True)
+        out_parts_sc: List[Dict[str, Any]] = []
+        total_faces_sc = 0
+        all_bounds_min = []
+        all_bounds_max = []
+        for pname, mesh, is_trans in raw_parts:
+            total_faces_sc += len(mesh.faces)
+            if total_faces_sc > max_faces:
+                raise ValueError(f"EXT_FACE_LIMIT sculta extension exceeded max_faces={max_faces} ({total_faces_sc})")
+            if len(mesh.vertices) > 0:
+                all_bounds_min.append(mesh.bounds[0])
+                all_bounds_max.append(mesh.bounds[1])
+            out_parts_sc.append({
+                "name": pname,
+                "mesh": mesh,
+                "color_key": None,
+                "metallic": 0.08,
+                "roughness": 0.42,
+                "alpha": 1.0,
+                "is_transparent": bool(is_trans),
+            })
+        if declared_bbox is not None and all_bounds_min:
+            bmin = np.min(np.stack(all_bounds_min), axis=0)
+            bmax = np.max(np.stack(all_bounds_max), axis=0)
+            extents = bmax - bmin
+            if any(float(extents[i]) > float(declared_bbox[i]) + 1e-3 for i in range(3)):
+                raise ValueError(f"EXT_BBOX_EXCEEDED actual extents={extents.round(3).tolist()} > declared_bbox={declared_bbox}")
+        return {
+            "ext_id": ext_spec.get("ext_id"),
+            "sha256": actual_sha,
+            "parts": out_parts_sc,
+            "total_faces": int(total_faces_sc),
+            "svg_primitives": [],
+            "anchors": {},
+        }
+
+    ast_errs = scan_extension_source(src)
+    if ast_errs:
+        raise ValueError("; ".join(ast_errs))
 
     with tempfile.TemporaryDirectory(prefix="scifig_ext_") as td:
         tmp = Path(td)

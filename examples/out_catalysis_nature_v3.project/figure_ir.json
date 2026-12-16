@@ -1,0 +1,296 @@
+{
+  "ir_version": "1.1.0",
+  "meta": {
+    "figure_id": "fig_catalysis_nature_v3",
+    "title": "Single-Atom Ni-N_4/C Catalytic Cycle and Free-Energy Profile for CO_2 Electroreduction",
+    "target_venue": "Nature / Nature Catalysis Double-Column (183 mm)",
+    "style_profile": "nature",
+    "font_family": "Arial",
+    "canvas_mm": {
+      "width": 183.0,
+      "height": 92.0
+    },
+    "dpi": 300
+  },
+  "scientific_entities": [
+    {
+      "id": "ent_cycle",
+      "name": "Ni-N_4/C CO_2RR Catalytic Cycle",
+      "formula": "CO_2 + 2H^+ + 2e^- -> CO + H_2O",
+      "kind": "catalytic_mechanism",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_cycle_mech"
+    },
+    {
+      "id": "ent_dg_profile",
+      "name": "Gibbs Free-Energy Profile",
+      "formula": "Delta_G(*COOH) = 0.58 eV",
+      "kind": "thermodynamic_profile",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_dft_profile"
+    }
+  ],
+  "scientific_relations": [],
+  "evidence": [
+    {
+      "id": "ev_cycle_mech",
+      "tier": "schematic",
+      "source": "Conceptual single-atom Ni-N4/C electrocatalytic CO2-to-CO reduction mechanism (* -> *COOH -> *CO -> *)"
+    },
+    {
+      "id": "ev_dft_profile",
+      "tier": "schematic",
+      "source": "Illustrative DFT free-energy pathway comparison (Ni-N4/C vs. N-graphene, Delta-Delta-G(*COOH) = -0.84 eV)"
+    }
+  ],
+  "visual_direction": {
+    "modality": "vector_2d",
+    "narrative_flow": "mechanism_plus_energetics",
+    "color_semantics": {
+      "ni_active": "#B86B14",
+      "n_coord": "#2B6CB0",
+      "o_atom": "#C0392B",
+      "c_graphene": "#475569",
+      "h_atom": "#F1F5F9",
+      "ref_curve": "#64748B"
+    }
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_catalytic_cycle",
+      "entity_id": "ent_cycle",
+      "generator": "catalytic_cycle",
+      "params": {
+        "center_motif": "m_n4_graphene",
+        "center_label": "Ni–N_4/C",
+        "start_angle_deg": -90.0,
+        "show_element_key": true,
+        "steps": [
+          {
+            "label": "*",
+            "adsorbate": "bare",
+            "incoming": "CO_2 + H^+ + e^−",
+            "step_note": "RDS",
+            "highlight_arc": true
+          },
+          {
+            "label": "*COOH",
+            "adsorbate": "cooh",
+            "highlight": true,
+            "incoming": "H^+ + e^−",
+            "outgoing": "H_2O"
+          },
+          {
+            "label": "*CO",
+            "adsorbate": "co",
+            "outgoing": "CO ↑"
+          }
+        ]
+      },
+      "seed": 1,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "vector2d",
+      "preferred_render_backend": "vector2d"
+    },
+    {
+      "object_id": "obj_energy_profile",
+      "entity_id": "ent_dg_profile",
+      "generator": "energy_profile",
+      "params": {
+        "states": [
+          "CO_2 + *",
+          "*COOH",
+          "*CO",
+          "CO + *"
+        ],
+        "y_label": "ΔG (eV)",
+        "x_label": "Reaction coordinate",
+        "y_min": -0.2,
+        "y_max": 1.65,
+        "y_step": 0.5,
+        "show_values": true,
+        "pathways": [
+          {
+            "label": "Ni–N_4/C",
+            "values": [
+              0.0,
+              0.58,
+              0.08,
+              0.2
+            ],
+            "color_key": "ni_active",
+            "dashed": false
+          },
+          {
+            "label": "N-graphene",
+            "values": [
+              0.0,
+              1.42,
+              0.36,
+              0.2
+            ],
+            "color_key": "ref_curve",
+            "dashed": true
+          }
+        ],
+        "delta_callout": {
+          "state_index": 1,
+          "prefix": "ΔΔG = ",
+          "color_key": "o_atom"
+        }
+      },
+      "seed": 1,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "vector2d",
+      "preferred_render_backend": "vector2d"
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_cycle",
+      "member_object_ids": [
+        "obj_catalytic_cycle"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          0.0,
+          -2.0,
+          0.0
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 32.0,
+        "resolution": [
+          800,
+          720
+        ]
+      }
+    },
+    {
+      "group_id": "grp_profile",
+      "member_object_ids": [
+        "obj_energy_profile"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          0.0,
+          -2.0,
+          0.0
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 32.0,
+        "resolution": [
+          720,
+          720
+        ]
+      }
+    }
+  ],
+  "anchors": [
+    {
+      "anchor_id": "anc_ni_core",
+      "group_id": "grp_cycle",
+      "object_id": "obj_catalytic_cycle",
+      "local_3d": [
+        0.5,
+        0.46,
+        0.0
+      ],
+      "projected_uv": [
+        0.5,
+        0.46
+      ]
+    },
+    {
+      "anchor_id": "anc_cooh_peak",
+      "group_id": "grp_profile",
+      "object_id": "obj_energy_profile",
+      "local_3d": [
+        0.44,
+        0.34,
+        0.0
+      ],
+      "projected_uv": [
+        0.44,
+        0.34
+      ]
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "node_id": "node_cycle",
+        "kind": "scene_group",
+        "ref_id": "grp_cycle",
+        "entity_id": "ent_cycle",
+        "x_mm": 3.5,
+        "y_mm": 3.0,
+        "w_mm": 96.0,
+        "h_mm": 86.0,
+        "style": {
+          "chrome": "none",
+          "numbering": "panel_letter",
+          "evidence_display": "none",
+          "asset_fit": "fill",
+          "label_position": "none"
+        }
+      },
+      {
+        "node_id": "node_profile",
+        "kind": "scene_group",
+        "ref_id": "grp_profile",
+        "entity_id": "ent_dg_profile",
+        "x_mm": 103.5,
+        "y_mm": 3.0,
+        "w_mm": 76.0,
+        "h_mm": 86.0,
+        "style": {
+          "chrome": "none",
+          "numbering": "panel_letter",
+          "evidence_display": "none",
+          "asset_fit": "fill",
+          "label_position": "none"
+        }
+      }
+    ],
+    "connectors": [],
+    "annotations": []
+  },
+  "constraints": {
+    "hard": {
+      "min_font_pt": 7.0,
+      "forbid_text_overlap": true,
+      "require_evidence_tagging": true,
+      "forbid_hypothetical_overclaim": true
+    },
+    "soft": {}
+  },
+  "provenance": {
+    "engine_version": "0.2.0",
+    "journal_ai_policy_notice": "100% deterministic procedural vector SVG & editable PPTX compiled from sci-fig Figure IR v1.1.0; zero generative pixel synthesis."
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {}
+  }
+}

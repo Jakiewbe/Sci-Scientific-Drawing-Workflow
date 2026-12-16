@@ -535,10 +535,30 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                             errs.append(f"params.layers[{i}].vb={vb_v!r} must be a finite number")
                         if _is_finite_number(cb_v) and _is_finite_number(vb_v) and float(cb_v) <= float(vb_v):
                             errs.append(f"params.layers[{i}] requires cb ({cb_v}) > vb ({vb_v})")
+                        elif _is_finite_number(cb_v) and _is_finite_number(vb_v) and isinstance(lyr.get("eg_label"), str):
+                            import re as _re
+                            m_eg = _re.search(r"([0-9]+(?:\.[0-9]+)?)\s*eV", lyr["eg_label"])
+                            if m_eg:
+                                eg_declared = float(m_eg.group(1))
+                                eg_actual = float(cb_v) - float(vb_v)
+                                if abs(eg_declared - eg_actual) > 0.05:
+                                    errs.append(
+                                        f"params.layers[{i}].eg_label='{lyr['eg_label']}' disagrees with cb-vb={eg_actual:.2f} eV"
+                                    )
         y_rng = params.get("y_range")
         if y_rng is not None:
             if not (isinstance(y_rng, list) and len(y_rng) == 2 and all(_is_finite_number(v) for v in y_rng) and float(y_rng[0]) > float(y_rng[1])):
                 errs.append(f"params.y_range={y_rng!r} must be [e_top, e_bottom] with e_top > e_bottom")
+
+    elif gen == "catalytic_cycle":
+        steps = params.get("steps")
+        if steps is not None:
+            if not isinstance(steps, list) or not (3 <= len(steps) <= 6):
+                errs.append("params.steps must be a list of 3 to 6 catalytic intermediate steps")
+            else:
+                for i, st in enumerate(steps):
+                    if not isinstance(st, dict) or not st.get("label"):
+                        errs.append(f"params.steps[{i}] must be an object with non-empty 'label'")
 
     elif gen == "energy_profile":
         states = params.get("states")

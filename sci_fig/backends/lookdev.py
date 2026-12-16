@@ -21,6 +21,7 @@ LOOKDEV_PRESETS: Tuple[str, ...] = (
     "calibrated_materials",
     "stylized_matte",
     "editorial_bio",
+    "molecular_satin",
 )
 
 LIGHTING_RIGS: Tuple[str, ...] = (
@@ -178,6 +179,24 @@ _PRESET_CONFIG: Dict[str, Dict[str, Any]] = {
             "rim_sheen": 0.30,
             "subsurface_weight": 0.36,
             "coat_weight": 0.24,
+        },
+    },
+    "molecular_satin": {
+        "rig": "studio_dome",
+        "exposure": 0.16,
+        "world_color": "#E6EEF8",
+        "world_strength": 0.54,
+        "view_transform": "AgX",
+        "look": "AgX - Medium High Contrast",
+        "key_scale": 1.38,
+        "rim_ratio": 0.72,
+        "material_defaults": {
+            "roughness_bias": -0.06,
+            "bump_strength": 0.0,
+            "bump_scale": 24.0,
+            "rim_sheen": 0.14,
+            "subsurface_weight": 0.0,
+            "coat_weight": 0.42,
         },
     },
 }
@@ -388,29 +407,30 @@ def resolve_lookdev(
     default_el = 44.0 if rig != "top_flat" else 74.0
     key_az = float(lt.get("key_azimuth_deg") if lt.get("key_azimuth_deg") is not None else default_az)
     key_el = float(lt.get("key_elevation_deg") if lt.get("key_elevation_deg") is not None else default_el)
-    key_scale = float(lt.get("key_scale") if lt.get("key_scale") is not None else 1.0)
+    key_scale = float(lt.get("key_scale") if lt.get("key_scale") is not None else base.get("key_scale", 1.0))
 
     if rig == "studio_dome":
-        # Physically calibrated studio dome: off-mirror-axis Key + low lateral Rim (prevents flat-slab specular blowout!)
+        # Physically calibrated studio dome: off-mirror-axis Key + Rim (sculpts 3D spheres without blowing out flat slabs)
         key_e = 240.0 * key_scale
         fill_r = float(lt.get("fill_ratio") if lt.get("fill_ratio") is not None else 0.0)
-        rim_r = float(lt.get("rim_ratio") if lt.get("rim_ratio") is not None else 0.60)
+        rim_r = float(lt.get("rim_ratio") if lt.get("rim_ratio") is not None else base.get("rim_ratio", 0.60))
+        is_mol = preset_name == "molecular_satin"
         lights = [
             {
                 "name": "KeyWarmSoft",
-                "location": [5.2, -3.2, 4.8],
+                "location": [4.6, -3.4, 5.0] if is_mol else [5.2, -3.2, 4.8],
                 "energy": round(key_e, 3),
-                "size": 4.4,
-                "size_y": 3.8,
+                "size": 2.4 if is_mol else 4.4,
+                "size_y": 2.2 if is_mol else 3.8,
                 "color": [1.0, 0.985, 0.94],
             },
             {
                 "name": "RimLowCool",
-                "location": [-6.0, 0.8, 1.6],
+                "location": [-4.8, 3.6, 2.8] if is_mol else [-6.0, 0.8, 1.6],
                 "energy": round(key_e * rim_r, 3),
-                "size": 2.0,
-                "size_y": 4.4,
-                "color": [0.90, 0.96, 1.0],
+                "size": 1.8 if is_mol else 2.0,
+                "size_y": 3.2 if is_mol else 4.4,
+                "color": [0.88, 0.95, 1.0],
             },
         ]
         if fill_r > 1e-4:
@@ -421,17 +441,26 @@ def resolve_lookdev(
                 "size": 4.8,
                 "color": [0.90, 0.95, 1.0],
             })
+        dome_grad = (
+            [
+                {"pos": 0.12, "rgb": [0.22, 0.26, 0.34]},
+                {"pos": 0.50, "rgb": [0.58, 0.65, 0.75]},
+                {"pos": 0.85, "rgb": [0.94, 0.96, 1.00]},
+            ]
+            if is_mol
+            else [
+                {"pos": 0.15, "rgb": [0.52, 0.56, 0.62]},
+                {"pos": 0.52, "rgb": [0.74, 0.79, 0.86]},
+                {"pos": 0.82, "rgb": [0.94, 0.96, 1.00]},
+            ]
+        )
         payload: Dict[str, Any] = {
             "preset": preset_name,
             "rig": rig,
             "exposure": round(exposure, 4),
             "world_color_rgb": _hex_to_rgb01(world_hex),
             "world_strength": round(world_strength, 4),
-            "world_gradient": [
-                {"pos": 0.15, "rgb": [0.52, 0.56, 0.62]},
-                {"pos": 0.52, "rgb": [0.74, 0.79, 0.86]},
-                {"pos": 0.82, "rgb": [0.94, 0.96, 1.00]},
-            ],
+            "world_gradient": dome_grad,
             "view_transform": base["view_transform"],
             "look": base["look"],
             "lights": lights,

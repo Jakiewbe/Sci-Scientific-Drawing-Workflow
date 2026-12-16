@@ -908,7 +908,7 @@ def audit_publication_compliance(
                     and len(all_visible_texts) > 0
                     and (
                         layer_visible_primitives.get("layer_annotations", 0) > 0
-                        or ir.get("meta", {}).get("style_profile") == "advanced_materials"
+                        or ir.get("meta", {}).get("style_profile") in ("nature", "science", "minimal", "advanced_materials")
                     )
                 ):
                     empty_layers = [lid for lid in empty_layers if lid != "layer_labels"]

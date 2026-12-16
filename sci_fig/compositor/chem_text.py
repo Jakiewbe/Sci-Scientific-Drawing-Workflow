@@ -26,7 +26,7 @@ def normalize_font_family(font_family: Optional[str]) -> str:
 
 # Unbraced subscripts match digits ONLY (Fe_3O_4 -> Fe + sub(3) + O + sub(4));
 # unbraced superscripts match ion charges (Li^+, Fe^3+, SO_4^2-) or digits; braces allow arbitrary text.
-_TOKEN_RE = re.compile(r"(_\{[^}]+\}|_[0-9]+|\^\{[^}]+\}|\^[0-9]*[+\-]|\^[0-9]+)")
+_TOKEN_RE = re.compile(r"(_\{[^}]+\}|_[0-9]+|\^\{[^}]+\}|\^[0-9]*[+\-\u2212]|\^[0-9]+)")
 
 
 def parse_chem_runs(text: str) -> List[Tuple[str, str]]:

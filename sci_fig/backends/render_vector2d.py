@@ -31,6 +31,10 @@ from sci_fig.backends.generator_constraints import (
     membrane_head_z,
     particle_array_effective_params,
 )
+from sci_fig.backends.catalytic_plots import (
+    render_pptx_catalytic_cycle,
+    render_svg_catalytic_cycle,
+)
 from sci_fig.backends.physics_plots import (
     render_pptx_band_alignment,
     render_pptx_energy_profile,
@@ -723,7 +727,7 @@ def project_anchor_vector2d(
         v = (layout["mid_y"] - lz_clamped * layout["scale"]) / ph_b
         return (round(u, 5), round(v, 5))
 
-    if gen in ("band_alignment", "energy_profile"):
+    if gen in ("band_alignment", "energy_profile", "catalytic_cycle"):
         local = anchor.get("local_3d")
         if isinstance(local, (list, tuple)) and len(local) >= 2:
             try:
@@ -838,9 +842,9 @@ def _render_svg_single_member(
             elif kind == "path":
                 pts = prm.get("points") or []
                 if len(pts) >= 2:
-                    d_cmds = [f"M {x + float(pts[0][0]) * w:.3f} {y + float(pts[0][1]) * h:.3f}"]
+                    d_cmds = [f"M {ox_e + float(pts[0][0]) * ew:.3f} {oy_e + float(pts[0][1]) * eh:.3f}"]
                     for pt in pts[1:]:
-                        d_cmds.append(f"L {x + float(pt[0]) * w:.3f} {y + float(pt[1]) * h:.3f}")
+                        d_cmds.append(f"L {ox_e + float(pt[0]) * ew:.3f} {oy_e + float(pt[1]) * eh:.3f}")
                     if prm.get("closed"):
                         d_cmds.append("Z")
                     g.append(_el("path", {**common, "d": " ".join(d_cmds)}))
@@ -1105,6 +1109,9 @@ def _render_svg_single_member(
     elif gen == "energy_profile":
         render_svg_energy_profile(g, p0, colors, x, y, w, h, font_family=ff, uid=f"ep_{node['object_id']}")
 
+    elif gen == "catalytic_cycle":
+        render_svg_catalytic_cycle(g, p0, colors, x, y, w, h, font_family=ff, uid=f"cc_{node['object_id']}")
+
     else:
         raise ValueError(f"Unsupported 2D/2.5D vector generator: {gen}")
 
@@ -1139,7 +1146,7 @@ def render_svg_vector2d(
     skip_generic_shadow = (
         not coupled
         and len(member_gens) == 1
-        and (member_gens[0] in ("molecule_2d", "membrane_bilayer", "band_alignment", "energy_profile") or member_gens[0].startswith("ext:"))
+        and (member_gens[0] in ("molecule_2d", "membrane_bilayer", "band_alignment", "energy_profile", "catalytic_cycle") or member_gens[0].startswith("ext:"))
     )
     if is_25d and not skip_generic_shadow:
         g.append(
@@ -1348,7 +1355,7 @@ def render_pptx_vector2d(
     skip_generic_shadow_pptx = (
         not coupled_pptx
         and len(member_gens_pptx) == 1
-        and (member_gens_pptx[0] in ("molecule_2d", "membrane_bilayer", "band_alignment", "energy_profile") or member_gens_pptx[0].startswith("ext:"))
+        and (member_gens_pptx[0] in ("molecule_2d", "membrane_bilayer", "band_alignment", "energy_profile", "catalytic_cycle") or member_gens_pptx[0].startswith("ext:"))
     )
     if is_25d and not skip_generic_shadow_pptx:
         _ellipse(cx, y + h * 0.87, s * 0.32, min(h * 0.038, s * 0.052), "#94A3B8", None, alpha=0.22)
@@ -1378,6 +1385,11 @@ def render_pptx_vector2d(
                 raise ValueError(
                     f"EXT_NO_2D_REPRESENTATION extension '{ext_id}' returned no svg_primitives for 2D/2.5D rendering"
                 )
+            use_u_p = bool(ext_res.get("preserve_aspect", False)) and abs(mw - mh) > 1e-3
+            ox_p = mx + (mw - ms) * 0.5 if use_u_p else mx
+            oy_p = my + (mh - ms) * 0.5 if use_u_p else my
+            ew_p = ms if use_u_p else mw
+            eh_p = ms if use_u_p else mh
             for idx_p, prm in enumerate(prims):
                 kind = str(prm["type"]).lower()
                 fill_c = _ext_color_resolve(prm.get("fill_key"), colors, "none")
@@ -1388,19 +1400,19 @@ def render_pptx_vector2d(
                 stroke_arg = None if stroke_c == "none" else stroke_c
                 nm = f"ext_{node['object_id']}_{idx_p}"
                 if kind == "circle":
-                    _oval(mx + float(prm["cx"]) * mw, my + float(prm["cy"]) * mh, float(prm["r"]) * ms, fill_arg or "#FFFFFF", stroke_arg, alpha=op if fill_arg else 0.0, sw=sw_pt, name=nm)
+                    _oval(ox_p + float(prm["cx"]) * ew_p, oy_p + float(prm["cy"]) * eh_p, float(prm["r"]) * ms, fill_arg or "#FFFFFF", stroke_arg, alpha=op if fill_arg else 0.0, sw=sw_pt, name=nm)
                 elif kind == "ellipse":
-                    _ellipse(mx + float(prm["cx"]) * mw, my + float(prm["cy"]) * mh, float(prm["rx"]) * mw, float(prm["ry"]) * mh, fill_arg or "#FFFFFF", stroke_arg, alpha=op if fill_arg else 0.0, sw=sw_pt, name=nm)
+                    _ellipse(ox_p + float(prm["cx"]) * ew_p, oy_p + float(prm["cy"]) * eh_p, float(prm["rx"]) * ew_p, float(prm["ry"]) * eh_p, fill_arg or "#FFFFFF", stroke_arg, alpha=op if fill_arg else 0.0, sw=sw_pt, name=nm)
                 elif kind == "rect":
-                    _rect(mx + float(prm["x"]) * mw, my + float(prm["y"]) * mh, float(prm["w"]) * mw, float(prm["h"]) * mh, fill_arg or "#FFFFFF", stroke_arg, alpha=op if fill_arg else 0.0, rounded=bool(prm.get("rx")), sw=sw_pt, name=nm)
+                    _rect(ox_p + float(prm["x"]) * ew_p, oy_p + float(prm["y"]) * eh_p, float(prm["w"]) * ew_p, float(prm["h"]) * eh_p, fill_arg or "#FFFFFF", stroke_arg, alpha=op if fill_arg else 0.0, rounded=bool(prm.get("rx")), sw=sw_pt, name=nm)
                 elif kind == "line":
-                    _line(mx + float(prm["x1"]) * mw, my + float(prm["y1"]) * mh, mx + float(prm["x2"]) * mw, my + float(prm["y2"]) * mh, stroke_arg or "#334155", sw=sw_pt, name=nm, round_cap=True)
+                    _line(ox_p + float(prm["x1"]) * ew_p, oy_p + float(prm["y1"]) * eh_p, ox_p + float(prm["x2"]) * ew_p, oy_p + float(prm["y2"]) * eh_p, stroke_arg or "#334155", sw=sw_pt, name=nm, round_cap=True)
                 elif kind == "polygon":
-                    pts_mm = [(mx + float(pt[0]) * mw, my + float(pt[1]) * mh) for pt in prm["points"]]
+                    pts_mm = [(ox_p + float(pt[0]) * ew_p, oy_p + float(pt[1]) * eh_p) for pt in prm["points"]]
                     if len(pts_mm) >= 3:
                         _poly(pts_mm, fill_arg or "#FFFFFF", stroke_arg, alpha=op if fill_arg else 0.0, sw=sw_pt, name=nm)
                 elif kind in ("polyline", "path"):
-                    pts_mm = [(mx + float(pt[0]) * mw, my + float(pt[1]) * mh) for pt in (prm.get("points") or [])]
+                    pts_mm = [(ox_p + float(pt[0]) * ew_p, oy_p + float(pt[1]) * eh_p) for pt in (prm.get("points") or [])]
                     if kind == "path" and prm.get("closed") and len(pts_mm) >= 3 and fill_arg:
                         _poly(pts_mm, fill_arg, stroke_arg, alpha=op, sw=sw_pt, name=nm)
                     else:
@@ -1629,6 +1641,9 @@ def render_pptx_vector2d(
 
         elif gen == "energy_profile":
             render_pptx_energy_profile(slide, p0, colors, mx, my, mw, mh, font_family=ff)
+
+        elif gen == "catalytic_cycle":
+            render_pptx_catalytic_cycle(slide, p0, colors, mx, my, mw, mh, font_family=ff)
 
         else:
             raise ValueError(f"Unsupported 2D/2.5D vector generator: {gen}")

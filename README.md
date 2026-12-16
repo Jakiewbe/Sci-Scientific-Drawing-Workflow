@@ -54,6 +54,13 @@ Same scientific `Figure IR v1` ([`examples/electrocatalysis_nanosheet.figure.jso
 
 ![Materials v3 Native Editable PowerPoint COM Export](examples/out_perovskite_materials_v3.project/qa_phase9_ppt_thumb.jpg)
 
+### Nature Minimalist Restrained Catalysis Flagships (Phase 10: Native `catalytic_cycle`, Upgraded `energy_profile`, `molecular_satin` 3D & Formal `Sculta` CAD Adapter)
+[`examples/catalysis_nature_3d_v3.figure.json`](examples/catalysis_nature_3d_v3.figure.json) and [`examples/catalysis_nature_v3.figure.json`](examples/catalysis_nature_v3.figure.json) showcase the **Nature / Nature Catalysis** restrained editorial register in both **3D (`molecular_satin` Blender Cycles porcelain specular/shadow sculpting)** and **pure 2D vector (`catalytic_cycle`, 77 KB infinite-zoom PDF)** paired with native editable `energy_profile` (`ΔG` step plot with auto-derived `ΔΔG = −0.84 eV` and full SVG/PPTX y-axis parity), alongside the formal sandboxed `Sculta` pure-Rust CAD adapter (`sci_fig/backends/geometry_sculta.py` supporting `preferred_geometry_backend: "sculta"` and `.sculta` extensions):
+
+![Nature 3D Catalysis Flagship (molecular_satin SVG 300-DPI)](examples/out_catalysis_nature_3d_v3.project/qa_nature_3d_v3_svg_thumb.jpg)
+
+![Nature 2D Vector Catalysis Flagship (SVG 300-DPI)](examples/out_catalysis_nature_v3.project/qa_nature_v3_svg_thumb.jpg)
+
 ---
 
 ## Core Architecture

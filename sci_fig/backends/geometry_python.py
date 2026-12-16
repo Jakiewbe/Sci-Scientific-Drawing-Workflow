@@ -117,17 +117,27 @@ def _build_node_parts(
         out_parts: List[Tuple[str, trimesh.Trimesh, bool]] = []
         for pt in ext_res["parts"]:
             ck = pt.get("color_key")
-            col = colors.get(ck, "#475569") if isinstance(ck, str) else "#475569"
-            pm = _make_pbr_mesh(
-                pt["mesh"],
-                pt["name"],
-                col,
-                pt["metallic"],
-                pt["roughness"],
-                pt["alpha"],
-            )
-            out_parts.append((pt["name"], pm, bool(pt["is_transparent"])))
+            raw_m = pt["mesh"]
+            if ck is None and hasattr(raw_m.visual, "material") and raw_m.visual.material is not None:
+                # Preserve native PBR material produced by .sculta extensions
+                out_parts.append((pt["name"], raw_m.copy(), bool(pt["is_transparent"])))
+            else:
+                col = colors.get(ck, "#475569") if isinstance(ck, str) else "#475569"
+                pm = _make_pbr_mesh(
+                    raw_m,
+                    pt["name"],
+                    col,
+                    pt["metallic"],
+                    pt["roughness"],
+                    pt["alpha"],
+                )
+                out_parts.append((pt["name"], pm, bool(pt["is_transparent"])))
         return out_parts
+
+    if node.get("preferred_geometry_backend") == "sculta":
+        from sci_fig.backends.geometry_sculta import build_sculta_node_parts
+
+        return build_sculta_node_parts(node, colors)
 
     assert_generator_valid(gen, p)
 

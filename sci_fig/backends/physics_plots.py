@@ -87,6 +87,17 @@ def _resolve_color(spec: Dict[str, Any], key: str, colors: Dict[str, str], defau
     return default_hex
 
 
+def _fmt_tick_minus(val: float, decimals: Optional[int] = None) -> str:
+    """Format numeric axis tick with true Unicode minus U+2212 and zero '-0.0' artifacts."""
+    if abs(val) < 1e-9:
+        return f"{0.0:.{decimals}f}" if decimals is not None else "0"
+    if decimals is not None:
+        return f"−{abs(val):.{decimals}f}" if val < 0 else f"{val:.{decimals}f}"
+    if abs(val - round(val)) < 1e-6:
+        return f"−{abs(int(round(val)))}" if val < 0 else f"{int(round(val))}"
+    return f"−{abs(val):g}" if val < 0 else f"{val:g}"
+
+
 def render_svg_band_alignment(
     parent: ET.Element,
     params: Dict[str, Any],
@@ -131,7 +142,7 @@ def render_svg_band_alignment(
             continue
         yy = ey(tv)
         parent.append(_el("line", {"x1": f"{px0 - 1.2:.2f}", "y1": f"{yy:.2f}", "x2": f"{px0:.2f}", "y2": f"{yy:.2f}", "stroke": "#0F172A", "stroke-width": "0.28"}))
-        txt_t = f"−{abs(int(tv))}" if abs(tv - round(tv)) < 1e-6 and tv < 0 else f"{tv:g}"
+        txt_t = _fmt_tick_minus(tv)
         append_svg_rich_text(parent, px0 - 2.0, yy + 0.72, txt_t, 6.0, fs_seen, fill="#1E293B", anchor="end", font_family=ff)
 
     ymid = (py0 + py1) * 0.5
@@ -309,7 +320,7 @@ def render_pptx_band_alignment(
             continue
         yy = ey(tv)
         _line(px0 - 1.2, yy, px0, yy, "#0F172A", pt_w=0.8)
-        txt_t = f"−{abs(int(tv))}" if abs(tv - round(tv)) < 1e-6 and tv < 0 else f"{tv:g}"
+        txt_t = _fmt_tick_minus(tv)
         _tb(px0 - 7.5, yy - 1.7, 5.6, 3.4, txt_t, 6.0, col="#1E293B", align=PP_ALIGN.RIGHT)
 
     yl = _tb(x - 1.5, (py0 + py1) * 0.5 - 2.0, 14.0, 4.0, y_label, 6.5, col="#0F172A", bold=True)
@@ -460,18 +471,14 @@ def render_svg_energy_profile(
     parent.append(_el("line", {"x1": f"{px0:.2f}", "y1": f"{py0:.2f}", "x2": f"{px0:.2f}", "y2": f"{py1:.2f}", "stroke": "#0F172A", "stroke-width": "0.34"}))
     parent.append(_el("line", {"x1": f"{px0:.2f}", "y1": f"{py1:.2f}", "x2": f"{px1:.2f}", "y2": f"{py1:.2f}", "stroke": "#0F172A", "stroke-width": "0.34"}))
 
-    step_v = 0.5
+    step_v = float(params.get("y_step", 0.5))
     v_cur = math.ceil(g_min / step_v) * step_v
     while v_cur <= g_max + 1e-6:
         yy = gy(v_cur)
         parent.append(_el("line", {"x1": f"{px0 - 1.1:.2f}", "y1": f"{yy:.2f}", "x2": f"{px0:.2f}", "y2": f"{yy:.2f}", "stroke": "#0F172A", "stroke-width": "0.28"}))
         if abs(v_cur) < 1e-6:
-            parent.append(_el("line", {"x1": f"{px0:.2f}", "y1": f"{yy:.2f}", "x2": f"{px1:.2f}", "y2": f"{yy:.2f}", "stroke": "#CBD5E1", "stroke-width": "0.22"}))
-            v_lbl = "0.0"
-        elif v_cur < 0.0:
-            v_lbl = f"−{abs(v_cur):.1f}"
-        else:
-            v_lbl = f"{v_cur:.1f}"
+            parent.append(_el("line", {"x1": f"{px0:.2f}", "y1": f"{yy:.2f}", "x2": f"{px1:.2f}", "y2": f"{yy:.2f}", "stroke": "#CBD5E1", "stroke-width": "0.24", "stroke-dasharray": "1.2,1.0"}))
+        v_lbl = _fmt_tick_minus(v_cur, decimals=1)
         append_svg_rich_text(parent, px0 - 1.9, yy + 0.72, v_lbl, 5.8, fs_seen, fill="#1E293B", anchor="end", font_family=ff)
         v_cur += step_v
 
@@ -488,32 +495,76 @@ def render_svg_energy_profile(
     n_st = len(states)
     seg_w = (pw_mm / max(1, n_st)) * 0.52
     centers = [px0 + (i + 0.5) * (pw_mm / max(1, n_st)) for i in range(n_st)]
+    show_values = bool(params.get("show_values", False))
 
     for p_i, pw_spec in enumerate(pathways):
         col = _resolve_color(pw_spec, "color", colors, "#B7791F" if p_i == 0 else "#94A3B8")
         vals = [float(v) for v in pw_spec["values"]]
         is_d = bool(pw_spec.get("dashed", False))
-        sw_bar = "0.62" if is_d else "0.84"
+        sw_bar = "0.66" if is_d else "0.90"
         for i in range(min(n_st, len(vals))):
             cx = centers[i]
             yv = gy(vals[i])
             parent.append(_el("line", {"x1": f"{cx - seg_w * 0.5:.2f}", "y1": f"{yv:.2f}", "x2": f"{cx + seg_w * 0.5:.2f}", "y2": f"{yv:.2f}", "stroke": col, "stroke-width": sw_bar, "stroke-linecap": "round"}))
+            if show_values and i > 0 and not (p_i > 0 and abs(vals[i] - float(pathways[0]["values"][i])) < 0.03):
+                other_vals = pathways[1]["values"] if (p_i == 0 and len(pathways) > 1) else pathways[0]["values"]
+                is_shared = (len(pathways) > 1 and i < len(other_vals) and abs(vals[i] - float(other_vals[i])) < 0.03)
+                is_lower = (p_i == 0 and len(pathways) > 1 and i < len(pathways[1]["values"]) and vals[i] < float(pathways[1]["values"][i]) - 0.12)
+                vy_lbl = yv + 3.2 if is_lower else yv - 1.5
+                v_col = "#1E293B" if is_shared else col
+                append_svg_rich_text(parent, cx, vy_lbl, _fmt_tick_minus(vals[i], decimals=2), 5.6, fs_seen, fill=v_col, weight="bold" if (not is_d or is_shared) else "normal", anchor="middle", font_family=ff)
             if i + 1 < min(n_st, len(vals)):
                 nx, ny = centers[i + 1], gy(vals[i + 1])
                 la = {"x1": f"{cx + seg_w * 0.5:.2f}", "y1": f"{yv:.2f}", "x2": f"{nx - seg_w * 0.5:.2f}", "y2": f"{ny:.2f}", "stroke": col, "stroke-width": "0.34"}
                 if is_d:
                     la["stroke-dasharray"] = "1.1,0.9"
                 parent.append(_el("line", la))
-        # Direct inline top-right legend item
-        lx, ly = px1 - 22.0, py0 + 1.8 + p_i * 3.8
-        l_at = {"x1": f"{lx:.2f}", "y1": f"{ly:.2f}", "x2": f"{lx + 4.4:.2f}", "y2": f"{ly:.2f}", "stroke": col, "stroke-width": sw_bar}
+        lx, ly = px1 - 24.0, py0 + 1.8 + p_i * 4.2
+        l_at = {"x1": f"{lx:.2f}", "y1": f"{ly:.2f}", "x2": f"{lx + 5.0:.2f}", "y2": f"{ly:.2f}", "stroke": col, "stroke-width": sw_bar}
         if is_d:
             l_at["stroke-dasharray"] = "1.3,0.8"
         parent.append(_el("line", l_at))
-        append_svg_rich_text(parent, lx + 5.4, ly + 0.72, str(pw_spec.get("label", f"Path {p_i + 1}")), 5.6, fs_seen, fill="#1E293B" if not is_d else "#64748B", weight="bold" if not is_d else "normal", anchor="start", font_family=ff)
+        append_svg_rich_text(parent, lx + 6.0, ly + 0.72, str(pw_spec.get("label", f"Path {p_i + 1}")), 5.8, fs_seen, fill="#0F172A" if not is_d else "#475569", weight="bold" if not is_d else "normal", anchor="start", font_family=ff)
+
+    dc = params.get("delta_callout")
+    if isinstance(dc, dict) and len(pathways) >= 2:
+        st_idx = int(dc.get("state_index", 1))
+        if 0 <= st_idx < min(len(pathways[0]["values"]), len(pathways[1]["values"])):
+            v0 = float(pathways[0]["values"][st_idx])
+            v1 = float(pathways[1]["values"][st_idx])
+            ddg = v0 - v1
+            y_hi, y_lo = gy(max(v0, v1)), gy(min(v0, v1))
+            if abs(y_lo - y_hi) >= 4.0:
+                d_col = _resolve_color(dc, "color", colors, "#C0392B")
+                # Place vertical arrow strictly INSIDE the open gap between plateaus (zero diagonal crossing!)
+                dx_a = centers[st_idx] - seg_w * 0.44
+                defs_e = _el("defs")
+                mk_d = _el("marker", {"id": f"{uid}_darr", "viewBox": "0 0 10 10", "refX": "8", "refY": "5", "markerWidth": "3.8", "markerHeight": "3.8", "orient": "auto-start-reverse"})
+                mk_d.append(_el("path", {"d": "M 1 2 L 9 5 L 1 8 L 2.8 5 z", "fill": d_col}))
+                defs_e.append(mk_d)
+                parent.append(defs_e)
+                parent.append(
+                    _el(
+                        "line",
+                        {
+                            "x1": f"{dx_a:.2f}",
+                            "y1": f"{y_hi + 1.1:.2f}",
+                            "x2": f"{dx_a:.2f}",
+                            "y2": f"{y_lo - 1.1:.2f}",
+                            "stroke": d_col,
+                            "stroke-width": "0.36",
+                            "marker-start": f"url(#{uid}_darr)",
+                            "marker-end": f"url(#{uid}_darr)",
+                        },
+                    )
+                )
+                y_mid_d = (y_hi + y_lo) * 0.5
+                prefix_clean = str(dc.get("prefix", "ΔΔG")).replace("=", "").strip()
+                append_svg_rich_text(parent, dx_a + 1.2, y_mid_d - 1.0, prefix_clean, 5.6, fs_seen, fill=d_col, weight="bold", anchor="start", font_family=ff)
+                append_svg_rich_text(parent, dx_a + 1.2, y_mid_d + 2.2, f"{_fmt_tick_minus(ddg, decimals=2)} eV", 5.6, fs_seen, fill=d_col, weight="bold", anchor="start", font_family=ff)
 
     for i, st_lbl in enumerate(states):
-        append_svg_rich_text(parent, centers[i], py1 + 3.8, st_lbl, 5.8, fs_seen, fill="#0F172A", weight="bold", anchor="middle", font_family=ff)
+        append_svg_rich_text(parent, centers[i], py1 + 3.8, st_lbl, 6.0, fs_seen, fill="#0F172A", weight="bold", anchor="middle", font_family=ff)
 
 
 def render_pptx_energy_profile(
@@ -549,13 +600,17 @@ def render_pptx_energy_profile(
     def gy(val: float) -> float:
         return py0 + ((g_max - val) / max(1e-6, g_max - g_min)) * ph_mm
 
-    def _line(x1, y1, x2, y2, col_hex, pt_w=0.9, dashed=False):
+    def _line(x1, y1, x2, y2, col_hex, pt_w=0.9, dashed=False, arrow_both=False):
         ln = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(x1), Mm(y1), Mm(x2), Mm(y2))
         _strip_shadow(ln)
         ln.line.color.rgb = RGBColor(*hex_to_rgb(col_hex))
         ln.line.width = Pt(pt_w)
+        ln_el = ln.line._get_or_add_ln()
         if dashed:
-            lxml_et.SubElement(ln.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
+            lxml_et.SubElement(ln_el, "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
+        if arrow_both:
+            lxml_et.SubElement(ln_el, "{http://schemas.openxmlformats.org/drawingml/2006/main}headEnd", {"type": "triangle", "w": "sm", "len": "sm"})
+            lxml_et.SubElement(ln_el, "{http://schemas.openxmlformats.org/drawingml/2006/main}tailEnd", {"type": "triangle", "w": "sm", "len": "sm"})
 
     def _tb(tx, ty, tw, th, txt, pt_sz, col="#0F172A", bold=False, align=PP_ALIGN.CENTER):
         box = slide.shapes.add_textbox(Mm(tx), Mm(ty), Mm(tw), Mm(th))
@@ -566,6 +621,16 @@ def render_pptx_energy_profile(
 
     _line(px0, py0, px0, py1, "#0F172A", pt_w=0.95)
     _line(px0, py1, px1, py1, "#0F172A", pt_w=0.95)
+    step_v = float(params.get("y_step", 0.5))
+    v_cur = math.ceil(g_min / step_v) * step_v
+    while v_cur <= g_max + 1e-6:
+        yy = gy(v_cur)
+        _line(px0 - 1.1, yy, px0, yy, "#0F172A", pt_w=0.78)
+        if abs(v_cur) < 1e-6:
+            _line(px0, yy, px1, yy, "#CBD5E1", pt_w=0.65, dashed=True)
+        _tb(px0 - 9.0, yy - 1.5, 7.0, 3.0, _fmt_tick_minus(v_cur, decimals=1), 5.8, col="#1E293B", align=PP_ALIGN.RIGHT)
+        v_cur += step_v
+
     yl = _tb(x - 1.5, (py0 + py1) * 0.5 - 2.0, 14.0, 4.0, y_label, 6.5, col="#0F172A", bold=True)
     yl.rotation = 270
     _tb(px0, y + h - 4.2, pw_mm, 3.8, x_label, 6.2, col="#0F172A", bold=True)
@@ -573,18 +638,43 @@ def render_pptx_energy_profile(
     n_st = len(states)
     seg_w = (pw_mm / max(1, n_st)) * 0.52
     centers = [px0 + (i + 0.5) * (pw_mm / max(1, n_st)) for i in range(n_st)]
+    show_values = bool(params.get("show_values", False))
     for p_i, pw_spec in enumerate(pathways):
         col = _resolve_color(pw_spec, "color", colors, "#B7791F" if p_i == 0 else "#94A3B8")
         vals = [float(v) for v in pw_spec["values"]]
         is_d = bool(pw_spec.get("dashed", False))
         for i in range(min(n_st, len(vals))):
             cx, yv = centers[i], gy(vals[i])
-            _line(cx - seg_w * 0.5, yv, cx + seg_w * 0.5, yv, col, pt_w=1.6 if is_d else 2.1)
+            _line(cx - seg_w * 0.5, yv, cx + seg_w * 0.5, yv, col, pt_w=1.8 if is_d else 2.4)
+            if show_values and i > 0 and not (p_i > 0 and abs(vals[i] - float(pathways[0]["values"][i])) < 0.03):
+                other_vals = pathways[1]["values"] if (p_i == 0 and len(pathways) > 1) else pathways[0]["values"]
+                is_shared = (len(pathways) > 1 and i < len(other_vals) and abs(vals[i] - float(other_vals[i])) < 0.03)
+                is_lower = (p_i == 0 and len(pathways) > 1 and i < len(pathways[1]["values"]) and vals[i] < float(pathways[1]["values"][i]) - 0.12)
+                vy_lbl = yv + 0.6 if is_lower else yv - 3.6
+                v_col = "#1E293B" if is_shared else col
+                _tb(cx - 5.5, vy_lbl, 11.0, 3.2, _fmt_tick_minus(vals[i], decimals=2), 5.6, col=v_col, bold=(not is_d or is_shared))
             if i + 1 < min(n_st, len(vals)):
-                _line(cx + seg_w * 0.5, yv, centers[i + 1] - seg_w * 0.5, gy(vals[i + 1]), col, pt_w=0.9, dashed=is_d)
-        lx, ly = px1 - 22.0, py0 + 1.8 + p_i * 3.8
-        _line(lx, ly, lx + 4.4, ly, col, pt_w=1.8, dashed=is_d)
-        _tb(lx + 5.0, ly - 1.6, 16.5, 3.2, str(pw_spec.get("label", f"Path {p_i + 1}")), 5.6, col="#1E293B", bold=not is_d, align=PP_ALIGN.LEFT)
+                _line(cx + seg_w * 0.5, yv, centers[i + 1] - seg_w * 0.5, gy(vals[i + 1]), col, pt_w=0.95, dashed=is_d)
+        lx, ly = px1 - 24.0, py0 + 1.8 + p_i * 4.2
+        _line(lx, ly, lx + 5.0, ly, col, pt_w=1.9, dashed=is_d)
+        _tb(lx + 5.8, ly - 1.6, 18.0, 3.4, str(pw_spec.get("label", f"Path {p_i + 1}")), 5.8, col="#0F172A" if not is_d else "#475569", bold=not is_d, align=PP_ALIGN.LEFT)
+
+    dc = params.get("delta_callout")
+    if isinstance(dc, dict) and len(pathways) >= 2:
+        st_idx = int(dc.get("state_index", 1))
+        if 0 <= st_idx < min(len(pathways[0]["values"]), len(pathways[1]["values"])):
+            v0 = float(pathways[0]["values"][st_idx])
+            v1 = float(pathways[1]["values"][st_idx])
+            ddg = v0 - v1
+            y_hi, y_lo = gy(max(v0, v1)), gy(min(v0, v1))
+            if abs(y_lo - y_hi) >= 4.0:
+                d_col = _resolve_color(dc, "color", colors, "#C0392B")
+                dx_a = centers[st_idx] - seg_w * 0.44
+                _line(dx_a, y_hi + 1.1, dx_a, y_lo - 1.1, d_col, pt_w=1.0, arrow_both=True)
+                y_mid_d = (y_hi + y_lo) * 0.5
+                prefix_clean = str(dc.get("prefix", "ΔΔG")).replace("=", "").strip()
+                _tb(dx_a + 1.0, y_mid_d - 3.4, 14.0, 3.0, prefix_clean, 5.6, col=d_col, bold=True, align=PP_ALIGN.LEFT)
+                _tb(dx_a + 1.0, y_mid_d - 0.3, 14.0, 3.0, f"{_fmt_tick_minus(ddg, decimals=2)} eV", 5.6, col=d_col, bold=True, align=PP_ALIGN.LEFT)
 
     for i, st_lbl in enumerate(states):
-        _tb(centers[i] - seg_w * 0.8, py1 + 1.2, seg_w * 1.6, 3.8, st_lbl, 5.8, col="#0F172A", bold=True)
+        _tb(centers[i] - seg_w * 0.85, py1 + 1.2, seg_w * 1.7, 3.8, st_lbl, 6.0, col="#0F172A", bold=True)

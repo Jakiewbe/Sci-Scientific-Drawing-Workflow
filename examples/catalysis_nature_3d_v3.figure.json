@@ -1,0 +1,353 @@
+{
+  "ir_version": "1.1.0",
+  "meta": {
+    "figure_id": "fig_catalysis_nature_3d_v3",
+    "title": "Stylized-Matte 3D Ni-N_4/C Single-Atom Active Site and Free-Energy Profile for CO_2 Electroreduction",
+    "target_venue": "Nature / Nature Catalysis Double-Column (183 mm)",
+    "style_profile": "nature",
+    "font_family": "Arial",
+    "canvas_mm": {
+      "width": 183.0,
+      "height": 92.0
+    },
+    "dpi": 300
+  },
+  "extensions": [
+    {
+      "ext_id": "catalysis_ni_n4_3d",
+      "entry": "extensions/catalysis_ni_n4_3d.py",
+      "sha256": "5c0730578acba39c730dd1ca5f44aaaaf9d4c472415ddac91d4e519f3ed8438a",
+      "api_version": "1.0",
+      "evidence_type": "schematic"
+    }
+  ],
+  "scientific_entities": [
+    {
+      "id": "ent_active_site_3d",
+      "name": "Ni-N_4/C Single-Atom Active Site",
+      "formula": "CO_2 + 2H^+ + 2e^- -> CO + H_2O",
+      "kind": "catalytic_active_site",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_site_3d"
+    },
+    {
+      "id": "ent_dg_profile",
+      "name": "Gibbs Free-Energy Profile",
+      "formula": "Delta_G(*COOH) = 0.58 eV",
+      "kind": "thermodynamic_profile",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_dft_profile"
+    }
+  ],
+  "scientific_relations": [],
+  "evidence": [
+    {
+      "id": "ev_site_3d",
+      "tier": "schematic",
+      "source": "Conceptual stylized-matte 3D graphene divacancy Ni-N4 active site with adsorbed *COOH intermediate, incoming CO2, and desorbing CO"
+    },
+    {
+      "id": "ev_dft_profile",
+      "tier": "schematic",
+      "source": "Illustrative DFT free-energy pathway comparison (Ni-N4/C vs. N-graphene, Delta-Delta-G(*COOH) = -0.84 eV)"
+    }
+  ],
+  "visual_direction": {
+    "modality": "hybrid_3d",
+    "narrative_flow": "mechanism_plus_energetics",
+    "color_semantics": {
+      "ni_active": "#D4821A",
+      "n_coord": "#2B6CB0",
+      "o_atom": "#C0392B",
+      "c_graphene": "#475569",
+      "h_atom": "#F1F5F9",
+      "ref_curve": "#64748B"
+    },
+    "lookdev": {
+      "preset": "molecular_satin",
+      "exposure": 0.16,
+      "world_strength": 0.54
+    }
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_site_3d",
+      "entity_id": "ent_active_site_3d",
+      "generator": "ext:catalysis_ni_n4_3d",
+      "params": {
+        "a_cc": 0.28,
+        "r_flake": 1.62
+      },
+      "seed": 1,
+      "evidence_type": "schematic"
+    },
+    {
+      "object_id": "obj_energy_profile",
+      "entity_id": "ent_dg_profile",
+      "generator": "energy_profile",
+      "params": {
+        "states": [
+          "CO_2 + *",
+          "*COOH",
+          "*CO",
+          "CO + *"
+        ],
+        "y_label": "ΔG (eV)",
+        "x_label": "Reaction coordinate",
+        "y_min": -0.2,
+        "y_max": 1.65,
+        "y_step": 0.5,
+        "show_values": true,
+        "pathways": [
+          {
+            "label": "Ni–N_4/C",
+            "values": [
+              0.0,
+              0.58,
+              0.08,
+              0.2
+            ],
+            "color_key": "ni_active",
+            "dashed": false
+          },
+          {
+            "label": "N-graphene",
+            "values": [
+              0.0,
+              1.42,
+              0.36,
+              0.2
+            ],
+            "color_key": "ref_curve",
+            "dashed": true
+          }
+        ],
+        "delta_callout": {
+          "state_index": 1,
+          "prefix": "ΔΔG = ",
+          "color_key": "o_atom"
+        }
+      },
+      "seed": 1,
+      "evidence_type": "schematic",
+      "preferred_geometry_backend": "vector2d",
+      "preferred_render_backend": "vector2d"
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_site_3d",
+      "member_object_ids": [
+        "obj_site_3d"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          0.58,
+          -5.35,
+          2.9
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.26
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 32.0,
+        "resolution": [
+          1152,
+          1032
+        ]
+      }
+    },
+    {
+      "group_id": "grp_profile",
+      "member_object_ids": [
+        "obj_energy_profile"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          0.0,
+          -2.0,
+          0.0
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 32.0,
+        "resolution": [
+          720,
+          720
+        ]
+      }
+    }
+  ],
+  "anchors": [
+    {
+      "anchor_id": "anc_co2",
+      "group_id": "grp_site_3d",
+      "object_id": "obj_site_3d",
+      "local_3d": [
+        -1.16,
+        -0.14,
+        1.06
+      ]
+    },
+    {
+      "anchor_id": "anc_cooh",
+      "group_id": "grp_site_3d",
+      "object_id": "obj_site_3d",
+      "local_3d": [
+        0.0,
+        0.0,
+        0.68
+      ]
+    },
+    {
+      "anchor_id": "anc_co",
+      "group_id": "grp_site_3d",
+      "object_id": "obj_site_3d",
+      "local_3d": [
+        1.14,
+        0.1,
+        1.08
+      ]
+    },
+    {
+      "anchor_id": "anc_ni",
+      "group_id": "grp_site_3d",
+      "object_id": "obj_site_3d",
+      "local_3d": [
+        0.0,
+        0.0,
+        0.05
+      ]
+    },
+    {
+      "anchor_id": "anc_graphene",
+      "group_id": "grp_site_3d",
+      "object_id": "obj_site_3d",
+      "local_3d": [
+        -0.95,
+        -0.82,
+        0.0
+      ]
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "node_id": "node_site_3d",
+        "kind": "scene_group",
+        "ref_id": "grp_site_3d",
+        "entity_id": "ent_active_site_3d",
+        "x_mm": 3.5,
+        "y_mm": 3.0,
+        "w_mm": 96.0,
+        "h_mm": 86.0,
+        "style": {
+          "chrome": "none",
+          "numbering": "panel_letter",
+          "evidence_display": "none",
+          "asset_fit": "fill",
+          "label_position": "none"
+        }
+      },
+      {
+        "node_id": "node_profile",
+        "kind": "scene_group",
+        "ref_id": "grp_profile",
+        "entity_id": "ent_dg_profile",
+        "x_mm": 103.5,
+        "y_mm": 3.0,
+        "w_mm": 76.0,
+        "h_mm": 86.0,
+        "style": {
+          "chrome": "none",
+          "numbering": "panel_letter",
+          "evidence_display": "none",
+          "asset_fit": "fill",
+          "label_position": "none"
+        }
+      }
+    ],
+    "connectors": [],
+    "annotations": [
+      {
+        "annotation_id": "ann_co2",
+        "anchor_id": "anc_co2",
+        "text": "CO_2 + H^+ + e^−",
+        "offset_mm": [
+          -4.0,
+          -14.0
+        ]
+      },
+      {
+        "annotation_id": "ann_cooh",
+        "anchor_id": "anc_cooh",
+        "text": "*COOH (RDS)",
+        "offset_mm": [
+          0.0,
+          -21.0
+        ]
+      },
+      {
+        "annotation_id": "ann_co",
+        "anchor_id": "anc_co",
+        "text": "CO ↑",
+        "offset_mm": [
+          8.0,
+          -13.0
+        ]
+      },
+      {
+        "annotation_id": "ann_ni",
+        "anchor_id": "anc_ni",
+        "text": "Ni–N_4 site",
+        "offset_mm": [
+          22.0,
+          18.0
+        ]
+      },
+      {
+        "annotation_id": "ann_graphene",
+        "anchor_id": "anc_graphene",
+        "text": "N-doped graphene",
+        "offset_mm": [
+          6.0,
+          17.0
+        ]
+      }
+    ]
+  },
+  "constraints": {
+    "hard": {
+      "min_font_pt": 7.0,
+      "forbid_text_overlap": true,
+      "require_evidence_tagging": true,
+      "forbid_hypothetical_overclaim": true
+    },
+    "soft": {}
+  },
+  "provenance": {
+    "engine_version": "0.2.0",
+    "journal_ai_policy_notice": "100% deterministic procedural Blender Cycles stylized_matte 3D + vector SVG & editable PPTX compiled from sci-fig Figure IR v1.1.0; zero generative pixel synthesis."
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {}
+  }
+}

@@ -234,6 +234,18 @@ def _circle_tangent_point(px: float, py: float, cx: float, cy: float, r: float, 
     return t1 if ((t1[1] <= t2[1]) == upper) else t2
 
 
+def _should_show_auto_title(eff: Dict[str, Any], style_profile: str) -> bool:
+    """Suppress legacy top PPT title banner when an explicit title node exists, in advanced_materials, or in top-flush editorial layouts."""
+    nodes = eff["layout"]["nodes"]
+    if any(n.get("kind") == "title" for n in nodes):
+        return False
+    if style_profile == "advanced_materials":
+        return False
+    if style_profile != "legacy_card" and any(float(n.get("y_mm", 99.0)) < 10.0 for n in nodes):
+        return False
+    return True
+
+
 def _resolve_group_preferred_backend(group: Dict[str, Any], obj_map: Dict[str, Dict[str, Any]], global_backend: str) -> str:
     """Honor explicit node preferred_render_backend when global_backend == 'auto', and route non-square 3D to Blender."""
     if global_backend != "auto":
@@ -456,8 +468,7 @@ def check_effective_ir_layout_hard_constraints(
     W = float(eff["meta"]["canvas_mm"]["width"])
     style_profile = eff["meta"].get("style_profile", "legacy_card")
     fig_font = _resolve_font_family(eff)
-    has_title_node = any(n.get("kind") == "title" for n in eff["layout"]["nodes"])
-    show_auto_title = (not has_title_node) and (style_profile != "advanced_materials")
+    show_auto_title = _should_show_auto_title(eff, style_profile)
     text_bboxes: List[Tuple[str, BBox]] = []
     conn_label_bboxes: List[Tuple[str, BBox]] = []
     card_bboxes: List[Tuple[str, BBox]] = []
@@ -806,8 +817,7 @@ def compile_figure_v1(
 
     style_profile = eff["meta"].get("style_profile", "legacy_card")
     fig_font = _resolve_font_family(eff)
-    has_title_node = any(n.get("kind") == "title" for n in eff["layout"]["nodes"])
-    show_auto_title = (not has_title_node) and (style_profile != "advanced_materials")
+    show_auto_title = _should_show_auto_title(eff, style_profile)
     if show_auto_title:
         append_svg_rich_text(g_labels, W * 0.5, 8.2, eff["meta"]["title"], 9.5, font_sizes_seen, weight="bold", font_family=fig_font)
         text_bboxes.append(("title", estimate_text_bbox_mm(W * 0.5, 8.2, eff["meta"]["title"], 9.5, font_family=fig_font)))

@@ -1,9 +1,9 @@
-"""Unified regression entry for sci-fig (one command = Phase 1-9 suites + real-machine QA).
+"""Unified regression entry for sci-fig (one command = Phase 1-10 suites + real-machine QA).
 
 Usage:
-    python tests/run_regression.py                # everything (Phase 1-9 + PowerPoint/Chrome QA)
+    python tests/run_regression.py                # everything (Phase 1-10 + PowerPoint/Chrome QA)
     python tests/run_regression.py --skip-qa      # skip real-machine PowerPoint COM + Chrome QA
-    python tests/run_regression.py --only phase9  # run selected stages (comma separated)
+    python tests/run_regression.py --only phase10 # run selected stages (comma separated)
     python tests/run_regression.py --list         # list available stages
     python tests/run_regression.py --python .venv/Scripts/python.exe   # run with another interpreter
 """
@@ -30,6 +30,7 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase7", "test_phase7_suite.py", False, "v1.1 layout freedom, lookdev/lighting oracle, Extension Mode, PDF/600-DPI export"),
     ("phase8", "test_phase8_suite.py", False, "Arial/TNR font whitelist, non-square aspect framing, 2D/3D modality layout decoupling"),
     ("phase9", "test_phase9_suite.py", False, "advanced_materials/loupe/evidence=none, studio_dome/flat-normals/luminance QA, physics plots & native Materials v3"),
+    ("phase10", "test_phase10_suite.py", False, "catalytic_cycle, energy_profile PPTX ticks/ΔΔG, Sculta CSG+.sculta adapter, molecular_satin & Nature 2D/3D flagships"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export of all 8 examples"),
 ]
 
