@@ -15,6 +15,7 @@ import jsonschema
 
 from sci_fig import __version__
 from sci_fig.backends.capabilities import probe_capabilities
+from sci_fig.backends.extension_runner import default_approval_registry_path
 from sci_fig.compositor.atomic import atomic_write_text, file_sha256, project_exclusive_lock
 from sci_fig.compositor.cache import unlock_out_of_band_object
 from sci_fig.compositor.compiler import compile_figure_v1
@@ -265,14 +266,18 @@ class McpServer:
         self.sandbox = WorkspaceSandbox(workspace_root)
         self.lock_timeout_sec = float(lock_timeout_sec)
         self.enable_extensions = bool(enable_extensions)
-        if approval_registry_path is not None:
-            reg_res = Path(approval_registry_path).resolve()
-            if reg_res == self.sandbox.root or reg_res.is_relative_to(self.sandbox.root):
+        eff_reg_path = (
+            Path(approval_registry_path).resolve()
+            if approval_registry_path is not None
+            else (default_approval_registry_path().resolve() if self.enable_extensions else None)
+        )
+        if eff_reg_path is not None:
+            if eff_reg_path == self.sandbox.root or eff_reg_path.is_relative_to(self.sandbox.root):
                 raise SandboxError(
                     "SANDBOX_VIOLATION",
                     "approval_registry_path MUST live outside the MCP workspace so agents cannot self-approve extensions",
                 )
-            self.approval_registry_path: Optional[Path] = reg_res
+            self.approval_registry_path: Optional[Path] = eff_reg_path
         else:
             self.approval_registry_path = None
         self.protocol_version = DEFAULT_PROTOCOL_VERSION
@@ -496,6 +501,9 @@ class McpServer:
                     [{"op": "lock", "object_id": oid}],
                     recompile=False,
                     base_dir=base_dir,
+                    allow_extensions=self.enable_extensions,
+                    trust_mode="mcp",
+                    approval_registry_path=self.approval_registry_path,
                 )
         return self._relativize_edit_result(res, project_dir)
 

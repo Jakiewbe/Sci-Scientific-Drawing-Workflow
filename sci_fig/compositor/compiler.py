@@ -243,13 +243,6 @@ def check_effective_ir_layout_hard_constraints(
     node_map = {n["node_id"]: n for n in eff["layout"]["nodes"]}
     ext_map = {e["ext_id"]: e for e in eff.get("extensions", [])}
     chrome_map = _build_node_chrome_map(eff, group_map, obj_map, entity_map)
-    if ext_map:
-        work_ir.setdefault("provenance", {})["generated_scripts"] = [
-            {"ext_id": e["ext_id"], "entry": e["entry"], "sha256": e["sha256"], "api_version": e["api_version"]}
-            for e in eff.get("extensions", [])
-        ]
-    ext_map = {e["ext_id"]: e for e in eff.get("extensions", [])}
-    chrome_map = _build_node_chrome_map(eff, group_map, obj_map, entity_map)
     ann_offset_by_anchor: Dict[str, Tuple[float, float]] = {
         a["anchor_id"]: (float(a["offset_mm"][0]), float(a["offset_mm"][1]))
         for a in eff.get("layout", {}).get("annotations", [])

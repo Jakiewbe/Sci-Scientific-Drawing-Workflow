@@ -1077,9 +1077,24 @@ def audit_publication_compliance(
     if export_manifest_path.is_file():
         export_checked = True
         try:
+            import hashlib as _hashlib
             import json as _json
 
             eman = _json.loads(export_manifest_path.read_text(encoding="utf-8"))
+            cur_svg_path = project_dir / "figure_editable.svg"
+            if cur_svg_path.is_file() and eman.get("source_svg_sha256"):
+                cur_svg_sha = _hashlib.sha256(cur_svg_path.read_bytes()).hexdigest()
+                if cur_svg_sha != eman.get("source_svg_sha256"):
+                    issues.append(
+                        {
+                            "layer": "L5_PUBLICATION",
+                            "code": "EXPORT_MANIFEST_STALE",
+                            "severity": "error",
+                            "target_id": "exports/export_manifest.json",
+                            "message": "Exported deliverables are stale relative to current figure_editable.svg; re-run `sci-fig export`.",
+                            "suggested_patch": {"action": "rerun sci-fig export"},
+                        }
+                    )
             exp_dpi = int(eman.get("dpi", 0))
             if exp_dpi < spec["min_dpi"]:
                 issues.append(
@@ -1093,13 +1108,27 @@ def audit_publication_compliance(
                     }
                 )
             for fmt_k, fmt_v in (eman.get("outputs") or {}).items():
-                if isinstance(fmt_v, dict) and float(fmt_v.get("width_mm", 0.0)) > spec["max_width_mm"] + 0.5:
+                if not isinstance(fmt_v, dict):
+                    continue
+                fname = fmt_v.get("filename")
+                if fname and not (project_dir / "exports" / fname).is_file():
+                    issues.append(
+                        {
+                            "layer": "L5_PUBLICATION",
+                            "code": "EXPORT_FILE_MISSING",
+                            "severity": "error",
+                            "target_id": f"exports/{fname}",
+                            "message": f"Export manifest references missing file exports/{fname}.",
+                            "suggested_patch": {"action": "rerun sci-fig export"},
+                        }
+                    )
+                if float(fmt_v.get("width_mm", 0.0)) > spec["max_width_mm"] + 0.5:
                     issues.append(
                         {
                             "layer": "L5_PUBLICATION",
                             "code": "EXPORT_WIDTH_EXCEEDS_JOURNAL_COLUMN",
                             "severity": "error",
-                            "target_id": f"exports/{fmt_v.get('filename', fmt_k)}",
+                            "target_id": f"exports/{fname or fmt_k}",
                             "message": f"Exported {fmt_k} width {fmt_v.get('width_mm')} mm exceeds '{journal_preset}' limit ({spec['max_width_mm']} mm).",
                             "suggested_patch": {"meta.canvas_mm.width": spec["max_width_mm"]},
                         }

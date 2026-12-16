@@ -11,7 +11,7 @@
 
 ## High-Priority Review Focus
 1. **Backwards Compatibility**: `ir_version: "1.0.0"` rejects v1.1.0 features (`VERSION_FEATURE_GATE`); `legacy_card` chrome and legacy lookdev stay bit/hash-identical so Phase 1–6 suites stay green.
-2. **Extension Mode Trust Boundary**: Disabled by default; MCP rejects in-workspace approval registries (`SANDBOX_VIOLATION`) and unapproved SHAs (`EXT_PENDING_APPROVAL`); SHA tamper, forbidden imports/calls/dunders, timeout, face/bbox overflow, and `data_derived` laundering all fail-fast.
+2. **Extension Mode Trust Boundary**: Disabled by default; MCP rejects in-workspace approval registries (`SANDBOX_VIOLATION`) and unapproved SHAs (`EXT_PENDING_APPROVAL`); SHA tamper, timeout, face/bbox overflow, `data_derived` laundering, and AST/audit mistake-prevention guards all fail-fast (true security boundary is CLI `--allow-extensions` and MCP human SHA approval).
 3. **Export Physical Accuracy**: Vector PDF `/MediaBox` matches `canvas_mm` (<= 0.35 mm Chrome CSS-px quantization); 300/600 DPI PNG & LZW/sRGB TIFF pass exact pixel-ruler and DPI tag checks; Chrome runs with network blocked.
 4. **Evidence Integrity & SVG/PPTX Parity**: Compact `chip`/`glyph` preserve `data-evidence-tier` (SVG) and `descr` (PPTX); `hypothetical` + `glyph` without legend is rejected; `panel`/`title`/`formula_box`/`zoom_inset` render cleanly in both SVG and real PowerPoint.
 

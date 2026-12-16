@@ -91,7 +91,7 @@ def _build_inline_svg_html(svg_text: str, width_mm: float, height_mm: float, css
         )
 
     return (
-        "<!doctype html><html><head><meta charset=\"utf-8\"><style>"
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>sci-fig</title><style>"
         f"{page_css}"
         "html, body { margin: 0; padding: 0; background: #ffffff; overflow: hidden; }"
         "</style></head><body>"
@@ -105,6 +105,7 @@ def _run_chrome_pdf(chrome: Path, svg_text: str, width_mm: float, height_mm: flo
         tmp = Path(td)
         html_path = tmp / "export.html"
         pdf_path = tmp / "export.pdf"
+        prof_dir = tmp / "chrome_profile"
         html_path.write_text(_build_inline_svg_html(svg_text, width_mm, height_mm), encoding="utf-8")
         cmd = [
             str(chrome),
@@ -112,6 +113,7 @@ def _run_chrome_pdf(chrome: Path, svg_text: str, width_mm: float, height_mm: flo
             "--disable-gpu",
             "--no-pdf-header-footer",
             "--host-resolver-rules=MAP * ~NOTFOUND",
+            f"--user-data-dir={prof_dir.resolve()}",
             f"--print-to-pdf={pdf_path.resolve()}",
             html_path.resolve().as_uri(),
         ]
@@ -147,6 +149,7 @@ def _run_chrome_raster(
         tmp = Path(td)
         html_path = tmp / "export.html"
         raw_png = tmp / "raw.png"
+        prof_dir = tmp / "chrome_profile"
         html_path.write_text(
             _build_inline_svg_html(svg_text, width_mm, height_mm, css_w=css_w, css_h=css_h),
             encoding="utf-8",
@@ -156,6 +159,7 @@ def _run_chrome_raster(
             "--headless=new",
             "--disable-gpu",
             "--host-resolver-rules=MAP * ~NOTFOUND",
+            f"--user-data-dir={prof_dir.resolve()}",
             f"--window-size={win_w},{win_h}",
             f"--force-device-scale-factor={scale}",
             f"--screenshot={raw_png.resolve()}",
@@ -301,93 +305,96 @@ def export_figure_project(
     if chrome is None:
         raise RuntimeError("EXPORT_BACKEND_MISSING headless Chrome/Edge binary not found for SVG->PDF/raster export")
 
-    ir_data = json.loads(ir_path.read_text(encoding="utf-8")) if ir_path.is_file() else None
-    width_mm, height_mm = _parse_svg_dimensions_mm(svg_path, ir_fallback=ir_data)
-    svg_text = svg_path.read_text(encoding="utf-8")
-    svg_sha = file_sha256(svg_path)
-
     target_dir = Path(out_dir) if out_dir is not None else (project_dir / "exports")
-    staged: Dict[Path, bytes] = {}
-    outputs_meta: Dict[str, Dict[str, Any]] = {}
 
-    if "pdf" in norm_formats:
-        pdf_bytes = _run_chrome_pdf(chrome, svg_text, width_mm, height_mm)
-        pdf_out = target_dir / "figure.pdf"
-        staged[pdf_out] = pdf_bytes
-        # Verify PDF physical MediaBox from in-memory bytes via temp inspection
-        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tf:
-            tf.write(pdf_bytes)
-            tmp_pdf = Path(tf.name)
-        try:
-            pdf_info = inspect_pdf_deliverable(tmp_pdf)
-        finally:
-            tmp_pdf.unlink(missing_ok=True)
-        # Chrome quantizes @page mm to 96-DPI CSS pixels (<= 0.265 mm); allow 0.35 mm ceiling
-        if abs(pdf_info["width_mm"] - width_mm) > 0.35 or abs(pdf_info["height_mm"] - height_mm) > 0.35:
-            raise RuntimeError(
-                f"EXPORT_PDF_SIZE_MISMATCH expected {width_mm:.2f}x{height_mm:.2f} mm, "
-                f"got {pdf_info['width_mm']:.2f}x{pdf_info['height_mm']:.2f} mm"
-            )
-        outputs_meta["pdf"] = {
-            "filename": pdf_out.name,
-            "sha256": hashlib.sha256(pdf_bytes).hexdigest(),
-            **pdf_info,
-        }
-
-    if "png" in norm_formats or "tiff" in norm_formats:
-        im = _run_chrome_raster(chrome, svg_text, width_mm, height_mm, dpi)
-        pw, ph = im.size
-        tol_mm = 25.4 / float(dpi) + 1e-4
-        if "png" in norm_formats:
-            png_bytes = _encode_clean_png(im, dpi)
-            png_out = target_dir / f"figure_{dpi}dpi.png"
-            staged[png_out] = png_bytes
-            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
-                tf.write(png_bytes)
-                tmp_png = Path(tf.name)
-            try:
-                p_info = inspect_raster_deliverable(tmp_png)
-            finally:
-                tmp_png.unlink(missing_ok=True)
-            if abs(p_info["width_mm"] - width_mm) > tol_mm or abs(p_info["height_mm"] - height_mm) > tol_mm:
-                raise RuntimeError(f"EXPORT_PNG_SIZE_MISMATCH {p_info}")
-            outputs_meta["png"] = {
-                "filename": png_out.name,
-                "sha256": hashlib.sha256(png_bytes).hexdigest(),
-                **p_info,
-            }
-        if "tiff" in norm_formats:
-            tif_bytes = _encode_clean_tiff(im, dpi)
-            tif_out = target_dir / f"figure_{dpi}dpi.tif"
-            staged[tif_out] = tif_bytes
-            with tempfile.NamedTemporaryFile(suffix=".tif", delete=False) as tf:
-                tf.write(tif_bytes)
-                tmp_tif = Path(tf.name)
-            try:
-                t_info = inspect_raster_deliverable(tmp_tif)
-            finally:
-                tmp_tif.unlink(missing_ok=True)
-            if abs(t_info["width_mm"] - width_mm) > tol_mm or abs(t_info["height_mm"] - height_mm) > tol_mm:
-                raise RuntimeError(f"EXPORT_TIFF_SIZE_MISMATCH {t_info}")
-            outputs_meta["tiff"] = {
-                "filename": tif_out.name,
-                "sha256": hashlib.sha256(tif_bytes).hexdigest(),
-                **t_info,
-            }
-
-    manifest: Dict[str, Any] = {
-        "schema_version": "1.0.0",
-        "source_svg": "figure_editable.svg",
-        "source_svg_sha256": svg_sha,
-        "canvas_mm": {"width": round(width_mm, 4), "height": round(height_mm, 4)},
-        "dpi": dpi,
-        "formats": norm_formats,
-        "outputs": outputs_meta,
-    }
-    manifest_path = target_dir / "export_manifest.json"
-    staged[manifest_path] = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-
+    # Hold exclusive project lock across the SVG read + manifest commit so `source_svg_sha256`
+    # always matches the exact SVG bytes rendered into PDF/PNG/TIFF.
     with project_exclusive_lock(project_dir, timeout_sec=lock_timeout_sec):
+        if not svg_path.is_file():
+            raise FileNotFoundError(f"EXPORT_MISSING_SVG {svg_path} does not exist; run `sci-fig build` first")
+        ir_data = json.loads(ir_path.read_text(encoding="utf-8")) if ir_path.is_file() else None
+        width_mm, height_mm = _parse_svg_dimensions_mm(svg_path, ir_fallback=ir_data)
+        svg_bytes = svg_path.read_bytes()
+        svg_sha = hashlib.sha256(svg_bytes).hexdigest()
+        svg_text = svg_bytes.decode("utf-8")
+
+        staged: Dict[Path, bytes] = {}
+        outputs_meta: Dict[str, Dict[str, Any]] = {}
+
+        if "pdf" in norm_formats:
+            pdf_bytes = _run_chrome_pdf(chrome, svg_text, width_mm, height_mm)
+            pdf_out = target_dir / "figure.pdf"
+            staged[pdf_out] = pdf_bytes
+            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tf:
+                tf.write(pdf_bytes)
+                tmp_pdf = Path(tf.name)
+            try:
+                pdf_info = inspect_pdf_deliverable(tmp_pdf)
+            finally:
+                tmp_pdf.unlink(missing_ok=True)
+            if abs(pdf_info["width_mm"] - width_mm) > 0.35 or abs(pdf_info["height_mm"] - height_mm) > 0.35:
+                raise RuntimeError(
+                    f"EXPORT_PDF_SIZE_MISMATCH expected {width_mm:.2f}x{height_mm:.2f} mm, "
+                    f"got {pdf_info['width_mm']:.2f}x{pdf_info['height_mm']:.2f} mm"
+                )
+            outputs_meta["pdf"] = {
+                "filename": pdf_out.name,
+                "sha256": hashlib.sha256(pdf_bytes).hexdigest(),
+                **pdf_info,
+            }
+
+        if "png" in norm_formats or "tiff" in norm_formats:
+            im = _run_chrome_raster(chrome, svg_text, width_mm, height_mm, dpi)
+            tol_mm = 25.4 / float(dpi) + 1e-4
+            if "png" in norm_formats:
+                png_bytes = _encode_clean_png(im, dpi)
+                png_out = target_dir / f"figure_{dpi}dpi.png"
+                staged[png_out] = png_bytes
+                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+                    tf.write(png_bytes)
+                    tmp_png = Path(tf.name)
+                try:
+                    p_info = inspect_raster_deliverable(tmp_png)
+                finally:
+                    tmp_png.unlink(missing_ok=True)
+                if abs(p_info["width_mm"] - width_mm) > tol_mm or abs(p_info["height_mm"] - height_mm) > tol_mm:
+                    raise RuntimeError(f"EXPORT_PNG_SIZE_MISMATCH {p_info}")
+                outputs_meta["png"] = {
+                    "filename": png_out.name,
+                    "sha256": hashlib.sha256(png_bytes).hexdigest(),
+                    **p_info,
+                }
+            if "tiff" in norm_formats:
+                tif_bytes = _encode_clean_tiff(im, dpi)
+                tif_out = target_dir / f"figure_{dpi}dpi.tif"
+                staged[tif_out] = tif_bytes
+                with tempfile.NamedTemporaryFile(suffix=".tif", delete=False) as tf:
+                    tf.write(tif_bytes)
+                    tmp_tif = Path(tf.name)
+                try:
+                    t_info = inspect_raster_deliverable(tmp_tif)
+                finally:
+                    tmp_tif.unlink(missing_ok=True)
+                if abs(t_info["width_mm"] - width_mm) > tol_mm or abs(t_info["height_mm"] - height_mm) > tol_mm:
+                    raise RuntimeError(f"EXPORT_TIFF_SIZE_MISMATCH {t_info}")
+                outputs_meta["tiff"] = {
+                    "filename": tif_out.name,
+                    "sha256": hashlib.sha256(tif_bytes).hexdigest(),
+                    **t_info,
+                }
+
+        manifest: Dict[str, Any] = {
+            "schema_version": "1.0.0",
+            "source_svg": "figure_editable.svg",
+            "source_svg_sha256": svg_sha,
+            "canvas_mm": {"width": round(width_mm, 4), "height": round(height_mm, 4)},
+            "dpi": dpi,
+            "formats": norm_formats,
+            "outputs": outputs_meta,
+        }
+        manifest_path = target_dir / "export_manifest.json"
+        staged[manifest_path] = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
         target_dir.mkdir(parents=True, exist_ok=True)
         atomic_commit_files(staged)
 

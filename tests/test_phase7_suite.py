@@ -117,11 +117,13 @@ def test_p71_publication_export_physical_ruler_oracle_and_mcp_parity() -> None:
             assert abs(int(xs.min()) - exp_x0) <= 1, f"dpi={dpi} x0={xs.min()} expected {exp_x0}"
             assert abs(int(xs.max()) - exp_x1) <= 1, f"dpi={dpi} x1={xs.max()} expected {exp_x1}"
 
-        # PDF MediaBox + real font check
+        # PDF MediaBox + real font + zero host-path leak check
         pdf_info = inspect_pdf_deliverable(out300 / "figure.pdf")
         assert abs(pdf_info["width_mm"] - w_mm) <= 0.35, pdf_info
         assert abs(pdf_info["height_mm"] - h_mm) <= 0.35, pdf_info
         assert pdf_info["font_objects"] >= 1, pdf_info
+        pdf_raw = (out300 / "figure.pdf").read_bytes()
+        assert b"C:\\" not in pdf_raw and b"D:\\" not in pdf_raw and b"AppData" not in pdf_raw, "Host path leaked into PDF"
 
     # 2. Real 3D project PDF XObjects + MCP export + publication audit DPI gate
     with tempfile.TemporaryDirectory(prefix="scifig_exp_mcp_") as td:
@@ -144,6 +146,12 @@ def test_p71_publication_export_physical_ruler_oracle_and_mcp_parity() -> None:
         assert not is_err300 and payload300["ok"] is True, payload300
         rep_ok = audit_figure_project(proj, journal_preset="nature_double", base_dir=EXAMPLES)
         assert rep_ok["overall_status"] == "PASS" and rep_ok["summary"]["errors"] == 0, rep_ok
+
+        # Stale export manifest check: modifying SVG after export must flag EXPORT_MANIFEST_STALE
+        svg_p = proj / "figure_editable.svg"
+        svg_p.write_text(svg_p.read_text(encoding="utf-8") + "\n<!-- modified -->", encoding="utf-8")
+        rep_stale = audit_figure_project(proj, journal_preset="nature_double", base_dir=EXAMPLES)
+        assert "EXPORT_MANIFEST_STALE" in {iss["code"] for iss in rep_stale["issues"]}, rep_stale["issues"]
     print("PASS test_p71_publication_export_physical_ruler_oracle_and_mcp_parity")
 
 
@@ -268,9 +276,11 @@ def test_p74_extension_mode_security_determinism_and_mcp_approval() -> None:
     chk = check_extension_determinism(dock_script, seed=42)
     assert chk["ok"] is True and chk["part_count"] == 7 and chk["has_svg_primitives"] is True
 
-    # 2. AST static guards reject forbidden imports, calls, dunder escapes
+    # 2. AST static guards reject forbidden imports, calls, aliases, and dunder escapes
     assert any("EXT_FORBIDDEN_IMPORT" in e for e in scan_extension_source("import os\ndef build(p, r): return {}"))
     assert any("EXT_FORBIDDEN_CALL" in e for e in scan_extension_source("def build(p, r): return eval('1')"))
+    assert any("EXT_FORBIDDEN_CALL" in e for e in scan_extension_source("def build(p, r):\n    e = eval\n    return e('1')"))
+    assert any("EXT_FORBIDDEN_CALL" in e for e in scan_extension_source("def build(p, r):\n    g = getattr\n    return g(p, 'x')"))
     assert any("EXT_FORBIDDEN_DUNDER" in e for e in scan_extension_source("def build(p, r): return ().__class__"))
 
     # 3. Timeout, SHA mismatch, non-determinism, face limit, bbox exceeded
@@ -339,6 +349,25 @@ def test_p74_extension_mode_security_determinism_and_mcp_approval() -> None:
         ok_res = run_extension_script(spec_box, {}, 42, {"c1": "#0072B2"}, ws, allow_extensions=True, trust_mode="mcp", approval_registry_path=reg_out)
         assert ok_res["total_faces"] == 12
 
+        # NaN in svg_primitives must be rejected cleanly (never written into SVG)
+        s_nan = ext_dir / "nan_prim.py"
+        s_nan.write_text(
+            "import math, trimesh\n"
+            "def build(params, rng):\n"
+            "    m = trimesh.creation.box(extents=[1.0, 1.0, 1.0])\n"
+            "    return {'parts': [{'name': 'b', 'mesh': m, 'color_key': 'c1'}], "
+            "'svg_primitives': [{'type': 'circle', 'cx': math.nan, 'cy': 0.5, 'r': 0.2, 'fill_key': 'c1'}]}\n",
+            encoding="utf-8",
+        )
+        try:
+            run_extension_script(
+                {"ext_id": "nan_prim", "entry": "extensions/nan_prim.py", "sha256": compute_script_sha256(s_nan), "api_version": "1.0"},
+                {}, 42, {"c1": "#0072B2"}, ws, allow_extensions=True, trust_mode="cli",
+            )
+            raise AssertionError("NaN svg_primitives should have been rejected")
+        except ValueError as exc:
+            assert "EXT_INVALID_SVG2D" in str(exc)
+
         # Anti-laundering: data_derived extension without evidence_ref+sha256 rejected by validator
         ir_launder = copy.deepcopy(_load_example("targeted_lnp_mechanism"))
         ir_launder["extensions"][0]["evidence_type"] = "data_derived"
@@ -351,17 +380,61 @@ def test_p75_flagship_nature_example_and_organic_bilayer() -> None:
     ir = _load_example("targeted_lnp_mechanism")
     assert validate_ir_v1(ir, base_dir=EXAMPLES) == []
     with tempfile.TemporaryDirectory(prefix="scifig_flagship_") as td:
-        pdir = Path(td) / "flagship_25d.project"
+        tmp = Path(td)
+        ws = tmp / "ws"
+        ws.mkdir()
+        (ws / "extensions").mkdir()
+        src_ext = EXAMPLES / "extensions" / "lnp_receptor_docking.py"
+        dst_ext = ws / "extensions" / "lnp_receptor_docking.py"
+        dst_ext.write_bytes(src_ext.read_bytes())
+
         ir_25d = copy.deepcopy(ir)
         ir_25d["visual_direction"]["modality"] = "2.5d"
-        compile_figure_v1(ir_25d, pdir, backend_tag="vector2d", base_dir=EXAMPLES, allow_extensions=True)
+        ir_file = ws / "flagship.figure.json"
+        ir_file.write_text(json.dumps(ir_25d, indent=2), encoding="utf-8")
+
+        # 1. End-to-end MCP build + lock + edit (dry_run & real) with human-approved SHA outside workspace
+        reg_out = tmp / "approved_mcp.json"
+        srv = McpServer(ws, enable_extensions=True, approval_registry_path=reg_out)
+        # Before approval -> EXT_PENDING_APPROVAL
+        p_deny, err_deny = srv._call_tool_payload("build", {"ir_file": "flagship.figure.json", "out_dir": "out.project", "modality": "2.5d", "backend": "vector2d"})
+        assert err_deny and p_deny["error_code"] == "EXT_PENDING_APPROVAL", p_deny
+
+        # Approve SHA -> MCP build, lock, edit (dry_run & real) all succeed cleanly (closes Round-1 blocker)
+        approve_extension_sha(compute_script_sha256(dst_ext), label="flagship_mcp", registry_path=reg_out)
+        p_bld, err_bld = srv._call_tool_payload("build", {"ir_file": "flagship.figure.json", "out_dir": "out.project", "modality": "2.5d", "backend": "vector2d"})
+        assert not err_bld and p_bld["ok"] is True, p_bld
+
+        p_lck, err_lck = srv._call_tool_payload("lock", {"project_dir": "out.project", "object_id": "obj_org_bilayer", "base_dir": "."})
+        assert not err_lck and p_lck["ok"] is True, p_lck
+
+        p_dry, err_dry = srv._call_tool_payload(
+            "edit",
+            {"project_dir": "out.project", "operations": [{"op": "set_color", "color_key": "receptor", "hex": "#475569"}], "base_dir": ".", "dry_run": True},
+        )
+        assert not err_dry and p_dry["status"] == "DRY_RUN_OK", p_dry
+
+        p_edt, err_edt = srv._call_tool_payload(
+            "edit",
+            {"project_dir": "out.project", "operations": [{"op": "set_color", "color_key": "receptor", "hex": "#475569"}], "base_dir": ".", "backend": "vector2d"},
+        )
+        assert not err_edt and p_edt["ok"] is True, p_edt
+
+        # 2. Verify CLI lock + edit --allow-extensions on the built project too
+        r_cli_lck = subprocess.run(
+            [sys.executable, "-m", "sci_fig.cli", "lock", str(ws / "out.project"), "obj_lnp_dock", "--base-dir", str(ws), "--allow-extensions"],
+            capture_output=True, text=True, timeout=60,
+        )
+        assert r_cli_lck.returncode == 0, r_cli_lck.stderr
+
+        pdir = ws / "out.project"
         svg_txt = (pdir / "figure_editable.svg").read_text(encoding="utf-8")
         # Organic curved Bezier tails rendered as <path data-membrane-tail="1" d="M ... C ...">
         assert 'data-membrane-tail="1"' in svg_txt and " C " in svg_txt
         # Zoom inset box + rays + formula_box + panel_letter present
         assert 'id="conn_zoom_box"' in svg_txt
         assert 'id="formula_node_formula"' in svg_txt
-        rep = audit_figure_project(pdir, journal_preset="nature_double", base_dir=EXAMPLES)
+        rep = audit_figure_project(pdir, journal_preset="nature_double", base_dir=ws)
         assert rep["overall_status"] == "PASS" and rep["summary"]["errors"] == 0 and rep["summary"]["warnings"] == 0, rep
     print("PASS test_p75_flagship_nature_example_and_organic_bilayer")
 

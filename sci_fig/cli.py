@@ -122,6 +122,7 @@ def main(argv=None) -> int:
     p_lck.add_argument("project_dir", type=Path)
     p_lck.add_argument("object_id", type=str)
     p_lck.add_argument("--base-dir", type=Path, default=None)
+    p_lck.add_argument("--allow-extensions", action="store_true", help="Permit validating extension-backed projects during lock")
 
     p_unl = sub.add_parser("unlock", help="Explicitly unlock an object in out-of-band .locks.json")
     p_unl.add_argument("project_dir", type=Path)
@@ -266,6 +267,8 @@ def main(argv=None) -> int:
                 [{"op": "lock", "object_id": args.object_id}],
                 recompile=False,
                 base_dir=args.base_dir,
+                allow_extensions=bool(args.allow_extensions),
+                trust_mode="cli",
             )
             print(json.dumps(res, indent=2, ensure_ascii=False))
             return 0

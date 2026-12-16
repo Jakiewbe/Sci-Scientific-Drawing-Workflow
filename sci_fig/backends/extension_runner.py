@@ -62,11 +62,11 @@ def load_approved_extensions(registry_path: Optional[Path] = None) -> Dict[str, 
         return {"schema_version": "1.0.0", "approved": {}}
     try:
         data = json.loads(reg.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and isinstance(data.get("approved"), dict):
-            return data
-    except Exception:
-        pass
-    return {"schema_version": "1.0.0", "approved": {}}
+    except Exception as exc:
+        raise ValueError(f"EXT_REGISTRY_CORRUPT approval registry {reg.name} is unreadable JSON: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("approved"), dict):
+        raise ValueError(f"EXT_REGISTRY_CORRUPT approval registry {reg.name} has invalid structure")
+    return data
 
 
 def is_extension_approved(sha256_hex: str, registry_path: Optional[Path] = None) -> bool:
@@ -125,7 +125,9 @@ def scan_extension_source(source: str) -> List[str]:
             if node.attr.startswith("__") and node.attr.endswith("__"):
                 errs.append(f"EXT_FORBIDDEN_DUNDER access to '{node.attr}' is not allowed")
         elif isinstance(node, ast.Name):
-            if node.id.startswith("__") and node.id.endswith("__") and node.id not in ("__name__",):
+            if node.id in FORBIDDEN_CALL_NAMES:
+                errs.append(f"EXT_FORBIDDEN_CALL reference to '{node.id}' is not allowed")
+            elif node.id.startswith("__") and node.id.endswith("__") and node.id not in ("__name__",):
                 errs.append(f"EXT_FORBIDDEN_DUNDER reference to '{node.id}' is not allowed")
 
     if not has_build:
@@ -156,6 +158,22 @@ def _validate_svg_primitives(prims: Any, color_semantics: Optional[Dict[str, str
                 key = str(p[ck])
                 if color_semantics is not None and key not in ("none", "ink", "muted", "white") and key not in color_semantics:
                     raise ValueError(f"EXT_INVALID_SVG2D primitive[{i}] {ck}={key!r} not in color_semantics")
+        # Validate numeric coordinate fields are strictly finite (never emit NaN/Inf into SVG/PPTX)
+        for nk in ("cx", "cy", "r", "rx", "ry", "x", "y", "w", "h", "x1", "y1", "x2", "y2", "stroke_width_mm", "opacity"):
+            if nk in p and p[nk] is not None:
+                v = p[nk]
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+                    raise ValueError(f"EXT_INVALID_SVG2D primitive[{i}] non-finite {nk}={v!r}")
+        if "points" in p and p["points"] is not None:
+            if not isinstance(p["points"], list):
+                raise ValueError(f"EXT_INVALID_SVG2D primitive[{i}] points must be a list")
+            for pt in p["points"]:
+                if (
+                    not isinstance(pt, (list, tuple))
+                    or len(pt) != 2
+                    or any(isinstance(c, bool) or not isinstance(c, (int, float)) or not math.isfinite(float(c)) for c in pt)
+                ):
+                    raise ValueError(f"EXT_INVALID_SVG2D primitive[{i}] invalid/non-finite point {pt!r}")
         clean.append(dict(p))
     return clean
 
@@ -165,13 +183,11 @@ import json, math, os, sys
 from pathlib import Path
 
 payload = json.loads(sys.stdin.read())
-script_path = Path(payload["script_path"])
+script_name = str(payload["script_name"])
+src = str(payload["source"])
 out_path = Path(payload["out_path"])
 params = payload["params"]
 seed = int(payload["seed"])
-
-# Read source BEFORE installing audit hook
-src = script_path.read_text(encoding="utf-8")
 
 import numpy as np
 import trimesh
@@ -180,11 +196,12 @@ allowed_out = str(out_path.resolve()).lower()
 writing_output = False
 
 def _audit_hook(event, args):
-    if event in ("subprocess.Popen", "os.system", "os.posix_spawn", "os.spawn", "os.startfile"):
+    if event in (
+        "subprocess.Popen", "os.system", "os.posix_spawn", "os.spawn", "os.startfile",
+        "os.exec", "os.rename", "os.replace", "os.mkdir", "os.makedirs", "os.remove", "os.unlink", "shutil.rmtree",
+    ) or event.startswith("os.exec"):
         raise RuntimeError(f"EXT_AUDIT_BLOCKED {event}")
-    if event.startswith("socket.") or event.startswith("urllib.") or event.startswith("http."):
-        raise RuntimeError(f"EXT_AUDIT_BLOCKED {event}")
-    if event.startswith("ctypes.") or event == "os.remove" or event == "os.unlink" or event == "shutil.rmtree":
+    if event.startswith("socket.") or event.startswith("urllib.") or event.startswith("http.") or event.startswith("ctypes."):
         raise RuntimeError(f"EXT_AUDIT_BLOCKED {event}")
     if event == "open":
         path_arg = str(args[0]) if args else ""
@@ -196,7 +213,7 @@ def _audit_hook(event, args):
 sys.addaudithook(_audit_hook)
 
 ns = {"__name__": "sci_fig_ext"}
-code = compile(src, str(script_path.name), "exec")
+code = compile(src, script_name, "exec")
 exec(code, ns, ns)
 build_fn = ns.get("build")
 if not callable(build_fn):
@@ -327,14 +344,15 @@ def run_extension_script(
         out_json = tmp / "ext_out.json"
         bootstrap = tmp / "_bootstrap.py"
         bootstrap.write_text(_WORKER_BOOTSTRAP, encoding="utf-8")
-        # Include current venv site-packages via PYTHONPATH? Note `-I` ignores PYTHONPATH/user-site
-        # while keeping the interpreter's own venv stdlib + site-packages intact!
+        # Pass already-verified source bytes directly via stdin (eliminates TOCTOU re-read)
         payload = json.dumps({
-            "script_path": str(script_path.resolve()),
+            "script_name": script_path.name,
+            "source": src,
             "out_path": str(out_json.resolve()),
             "params": params,
             "seed": int(seed),
         })
+        min_env = {k: v for k, v in os.environ.items() if k.upper() in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP")}
         try:
             proc = subprocess.run(
                 [sys.executable, "-I", str(bootstrap)],
@@ -342,6 +360,7 @@ def run_extension_script(
                 capture_output=True,
                 text=True,
                 cwd=str(tmp),
+                env=min_env,
                 timeout=max_wall_s,
             )
         except subprocess.TimeoutExpired as exc:
