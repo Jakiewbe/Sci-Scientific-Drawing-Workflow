@@ -551,8 +551,8 @@ def project_anchor_vector2d(
 ) -> Tuple[float, float]:
     """Return normalized (u, v) in [0, 1]^2 matching exact drawn feature locations in vector_2d / 2.5d modalities.
 
-    Layout helpers assume the square scene-group panel (`img_side`) used by the compositor; pass
-    square (w, h) when calling the renderers directly so anchors and drawn shapes stay in sync.
+    Pass `panel_size_mm=(img_w, img_h)` so every generator projects onto exact non-square panel geometry;
+    defaults to `(1.0, 1.0)` when omitted for square legacy callers.
     """
     obj = obj_map[anchor["object_id"]]
     gen = obj["generator"]
@@ -581,6 +581,10 @@ def project_anchor_vector2d(
     assert_generator_valid(gen, p)
     aid = anchor["anchor_id"].lower()
     is_25d = modality == "2.5d"
+    pw, ph = panel_size_mm if panel_size_mm is not None else (1.0, 1.0)
+    pw = max(1e-6, float(pw))
+    ph = max(1e-6, float(ph))
+    s = min(pw, ph)
 
     if _is_coupled_interface_group(group, obj_map):
         for _oid in group["member_object_ids"]:
@@ -591,10 +595,12 @@ def project_anchor_vector2d(
         if gen == "sei_ring":
             return (0.5, 0.70)
         if gen == "core_shell_cutaway":
-            return (0.5, 0.55)
+            cy_cs = ph * 0.72 - (s * 0.20) * 0.85
+            return (0.5, round(cy_cs / ph, 5))
         if gen in ("substrate_slab", "electrolyte_slab"):
             return (0.5, 0.50)
         local_group = {**group, "member_object_ids": [anchor["object_id"]]}
+        zone_x, zone_y, zone_scale = _coupled_active_zone(0.0, 0.0, pw, ph)
         u_local, v_local = project_anchor_vector2d(
             anchor,
             local_group,
@@ -604,11 +610,11 @@ def project_anchor_vector2d(
             entity_map=entity_map,
             base_dir=base_dir,
             annotation_offset_mm=annotation_offset_mm,
+            panel_size_mm=(zone_scale, zone_scale),
         )
-        zone_x, zone_y, zone_scale = _coupled_active_zone(0.0, 0.0, 1.0, 1.0)
         return (
-            round(zone_x + zone_scale * u_local, 5),
-            round(zone_y + zone_scale * v_local, 5),
+            round((zone_x + zone_scale * u_local) / pw, 5),
+            round((zone_y + zone_scale * v_local) / ph, 5),
         )
 
     if gen == "core_shell_cutaway":
@@ -616,10 +622,10 @@ def project_anchor_vector2d(
         ts = float(p.get("shell_thickness", 0.24))
         to = float(p.get("outer_coating", 0.12))
         tot = max(1e-6, rc + ts + to)
-        rmax = 0.36
+        rmax = s * 0.36
         if "shell" in aid or "rim" in aid:
             r_shell_band = rmax * (rc + ts * 0.90) / tot
-            return (round(0.5 + r_shell_band * 0.99, 5), round(0.52 + r_shell_band * 0.14, 5))
+            return (round((pw * 0.5 + r_shell_band * 0.99) / pw, 5), round((ph * 0.52 + r_shell_band * 0.14) / ph, 5))
         return (0.5, 0.52)
 
     if gen == "nanosheet_wrinkled":
@@ -628,30 +634,32 @@ def project_anchor_vector2d(
             raise ValueError(f"GENERATOR_PARAM_INVALID nanosheet_wrinkled layers={raw_layers!r} must be int in [1, 6]")
         layers = raw_layers
         if "top" in aid or "active" in aid or "site" in aid:
-            return (0.56, round(0.50 - 0.08 * (layers - 1), 5))
-        return (0.50, 0.54)
+            px = pw * 0.5 + 0.06 * s
+            py = ph * 0.52 - (0.02 + 0.08 * (layers - 1)) * s
+            return (round(px / pw, 5), round(py / ph, 5))
+        return (0.50, round((ph * 0.52 + 0.02 * s) / ph, 5))
 
-    if gen == "hierarchical_porous":
+    if gen in ("porous_sphere", "hierarchical_porous"):
         if "macro" in aid or "pore" in aid:
-            return (0.64, 0.42)
+            return (round((pw * 0.5 + 0.14 * s) / pw, 5), round((ph * 0.52 - 0.10 * s) / ph, 5))
         if "meso" in aid:
-            return (0.37, 0.60)
+            return (round((pw * 0.5 - 0.13 * s) / pw, 5), round((ph * 0.52 + 0.08 * s) / ph, 5))
         return (0.50, 0.52)
 
     if gen == "particle_array":
-        layout = _particle_array_2d_layout(p, 0.0, 0.0, 1.0, 1.0, is_25d)
+        layout = _particle_array_2d_layout(p, 0.0, 0.0, pw, ph, is_25d)
         if "base" in aid or "sub" in aid:
             slab = layout["slab"]
             if slab is not None:
                 tc = slab["top_center"]
-                return (round(tc[0], 5), round(tc[1], 5))
-            return (round(layout["cx"], 5), round(layout["base_y"], 5))
+                return (round(tc[0] / pw, 5), round(tc[1] / ph, 5))
+            return (round(layout["cx"] / pw, 5), round(layout["base_y"] / ph, 5))
         lx, ly, _ = anchor.get("local_3d", [0.0, 0.0, 0.0])
         best = min(
             layout["items"],
             key=lambda it: (it["l3_x"] - float(lx)) ** 2 + (it["l3_y"] - float(ly)) ** 2,
         )
-        return (round(best["px"], 5), round(best["tip_y"], 5))
+        return (round(best["px"] / pw, 5), round(best["tip_y"] / ph, 5))
 
     if gen == "molecule_2d":
         pw_m, ph_m = panel_size_mm if panel_size_mm is not None else (1.0, 1.0)

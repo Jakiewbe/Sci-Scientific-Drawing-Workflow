@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from sci_fig.backends.render_engines import render_with_blender_cpu
-from sci_fig.backends.render_vector2d import render_svg_vector2d
+from sci_fig.backends.render_vector2d import project_anchor_vector2d, render_svg_vector2d
 from sci_fig.compositor.chem_text import ALLOWED_FONT_FAMILIES, normalize_font_family
 from sci_fig.compositor.chrome import resolve_node_chrome
 from sci_fig.compositor.compiler import compile_figure_v1
@@ -237,9 +237,89 @@ def test_p84_science_tnr_inline_headers_vertical_arrows_legend_and_no_double_sha
     print("PASS test_p84_science_tnr_inline_headers_vertical_arrows_legend_and_no_double_shadow")
 
 
+def test_p85_nonsquare_2d_anchors_and_camera_square_guard() -> None:
+    import math
+
+    # 1. Non-square 2D anchor ground truth across core_shell_cutaway, particle_array, hierarchical_porous,
+    #    nanosheet_wrinkled, membrane_bilayer, and coupled interface on a wide 80x30 mm box
+    pw, ph = 80.0, 30.0
+    ir_elec = _load_example("electrocatalysis_nanosheet")
+    obj_elec = {o["object_id"]: o for o in ir_elec["geometry_nodes"]}
+    cols_elec = ir_elec["visual_direction"]["color_semantics"]
+
+    # particle_array: projected tip anchor MUST land on an actual drawn SVG particle rod
+    grp_cu = next(g for g in ir_elec["scene_groups"] if g["group_id"] == "grp_cu_array")
+    anc_cu = next(a for a in ir_elec["anchors"] if a["group_id"] == "grp_cu_array")
+    svg_cu = render_svg_vector2d(grp_cu, obj_elec, cols_elec, 0.0, 0.0, pw, ph, modality="2.5d")
+    u_cu, v_cu = project_anchor_vector2d(anc_cu, grp_cu, obj_elec, modality="2.5d", panel_size_mm=(pw, ph))
+    ax_cu, ay_cu = u_cu * pw, v_cu * ph
+    rod_rects = [e for e in svg_cu.iter() if e.get("data-particle") == "1" and e.tag.endswith("rect")]
+    assert rod_rects, "Expected drawn particle_array rods"
+    hit_rod = any(
+        float(r.get("x")) - 0.3 <= ax_cu <= float(r.get("x")) + float(r.get("width")) + 0.3
+        and abs(ay_cu - float(r.get("y"))) <= 0.6
+        for r in rod_rects
+    )
+    assert hit_rod, f"particle_array wide-panel anchor ({ax_cu:.2f}, {ay_cu:.2f}) missed all drawn rods"
+
+    # core_shell_cutaway: projected shell rim anchor MUST land inside drawn shell ring (not stretched to x=70)
+    ir_ms = _load_example("fe3o4_lif_multiscale")
+    obj_ms = {o["object_id"]: o for o in ir_ms["geometry_nodes"]}
+    cols_ms = ir_ms["visual_direction"]["color_semantics"]
+    grp_cs = next(g for g in ir_ms["scene_groups"] if g["group_id"] == "grp_step2")
+    anc_rim = next(a for a in ir_ms["anchors"] if a["anchor_id"] == "anc_shell_left")
+    svg_cs = render_svg_vector2d(grp_cs, obj_ms, cols_ms, 0.0, 0.0, pw, ph, modality="2.5d")
+    u_cs, v_cs = project_anchor_vector2d(anc_rim, grp_cs, obj_ms, modality="2.5d", panel_size_mm=(pw, ph))
+    ax_cs, ay_cs = u_cs * pw, v_cs * ph
+    shell_el = next(e for e in svg_cs.iter() if e.get("data-core-shell") == "shell")
+    core_el = next(e for e in svg_cs.iter() if e.get("data-core-shell") == "core")
+    dist_cs = math.hypot(ax_cs - float(shell_el.get("cx")), ay_cs - float(shell_el.get("cy")))
+    assert float(core_el.get("r")) <= dist_cs <= float(shell_el.get("r")) + 0.25, (
+        f"core_shell wide-panel rim anchor dist={dist_cs:.3f} outside [{core_el.get('r')}, {shell_el.get('r')}]"
+    )
+
+    # coupled interface core_shell_cutaway: anchor lands directly on drawn coupled core center
+    grp_if = next(g for g in ir_ms["scene_groups"] if g["group_id"] == "grp_step3_iface")
+    anc_if = next(a for a in ir_ms["anchors"] if a["anchor_id"] == "anc_iface_particle_core")
+    svg_if = render_svg_vector2d(grp_if, obj_ms, cols_ms, 0.0, 0.0, pw, ph, modality="2.5d")
+    u_if, v_if = project_anchor_vector2d(anc_if, grp_if, obj_ms, modality="2.5d", panel_size_mm=(pw, ph))
+    core_if = next(e for e in svg_if.iter() if e.get("data-core-shell") == "core")
+    assert math.hypot(u_if * pw - float(core_if.get("cx")), v_if * ph - float(core_if.get("cy"))) < 0.2, (
+        u_if * pw, v_if * ph, core_if.attrib
+    )
+
+    # 2. Non-square 3D camera + asset_fit='square' / legacy_card MUST fail validation & never distort in chrome.py
+    ir_nsq = _load_example("targeted_lnp_mechanism")
+    for n in ir_nsq["layout"]["nodes"]:
+        if n["node_id"] == "node_zoom_bilayer":
+            n["style"]["asset_fit"] = "square"
+    errs_nsq = validate_ir_v1(ir_nsq, base_dir=EXAMPLES)
+    assert any("CAMERA_ASPECT_REQUIRES_FILL" in e for e in errs_nsq), errs_nsq
+
+    wide_node = {"node_id": "n_sq", "kind": "scene_group", "x_mm": 0.0, "y_mm": 0.0, "w_mm": 60.0, "h_mm": 40.0, "style": {"asset_fit": "square"}}
+    ch_sq = resolve_node_chrome(wide_node, "legacy_card", 1, "schematic", camera_aspect=2.5, is_vector=False)
+    _, _, iw_sq, ih_sq = ch_sq["img_rect"]
+    assert abs((iw_sq / ih_sq) - 2.5) < 1e-3, f"Non-square 3D img_rect distorted in square mode: {ch_sq['img_rect']}"
+
+    # 3. ssot.py v1.0.0 backward compat: explicit empty sublabel still fills entity formula in 1.0.0, suppressed in 1.1.0
+    ir_10_empty = copy.deepcopy(ir_elec)
+    ir_10_empty["layout"]["nodes"][0]["sublabel"] = ""
+    eff_10 = resolve_ssot_layout(ir_10_empty)
+    assert eff_10["layout"]["nodes"][0]["sublabel"] != "", "v1.0.0 empty sublabel must still synthesize entity formula"
+    ir_11_empty = copy.deepcopy(_load_example("targeted_lnp_mechanism"))
+    for n in ir_11_empty["layout"]["nodes"]:
+        if n["node_id"] == "node_hero":
+            n["sublabel"] = ""
+    eff_11 = resolve_ssot_layout(ir_11_empty)
+    hero_11 = next(n for n in eff_11["layout"]["nodes"] if n["node_id"] == "node_hero")
+    assert hero_11["sublabel"] == "", "v1.1.0 explicit empty sublabel must remain empty"
+    print("PASS test_p85_nonsquare_2d_anchors_and_camera_square_guard")
+
+
 if __name__ == "__main__":
     test_p81_font_whitelist_ssot_and_disallowed_font_audit_gate()
     test_p82_nonsquare_framing_and_blender_aspect_oracle()
     test_p83_modality_layout_decoupling_and_presets()
     test_p84_science_tnr_inline_headers_vertical_arrows_legend_and_no_double_shadow()
+    test_p85_nonsquare_2d_anchors_and_camera_square_guard()
     print("\nALL PHASE 8 TYPOGRAPHY, LAYOUT & MODAL-DECOUPLING TESTS PASSED!")

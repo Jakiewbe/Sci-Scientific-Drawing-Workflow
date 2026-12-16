@@ -567,6 +567,19 @@ def validate_ir_v1(
                         f"LAYOUT_NODE '{nid}' binds multi-member scene_group '{ref_id}' and MUST explicitly specify entity_id"
                     )
                 nst = resolve_node_style(n, style_profile)
+                cam_res = grp.get("camera", {}).get("resolution", [0, 0])
+                if (
+                    isinstance(cam_res, list)
+                    and len(cam_res) == 2
+                    and cam_res[0] > 0
+                    and cam_res[1] > 0
+                    and cam_res[0] != cam_res[1]
+                    and nst["asset_fit"] != "fill"
+                ):
+                    errors.append(
+                        f"CAMERA_ASPECT_REQUIRES_FILL layout node '{nid}' binds non-square scene_group '{ref_id}' "
+                        f"({cam_res}) but resolves asset_fit='{nst['asset_fit']}' (set style.asset_fit='fill' or a non-legacy style_profile)"
+                    )
                 ntier = effective_node_evidence_tier(n, group_map, obj_map, entity_map)
                 if ntier == "hypothetical" and nst["evidence_display"] == "glyph" and not has_legend_node:
                     errors.append(

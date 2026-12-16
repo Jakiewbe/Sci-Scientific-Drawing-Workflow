@@ -113,13 +113,17 @@ def resolve_node_chrome(
         and not node.get("sublabel")
     )
 
-    # Legacy exact formula (must remain bit-exact for Phase 1-6)
+    cam_ar = float(camera_aspect) if (camera_aspect is not None and float(camera_aspect) > 1e-6) else 1.0
+    is_non_square_3d = (not is_vector) and abs(cam_ar - 1.0) > 1e-4
+
+    # Legacy exact formula (must remain bit-exact for Phase 1-6 square 1:1 renders)
     is_legacy_geom = (
         style_profile == "legacy_card"
         and asset_fit == "square"
         and label_pos == "bottom"
         and numbering == "step"
         and ev_disp == "stamp"
+        and not is_non_square_3d
     )
     if is_legacy_geom:
         img_side = min(w - 2.0, h - 12.0)
@@ -182,7 +186,6 @@ def resolve_node_chrome(
                 img_x = x + pad_x
                 img_y = y + top_pad
             else:
-                cam_ar = float(camera_aspect) if (camera_aspect is not None and camera_aspect > 1e-6) else 1.0
                 box_ar = avail_w / avail_h
                 if box_ar >= cam_ar:
                     img_h = avail_h
@@ -192,6 +195,17 @@ def resolve_node_chrome(
                     img_h = avail_w / cam_ar
                 img_x = x + (w - img_w) * 0.5
                 img_y = y + top_pad + (avail_h - img_h) * 0.5
+        elif is_non_square_3d:
+            # Never stretch or letterbox a non-square 3D raster inside a square slot
+            side = min(avail_w, avail_h)
+            if cam_ar >= 1.0:
+                img_w = side
+                img_h = side / cam_ar
+            else:
+                img_h = side
+                img_w = side * cam_ar
+            img_x = x + (w - img_w) * 0.5
+            img_y = y + top_pad + (side - img_h) * 0.5
         else:
             side = min(avail_w, avail_h)
             img_w = side

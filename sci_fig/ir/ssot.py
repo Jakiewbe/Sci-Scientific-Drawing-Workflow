@@ -134,6 +134,7 @@ def resolve_ssot_layout(ir: Dict[str, Any]) -> Dict[str, Any]:
     obj_map = {o["object_id"]: o for o in out.get("geometry_nodes", [])}
     group_map = {g["group_id"]: g for g in out.get("scene_groups", [])}
 
+    ir_ver = out.get("ir_version", "1.0.0")
     node_tier: Dict[str, str] = {}
     for node in out.get("layout", {}).get("nodes", []):
         if node.get("kind") != "scene_group":
@@ -149,11 +150,16 @@ def resolve_ssot_layout(ir: Dict[str, Any]) -> Dict[str, Any]:
             if first_oid in obj_map and obj_map[first_oid]["entity_id"] in entity_map:
                 ent = entity_map[obj_map[first_oid]["entity_id"]]
         if ent is not None:
-            if "label" not in node or not node.get("label"):
+            if ir_ver == "1.0.0":
+                if not node.get("label"):
+                    node["label"] = ent["name"]
+                if not node.get("sublabel") and ent.get("formula"):
+                    node["sublabel"] = ent["formula"]
+            else:
                 if "label" not in node:
                     node["label"] = ent["name"]
-            if "sublabel" not in node and ent.get("formula"):
-                node["sublabel"] = ent["formula"]
+                if "sublabel" not in node and ent.get("formula"):
+                    node["sublabel"] = ent["formula"]
         node_tier[node["node_id"]] = effective_node_evidence_tier(node, group_map, obj_map, entity_map)
 
     for conn in out.get("layout", {}).get("connectors", []):
