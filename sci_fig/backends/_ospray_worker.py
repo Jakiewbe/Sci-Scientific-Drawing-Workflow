@@ -57,13 +57,27 @@ def _serve_loop() -> int:
             if cmd != "render":
                 print(f"{REPLY_SENTINEL} {req_id} error unknown_cmd", flush=True)
                 continue
-            reply_path = Path(req["reply_json"])
+            reply_raw = req.get("reply_json")
+            job = req.get("job")
+            if not reply_raw or not isinstance(job, dict):
+                print(f"{REPLY_SENTINEL} {req_id} error missing_reply_json_or_job", flush=True)
+                continue
+            reply_path = Path(reply_raw)
             try:
-                meta = _run_one_job(req["job"])
-                reply_path.write_text(json.dumps({"ok": True, "meta": meta}, ensure_ascii=False), encoding="utf-8")
+                meta = _run_one_job(job)
+                reply_path.write_text(
+                    json.dumps({"ok": True, "meta": meta}, ensure_ascii=False, default=float),
+                    encoding="utf-8",
+                )
                 print(f"{REPLY_SENTINEL} {req_id} ok", flush=True)
             except Exception as exc:
-                reply_path.write_text(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), encoding="utf-8")
+                try:
+                    reply_path.write_text(
+                        json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
                 print(f"{REPLY_SENTINEL} {req_id} error", flush=True)
         return 0
     finally:

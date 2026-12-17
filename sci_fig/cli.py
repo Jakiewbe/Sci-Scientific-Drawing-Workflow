@@ -119,7 +119,7 @@ def main(argv=None) -> int:
     p_inst.add_argument("--target-dir", type=Path, default=None, help="Install directory (default: ~/.sci-fig/bpy-venv or ~/.sci-fig/ospray)")
     p_inst.add_argument("--version", type=str, default=None, help=f"Runtime version (default: bpy {DEFAULT_BPY_VERSION}, ospray {DEFAULT_OSPRAY_VERSION})")
     p_inst.add_argument("--python", type=Path, default=None, help="(bpy) Explicit Python 3.11 interpreter path")
-    p_inst.add_argument("--mirror", type=str, default=None, help="(bpy) PyPI mirror URL or alias (`pypi` | `tsinghua` | `aliyun`)")
+    p_inst.add_argument("--mirror", type=str, default=None, help="(bpy) HTTPS PyPI mirror URL or alias (`pypi` | `tsinghua` | `aliyun`)")
     p_inst.add_argument("--archive", type=Path, default=None, help="(ospray) Local archive path (.zip / .tar.gz) for offline install")
     p_inst.add_argument("--url", type=str, default=None, help="(ospray) Override archive download URL")
     p_inst.add_argument("--sha256", type=str, default=None, help="(ospray) Expected archive SHA-256 hex digest")

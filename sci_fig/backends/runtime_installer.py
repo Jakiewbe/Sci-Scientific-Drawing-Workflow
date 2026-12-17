@@ -1,4 +1,4 @@
-"""Explicit, SHA-256-verified, isolated runtime installer for `bpy` (Cycles) and `Intel OSPRay`."""
+"""Explicit isolated runtime installer for `bpy==4.5.18` (Cycles) and SHA-256-verified `Intel OSPRay`."""
 from __future__ import annotations
 
 import hashlib
@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.parse
 import urllib.request
 import uuid
 import zipfile
@@ -67,6 +68,39 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: f.read(1048576), b""):
             h.update(chunk)
     return h.hexdigest().lower()
+
+
+def _is_sci_fig_managed_dir(tdir: Path, expected_runtime: str) -> bool:
+    """Return True only when `tdir` is empty or contains a valid sci-fig install_manifest.json for `expected_runtime`."""
+    if not tdir.exists():
+        return True
+    if not tdir.is_dir():
+        return False
+    if not any(tdir.iterdir()):
+        return True
+    mp = tdir / "install_manifest.json"
+    if not mp.is_file():
+        return False
+    try:
+        data = json.loads(mp.read_text(encoding="utf-8"))
+        return isinstance(data, dict) and data.get("runtime") == expected_runtime
+    except Exception:
+        return False
+
+
+def _resolve_pip_index_url(mirror: Optional[str]) -> Optional[str]:
+    if not mirror:
+        return None
+    raw = mirror.strip()
+    low = raw.lower()
+    if low in PIP_MIRRORS:
+        return PIP_MIRRORS[low]
+    parsed = urllib.parse.urlparse(raw)
+    if parsed.scheme.lower() != "https" or not parsed.netloc:
+        raise ValueError(
+            f"RUNTIME_INVALID_MIRROR mirror must be one of {sorted(PIP_MIRRORS)} or an https:// index URL, got {mirror!r}"
+        )
+    return raw
 
 
 def _probe_python_minor(exe: Path) -> Optional[str]:
@@ -168,9 +202,9 @@ def install_bpy_runtime(
     dry_run: bool = False,
     run_smoke: bool = True,
 ) -> Dict[str, Any]:
-    """Install verified official `bpy==<version>` into an isolated Python 3.11 venv (`~/.sci-fig/bpy-venv`)."""
+    """Install exact version `bpy==<version>` into an isolated Python 3.11 venv (`~/.sci-fig/bpy-venv`)."""
     tdir = Path(target_dir).resolve() if target_dir is not None else (Path.home() / ".sci-fig" / "bpy-venv")
-    index_url = PIP_MIRRORS.get(mirror.strip().lower(), mirror.strip()) if mirror else None
+    index_url = _resolve_pip_index_url(mirror)
     venv_py = tdir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
     if dry_run:
@@ -201,12 +235,45 @@ def install_bpy_runtime(
             already_ok = True
         else:
             raise FileExistsError(f"RUNTIME_EXISTS '{tdir}' exists without working `bpy`; pass `--force` to recreate")
+    elif tdir.exists() and not force:
+        if not (tdir.is_dir() and not any(tdir.iterdir())):
+            raise FileExistsError(
+                f"RUNTIME_EXISTS '{tdir}' already exists and is non-empty; choose a fresh directory or remove it first"
+            )
 
-    if not already_ok:
-        kind, exe = find_python311_or_uv(explicit_python=python_exe)
-        if tdir.exists():
-            shutil.rmtree(tdir)
-        tdir.parent.mkdir(parents=True, exist_ok=True)
+    if already_ok:
+        smoke_info = _smoke_test_bpy_python(venv_py) if run_smoke else None
+        return {
+            "ok": True,
+            "dry_run": False,
+            "already_installed": True,
+            "runtime": "bpy",
+            "version": version,
+            "target_dir": str(tdir),
+            "executable": str(venv_py),
+            "smoke_passed": bool(run_smoke),
+            "smoke_info": smoke_info,
+        }
+
+    if tdir.exists() and not _is_sci_fig_managed_dir(tdir, "bpy"):
+        raise PermissionError(
+            f"RUNTIME_UNMANAGED_DIR Refusing to overwrite non-empty unmanaged directory '{tdir}' "
+            "(missing sci-fig `install_manifest.json`)"
+        )
+
+    kind, exe = find_python311_or_uv(explicit_python=python_exe)
+    tdir.parent.mkdir(parents=True, exist_ok=True)
+    backup: Optional[Path] = None
+    smoke_info = None
+    if tdir.exists():
+        # Empty dirs can simply be replaced; non-empty managed dirs move to backup for atomic rollback.
+        if any(tdir.iterdir()):
+            backup = tdir.parent / f".{tdir.name}.backup.{uuid.uuid4().hex[:8]}"
+            os.replace(str(tdir), str(backup))
+        else:
+            tdir.rmdir()
+
+    try:
         if kind == "python":
             subprocess.run([str(exe), "-m", "venv", str(tdir)], check=True)
             pip_cmd = [str(venv_py), "-m", "pip", "install", "--upgrade", f"bpy=={version}"]
@@ -220,23 +287,34 @@ def install_bpy_runtime(
                 uv_cmd.extend(["--index-url", index_url])
             subprocess.run(uv_cmd, check=True)
 
-    smoke_info: Optional[Dict[str, Any]] = None
-    if run_smoke:
-        smoke_info = _smoke_test_bpy_python(venv_py)
+        if run_smoke:
+            smoke_info = _smoke_test_bpy_python(venv_py)
 
-    manifest = {
-        "runtime": "bpy",
-        "version": version,
-        "venv_python": str(venv_py),
-        "index_url": index_url,
-        "smoke_passed": bool(run_smoke),
-        "installed_at": datetime.now(timezone.utc).isoformat(),
-    }
-    (tdir / "install_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        manifest = {
+            "runtime": "bpy",
+            "version": version,
+            "venv_python": str(venv_py),
+            "index_url": index_url,
+            "smoke_passed": bool(run_smoke),
+            "installed_at": datetime.now(timezone.utc).isoformat(),
+        }
+        (tdir / "install_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        if backup is not None and backup.exists():
+            shutil.rmtree(backup, ignore_errors=True)
+    except Exception:
+        if backup is not None and backup.exists():
+            if tdir.exists():
+                shutil.rmtree(tdir, ignore_errors=True)
+            try:
+                os.replace(str(backup), str(tdir))
+            except OSError:
+                pass
+        raise
+
     return {
         "ok": True,
         "dry_run": False,
-        "already_installed": already_ok,
+        "already_installed": False,
         "runtime": "bpy",
         "version": version,
         "target_dir": str(tdir),
@@ -323,12 +401,16 @@ def install_ospray_runtime(
     dry_run: bool = False,
     run_smoke: bool = True,
 ) -> Dict[str, Any]:
-    """Install SHA-256-verified Intel OSPRay 3.x + bundled OIDN CPU runtime under `~/.sci-fig/ospray`."""
+    """Install SHA-256-verified Intel OSPRay 3.x + bundled OIDN CPU runtime under `~/.sci-fig/ospray`.
+
+    Fails closed when neither a pinned release SHA-256 nor explicit `expected_sha256` is available.
+    """
     tdir = Path(target_dir).resolve() if target_dir is not None else (Path.home() / ".sci-fig" / "ospray")
     sys_p, arch = _platform_arch_key()
     rel = OSPRAY_RELEASES.get((version, sys_p, arch), {})
     eff_url = url or rel.get("url")
-    eff_sha = (expected_sha256 or rel.get("sha256") or "").strip().lower() or None
+    pinned_sha = None if url is not None else rel.get("sha256")
+    eff_sha = (expected_sha256 or pinned_sha or "").strip().lower() or None
 
     if dry_run:
         return {
@@ -341,12 +423,13 @@ def install_ospray_runtime(
             "archive_path": str(archive_path) if archive_path is not None else None,
             "download_url": None if archive_path is not None else eff_url,
             "expected_sha256": eff_sha,
+            "sha256_ready": bool(eff_sha),
             "run_smoke": bool(run_smoke),
         }
 
     if tdir.exists() and not force:
         existing_lib = _find_lib_inside_dir(tdir)
-        if existing_lib is not None:
+        if existing_lib is not None and _is_sci_fig_managed_dir(tdir, "ospray"):
             smoke_info = _smoke_test_ospray_lib(existing_lib) if run_smoke else None
             return {
                 "ok": True,
@@ -359,18 +442,33 @@ def install_ospray_runtime(
                 "smoke_passed": bool(run_smoke),
                 "smoke_info": smoke_info,
             }
-        raise FileExistsError(f"RUNTIME_EXISTS '{tdir}' already exists; pass `--force` to overwrite")
+        if not (tdir.is_dir() and not any(tdir.iterdir())):
+            raise FileExistsError(
+                f"RUNTIME_EXISTS '{tdir}' already exists; pass `--force` on a sci-fig managed runtime or choose a fresh directory"
+            )
+
+    if tdir.exists() and not _is_sci_fig_managed_dir(tdir, "ospray"):
+        raise PermissionError(
+            f"RUNTIME_UNMANAGED_DIR Refusing to overwrite non-empty unmanaged directory '{tdir}' "
+            "(missing sci-fig `install_manifest.json`)"
+        )
+
+    if eff_sha is None:
+        raise ValueError(
+            "RUNTIME_SHA256_REQUIRED No pinned SHA-256 digest for this OSPRay platform/source; "
+            "pass `--sha256 <64-hex-digest>` to verify archive integrity."
+        )
 
     if archive_path is None and not eff_url:
         raise RuntimeError(
             f"OSPRAY_PLATFORM_UNSUPPORTED No default OSPRay v{version} URL for {sys_p}/{arch}; "
-            "pass `--archive <local-archive>` or `--url <download-url>`."
+            "pass `--archive <local-archive>` or `--url <download-url>` with `--sha256`."
         )
 
     tdir.parent.mkdir(parents=True, exist_ok=True)
     tmp_dl: Optional[Path] = None
     staging = tdir.parent / f".{tdir.name}.staging.{uuid.uuid4().hex[:8]}"
-    backup = tdir.parent / f".{tdir.name}.backup.{uuid.uuid4().hex[:8]}"
+    backup: Optional[Path] = None
     try:
         if archive_path is not None:
             arc = Path(archive_path).resolve()
@@ -391,7 +489,7 @@ def install_ospray_runtime(
             arc = tmp_dl
 
         actual_sha = _sha256_file(arc)
-        if eff_sha is not None and actual_sha != eff_sha:
+        if actual_sha != eff_sha:
             raise ValueError(f"RUNTIME_SHA256_MISMATCH expected={eff_sha} actual={actual_sha}")
 
         staging.mkdir(parents=True, exist_ok=True)
@@ -401,12 +499,31 @@ def install_ospray_runtime(
             raise RuntimeError("RUNTIME_INVALID_ARCHIVE extracted archive does not contain Intel OSPRay library")
 
         if tdir.exists():
-            os.replace(str(tdir), str(backup))
+            if any(tdir.iterdir()):
+                backup = tdir.parent / f".{tdir.name}.backup.{uuid.uuid4().hex[:8]}"
+                os.replace(str(tdir), str(backup))
+            else:
+                tdir.rmdir()
         os.replace(str(staging), str(tdir))
-        if backup.exists():
+
+        final_lib = _find_lib_inside_dir(tdir)
+        assert final_lib is not None
+        smoke_info = _smoke_test_ospray_lib(final_lib) if run_smoke else None
+        manifest = {
+            "runtime": "ospray",
+            "version": version,
+            "archive_sha256": actual_sha,
+            "lib_rel_path": final_lib.relative_to(tdir).as_posix(),
+            "smoke_passed": bool(run_smoke),
+            "installed_at": datetime.now(timezone.utc).isoformat(),
+        }
+        (tdir / "install_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        if backup is not None and backup.exists():
             shutil.rmtree(backup, ignore_errors=True)
     except Exception:
-        if not tdir.exists() and backup.exists():
+        if backup is not None and backup.exists():
+            if tdir.exists():
+                shutil.rmtree(tdir, ignore_errors=True)
             try:
                 os.replace(str(backup), str(tdir))
             except OSError:
@@ -421,18 +538,6 @@ def install_ospray_runtime(
             except OSError:
                 pass
 
-    final_lib = _find_lib_inside_dir(tdir)
-    assert final_lib is not None
-    smoke_info = _smoke_test_ospray_lib(final_lib) if run_smoke else None
-    manifest = {
-        "runtime": "ospray",
-        "version": version,
-        "archive_sha256": actual_sha,
-        "lib_rel_path": final_lib.relative_to(tdir).as_posix(),
-        "smoke_passed": bool(run_smoke),
-        "installed_at": datetime.now(timezone.utc).isoformat(),
-    }
-    (tdir / "install_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return {
         "ok": True,
         "dry_run": False,

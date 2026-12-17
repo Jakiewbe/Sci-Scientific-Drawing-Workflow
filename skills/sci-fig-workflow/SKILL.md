@@ -15,7 +15,7 @@ Use MCP tools when connected to `sci-fig-mcp`, or the identical `sci-fig <comman
 6. `lock` / `unlock`: Protect verified objects in out-of-band `.locks.json` and `edit_state.locked_objects`.
 7. `edit`: Apply atomic, lock-preserving incremental edits (`set_param`, `set_color`, `set_camera`, `move_node`, `set_text`, `replace_geometry`, `set_modality`) with `dry_run` preview and automatic rollback on error.
 8. `export`: Deterministically export compiled `figure.project/` to vector `figure.pdf` and exact-DPI `300/600 DPI` `PNG`/`TIFF` (`exports/export_manifest.json`).
-9. CLI-only helpers: `sci-fig install-runtime bpy|ospray` (explicit SHA-256-verified runtime installer), `sci-fig layout --preset flow_row|grid_2x2|hero_left_zoom|vertical_multiscale|horizontal_mechanism|hero_loupe_band|cycle_plus_profile|science_infographic`, and `sci-fig ext check|approve` for controlled Python Mesh Extension Mode (`ir_version: "1.1.0"`).
+9. CLI-only helpers: `sci-fig install-runtime bpy|ospray` (explicit isolated `bpy==4.5.18` / fail-closed SHA-256-verified `ospray` installer), `sci-fig layout --preset flow_row|grid_2x2|hero_left_zoom|vertical_multiscale|horizontal_mechanism|hero_loupe_band|cycle_plus_profile|science_infographic`, and `sci-fig ext check|approve` for controlled Python Mesh Extension Mode (`ir_version: "1.1.0"`).
 
 ## Authoring Rules
 - Read `sci-fig://schema/v1` (or `sci_fig/ir/schema_v1.json`) and load the relevant modular Design Skills (`scientific-semantics`, `visual-narrative-composition`, `semantic-color-lookdev`, `reference-analysis`, `typography-chem-notation`, `publication-compliance`, `figure-critique-compliance`, `optoelectronic-device-figures`, `biomedical-delivery-figures`) before drafting IR.

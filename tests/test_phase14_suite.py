@@ -43,7 +43,7 @@ from sci_fig.backends.render_scene_ir import (
     load_render_scene_ir_bundle,
     save_render_scene_ir_bundle,
 )
-from sci_fig.backends.runtime_installer import install_ospray_runtime
+from sci_fig.backends.runtime_installer import install_bpy_runtime, install_ospray_runtime
 from sci_fig.cli import main as cli_main
 from sci_fig.compositor.compiler import compile_figure_v1
 from sci_fig.validation.render_audit import compare_render_fidelity
@@ -222,7 +222,90 @@ def test_p143_install_runtime_cli_and_security() -> None:
         assert (ok_dst / "install_manifest.json").is_file()
         assert Path(res_ok["library"]).is_file()
 
-        # 5. Live offline OSPRay archive install + smoke test when OSPRAY_ARCHIVE env is provided
+        # 5. Unmanaged non-empty directory protection (bpy & ospray, with and without --force)
+        unmanaged = td_p / "user_important_dir"
+        unmanaged.mkdir()
+        sentinel = unmanaged / "notes.txt"
+        sentinel.write_text("keep-me", encoding="utf-8")
+        for force_flag in (False, True):
+            try:
+                install_bpy_runtime(target_dir=unmanaged, force=force_flag, run_smoke=False)
+                raise AssertionError(f"Expected unmanaged guard for bpy force={force_flag}")
+            except (FileExistsError, PermissionError) as exc:
+                assert ("RUNTIME_EXISTS" in str(exc)) or ("RUNTIME_UNMANAGED_DIR" in str(exc)), str(exc)
+            try:
+                install_ospray_runtime(
+                    target_dir=unmanaged,
+                    archive_path=good_zip,
+                    expected_sha256=good_sha,
+                    force=force_flag,
+                    run_smoke=False,
+                )
+                raise AssertionError(f"Expected unmanaged guard for ospray force={force_flag}")
+            except (FileExistsError, PermissionError) as exc:
+                assert ("RUNTIME_EXISTS" in str(exc)) or ("RUNTIME_UNMANAGED_DIR" in str(exc)), str(exc)
+        assert sentinel.read_text(encoding="utf-8") == "keep-me"
+
+        # 6. Managed bpy `--force` upgrade rolls back cleanly if venv creation fails
+        managed_bpy = td_p / "managed_bpy"
+        managed_bpy.mkdir()
+        (managed_bpy / "install_manifest.json").write_text(json.dumps({"runtime": "bpy"}), encoding="utf-8")
+        old_marker = managed_bpy / "prev_marker.txt"
+        old_marker.write_text("old-runtime", encoding="utf-8")
+        import sci_fig.backends.runtime_installer as ri_mod
+        orig_find_py = ri_mod.find_python311_or_uv
+        orig_sub_run = ri_mod.subprocess.run
+
+        def _fake_find(explicit_python=None):
+            return ("python", Path(sys.executable))
+
+        def _failing_run(*args, **kwargs):
+            raise RuntimeError("simulated network/pip failure")
+
+        ri_mod.find_python311_or_uv = _fake_find
+        ri_mod.subprocess.run = _failing_run
+        try:
+            try:
+                install_bpy_runtime(target_dir=managed_bpy, force=True, run_smoke=False)
+                raise AssertionError("Expected simulated failure")
+            except RuntimeError as exc:
+                assert "simulated" in str(exc)
+            assert old_marker.read_text(encoding="utf-8") == "old-runtime", "Failed bpy --force must restore backup"
+        finally:
+            ri_mod.find_python311_or_uv = orig_find_py
+            ri_mod.subprocess.run = orig_sub_run
+
+        # 7. Fail-closed SHA-256 requirement & HTTPS-only mirror check
+        try:
+            install_ospray_runtime(
+                target_dir=td_p / "dst_nosha_url",
+                url="https://example.com/ospray.tar.gz",
+                expected_sha256=None,
+                run_smoke=False,
+            )
+            raise AssertionError("Expected RUNTIME_SHA256_REQUIRED for custom URL")
+        except ValueError as exc:
+            assert "RUNTIME_SHA256_REQUIRED" in str(exc), str(exc)
+
+        try:
+            install_ospray_runtime(
+                target_dir=td_p / "dst_nosha_ver",
+                version="9.9.9-unpinned",
+                archive_path=good_zip,
+                expected_sha256=None,
+                run_smoke=False,
+            )
+            raise AssertionError("Expected RUNTIME_SHA256_REQUIRED for unpinned archive")
+        except ValueError as exc:
+            assert "RUNTIME_SHA256_REQUIRED" in str(exc), str(exc)
+
+        try:
+            install_bpy_runtime(target_dir=td_p / "dst_bad_mirror", mirror="http://insecure.local/simple", dry_run=True)
+            raise AssertionError("Expected RUNTIME_INVALID_MIRROR for http:// mirror")
+        except ValueError as exc:
+            assert "RUNTIME_INVALID_MIRROR" in str(exc), str(exc)
+
+        # 8. Live offline OSPRay archive install + smoke test when OSPRAY_ARCHIVE env is provided
         env_arc = os.environ.get("OSPRAY_ARCHIVE")
         if env_arc and Path(env_arc).is_file():
             live_dst = td_p / "ospray_live_install"
