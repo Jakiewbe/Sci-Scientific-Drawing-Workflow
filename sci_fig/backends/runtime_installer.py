@@ -88,6 +88,27 @@ def _is_sci_fig_managed_dir(tdir: Path, expected_runtime: str) -> bool:
         return False
 
 
+def _rollback_target_dir(
+    tdir: Path,
+    backup: Optional[Path],
+    created_or_placed: bool,
+    cause: BaseException,
+) -> None:
+    """Restore previous managed backup OR remove partial target created during a failed install."""
+    if backup is not None and backup.exists():
+        if tdir.exists():
+            shutil.rmtree(tdir, ignore_errors=True)
+        try:
+            os.replace(str(backup), str(tdir))
+        except OSError as restore_err:
+            raise RuntimeError(
+                f"RUNTIME_ROLLBACK_FAILED install failed ({cause}) and backup at '{backup}' "
+                f"could not be restored to '{tdir}': {restore_err}"
+            ) from cause
+    elif created_or_placed and tdir.exists():
+        shutil.rmtree(tdir, ignore_errors=True)
+
+
 def _resolve_pip_index_url(mirror: Optional[str]) -> Optional[str]:
     if not mirror:
         return None
@@ -273,7 +294,9 @@ def install_bpy_runtime(
         else:
             tdir.rmdir()
 
+    created_by_us = False
     try:
+        created_by_us = True
         if kind == "python":
             subprocess.run([str(exe), "-m", "venv", str(tdir)], check=True)
             pip_cmd = [str(venv_py), "-m", "pip", "install", "--upgrade", f"bpy=={version}"]
@@ -301,14 +324,8 @@ def install_bpy_runtime(
         (tdir / "install_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         if backup is not None and backup.exists():
             shutil.rmtree(backup, ignore_errors=True)
-    except Exception:
-        if backup is not None and backup.exists():
-            if tdir.exists():
-                shutil.rmtree(tdir, ignore_errors=True)
-            try:
-                os.replace(str(backup), str(tdir))
-            except OSError:
-                pass
+    except BaseException as exc:
+        _rollback_target_dir(tdir, backup, created_by_us, exc)
         raise
 
     return {
@@ -469,6 +486,7 @@ def install_ospray_runtime(
     tmp_dl: Optional[Path] = None
     staging = tdir.parent / f".{tdir.name}.staging.{uuid.uuid4().hex[:8]}"
     backup: Optional[Path] = None
+    placed_target = False
     try:
         if archive_path is not None:
             arc = Path(archive_path).resolve()
@@ -505,6 +523,7 @@ def install_ospray_runtime(
             else:
                 tdir.rmdir()
         os.replace(str(staging), str(tdir))
+        placed_target = True
 
         final_lib = _find_lib_inside_dir(tdir)
         assert final_lib is not None
@@ -520,14 +539,8 @@ def install_ospray_runtime(
         (tdir / "install_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         if backup is not None and backup.exists():
             shutil.rmtree(backup, ignore_errors=True)
-    except Exception:
-        if backup is not None and backup.exists():
-            if tdir.exists():
-                shutil.rmtree(tdir, ignore_errors=True)
-            try:
-                os.replace(str(backup), str(tdir))
-            except OSError:
-                pass
+    except BaseException as exc:
+        _rollback_target_dir(tdir, backup, placed_target, exc)
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
         raise

@@ -275,7 +275,71 @@ def test_p143_install_runtime_cli_and_security() -> None:
             ri_mod.find_python311_or_uv = orig_find_py
             ri_mod.subprocess.run = orig_sub_run
 
-        # 7. Fail-closed SHA-256 requirement & HTTPS-only mirror check
+        # 7. Fresh-install mid-way failure cleans up half-created dirs so retry without --force succeeds
+        fresh_bpy = td_p / "fresh_bpy_retry"
+        fail_state = {"pip_fail": True}
+
+        def _half_fail_bpy_run(cmd, *args, **kwargs):
+            cmd_str = " ".join(str(x) for x in cmd)
+            if "-m venv" in cmd_str:
+                py_sub = fresh_bpy / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+                py_sub.parent.mkdir(parents=True, exist_ok=True)
+                py_sub.write_bytes(b"stub-py")
+                return None
+            if fail_state["pip_fail"]:
+                raise RuntimeError("simulated pip network abort")
+            return None
+
+        ri_mod.find_python311_or_uv = _fake_find
+        ri_mod.subprocess.run = _half_fail_bpy_run
+        try:
+            try:
+                install_bpy_runtime(target_dir=fresh_bpy, force=False, run_smoke=False)
+                raise AssertionError("Expected simulated pip failure")
+            except RuntimeError as exc:
+                assert "simulated pip" in str(exc)
+            assert not fresh_bpy.exists(), "Failed fresh bpy install must clean up partial directory"
+
+            fail_state["pip_fail"] = False
+            res_retry_bpy = install_bpy_runtime(target_dir=fresh_bpy, force=False, run_smoke=False)
+            assert res_retry_bpy["ok"] is True and (fresh_bpy / "install_manifest.json").is_file()
+        finally:
+            ri_mod.find_python311_or_uv = orig_find_py
+            ri_mod.subprocess.run = orig_sub_run
+
+        fresh_osp = td_p / "fresh_osp_retry"
+        orig_smoke_osp = ri_mod._smoke_test_ospray_lib
+
+        def _fail_smoke(_lib):
+            raise RuntimeError("simulated ospray smoke failure")
+
+        ri_mod._smoke_test_ospray_lib = _fail_smoke
+        try:
+            try:
+                install_ospray_runtime(
+                    target_dir=fresh_osp,
+                    archive_path=good_zip,
+                    expected_sha256=good_sha,
+                    force=False,
+                    run_smoke=True,
+                )
+                raise AssertionError("Expected simulated smoke failure")
+            except RuntimeError as exc:
+                assert "simulated ospray smoke" in str(exc)
+            assert not fresh_osp.exists(), "Failed fresh ospray install must clean up partial directory"
+        finally:
+            ri_mod._smoke_test_ospray_lib = orig_smoke_osp
+
+        res_retry_osp = install_ospray_runtime(
+            target_dir=fresh_osp,
+            archive_path=good_zip,
+            expected_sha256=good_sha,
+            force=False,
+            run_smoke=False,
+        )
+        assert res_retry_osp["ok"] is True and (fresh_osp / "install_manifest.json").is_file()
+
+        # 8. Fail-closed SHA-256 requirement & HTTPS-only mirror check
         try:
             install_ospray_runtime(
                 target_dir=td_p / "dst_nosha_url",
