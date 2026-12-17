@@ -114,13 +114,23 @@ def _run_safe(cmd: List[str], timeout_sec: int = 180) -> Dict[str, Any]:
         }
 
 
-class _PersistentCyclesWorker:
-    """Single-threaded persistent Blender/bpy worker avoiding per-job cold-start cost."""
+class _PersistentJsonLineWorker:
+    """Thread-safe persistent JSON-line subprocess worker avoiding per-job cold-start cost."""
 
-    def __init__(self, runtime_kind: str, exe_path: Path, max_jobs: int = 32) -> None:
-        self.runtime_kind = runtime_kind
-        self.exe_path = exe_path
+    def __init__(
+        self,
+        cmd: List[str],
+        label: str,
+        *,
+        max_jobs: int = 32,
+        cwd: Optional[Path] = None,
+        startup_timeout_sec: float = 45.0,
+    ) -> None:
+        self._cmd = list(cmd)
+        self.label = label
         self.max_jobs = max_jobs
+        self._cwd = str(cwd) if cwd is not None else None
+        self._startup_timeout_sec = float(startup_timeout_sec)
         self.jobs_served = 0
         self._lock = threading.Lock()
         self._proc: Optional[subprocess.Popen[str]] = None
@@ -128,7 +138,7 @@ class _PersistentCyclesWorker:
         self._stderr_tail: Deque[str] = collections.deque(maxlen=40)
         self._ready = False
 
-    def _start_locked(self, startup_timeout_sec: float = 45.0) -> None:
+    def _start_locked(self, startup_timeout_sec: Optional[float] = None) -> None:
         self._kill_locked()
         evq: "queue.Queue[Tuple[str, str]]" = queue.Queue()
         err_buf: Deque[str] = collections.deque(maxlen=40)
@@ -136,12 +146,12 @@ class _PersistentCyclesWorker:
         self._stderr_tail = err_buf
         self._ready = False
         self.jobs_served = 0
-        cmd = _cycles_cmd(self.runtime_kind, self.exe_path, ["--serve"])
         proc = subprocess.Popen(
-            cmd,
+            self._cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            cwd=self._cwd,
             text=True,
             encoding="utf-8",
             errors="replace",
@@ -170,19 +180,20 @@ class _PersistentCyclesWorker:
         threading.Thread(target=_drain_stdout, args=(proc.stdout, evq), daemon=True).start()
         threading.Thread(target=_drain_stderr, args=(proc.stderr, err_buf), daemon=True).start()
 
-        deadline = time.perf_counter() + startup_timeout_sec
+        timeout = self._startup_timeout_sec if startup_timeout_sec is None else float(startup_timeout_sec)
+        deadline = time.perf_counter() + timeout
         while True:
             rem = deadline - time.perf_counter()
             if rem <= 0:
                 self._kill_locked()
-                raise RuntimeError(f"Persistent Cycles worker ({self.runtime_kind}) startup timed out")
+                raise RuntimeError(f"Persistent {self.label} worker startup timed out")
             try:
                 kind, payload = evq.get(timeout=min(0.25, rem))
             except queue.Empty:
                 if proc.poll() is not None:
                     tail = "\n".join(err_buf)[-400:]
                     self._kill_locked()
-                    raise RuntimeError(f"Persistent Cycles worker exited early ({proc.returncode}): {tail}")
+                    raise RuntimeError(f"Persistent {self.label} worker exited early ({proc.returncode}): {tail}")
                 continue
             if kind == "ready":
                 self._ready = True
@@ -190,7 +201,7 @@ class _PersistentCyclesWorker:
             if kind == "eof":
                 tail = "\n".join(err_buf)[-400:]
                 self._kill_locked()
-                raise RuntimeError(f"Persistent Cycles worker closed stdout before ready: {tail}")
+                raise RuntimeError(f"Persistent {self.label} worker closed stdout before ready: {tail}")
 
     def _kill_locked(self) -> None:
         proc = self._proc
@@ -233,15 +244,14 @@ class _PersistentCyclesWorker:
         with self._lock:
             return self._proc is not None and self._proc.poll() is None and self._ready
 
-    def render(self, job: Dict[str, Any], timeout_sec: float = 180.0) -> Dict[str, Any]:
+    def render_job(self, job: Dict[str, Any], out_png: Path, timeout_sec: float = 180.0) -> Dict[str, Any]:
         with self._lock:
             if self._proc is None or self._proc.poll() is not None or not self._ready or self.jobs_served >= self.max_jobs:
                 self._start_locked()
             proc = self._proc
             assert proc is not None and proc.stdin is not None
             req_id = uuid.uuid4().hex[:12]
-            out_png = Path(job["out_png"])
-            reply_json = out_png.with_suffix(f".{req_id}.reply.json")
+            reply_json = Path(out_png).with_suffix(f".{req_id}.reply.json")
             t0 = time.perf_counter()
             peak_rss = 0
             try:
@@ -251,7 +261,6 @@ class _PersistentCyclesWorker:
             try:
                 evq = self._events
                 err_buf = self._stderr_tail
-                # Drain any stale events before sending request
                 while True:
                     try:
                         evq.get_nowait()
@@ -269,7 +278,7 @@ class _PersistentCyclesWorker:
                         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
                         "peak_rss_mb": round(peak_rss / (1024 * 1024), 2),
                         "stderr_tail": tail,
-                        "probe_uvs": {},
+                        "reply_data": {},
                     }
 
                 deadline = time.perf_counter() + timeout_sec
@@ -289,7 +298,7 @@ class _PersistentCyclesWorker:
                             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
                             "peak_rss_mb": round(peak_rss / (1024 * 1024), 2),
                             "stderr_tail": "TIMEOUT",
-                            "probe_uvs": {},
+                            "reply_data": {},
                         }
                     try:
                         kind, payload = evq.get(timeout=min(0.05, rem))
@@ -302,7 +311,7 @@ class _PersistentCyclesWorker:
                                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
                                 "peak_rss_mb": round(peak_rss / (1024 * 1024), 2),
                                 "stderr_tail": tail,
-                                "probe_uvs": {},
+                                "reply_data": {},
                             }
                         continue
                     if kind == "eof":
@@ -314,7 +323,7 @@ class _PersistentCyclesWorker:
                             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
                             "peak_rss_mb": round(peak_rss / (1024 * 1024), 2),
                             "stderr_tail": tail,
-                            "probe_uvs": {},
+                            "reply_data": {},
                         }
                     if kind == "reply":
                         parts = payload.split()
@@ -332,7 +341,7 @@ class _PersistentCyclesWorker:
                     "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
                     "peak_rss_mb": round(peak_rss / (1024 * 1024), 2),
                     "stderr_tail": str(reply_data.get("error", "")) if not ok else "",
-                    "probe_uvs": reply_data.get("probe_uvs", {}) if isinstance(reply_data.get("probe_uvs"), dict) else {},
+                    "reply_data": reply_data,
                 }
             finally:
                 if reply_json.exists():
@@ -340,6 +349,25 @@ class _PersistentCyclesWorker:
                         reply_json.unlink()
                     except OSError:
                         pass
+
+
+class _PersistentCyclesWorker(_PersistentJsonLineWorker):
+    """Single-threaded persistent Blender/bpy worker avoiding per-job cold-start cost."""
+
+    def __init__(self, runtime_kind: str, exe_path: Path, max_jobs: int = 32) -> None:
+        self.runtime_kind = runtime_kind
+        self.exe_path = exe_path
+        super().__init__(
+            _cycles_cmd(runtime_kind, exe_path, ["--serve"]),
+            f"Cycles ({runtime_kind})",
+            max_jobs=max_jobs,
+        )
+
+    def render(self, job: Dict[str, Any], timeout_sec: float = 180.0) -> Dict[str, Any]:
+        res = self.render_job(job, Path(job["out_png"]), timeout_sec=timeout_sec)
+        rdata = res.pop("reply_data", {})
+        res["probe_uvs"] = rdata.get("probe_uvs", {}) if isinstance(rdata.get("probe_uvs"), dict) else {}
+        return res
 
 
 _WORKER_POOL_LOCK = threading.Lock()

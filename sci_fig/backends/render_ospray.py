@@ -11,29 +11,39 @@ from __future__ import annotations
 
 import atexit
 import ctypes
+import json
 import math
 import os
 import sys
 import tempfile
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from PIL import Image
 
-from sci_fig.backends.capabilities import find_ospray_lib
-from sci_fig.backends.render_engines import resolve_quality_settings
+from sci_fig.backends.capabilities import REPO_ROOT, find_ospray_lib
+from sci_fig.backends.render_engines import (
+    _PersistentJsonLineWorker,
+    _persistent_enabled,
+    _run_safe,
+    resolve_quality_settings,
+)
 from sci_fig.backends.render_scene_ir import (
     RenderSceneIR,
     area_light_basis,
     build_studio_envmap,
     load_glb_to_mesh_primitives,
     resolve_area_lights,
+    save_render_scene_ir_bundle,
     tonemap_agx_approx,
 )
 from sci_fig.projection import project_point_3d_to_uv
+
+OSPRAY_WORKER = Path(__file__).resolve().parent / "_ospray_worker.py"
 
 # Exact constants from Intel OSPRay 3.2.0 `ospray/OSPEnums.h`
 OSP_BOOL = 250
@@ -359,7 +369,8 @@ def _get_runtime(lib_path: Optional[Path] = None) -> _OSPRayRuntime:
     resolved = Path(lib_path).resolve() if lib_path is not None else find_ospray_lib()
     if resolved is None or not resolved.is_file():
         raise RuntimeError(
-            "OSPRAY_NOT_FOUND Intel OSPRay library not found (set OSPRAY_BIN or install under ~/.sci-fig/ospray/)"
+            "OSPRAY_NOT_FOUND Intel OSPRay library not found "
+            "(run `sci-fig install-runtime ospray`, set OSPRAY_BIN, or place under ~/.sci-fig/ospray/)"
         )
     resolved = resolved.resolve()
     with _RUNTIME_LOCK:
@@ -371,12 +382,55 @@ def _get_runtime(lib_path: Optional[Path] = None) -> _OSPRayRuntime:
     return rt
 
 
-def shutdown_ospray_runtimes() -> None:
+def _shutdown_local_ospray_runtimes() -> None:
     with _RUNTIME_LOCK:
         rts = list(_RUNTIMES.values())
         _RUNTIMES.clear()
     for rt in rts:
         rt.shutdown()
+
+
+class _PersistentOSPRayWorker(_PersistentJsonLineWorker):
+    """Isolated persistent OSPRay 3.2 + OIDN subprocess worker preventing native crashes from taking down caller."""
+
+    def __init__(self, lib_path: Path, max_jobs: int = 64) -> None:
+        self.lib_path = Path(lib_path).resolve()
+        super().__init__(
+            [sys.executable, str(OSPRAY_WORKER), "--serve"],
+            "OSPRay CPU",
+            max_jobs=max_jobs,
+            cwd=REPO_ROOT,
+            startup_timeout_sec=30.0,
+        )
+
+
+_OSPRAY_WORKER_LOCK = threading.Lock()
+_OSPRAY_WORKERS: Dict[str, _PersistentOSPRayWorker] = {}
+
+
+def _get_ospray_worker(lib_path: Path) -> _PersistentOSPRayWorker:
+    key = str(Path(lib_path).resolve())
+    with _OSPRAY_WORKER_LOCK:
+        w = _OSPRAY_WORKERS.get(key)
+        if w is None:
+            w = _PersistentOSPRayWorker(lib_path)
+            _OSPRAY_WORKERS[key] = w
+        return w
+
+
+def shutdown_ospray_workers() -> None:
+    with _OSPRAY_WORKER_LOCK:
+        workers = list(_OSPRAY_WORKERS.values())
+        _OSPRAY_WORKERS.clear()
+    for w in workers:
+        w.shutdown()
+
+
+def shutdown_ospray_runtimes() -> None:
+    try:
+        shutdown_ospray_workers()
+    finally:
+        _shutdown_local_ospray_runtimes()
 
 
 atexit.register(shutdown_ospray_runtimes)
@@ -422,8 +476,57 @@ def render_scene_ir_with_ospray(
     out_png: Path,
     *,
     lib_path: Optional[Path] = None,
+    in_process: bool = False,
+    persistent: Optional[bool] = None,
+    timeout_sec: float = 180.0,
 ) -> Dict[str, Any]:
-    """Render a backend-agnostic `RenderSceneIR` with Intel OSPRay CPU pathtracer + Intel OIDN."""
+    """Render a backend-agnostic `RenderSceneIR` with Intel OSPRay CPU pathtracer + Intel OIDN.
+
+    By default runs inside an isolated persistent subprocess (`_ospray_worker.py`); `_ospray_worker.py`
+    itself invokes `in_process=True`.
+    """
+    if not in_process:
+        resolved_lib = Path(lib_path).resolve() if lib_path is not None else find_ospray_lib()
+        if resolved_lib is None or not resolved_lib.is_file():
+            raise RuntimeError(
+                "OSPRAY_NOT_FOUND Intel OSPRay library not found "
+                "(run `sci-fig install-runtime ospray`, set OSPRAY_BIN, or place under ~/.sci-fig/ospray/)"
+            )
+        out_png = Path(out_png)
+        out_png.parent.mkdir(parents=True, exist_ok=True)
+        use_persistent = _persistent_enabled(persistent)
+        with tempfile.TemporaryDirectory(prefix=f".{out_png.stem}_osp_", dir=str(out_png.parent)) as td:
+            td_p = Path(td)
+            manifest_p, _ = save_render_scene_ir_bundle(scene_ir, td_p, "scene")
+            job = {
+                "manifest_json": str(manifest_p.resolve()),
+                "out_png": str(out_png.resolve()),
+                "lib_path": str(resolved_lib),
+            }
+            if use_persistent:
+                worker = _get_ospray_worker(resolved_lib)
+                res = worker.render_job(job, out_png, timeout_sec=timeout_sec)
+                rdata = res.get("reply_data", {})
+            else:
+                req_id = uuid.uuid4().hex[:12]
+                reply_json = td_p / f"reply_{req_id}.json"
+                job_json = td_p / f"job_{req_id}.json"
+                job_json.write_text(
+                    json.dumps({"job": job, "reply_json": str(reply_json.resolve())}, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+                res = _run_safe([sys.executable, str(OSPRAY_WORKER), str(job_json)], timeout_sec=int(math.ceil(timeout_sec)))
+                rdata = json.loads(reply_json.read_text(encoding="utf-8")) if reply_json.exists() else {}
+            if res["exit_code"] != 0 or not bool(rdata.get("ok", False)):
+                err_msg = str(rdata.get("error") or res.get("stderr_tail") or f"exit_code={res['exit_code']}")
+                raise RuntimeError(f"OSPRAY_WORKER_FAILED {err_msg}")
+            meta = dict(rdata.get("meta") or {})
+            meta["persistent"] = use_persistent
+            meta["worker_isolated"] = True
+            meta["worker_elapsed_ms"] = res["elapsed_ms"]
+            meta["peak_rss_mb"] = res.get("peak_rss_mb", 0.0)
+            return meta
+
     t0 = time.perf_counter()
     rt = _get_runtime(lib_path=lib_path)
     q_cfg = resolve_quality_settings(

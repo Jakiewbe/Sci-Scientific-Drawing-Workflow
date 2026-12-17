@@ -11,16 +11,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import trimesh
-from ase.io import read as ase_read
 from skimage.measure import marching_cubes
 
-from sci_fig.backends.generator_constraints import (
-    assert_generator_valid,
-    crystal_atom_count_errors,
-    crystal_supercell,
-)
+from sci_fig.backends.crystal_layout import compute_crystal_cif_layout
+from sci_fig.backends.generator_constraints import assert_generator_valid
 from sci_fig.backends.molecule_adapter import ELEMENT_COLORS, resolve_molecule_graph
-from sci_fig.ir.validator import resolve_scientific_data_file
 from sci_fig.projection import build_object_transform_matrix
 
 
@@ -356,129 +351,43 @@ def _build_node_parts(
         return [("li_ions", _make_pbr_mesh(trimesh.util.concatenate(meshes), "li_ions", col, 0.35, 0.16, 1.0), False)]
 
     if gen == "crystal_cif":
-        # Strictly forbid params.data_file bypass; read ONLY from validated evidence_ref
-        if "data_file" in p:
-            raise ValueError(f"BYPASS_FORBIDDEN crystal_cif '{node['object_id']}' must use evidence.data_file, not params.data_file")
-        ent = entity_map[node["entity_id"]]
-        ev = evidence_map.get(ent.get("evidence_ref", ""), {})
-        cif_ref = ev.get("data_file")
-        if not cif_ref:
-            raise ValueError(f"crystal_cif node '{node['object_id']}' missing validated evidence.data_file")
-        cif_path = resolve_scientific_data_file(cif_ref, base_dir=base_dir)
-        if cif_path is None:
-            raise FileNotFoundError(f"CIF file not found or disallowed: {cif_ref}")
-        from ase.data import atomic_numbers, covalent_radii
-        from scipy.spatial import cKDTree
-
-        atoms = ase_read(str(cif_path))
-        rep_eff = crystal_supercell(p)
-        if rep_eff is None:
-            raise ValueError(
-                f"CRYSTAL_PARAM_INVALID crystal_cif '{node['object_id']}' params.supercell={p.get('supercell', [2, 2, 2])!r} "
-                f"must be 3 positive integers in [1, 12]"
-            )
-        too_large = crystal_atom_count_errors(len(atoms), rep_eff)
-        if too_large:
-            raise ValueError(f"CRYSTAL_TOO_LARGE crystal_cif '{node['object_id']}' {too_large[0]}")
-        sc = atoms.repeat(tuple(rep_eff))
-        positions = sc.get_positions()
-        symbols = sc.get_chemical_symbols()
-        if len(positions) == 0:
-            raise ValueError(f"CIF file '{cif_ref}' contains zero atoms")
-        cell = sc.get_cell().array
-        cell_norms = np.linalg.norm(cell, axis=1)
-        has_valid_cell = float(np.max(cell_norms)) > 1e-6
-        center = 0.5 * np.sum(cell, axis=0) if has_valid_cell else 0.5 * (np.min(positions, axis=0) + np.max(positions, axis=0))
-        max_cell = float(np.max(cell_norms)) if has_valid_cell else float(np.max(np.ptp(positions, axis=0)) or 1.0)
-        scale = 1.6 / max_cell
-        pos_s = (positions - center) * scale
-        if len(pos_s) > 1:
-            nn_d, _ = cKDTree(pos_s).query(pos_s, k=2)
-            dmin_scaled = float(max(np.min(nn_d[:, 1]), 0.0))
-        else:
-            dmin_scaled = None
-        r_cap = 0.45 * dmin_scaled if dmin_scaled is not None else None
-
-        # Group atoms dynamically by actual chemical element (supports arbitrary single- or multi-element CIFs)
-        unique_syms = sorted(set(symbols), key=lambda s: atomic_numbers.get(s, 999))
-        element_palette = {
-            "H": "#E2E8F0", "Li": "#7B61FF", "C": "#475569", "N": "#3B82F6",
-            "O": "#DC2626", "F": "#3BB273", "Na": "#8B5CF6", "Mg": "#10B981",
-            "Al": "#94A3B8", "Si": "#D97706", "P": "#EA580C", "S": "#EAB308",
-            "Cl": "#22C55E", "Ti": "#64748B", "Mn": "#9333EA", "Fe": "#C26D4A",
-            "Co": "#2563EB", "Ni": "#16A34A", "Cu": "#B45309", "Zn": "#6366F1",
-        }
-        fallback_cycle = ["#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#8B5CF6", "#14B8A6"]
-        explicit_el_colors = p.get("element_color_keys", {}) if isinstance(p.get("element_color_keys"), dict) else {}
-
-        def _color_for_symbol(sym: str, idx: int) -> str:
-            if sym in explicit_el_colors:
-                v = explicit_el_colors[sym]
-                return colors.get(v, v) if isinstance(v, str) else "#64748B"
-            if len(unique_syms) == 2:
-                if idx == 0:
-                    return colors.get(p.get("cation_color_key", "li_ion"), element_palette.get(sym, "#7B61FF"))
-                return colors.get(p.get("anion_color_key", "sei_layer"), element_palette.get(sym, "#3BB273"))
-            return element_palette.get(sym, fallback_cycle[idx % len(fallback_cycle)])
-
-        by_sym: Dict[str, List[trimesh.Trimesh]] = {s: [] for s in unique_syms}
-        cov_r = {s: float(covalent_radii[atomic_numbers.get(s, 6)]) or 1.0 for s in unique_syms}
-        for sym, pos in zip(symbols, pos_s):
-            # Clean visual sphere radius proportional to covalent/crystal scale (bounded for legibility)
-            r_vis = float(np.clip(0.055 + 0.045 * cov_r[sym], 0.072, 0.128))
-            if len(unique_syms) == 2 and sym == "Li":
-                r_vis = 0.085
-            elif len(unique_syms) == 2 and sym == "F":
-                r_vis = 0.118
-            if r_cap is not None:
-                # Dense supercells must shrink atoms instead of overlapping neighbours.
-                r_vis = max(1e-4, min(r_vis, r_cap))
-            sp = trimesh.creation.icosphere(subdivisions=2, radius=r_vis)
-            sp.apply_translation(pos)
-            by_sym[sym].append(sp)
+        layout = compute_crystal_cif_layout(
+            node, colors, evidence_map, entity_map, base_dir=base_dir
+        )
+        parts: List[Tuple[str, trimesh.Trimesh, bool]] = []
+        for grp in layout.atom_groups:
+            atom_meshes = []
+            for pos in grp.positions:
+                sp = trimesh.creation.icosphere(subdivisions=2, radius=grp.radius)
+                sp.apply_translation(pos)
+                atom_meshes.append(sp)
+            if atom_meshes:
+                part_name = f"{grp.symbol}_atoms"
+                parts.append((part_name, _make_pbr_mesh(trimesh.util.concatenate(atom_meshes), part_name, grp.color_hex, 0.15, 0.26, 1.0), False))
 
         bond_m: List[trimesh.Trimesh] = []
-        allow_same = len(unique_syms) == 1
-        for i in range(len(pos_s)):
-            si = symbols[i]
-            ri = cov_r[si]
-            for j in range(i + 1, len(pos_s)):
-                sj = symbols[j]
-                if not allow_same and si == sj:
-                    continue
-                cutoff_s = 1.25 * (ri + cov_r[sj]) * scale
-                vec = pos_s[j] - pos_s[i]
-                dist = float(np.linalg.norm(vec))
-                if 1e-4 < dist < cutoff_s:
-                    cyl = trimesh.creation.cylinder(radius=0.022, height=dist, sections=10)
-                    cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
-                    cyl.apply_translation(0.5 * (pos_s[i] + pos_s[j]))
-                    bond_m.append(cyl)
-
-        parts: List[Tuple[str, trimesh.Trimesh, bool]] = []
-        for idx, sym in enumerate(unique_syms):
-            if by_sym[sym]:
-                col_s = _color_for_symbol(sym, idx)
-                part_name = f"{sym}_atoms"
-                parts.append((part_name, _make_pbr_mesh(trimesh.util.concatenate(by_sym[sym]), part_name, col_s, 0.15, 0.26, 1.0), False))
-
+        for p0, p1 in layout.bonds:
+            vec = p1 - p0
+            dist = float(np.linalg.norm(vec))
+            if dist > 1e-4:
+                cyl = trimesh.creation.cylinder(radius=0.022, height=dist, sections=10)
+                cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
+                cyl.apply_translation(0.5 * (p0 + p1))
+                bond_m.append(cyl)
         if bond_m:
             parts.append(("crystal_bonds", _make_pbr_mesh(trimesh.util.concatenate(bond_m), "crystal_bonds", "#CBD5E1", 0.30, 0.35, 1.0), False))
 
-        if float(np.max(cell_norms)) > 1e-6:
-            corners_f = np.array([[i, j, k] for i in (0, 1) for j in (0, 1) for k in (0, 1)], dtype=np.float64)
-            corners = (corners_f @ cell - center) * scale
-            frame_m = []
-            for a, b in [(0, 1), (0, 2), (0, 4), (1, 3), (1, 5), (2, 3), (2, 6), (3, 7), (4, 5), (4, 6), (5, 7), (6, 7)]:
-                vec = corners[b] - corners[a]
-                dist = float(np.linalg.norm(vec))
-                if dist > 1e-5:
-                    cyl = trimesh.creation.cylinder(radius=0.012, height=dist, sections=8)
-                    cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
-                    cyl.apply_translation(0.5 * (corners[a] + corners[b]))
-                    frame_m.append(cyl)
-            if frame_m:
-                parts.append(("unit_cell_box", _make_pbr_mesh(trimesh.util.concatenate(frame_m), "unit_cell_box", "#334155", 0.50, 0.40, 1.0), False))
+        frame_m: List[trimesh.Trimesh] = []
+        for p0, p1 in layout.cell_edges:
+            vec = p1 - p0
+            dist = float(np.linalg.norm(vec))
+            if dist > 1e-5:
+                cyl = trimesh.creation.cylinder(radius=0.012, height=dist, sections=8)
+                cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
+                cyl.apply_translation(0.5 * (p0 + p1))
+                frame_m.append(cyl)
+        if frame_m:
+            parts.append(("unit_cell_box", _make_pbr_mesh(trimesh.util.concatenate(frame_m), "unit_cell_box", "#334155", 0.50, 0.40, 1.0), False))
         return parts
 
     if gen == "nanosheet_wrinkled":

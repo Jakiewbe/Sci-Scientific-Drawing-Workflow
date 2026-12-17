@@ -1,4 +1,4 @@
-"""CLI entrypoint for sci-fig: probe | validate | build | lock | unlock | edit | audit | analyze-ref | export | layout | ext | mcp."""
+"""CLI entrypoint for sci-fig: probe | install-runtime | validate | build | lock | unlock | edit | audit | analyze-ref | export | layout | ext | mcp."""
 from __future__ import annotations
 
 import argparse
@@ -12,6 +12,12 @@ from sci_fig.backends.extension_runner import (
     approve_extension_sha,
     check_extension_determinism,
     compute_script_sha256,
+)
+from sci_fig.backends.runtime_installer import (
+    DEFAULT_BPY_VERSION,
+    DEFAULT_OSPRAY_VERSION,
+    install_bpy_runtime,
+    install_ospray_runtime,
 )
 from sci_fig.compositor.atomic import atomic_write_text
 from sci_fig.compositor.cache import unlock_out_of_band_object
@@ -108,6 +114,19 @@ def main(argv=None) -> int:
     p_prb = sub.add_parser("probe", help="Inspect available local geometry/render backends and QA viewers")
     p_prb.add_argument("--redact-paths", action="store_true", help="Omit host absolute binary paths from output")
 
+    p_inst = sub.add_parser("install-runtime", help="Explicitly install isolated `bpy` (Cycles) or `Intel OSPRay` runtime under ~/.sci-fig/")
+    p_inst.add_argument("runtime", choices=["bpy", "ospray"])
+    p_inst.add_argument("--target-dir", type=Path, default=None, help="Install directory (default: ~/.sci-fig/bpy-venv or ~/.sci-fig/ospray)")
+    p_inst.add_argument("--version", type=str, default=None, help=f"Runtime version (default: bpy {DEFAULT_BPY_VERSION}, ospray {DEFAULT_OSPRAY_VERSION})")
+    p_inst.add_argument("--python", type=Path, default=None, help="(bpy) Explicit Python 3.11 interpreter path")
+    p_inst.add_argument("--mirror", type=str, default=None, help="(bpy) PyPI mirror URL or alias (`pypi` | `tsinghua` | `aliyun`)")
+    p_inst.add_argument("--archive", type=Path, default=None, help="(ospray) Local archive path (.zip / .tar.gz) for offline install")
+    p_inst.add_argument("--url", type=str, default=None, help="(ospray) Override archive download URL")
+    p_inst.add_argument("--sha256", type=str, default=None, help="(ospray) Expected archive SHA-256 hex digest")
+    p_inst.add_argument("--force", action="store_true", help="Overwrite an existing runtime installation")
+    p_inst.add_argument("--dry-run", action="store_true", help="Inspect resolved plan without downloading or writing files")
+    p_inst.add_argument("--skip-smoke", action="store_true", help="Skip post-install tiny render self-check")
+
     p_val = sub.add_parser("validate", help="Validate a Figure IR v1 JSON file")
     p_val.add_argument("ir_file", type=Path)
 
@@ -198,6 +217,35 @@ def main(argv=None) -> int:
     if args.cmd == "probe":
         print(json.dumps(probe_capabilities(redact_paths=args.redact_paths), indent=2, ensure_ascii=False))
         return 0
+
+    if args.cmd == "install-runtime":
+        try:
+            if args.runtime == "bpy":
+                res = install_bpy_runtime(
+                    target_dir=args.target_dir,
+                    version=args.version or DEFAULT_BPY_VERSION,
+                    python_exe=args.python,
+                    mirror=args.mirror,
+                    force=bool(args.force),
+                    dry_run=bool(args.dry_run),
+                    run_smoke=not bool(args.skip_smoke),
+                )
+            else:
+                res = install_ospray_runtime(
+                    target_dir=args.target_dir,
+                    version=args.version or DEFAULT_OSPRAY_VERSION,
+                    archive_path=args.archive,
+                    url=args.url,
+                    expected_sha256=args.sha256,
+                    force=bool(args.force),
+                    dry_run=bool(args.dry_run),
+                    run_smoke=not bool(args.skip_smoke),
+                )
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+            return 0
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
 
     if args.cmd == "mcp":
         if args.lock_timeout <= 0:

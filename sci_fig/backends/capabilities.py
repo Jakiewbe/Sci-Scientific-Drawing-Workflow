@@ -138,9 +138,10 @@ def find_ospray_lib() -> Optional[Path]:
             return hit
 
     for path_entry in os.environ.get("PATH", "").split(os.pathsep):
-        if not path_entry:
+        cleaned = path_entry.strip().strip('"').strip("'")
+        if not cleaned:
             continue
-        p_dir = Path(path_entry)
+        p_dir = Path(cleaned)
         for ln in lib_names:
             cand = p_dir / ln
             if cand.is_file():
@@ -242,9 +243,20 @@ def select_render_backend(
     preferred: str,
     has_transparent_materials: bool,
     caps: Optional[Dict[str, Any]] = None,
+    *,
+    analytic_sphere_count: int = 0,
+    has_shadow_catcher: bool = False,
+    has_sss_lookdev: bool = False,
+    ospray_sphere_threshold: int = 2000,
 ) -> str:
-    """Safe backend router: prefers Cycles (`blender_cpu`), supports explicit/fallback `ospray_cpu`,
-    and guards `jolteon_cpu` away from transparent materials."""
+    """Safe conservative backend router.
+
+    - Preserves Cycles (`blender_cpu`) as primary publication default.
+    - Routes `auto` to `ospray_cpu` only when:
+      (a) >`ospray_sphere_threshold` analytic spheres without `shadow_catcher_z` or SSS lookdev, OR
+      (b) Cycles (`blender_cpu`) is absent while OSPRay is installed.
+    - Never silently downloads runtimes; error messages point to explicit `sci-fig install-runtime`.
+    """
     caps = caps or probe_capabilities()
     r_caps = caps["render"]
     if preferred == "vector2d":
@@ -260,21 +272,38 @@ def select_render_backend(
         return "jolteon_cpu"
     if preferred == "ospray":
         if not r_caps.get("ospray_cpu", {}).get("available"):
-            raise RuntimeError("OSPRay library requested but not found (set OSPRAY_BIN or install under ~/.sci-fig/ospray/)")
+            raise RuntimeError(
+                "Intel OSPRay library requested but not found. Run `sci-fig install-runtime ospray` "
+                "(or set OSPRAY_BIN)."
+            )
         return "ospray_cpu"
     if preferred == "blender":
         if not r_caps["blender_cpu"]["available"]:
-            raise RuntimeError("Blender binary requested but not available")
+            raise RuntimeError(
+                "Blender/bpy Cycles runtime requested but not found. Run `sci-fig install-runtime bpy` "
+                "(or install Blender and set BLENDER_BIN)."
+            )
         return "blender_cpu"
 
-    # Auto routing: Cycles (`blender_cpu`) remains the unchallenged primary default; fall back to
-    # OSPRay CPU (which handles transparency + analytic spheres cleanly), then Jolteon (opaque only).
+    ospray_ok = bool(r_caps.get("ospray_cpu", {}).get("available"))
+    if (
+        ospray_ok
+        and int(analytic_sphere_count) > int(ospray_sphere_threshold)
+        and not has_shadow_catcher
+        and not has_sss_lookdev
+    ):
+        return "ospray_cpu"
     if r_caps["blender_cpu"]["available"]:
         return "blender_cpu"
-    if r_caps.get("ospray_cpu", {}).get("available"):
+    if ospray_ok:
         return "ospray_cpu"
     if has_transparent_materials:
-        raise RuntimeError("Transparent 3D scene requires Blender CPU or OSPRay CPU, neither of which was found")
+        raise RuntimeError(
+            "Transparent 3D scene requires Cycles (`bpy`/Blender) or Intel OSPRay; neither was found. "
+            "Run `sci-fig install-runtime bpy` or `sci-fig install-runtime ospray`."
+        )
     if r_caps["jolteon_cpu"]["available"]:
         return "jolteon_cpu"
-    raise RuntimeError("No 3D render backend available (Blender, OSPRay, and Jolteon all missing)")
+    raise RuntimeError(
+        "No 3D render backend available. Run `sci-fig install-runtime bpy` or `sci-fig install-runtime ospray`."
+    )

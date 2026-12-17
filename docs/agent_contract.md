@@ -10,7 +10,7 @@ The MCP server (`sci-fig-mcp --workspace <dir>` or `sci-fig mcp --workspace <dir
 |---|---|---|---|
 | `probe` | `sci-fig probe [--redact-paths]` | `probe({})` | Read-only; MCP always redacts host binary paths |
 | `validate` | `sci-fig validate <ir_file>` | `validate({ir_file\|ir, base_dir?})` | Read-only; returns `{ok, valid, errors}` |
-| `build` | `sci-fig build <ir_file> --out-dir <dir> [--quality publication\|draft]` | `build({ir_file\|ir, out_dir, backend?, samples?, quality?, modality?, base_dir?})` | Pre-validates IR, then acquires `project_exclusive_lock(out_dir)` |
+| `build` | `sci-fig build <ir_file> --out-dir <dir> [--backend auto\|blender\|ospray\|jolteon\|vector2d] [--quality publication\|draft]` | `build({ir_file\|ir, out_dir, backend?, samples?, quality?, modality?, base_dir?})` | Pre-validates IR, then acquires `project_exclusive_lock(out_dir)` |
 | `edit` | `sci-fig edit <project_dir> ... [--quality publication\|draft]` | `edit({project_dir, operations, backend?, samples?, quality?, base_dir?, recompile?, dry_run?})` | `dry_run=true` read-only; otherwise acquires `project_exclusive_lock` |
 | `lock` | `sci-fig lock <project_dir> <oid>` | `lock({project_dir, object_id, base_dir?})` | Acquires `project_exclusive_lock`, updates `.locks.json` + IR atomically |
 | `unlock` | `sci-fig unlock <project_dir> <oid>` | `unlock({project_dir, object_id})` | Acquires `project_exclusive_lock`, removes `.locks.json` + IR entry |
@@ -34,6 +34,7 @@ The MCP server (`sci-fig-mcp --workspace <dir>` or `sci-fig mcp --workspace <dir
 - **`data_file` Isolation**: Inside MCP calls, `restrict_data_file_root(workspace)` disables the repo fallback for `data_derived` files (`.cif`, `.pdb`, etc.), ensuring isolated workspaces cannot read files outside `--workspace`.
 - **Concurrency Safety**: All MCP mutating tools serialize via cross-process `O_CREAT | O_EXCL` `.sci_fig.commit.lock` (thread-local re-entrant) and optimistic `figure_ir.json` SHA-256 verification with rollback.
 - **Extension Mode Trust Boundary**: Disabled by default. CLI requires explicit `--allow-extensions`; MCP requires BOTH `--enable-extensions` AND an out-of-workspace `approved_extensions.json` containing the script's SHA-256 approved by a human via `sci-fig ext approve <sha>` (unapproved scripts fail with `EXT_PENDING_APPROVAL`).
+- **Offline Runtime Safety**: Explicit `sci-fig install-runtime bpy|ospray` is **CLI-only** (not exposed over MCP) so sandboxed MCP agents never initiate network downloads or mutate user-home environments silently.
 - **Zero Host Path Leakage**: MCP responses strip or replace host absolute paths (`<workspace>`, `<host>`, `<redacted-path>`), and compiled `figure.project/` PNGs strip `tEXt`/`iTXt`/`zTXt` metadata chunks.
 
 ## 4. Portable Cross-Agent Configuration
@@ -60,7 +61,7 @@ py -3.12 -m venv .venv             # independent formal env (Python >= 3.10); ne
 .venv/Scripts/python.exe -m pip install -e .   # or `pip install dist/*.whl`
 .venv/Scripts/python.exe -m sci_fig.cli probe --redact-paths   # verify local geometry/render/QA capabilities
 .venv/Scripts/python.exe -m sci_fig.mcp --help                 # verify MCP entrypoint
-.venv/Scripts/python.exe tests/run_regression.py               # Phase 1-11 + real-machine PowerPoint/Chrome QA
-.venv/Scripts/python.exe tests/run_regression.py --skip-qa     # headless-only stages (Phase 1-11)
+.venv/Scripts/python.exe tests/run_regression.py               # Phase 1-14 + 12-project real-machine PowerPoint/Chrome QA
+.venv/Scripts/python.exe tests/run_regression.py --skip-qa     # headless-only stages (Phase 1-14)
 ```
 Pinned dependency versions of the verified environment live in `requirements-lock.txt`; `.gitattributes` disables EOL conversion for scientific data files (`*.cif` etc.) so `evidence.sha256` stays byte-exact on Windows checkouts.

@@ -1,7 +1,7 @@
 # 面向 AI Agent 的科研插图基础设施 — 修订技术蓝图（v2）
 
 > **定位**：`Agent-native Scientific Illustration Infrastructure`（面向 AI Agent 的、科学语义驱动的、可复现且可编辑的科研插图生成基础设施）。  
-> **状态**：Phase 0 架构修订稿（待对照 PoC 实测完成后，根据实测能力矩阵冻结后端选型，不提前进入全面工程化开发）。
+> **状态**：Phase 14 已落地收敛 — `Figure IR v1.1.0` + `Render Scene IR` 正式上线；支持官方 `bpy` 轻量运行时与 Blender CLI、隔离常驻 Cycles / Intel OSPRay 3.2 (+OIDN) 子进程渲染、原生解析球体（`crystal_cif` SSOT / `ion_cluster`）、`draft`/`publication` 分流与噪声/锐度质量门禁、`sci-fig install-runtime` 显式校验安装，以及 12 个跨学科/三大期刊旗舰项目真机 QA（本文档第 2–5 节保留初始架构设计脉络以供对照）。
 
 ---
 

@@ -1,0 +1,245 @@
+"""Single source of truth for `crystal_cif` atomic coordinates, radii, bonds, unit-cell box & analytic counts."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+from ase.data import atomic_numbers, covalent_radii
+from ase.io import read as ase_read
+from scipy.spatial import cKDTree
+
+from sci_fig.backends.generator_constraints import crystal_atom_count_errors, crystal_supercell
+from sci_fig.ir.validator import resolve_scientific_data_file
+
+ELEMENT_PALETTE: Dict[str, str] = {
+    "H": "#E2E8F0",
+    "Li": "#7B61FF",
+    "C": "#475569",
+    "N": "#3B82F6",
+    "O": "#DC2626",
+    "F": "#3BB273",
+    "Na": "#8B5CF6",
+    "Mg": "#10B981",
+    "Al": "#94A3B8",
+    "Si": "#D97706",
+    "P": "#EA580C",
+    "S": "#EAB308",
+    "Cl": "#22C55E",
+    "Ti": "#64748B",
+    "Mn": "#9333EA",
+    "Fe": "#C26D4A",
+    "Co": "#2563EB",
+    "Ni": "#16A34A",
+    "Cu": "#B45309",
+    "Zn": "#6366F1",
+}
+FALLBACK_CYCLE: List[str] = ["#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#8B5CF6", "#14B8A6"]
+
+
+@dataclass
+class CrystalAtomGroup:
+    symbol: str
+    color_hex: str
+    radius: float
+    positions: np.ndarray  # (K, 3) float64 scaled local coordinates
+
+
+@dataclass
+class CrystalLayout:
+    atom_groups: List[CrystalAtomGroup]
+    bonds: List[Tuple[np.ndarray, np.ndarray]]  # (p_start, p_end) local coordinates
+    cell_edges: List[Tuple[np.ndarray, np.ndarray]]  # 12 unit cell edges when cell valid
+
+
+def uniform_positive_scale(transform: Optional[Dict[str, Any]]) -> Optional[float]:
+    """Return uniform positive scalar scale when `transform.scale` is isotropic, else None."""
+    if not transform or "scale" not in transform:
+        return 1.0
+    s = [float(v) for v in transform["scale"]]
+    if len(s) != 3 or min(s) <= 0.0:
+        return None
+    if max(s) / min(s) > 1.0 + 1e-4:
+        return None
+    return s[0]
+
+
+def _resolve_cif_node_atoms(
+    node: Dict[str, Any],
+    evidence_map: Dict[str, Dict[str, Any]],
+    entity_map: Dict[str, Dict[str, Any]],
+    *,
+    base_dir: Optional[Path] = None,
+) -> Tuple[Any, List[int], str]:
+    oid = node["object_id"]
+    p = node.get("params", {})
+    if "data_file" in p:
+        raise ValueError(f"BYPASS_FORBIDDEN crystal_cif '{oid}' must use evidence.data_file, not params.data_file")
+    ent = entity_map[node["entity_id"]]
+    ev = evidence_map.get(ent.get("evidence_ref", ""), {})
+    cif_ref = ev.get("data_file")
+    if not cif_ref:
+        raise ValueError(f"crystal_cif node '{oid}' missing validated evidence.data_file")
+    cif_path = resolve_scientific_data_file(cif_ref, base_dir=base_dir)
+    if cif_path is None:
+        raise FileNotFoundError(f"CIF file not found or disallowed: {cif_ref}")
+
+    atoms = ase_read(str(cif_path))
+    rep_eff = crystal_supercell(p)
+    if rep_eff is None:
+        raise ValueError(
+            f"CRYSTAL_PARAM_INVALID crystal_cif '{oid}' params.supercell={p.get('supercell', [2, 2, 2])!r} "
+            f"must be 3 positive integers in [1, 12]"
+        )
+    too_large = crystal_atom_count_errors(len(atoms), rep_eff)
+    if too_large:
+        raise ValueError(f"CRYSTAL_TOO_LARGE crystal_cif '{oid}' {too_large[0]}")
+    return atoms, rep_eff, str(cif_ref)
+
+
+def compute_crystal_cif_layout(
+    node: Dict[str, Any],
+    colors: Dict[str, str],
+    evidence_map: Dict[str, Dict[str, Any]],
+    entity_map: Dict[str, Dict[str, Any]],
+    *,
+    base_dir: Optional[Path] = None,
+) -> CrystalLayout:
+    """Single source of truth computing scaled local atom positions, radii, bonds & cell edges for `crystal_cif`."""
+    p = node.get("params", {})
+    atoms, rep_eff, cif_ref = _resolve_cif_node_atoms(
+        node, evidence_map, entity_map, base_dir=base_dir
+    )
+    sc = atoms.repeat(tuple(rep_eff))
+    positions = sc.get_positions()
+    symbols = sc.get_chemical_symbols()
+    if len(positions) == 0:
+        raise ValueError(f"CIF file '{cif_ref}' contains zero atoms")
+
+    cell = sc.get_cell().array
+    cell_norms = np.linalg.norm(cell, axis=1)
+    has_valid_cell = float(np.max(cell_norms)) > 1e-6
+    center = 0.5 * np.sum(cell, axis=0) if has_valid_cell else 0.5 * (np.min(positions, axis=0) + np.max(positions, axis=0))
+    max_cell = float(np.max(cell_norms)) if has_valid_cell else float(np.max(np.ptp(positions, axis=0)) or 1.0)
+    scale = 1.6 / max_cell
+    pos_s = (positions - center) * scale
+
+    if len(pos_s) > 1:
+        tree = cKDTree(pos_s)
+        nn_d, _ = tree.query(pos_s, k=2)
+        dmin_scaled = float(max(np.min(nn_d[:, 1]), 0.0))
+    else:
+        tree = None
+        dmin_scaled = None
+    r_cap = 0.45 * dmin_scaled if dmin_scaled is not None else None
+
+    unique_syms = sorted(set(symbols), key=lambda s: atomic_numbers.get(s, 999))
+    explicit_el_colors = p.get("element_color_keys", {}) if isinstance(p.get("element_color_keys"), dict) else {}
+
+    def _color_for_symbol(sym: str, idx: int) -> str:
+        if sym in explicit_el_colors:
+            v = explicit_el_colors[sym]
+            return colors.get(v, v) if isinstance(v, str) else "#64748B"
+        if len(unique_syms) == 2:
+            if idx == 0:
+                return colors.get(p.get("cation_color_key", "li_ion"), ELEMENT_PALETTE.get(sym, "#7B61FF"))
+            return colors.get(p.get("anion_color_key", "sei_layer"), ELEMENT_PALETTE.get(sym, "#3BB273"))
+        return ELEMENT_PALETTE.get(sym, FALLBACK_CYCLE[idx % len(FALLBACK_CYCLE)])
+
+    cov_r = {s: float(covalent_radii[atomic_numbers.get(s, 6)]) or 1.0 for s in unique_syms}
+    by_sym_pts: Dict[str, List[np.ndarray]] = {s: [] for s in unique_syms}
+    for sym, pos in zip(symbols, pos_s):
+        by_sym_pts[sym].append(pos)
+
+    atom_groups: List[CrystalAtomGroup] = []
+    for idx, sym in enumerate(unique_syms):
+        pts_list = by_sym_pts[sym]
+        if not pts_list:
+            continue
+        r_vis = float(np.clip(0.055 + 0.045 * cov_r[sym], 0.072, 0.128))
+        if len(unique_syms) == 2 and sym == "Li":
+            r_vis = 0.085
+        elif len(unique_syms) == 2 and sym == "F":
+            r_vis = 0.118
+        if r_cap is not None:
+            r_vis = max(1e-4, min(r_vis, r_cap))
+        atom_groups.append(
+            CrystalAtomGroup(
+                symbol=sym,
+                color_hex=_color_for_symbol(sym, idx),
+                radius=float(r_vis),
+                positions=np.asarray(pts_list, dtype=np.float64),
+            )
+        )
+
+    bonds: List[Tuple[np.ndarray, np.ndarray]] = []
+    if tree is not None and unique_syms:
+        allow_same = len(unique_syms) == 1
+        max_cov = max(cov_r.values())
+        max_cutoff = 1.25 * (2.0 * max_cov) * scale + 1e-9
+        pairs = sorted((min(i, j), max(i, j)) for i, j in tree.query_pairs(r=max_cutoff))
+        for i, j in pairs:
+            si, sj = symbols[i], symbols[j]
+            if not allow_same and si == sj:
+                continue
+            cutoff_s = 1.25 * (cov_r[si] + cov_r[sj]) * scale
+            dist = float(np.linalg.norm(pos_s[j] - pos_s[i]))
+            if 1e-4 < dist < cutoff_s:
+                bonds.append((pos_s[i].copy(), pos_s[j].copy()))
+
+    cell_edges: List[Tuple[np.ndarray, np.ndarray]] = []
+    if has_valid_cell:
+        corners_f = np.array([[i, j, k] for i in (0, 1) for j in (0, 1) for k in (0, 1)], dtype=np.float64)
+        corners = (corners_f @ cell - center) * scale
+        for a, b in [(0, 1), (0, 2), (0, 4), (1, 3), (1, 5), (2, 3), (2, 6), (3, 7), (4, 5), (4, 6), (5, 7), (6, 7)]:
+            vec = corners[b] - corners[a]
+            if float(np.linalg.norm(vec)) > 1e-5:
+                cell_edges.append((corners[a].copy(), corners[b].copy()))
+
+    return CrystalLayout(atom_groups=atom_groups, bonds=bonds, cell_edges=cell_edges)
+
+
+def estimate_analytic_sphere_count(
+    group: Dict[str, Any],
+    obj_map: Dict[str, Dict[str, Any]],
+    entity_map: Dict[str, Dict[str, Any]],
+    evidence_map: Dict[str, Dict[str, Any]],
+    *,
+    base_dir: Optional[Path] = None,
+) -> Tuple[int, bool]:
+    """Return `(total_spheres, all_members_analytic)` without triangulating any meshes.
+
+    Eligible generators are `crystal_cif` and `ion_cluster` with uniform positive scale.
+    Returns `(0, False)` cleanly if any check or file resolution fails so downstream validation handles errors.
+    """
+    mids = group.get("member_object_ids") or []
+    if not mids:
+        return 0, False
+    total = 0
+    all_analytic = True
+    for oid in mids:
+        node = obj_map.get(oid)
+        if not isinstance(node, dict):
+            return 0, False
+        gen = node.get("generator", "")
+        if gen not in ("crystal_cif", "ion_cluster"):
+            all_analytic = False
+            continue
+        if uniform_positive_scale(node.get("transform")) is None:
+            all_analytic = False
+            continue
+        p = node.get("params", {})
+        if gen == "ion_cluster":
+            coords = p.get("coords", [[0.0, 0.0, 0.0]])
+            total += len(coords) if isinstance(coords, list) else 1
+        else:
+            try:
+                atoms, rep_eff, _ = _resolve_cif_node_atoms(
+                    node, evidence_map, entity_map, base_dir=base_dir
+                )
+                total += int(len(atoms)) * int(math.prod(rep_eff))
+            except Exception:
+                return 0, False
+    return int(total), bool(all_analytic)

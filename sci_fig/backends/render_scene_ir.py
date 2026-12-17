@@ -12,18 +12,19 @@ Key guarantees:
 """
 from __future__ import annotations
 
+import json
 import math
-from dataclasses import dataclass
+import os
+import tempfile
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import trimesh
 
-from sci_fig.backends.generator_constraints import crystal_atom_count_errors, crystal_supercell
+from sci_fig.backends.crystal_layout import compute_crystal_cif_layout, uniform_positive_scale
 from sci_fig.backends.geometry_python import _build_node_parts
-from sci_fig.backends.molecule_adapter import ELEMENT_COLORS
-from sci_fig.ir.validator import resolve_scientific_data_file
 from sci_fig.projection import build_object_transform_matrix
 
 
@@ -443,14 +444,7 @@ def _hex_to_rgb01(hex_color: str) -> Tuple[float, float, float]:
 
 
 def _uniform_positive_scale(transform: Optional[Dict[str, Any]]) -> Optional[float]:
-    if not transform or "scale" not in transform:
-        return 1.0
-    s = [float(v) for v in transform["scale"]]
-    if len(s) != 3 or min(s) <= 0.0:
-        return None
-    if max(s) / min(s) > 1.0 + 1e-4:
-        return None
-    return s[0]
+    return uniform_positive_scale(transform)
 
 
 def _transform_points_zup(pts: np.ndarray, T_obj: np.ndarray) -> np.ndarray:
@@ -495,101 +489,22 @@ def extract_analytic_node(
         batch = AnalyticSphereBatch(name=f"{oid}__li_ions", centers=centers, radii=float(rad), material=mat_spec)
         return [batch], [], mat_spec.is_transparent
 
-    # crystal_cif
-    if "data_file" in p:
-        raise ValueError(f"BYPASS_FORBIDDEN crystal_cif '{oid}' must use evidence.data_file, not params.data_file")
-    ent = entity_map[node["entity_id"]]
-    ev = evidence_map.get(ent.get("evidence_ref", ""), {})
-    cif_ref = ev.get("data_file")
-    if not cif_ref:
-        raise ValueError(f"crystal_cif node '{oid}' missing validated evidence.data_file")
-    cif_path = resolve_scientific_data_file(cif_ref, base_dir=base_dir)
-    if cif_path is None:
-        raise FileNotFoundError(f"CIF file not found or disallowed: {cif_ref}")
-
-    from ase.data import atomic_numbers, covalent_radii
-    from ase.io import read as ase_read
-    from scipy.spatial import cKDTree
-
-    atoms = ase_read(str(cif_path))
-    rep_eff = crystal_supercell(p)
-    if rep_eff is None:
-        raise ValueError(
-            f"CRYSTAL_PARAM_INVALID crystal_cif '{oid}' params.supercell={p.get('supercell', [2, 2, 2])!r} "
-            f"must be 3 positive integers in [1, 12]"
-        )
-    too_large = crystal_atom_count_errors(len(atoms), rep_eff)
-    if too_large:
-        raise ValueError(f"CRYSTAL_TOO_LARGE crystal_cif '{oid}' {too_large[0]}")
-    sc = atoms.repeat(tuple(rep_eff))
-    positions = sc.get_positions()
-    symbols = sc.get_chemical_symbols()
-    if len(positions) == 0:
-        raise ValueError(f"CIF file '{cif_ref}' contains zero atoms")
-
-    cell = sc.get_cell().array
-    cell_norms = np.linalg.norm(cell, axis=1)
-    has_valid_cell = float(np.max(cell_norms)) > 1e-6
-    center = 0.5 * np.sum(cell, axis=0) if has_valid_cell else 0.5 * (np.min(positions, axis=0) + np.max(positions, axis=0))
-    max_cell = float(np.max(cell_norms)) if has_valid_cell else float(np.max(np.ptp(positions, axis=0)) or 1.0)
-    scale = 1.6 / max_cell
-    pos_s = (positions - center) * scale
-    if len(pos_s) > 1:
-        nn_d, _ = cKDTree(pos_s).query(pos_s, k=2)
-        dmin_scaled = float(max(np.min(nn_d[:, 1]), 0.0))
-    else:
-        dmin_scaled = None
-    r_cap = 0.45 * dmin_scaled if dmin_scaled is not None else None
-
-    unique_syms = sorted(set(symbols), key=lambda s: atomic_numbers.get(s, 999))
-    element_palette = {
-        "H": "#E2E8F0", "Li": "#7B61FF", "C": "#475569", "N": "#3B82F6",
-        "O": "#DC2626", "F": "#3BB273", "Na": "#8B5CF6", "Mg": "#10B981",
-        "Al": "#94A3B8", "Si": "#D97706", "P": "#EA580C", "S": "#EAB308",
-        "Cl": "#22C55E", "Ti": "#64748B", "Mn": "#9333EA", "Fe": "#C26D4A",
-        "Co": "#2563EB", "Ni": "#16A34A", "Cu": "#B45309", "Zn": "#6366F1",
-    }
-    fallback_cycle = ["#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#8B5CF6", "#14B8A6"]
-    explicit_el_colors = p.get("element_color_keys", {}) if isinstance(p.get("element_color_keys"), dict) else {}
-
-    def _color_for_symbol(sym: str, idx: int) -> str:
-        if sym in explicit_el_colors:
-            v = explicit_el_colors[sym]
-            return colors.get(v, v) if isinstance(v, str) else "#64748B"
-        if len(unique_syms) == 2:
-            if idx == 0:
-                return colors.get(p.get("cation_color_key", "li_ion"), element_palette.get(sym, "#7B61FF"))
-            return colors.get(p.get("anion_color_key", "sei_layer"), element_palette.get(sym, "#3BB273"))
-        return element_palette.get(sym, fallback_cycle[idx % len(fallback_cycle)])
-
-    cov_r = {s: float(covalent_radii[atomic_numbers.get(s, 6)]) or 1.0 for s in unique_syms}
-    by_sym_pts: Dict[str, List[np.ndarray]] = {s: [] for s in unique_syms}
-    for sym, pos in zip(symbols, pos_s):
-        by_sym_pts[sym].append(pos)
-
+    # crystal_cif (SSOT via crystal_layout.compute_crystal_cif_layout)
+    layout = compute_crystal_cif_layout(
+        node, colors, evidence_map, entity_map, base_dir=base_dir
+    )
     sphere_batches: List[AnalyticSphereBatch] = []
     mesh_prims: List[MeshPrimitive] = []
     has_trans = False
 
-    for idx, sym in enumerate(unique_syms):
-        pts_list = by_sym_pts[sym]
-        if not pts_list:
-            continue
-        r_vis = float(np.clip(0.055 + 0.045 * cov_r[sym], 0.072, 0.128))
-        if len(unique_syms) == 2 and sym == "Li":
-            r_vis = 0.085
-        elif len(unique_syms) == 2 and sym == "F":
-            r_vis = 0.118
-        if r_cap is not None:
-            r_vis = max(1e-4, min(r_vis, r_cap))
-        r_vis *= uni_s
-
-        r0, g0, b0 = _hex_to_rgb01(_color_for_symbol(sym, idx))
-        part_name = f"{oid}__{sym}_atoms"
+    for grp in layout.atom_groups:
+        r_vis = float(grp.radius) * uni_s
+        r0, g0, b0 = _hex_to_rgb01(grp.color_hex)
+        part_name = f"{oid}__{grp.symbol}_atoms"
         mat_spec = resolve_pbr_material_for_part(part_name, (r0, g0, b0, 1.0), 0.15, 0.26, ld)
         if mat_spec.is_transparent:
             has_trans = True
-        centers_world = _transform_points_zup(np.asarray(pts_list, dtype=np.float64), T_obj)
+        centers_world = _transform_points_zup(grp.positions, T_obj)
         sphere_batches.append(
             AnalyticSphereBatch(name=part_name, centers=centers_world, radii=float(r_vis), material=mat_spec)
         )
@@ -606,39 +521,28 @@ def extract_analytic_node(
         mesh_prims.append(MeshPrimitive(name=f"{oid}__{pname}", vertices=v_f, faces=f_u, normals=n_f, material=mat_spec, flat_angle_deg=flat_angle_deg))
 
     bond_m: List[trimesh.Trimesh] = []
-    allow_same = len(unique_syms) == 1
-    for i in range(len(pos_s)):
-        si = symbols[i]
-        ri = cov_r[si]
-        for j in range(i + 1, len(pos_s)):
-            sj = symbols[j]
-            if not allow_same and si == sj:
-                continue
-            cutoff_s = 1.25 * (ri + cov_r[sj]) * scale
-            vec = pos_s[j] - pos_s[i]
-            dist = float(np.linalg.norm(vec))
-            if 1e-4 < dist < cutoff_s:
-                cyl = trimesh.creation.cylinder(radius=0.022, height=dist, sections=10)
-                cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
-                cyl.apply_translation(0.5 * (pos_s[i] + pos_s[j]))
-                bond_m.append(cyl)
+    for p0, p1 in layout.bonds:
+        vec = p1 - p0
+        dist = float(np.linalg.norm(vec))
+        if dist > 1e-4:
+            cyl = trimesh.creation.cylinder(radius=0.022, height=dist, sections=10)
+            cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
+            cyl.apply_translation(0.5 * (p0 + p1))
+            bond_m.append(cyl)
     if bond_m:
         _add_mesh_part("crystal_bonds", trimesh.util.concatenate(bond_m), "#CBD5E1", 0.30, 0.35)
 
-    if has_valid_cell:
-        corners_f = np.array([[i, j, k] for i in (0, 1) for j in (0, 1) for k in (0, 1)], dtype=np.float64)
-        corners = (corners_f @ cell - center) * scale
-        frame_m = []
-        for a, b in [(0, 1), (0, 2), (0, 4), (1, 3), (1, 5), (2, 3), (2, 6), (3, 7), (4, 5), (4, 6), (5, 7), (6, 7)]:
-            vec = corners[b] - corners[a]
-            dist = float(np.linalg.norm(vec))
-            if dist > 1e-5:
-                cyl = trimesh.creation.cylinder(radius=0.012, height=dist, sections=8)
-                cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
-                cyl.apply_translation(0.5 * (corners[a] + corners[b]))
-                frame_m.append(cyl)
-        if frame_m:
-            _add_mesh_part("unit_cell_box", trimesh.util.concatenate(frame_m), "#334155", 0.50, 0.40)
+    frame_m: List[trimesh.Trimesh] = []
+    for p0, p1 in layout.cell_edges:
+        vec = p1 - p0
+        dist = float(np.linalg.norm(vec))
+        if dist > 1e-5:
+            cyl = trimesh.creation.cylinder(radius=0.012, height=dist, sections=8)
+            cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
+            cyl.apply_translation(0.5 * (p0 + p1))
+            frame_m.append(cyl)
+    if frame_m:
+        _add_mesh_part("unit_cell_box", trimesh.util.concatenate(frame_m), "#334155", 0.50, 0.40)
 
     return sphere_batches, mesh_prims, has_trans
 
@@ -795,4 +699,170 @@ def build_render_scene_ir(
         samples=samples,
         has_transparent_materials=has_trans,
         probe_points_3d=probe_points_3d,
+    )
+
+
+def save_render_scene_ir_bundle(
+    scene_ir: RenderSceneIR,
+    bundle_dir: Path,
+    stem: str,
+) -> Tuple[Path, Path]:
+    """Serialize `RenderSceneIR` cleanly to `<stem>.scene.json` + binary `<stem>.scene.npz`."""
+    bundle_dir = Path(bundle_dir)
+    bundle_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = bundle_dir / f"{stem}.scene.json"
+    npz_path = bundle_dir / f"{stem}.scene.npz"
+
+    arrays: Dict[str, np.ndarray] = {}
+    mesh_entries: List[Dict[str, Any]] = []
+    for idx, m in enumerate(scene_ir.meshes):
+        vk, fk, nk = f"m_{idx}_v", f"m_{idx}_f", f"m_{idx}_n"
+        arrays[vk] = np.ascontiguousarray(m.vertices, dtype=np.float32)
+        arrays[fk] = np.ascontiguousarray(m.faces, dtype=np.uint32)
+        arrays[nk] = np.ascontiguousarray(m.normals, dtype=np.float32)
+        mesh_entries.append(
+            {
+                "name": m.name,
+                "v_key": vk,
+                "f_key": fk,
+                "n_key": nk,
+                "material": asdict(m.material),
+                "flat_angle_deg": m.flat_angle_deg,
+            }
+        )
+
+    batch_entries: List[Dict[str, Any]] = []
+    for idx, sb in enumerate(scene_ir.sphere_batches):
+        ck = f"sb_{idx}_c"
+        arrays[ck] = np.ascontiguousarray(sb.centers, dtype=np.float32)
+        if isinstance(sb.radii, (int, float)):
+            radii_scalar: Optional[float] = float(sb.radii)
+            radii_key: Optional[str] = None
+        else:
+            radii_scalar = None
+            radii_key = f"sb_{idx}_r"
+            arrays[radii_key] = np.ascontiguousarray(sb.radii, dtype=np.float32)
+        batch_entries.append(
+            {
+                "name": sb.name,
+                "c_key": ck,
+                "radii_scalar": radii_scalar,
+                "radii_key": radii_key,
+                "material": asdict(sb.material),
+            }
+        )
+
+    manifest = {
+        "schema": "render_scene_ir_bundle_v1",
+        "npz_file": npz_path.name,
+        "group_id": scene_ir.group_id,
+        "camera": {
+            "eye": list(scene_ir.camera.eye),
+            "target": list(scene_ir.camera.target),
+            "up": list(scene_ir.camera.up),
+            "fov_deg": float(scene_ir.camera.fov_deg),
+            "resolution": [int(scene_ir.camera.resolution[0]), int(scene_ir.camera.resolution[1])],
+        },
+        "lookdev": scene_ir.lookdev,
+        "shadow_catcher_z": scene_ir.shadow_catcher_z,
+        "quality": scene_ir.quality,
+        "samples": scene_ir.samples,
+        "has_transparent_materials": bool(scene_ir.has_transparent_materials),
+        "probe_points_3d": scene_ir.probe_points_3d,
+        "meshes": mesh_entries,
+        "sphere_batches": batch_entries,
+    }
+
+    fd_z, tmp_z = tempfile.mkstemp(prefix=f"{stem}.", suffix=".tmp.npz", dir=str(bundle_dir))
+    os.close(fd_z)
+    fd_j, tmp_j = tempfile.mkstemp(prefix=f"{stem}.", suffix=".tmp.json", dir=str(bundle_dir))
+    os.close(fd_j)
+    try:
+        with open(tmp_z, "wb") as fz:
+            np.savez(fz, **arrays)
+        Path(tmp_j).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp_z, str(npz_path))
+        os.replace(tmp_j, str(manifest_path))
+    finally:
+        for tp in (tmp_z, tmp_j):
+            if os.path.exists(tp):
+                try:
+                    os.unlink(tp)
+                except OSError:
+                    pass
+    return manifest_path, npz_path
+
+
+def _mat_from_dict(d: Dict[str, Any]) -> MaterialSpec:
+    bcs = d["base_color_srgb"]
+    return MaterialSpec(
+        name=str(d["name"]),
+        base_color_srgb=(float(bcs[0]), float(bcs[1]), float(bcs[2])),
+        metallic=float(d.get("metallic", 0.0)),
+        roughness=float(d.get("roughness", 0.5)),
+        alpha=float(d.get("alpha", 1.0)),
+        ior=float(d.get("ior", 1.5)),
+        transmission=float(d.get("transmission", 0.0)),
+        coat_weight=float(d.get("coat_weight", 0.0)),
+        subsurface_weight=float(d.get("subsurface_weight", 0.0)),
+        bump_strength=float(d.get("bump_strength", 0.0)),
+        bump_scale=float(d.get("bump_scale", 12.0)),
+        rim_sheen=float(d.get("rim_sheen", 0.0)),
+        is_transparent=bool(d.get("is_transparent", False)),
+    )
+
+
+def load_render_scene_ir_bundle(manifest_path: Path) -> RenderSceneIR:
+    """Reconstruct `RenderSceneIR` from `<stem>.scene.json` + `<stem>.scene.npz`."""
+    manifest_path = Path(manifest_path)
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    npz_path = manifest_path.parent / data["npz_file"]
+    meshes: List[MeshPrimitive] = []
+    sphere_batches: List[AnalyticSphereBatch] = []
+
+    with np.load(npz_path, allow_pickle=False) as z:
+        for me in data.get("meshes", []):
+            meshes.append(
+                MeshPrimitive(
+                    name=str(me["name"]),
+                    vertices=np.asarray(z[me["v_key"]], dtype=np.float32),
+                    faces=np.asarray(z[me["f_key"]], dtype=np.uint32),
+                    normals=np.asarray(z[me["n_key"]], dtype=np.float32),
+                    material=_mat_from_dict(me["material"]),
+                    flat_angle_deg=me.get("flat_angle_deg"),
+                )
+            )
+        for sbe in data.get("sphere_batches", []):
+            radii: Union[float, np.ndarray] = (
+                np.asarray(z[sbe["radii_key"]], dtype=np.float32)
+                if sbe.get("radii_key") is not None
+                else float(sbe["radii_scalar"])
+            )
+            sphere_batches.append(
+                AnalyticSphereBatch(
+                    name=str(sbe["name"]),
+                    centers=np.asarray(z[sbe["c_key"]], dtype=np.float32),
+                    radii=radii,
+                    material=_mat_from_dict(sbe["material"]),
+                )
+            )
+
+    cam_d = data["camera"]
+    return RenderSceneIR(
+        group_id=str(data["group_id"]),
+        meshes=meshes,
+        sphere_batches=sphere_batches,
+        camera=CameraSpec(
+            eye=(float(cam_d["eye"][0]), float(cam_d["eye"][1]), float(cam_d["eye"][2])),
+            target=(float(cam_d["target"][0]), float(cam_d["target"][1]), float(cam_d["target"][2])),
+            up=(float(cam_d["up"][0]), float(cam_d["up"][1]), float(cam_d["up"][2])),
+            fov_deg=float(cam_d["fov_deg"]),
+            resolution=(int(cam_d["resolution"][0]), int(cam_d["resolution"][1])),
+        ),
+        lookdev=dict(data.get("lookdev") or {}),
+        shadow_catcher_z=data.get("shadow_catcher_z"),
+        quality=str(data.get("quality", "publication")),
+        samples=data.get("samples"),
+        has_transparent_materials=bool(data.get("has_transparent_materials", False)),
+        probe_points_3d=data.get("probe_points_3d"),
     )

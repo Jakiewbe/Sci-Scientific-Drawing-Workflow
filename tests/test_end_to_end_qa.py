@@ -1,50 +1,156 @@
 """End-to-end real-machine verification: multi-point Blender world_to_camera_view oracle +
-PowerPoint COM export + headless Chrome SVG QA across all 8 tracked example projects."""
+PowerPoint COM export + headless Chrome SVG QA across all 12 tracked example & flagship projects."""
 from __future__ import annotations
 
 import json
 import subprocess
 import sys
 import tempfile
+import uuid
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 P3_DIR = ROOT / "examples" / "out_multiscale_3d.project"
-P2_DIR = ROOT / "examples" / "out_multiscale_2d.project"
 CHROME_BIN = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 
-# (project dir, has_svg_chrome_preview, tracked preview filename)
-PROJECTS = [
-    ("out_multiscale_3d.project", True, "qa_phase1_ppt_and_chrome.jpg"),
-    ("out_multiscale_2d.project", True, "qa_phase1_2d_ppt.jpg"),
-    ("out_electrocatalysis_3d.project", True, "qa_phase3_3d_ppt_and_chrome.jpg"),
-    ("out_electrocatalysis_25d.project", True, "qa_phase3_25d_ppt_and_chrome.jpg"),
-    ("out_perovskite_qd_3d.project", True, "qa_phase5_opto_3d_ppt_and_chrome.jpg"),
-    ("out_perovskite_qd_25d.project", True, "qa_phase5_opto_25d_ppt_and_chrome.jpg"),
-    ("out_mrna_lnp_3d.project", True, "qa_phase5_bio_3d_ppt_and_chrome.jpg"),
-    ("out_mrna_lnp_25d.project", True, "qa_phase5_bio_25d_ppt_and_chrome.jpg"),
-]
-
-# (project dir, figure json stem, modality, backend) - QA rebuilds any project whose gitignored
-# 3D assets are absent (e.g. on a clean checkout) so strict audits/export never depend on
-# uncommitted cache files.
-BUILD_SPECS = [
-    ("out_multiscale_3d.project", "fe3o4_lif_multiscale", "hybrid_3d", "blender"),
-    ("out_multiscale_2d.project", "fe3o4_lif_multiscale", "vector_2d", "vector2d"),
-    ("out_electrocatalysis_3d.project", "electrocatalysis_nanosheet", "hybrid_3d", "blender"),
-    ("out_electrocatalysis_25d.project", "electrocatalysis_nanosheet", "2.5d", "vector2d"),
-    ("out_perovskite_qd_3d.project", "perovskite_qd_solar_cell", "hybrid_3d", "blender"),
-    ("out_perovskite_qd_25d.project", "perovskite_qd_solar_cell", "2.5d", "vector2d"),
-    ("out_mrna_lnp_3d.project", "mrna_lnp_delivery", "hybrid_3d", "blender"),
-    ("out_mrna_lnp_25d.project", "mrna_lnp_delivery", "2.5d", "vector2d"),
+# Unified QA specification across all 12 tracked projects (8 Phase 1-5 examples + 4 Phase 9-12 flagships):
+# paired_jpg: single stacked JPG; ppt_jpg/svg_jpg: dedicated <=1024px flagship previews.
+PROJECT_SPECS: List[Dict[str, object]] = [
+    {
+        "proj_dir": "out_multiscale_3d.project",
+        "fig_stem": "fe3o4_lif_multiscale",
+        "modality": "hybrid_3d",
+        "backend": "blender",
+        "allow_extensions": False,
+        "journal": "custom",
+        "base_dir": ".",
+        "paired_jpg": "qa_phase1_ppt_and_chrome.jpg",
+    },
+    {
+        "proj_dir": "out_multiscale_2d.project",
+        "fig_stem": "fe3o4_lif_multiscale",
+        "modality": "vector_2d",
+        "backend": "vector2d",
+        "allow_extensions": False,
+        "journal": "custom",
+        "base_dir": ".",
+        "paired_jpg": "qa_phase1_2d_ppt.jpg",
+    },
+    {
+        "proj_dir": "out_electrocatalysis_3d.project",
+        "fig_stem": "electrocatalysis_nanosheet",
+        "modality": "hybrid_3d",
+        "backend": "blender",
+        "allow_extensions": False,
+        "journal": "nature_double",
+        "base_dir": "examples",
+        "paired_jpg": "qa_phase3_3d_ppt_and_chrome.jpg",
+    },
+    {
+        "proj_dir": "out_electrocatalysis_25d.project",
+        "fig_stem": "electrocatalysis_nanosheet",
+        "modality": "2.5d",
+        "backend": "vector2d",
+        "allow_extensions": False,
+        "journal": "nature_double",
+        "base_dir": "examples",
+        "paired_jpg": "qa_phase3_25d_ppt_and_chrome.jpg",
+    },
+    {
+        "proj_dir": "out_perovskite_qd_3d.project",
+        "fig_stem": "perovskite_qd_solar_cell",
+        "modality": "hybrid_3d",
+        "backend": "blender",
+        "allow_extensions": False,
+        "journal": "nature_double",
+        "base_dir": "examples",
+        "paired_jpg": "qa_phase5_opto_3d_ppt_and_chrome.jpg",
+    },
+    {
+        "proj_dir": "out_perovskite_qd_25d.project",
+        "fig_stem": "perovskite_qd_solar_cell",
+        "modality": "2.5d",
+        "backend": "vector2d",
+        "allow_extensions": False,
+        "journal": "nature_double",
+        "base_dir": "examples",
+        "paired_jpg": "qa_phase5_opto_25d_ppt_and_chrome.jpg",
+    },
+    {
+        "proj_dir": "out_mrna_lnp_3d.project",
+        "fig_stem": "mrna_lnp_delivery",
+        "modality": "hybrid_3d",
+        "backend": "blender",
+        "allow_extensions": False,
+        "journal": "nature_double",
+        "base_dir": "examples",
+        "paired_jpg": "qa_phase5_bio_3d_ppt_and_chrome.jpg",
+    },
+    {
+        "proj_dir": "out_mrna_lnp_25d.project",
+        "fig_stem": "mrna_lnp_delivery",
+        "modality": "2.5d",
+        "backend": "vector2d",
+        "allow_extensions": False,
+        "journal": "nature_double",
+        "base_dir": "examples",
+        "paired_jpg": "qa_phase5_bio_25d_ppt_and_chrome.jpg",
+    },
+    {
+        "proj_dir": "out_perovskite_materials_v3.project",
+        "fig_stem": "perovskite_materials_v3",
+        "modality": "hybrid_3d",
+        "backend": "blender",
+        "allow_extensions": True,
+        "journal": "nature_double",
+        "base_dir": "examples",
+        "ppt_jpg": "qa_phase9_ppt_thumb.jpg",
+        "svg_jpg": "qa_phase9_svg_thumb.jpg",
+    },
+    {
+        "proj_dir": "out_catalysis_nature_v3.project",
+        "fig_stem": "catalysis_nature_v3",
+        "modality": "vector_2d",
+        "backend": "vector2d",
+        "allow_extensions": False,
+        "journal": "nature_double",
+        "base_dir": "examples",
+        "ppt_jpg": "qa_nature_v3_ppt_thumb.jpg",
+        "svg_jpg": "qa_nature_v3_svg_thumb.jpg",
+    },
+    {
+        "proj_dir": "out_catalysis_nature_3d_v3.project",
+        "fig_stem": "catalysis_nature_3d_v3",
+        "modality": "hybrid_3d",
+        "backend": "blender",
+        "allow_extensions": True,
+        "journal": "nature_double",
+        "base_dir": "examples",
+        "ppt_jpg": "qa_nature_3d_v3_ppt_thumb.jpg",
+        "svg_jpg": "qa_nature_3d_v3_svg_thumb.jpg",
+    },
+    {
+        "proj_dir": "out_solid_state_battery_science_v1.project",
+        "fig_stem": "solid_state_battery_science_v1",
+        "modality": "hybrid_3d",
+        "backend": "blender",
+        "allow_extensions": True,
+        "journal": "science_double",
+        "base_dir": "examples",
+        "ppt_jpg": "qa_science_v1_ppt_thumb.jpg",
+        "svg_jpg": "qa_science_v1_svg_thumb.jpg",
+    },
 ]
 
 
 def ensure_example_builds() -> None:
     built = 0
-    for proj_name, fig_stem, modality, backend in BUILD_SPECS:
+    for spec in PROJECT_SPECS:
+        proj_name = str(spec["proj_dir"])
         pdir = ROOT / "examples" / proj_name
         missing = not all((pdir / f).is_file() for f in ("figure_ir.json", "figure_editable.pptx", "figure_editable.svg"))
         if not missing:
@@ -59,14 +165,25 @@ def ensure_example_builds() -> None:
                         missing = True
                         break
         if missing:
-            r = subprocess.run(
-                [sys.executable, "-m", "sci_fig.cli", "build", f"examples/{fig_stem}.figure.json",
-                 "--out-dir", f"examples/{proj_name}", "--modality", modality, "--backend", backend],
-                cwd=str(ROOT), capture_output=True, text=True, timeout=1500,
-            )
+            cmd = [
+                sys.executable,
+                "-m",
+                "sci_fig.cli",
+                "build",
+                f"examples/{spec['fig_stem']}.figure.json",
+                "--out-dir",
+                f"examples/{proj_name}",
+                "--modality",
+                str(spec["modality"]),
+                "--backend",
+                str(spec["backend"]),
+            ]
+            if bool(spec.get("allow_extensions")):
+                cmd.append("--allow-extensions")
+            r = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=1500)
             assert r.returncode == 0, f"QA rebuild failed for {proj_name}: {r.stdout[-1500:]} {r.stderr[-800:]}"
             built += 1
-    print(f"PASS ensure_example_builds ({built} rebuilt from missing deliverables/referenced assets, {len(BUILD_SPECS) - built} present)")
+    print(f"PASS ensure_example_builds ({built} rebuilt from missing deliverables/referenced assets, {len(PROJECT_SPECS) - built} present)")
 
 
 def verify_multi_point_oracle() -> None:
@@ -86,15 +203,18 @@ def verify_multi_point_oracle() -> None:
     print(f"PASS verify_multi_point_oracle ({checked}/4 anchors including T_object multi-member transform)")
 
 
-def export_ppts_batch(pairs: list[tuple[Path, Path]]) -> None:
-    """Export one or more PPTX files inside a single PowerPoint COM session (avoids Quit/relaunch COM race)."""
+def export_ppts_batch(pairs: List[Tuple[Path, Path]]) -> None:
+    """Export PPTX files in a single PowerPoint COM session preserving exact slide aspect ratio."""
     body = []
     for pptx_path, out_png in pairs:
         body.append(
             f"""
     $pres = $pp.Presentations.Open('{str(pptx_path.resolve())}', $true, $false, $false)
     try {{
-        $pres.Slides.Item(1).Export('{str(out_png.resolve())}', 'PNG', 1960, 980)
+        $sw = [double]$pres.PageSetup.SlideWidth
+        $sh = [double]$pres.PageSetup.SlideHeight
+        $eh = [int][Math]::Max(320, [Math]::Round(1960.0 * ($sh / [Math]::Max(1.0, $sw))))
+        $pres.Slides.Item(1).Export('{str(out_png.resolve())}', 'PNG', 1960, $eh)
     }} finally {{
         $pres.Close()
     }}"""
@@ -106,21 +226,28 @@ def export_ppts_batch(pairs: list[tuple[Path, Path]]) -> None:
         + "\n".join(body)
         + "\n} finally {\n    $pp.Quit()\n}\n"
     )
-    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=180)
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=240)
     assert r.returncode == 0 and all(out_png.exists() for _, out_png in pairs), f"PowerPoint export failed: {r.stderr}"
     print(f"PASS PowerPoint COM exported {len(pairs)} PPTX deliverables")
 
 
-def render_chrome_svg(svg_path: Path, out_png: Path) -> None:
-    import uuid
+def _svg_aspect_px(svg_path: Path, target_w: int = 1568) -> Tuple[int, int]:
+    root = ET.fromstring(svg_path.read_text(encoding="utf-8"))
+    vb = (root.get("viewBox") or "").replace(",", " ").split()
+    if len(vb) == 4:
+        vw, vh = float(vb[2]), float(vb[3])
+        if vw > 0 and vh > 0:
+            return target_w, max(320, int(round(target_w * vh / vw)))
+    return target_w, target_w // 2
 
+
+def render_chrome_svg(svg_path: Path, out_png: Path) -> None:
     assert CHROME_BIN.is_file(), "chrome.exe not found"
-    # Unique sibling wrapper page: never collide with (overwrite and then delete) a pre-existing
-    # `figure_editable.qa.html` in the project directory.
+    w_px, h_px = _svg_aspect_px(svg_path)
     html = svg_path.with_name(f"{svg_path.name}.qa.{uuid.uuid4().hex}.html")
     html.write_text(
         '<!doctype html><html><body style="margin:0;background:#fff;">'
-        f'<img src="{svg_path.name}" style="width:1568px;height:784px;display:block;"/>'
+        f'<img src="{svg_path.name}" style="width:{w_px}px;height:{h_px}px;display:block;"/>'
         "</body></html>",
         encoding="utf-8",
     )
@@ -130,7 +257,7 @@ def render_chrome_svg(svg_path: Path, out_png: Path) -> None:
                 str(CHROME_BIN),
                 "--headless=new",
                 "--disable-gpu",
-                "--window-size=1580,810",
+                f"--window-size={w_px + 12},{h_px + 26}",
                 f"--screenshot={out_png.resolve()}",
                 html.resolve().as_uri(),
             ],
@@ -149,8 +276,8 @@ def verify_asset_hygiene() -> None:
 
     from sci_fig.validation.render_audit import find_png_text_chunks
 
-    # Scan every example project deliverable for host path leakage and temp-file leftovers.
-    for proj_name, _has_svg, _jpg in PROJECTS:
+    for spec in PROJECT_SPECS:
+        proj_name = str(spec["proj_dir"])
         pdir = ROOT / "examples" / proj_name
         for fname in ("figure_ir.json", "figure_editable.svg", "figure_editable.pptx"):
             fp = pdir / fname
@@ -173,26 +300,30 @@ def verify_asset_hygiene() -> None:
                 with Image.open(pf) as im:
                     im.load()
                     assert not im.info, f"PNG metadata leak in {proj_name}/assets/{pf.name}: {im.info}"
+                # Verify all non-IDAT PNG chunks contain zero Windows host path substrings
+                # (avoid scanning compressed IDAT zlib stream which has ~4% 3-byte random collision rate on 700 KB PNGs).
                 raw = pf.read_bytes()
-                assert b"D:\\" not in raw and b"C:\\" not in raw, f"Host path leak inside PNG bytes of {proj_name}/assets/{pf.name}"
+                pos = 8
+                while pos + 12 <= len(raw):
+                    clen = int.from_bytes(raw[pos : pos + 4], "big")
+                    ctype = raw[pos + 4 : pos + 8]
+                    cdata = raw[pos + 8 : pos + 8 + clen]
+                    if ctype != b"IDAT":
+                        assert b"D:\\" not in cdata and b"C:\\" not in cdata, (
+                            f"Host path leak inside PNG {ctype!r} chunk of {proj_name}/assets/{pf.name}"
+                        )
+                    pos += 12 + clen
 
     assets = P3_DIR / "assets"
     assert not list(assets.glob("*.tmp.*")), f"Found stray .tmp.* files in {assets}"
-    print("PASS verify_asset_hygiene (all 8 projects incl. PPTX XML parts: zero .tmp.* files, zero PNG tEXt or host-path leaks)")
+    print(f"PASS verify_asset_hygiene (all {len(PROJECT_SPECS)} projects incl. PPTX XML parts: zero .tmp.* files, zero PNG tEXt or host-path leaks)")
 
 
 def verify_strict_audits() -> None:
-    jobs = [
-        ("out_multiscale_3d.project", "custom", "."),
-        ("out_multiscale_2d.project", "custom", "."),
-        ("out_electrocatalysis_3d.project", "nature_double", "examples"),
-        ("out_electrocatalysis_25d.project", "nature_double", "examples"),
-        ("out_perovskite_qd_3d.project", "nature_double", "examples"),
-        ("out_perovskite_qd_25d.project", "nature_double", "examples"),
-        ("out_mrna_lnp_3d.project", "nature_double", "examples"),
-        ("out_mrna_lnp_25d.project", "nature_double", "examples"),
-    ]
-    for proj_name, journal, base_dir in jobs:
+    for spec in PROJECT_SPECS:
+        proj_name = str(spec["proj_dir"])
+        journal = str(spec["journal"])
+        base_dir = str(spec["base_dir"])
         r = subprocess.run(
             [sys.executable, "-m", "sci_fig.cli", "audit", f"examples/{proj_name}", "--journal", journal,
              "--strict", "--base-dir", base_dir],
@@ -203,7 +334,7 @@ def verify_strict_audits() -> None:
         assert rep["overall_status"] == "PASS" and rep["summary"]["errors"] == 0 and rep["summary"]["warnings"] == 0, (
             f"{proj_name} strict audit not clean: {rep['summary']} {rep['issues'][:3]}"
         )
-    print(f"PASS verify_strict_audits ({len(jobs)}/8 example projects: 0 errors, 0 warnings)")
+    print(f"PASS verify_strict_audits ({len(PROJECT_SPECS)}/{len(PROJECT_SPECS)} projects: 0 errors, 0 warnings)")
 
 
 def _assert_rendered_nonblank(png_path: Path, label: str) -> Image.Image:
@@ -224,7 +355,7 @@ def _assert_rendered_nonblank(png_path: Path, label: str) -> Image.Image:
     return im
 
 
-def _compose_two(top: Image.Image, bottom: Image.Image, out_jpg: Path) -> tuple[int, int]:
+def _compose_two(top: Image.Image, bottom: Image.Image, out_jpg: Path) -> Tuple[int, int]:
     im1, im2 = top.copy(), bottom.copy()
     im1.thumbnail((1024, 540), Image.Resampling.LANCZOS)
     im2.thumbnail((1024, 540), Image.Resampling.LANCZOS)
@@ -233,6 +364,13 @@ def _compose_two(top: Image.Image, bottom: Image.Image, out_jpg: Path) -> tuple[
     combo.paste(im2, (0, im1.height + 12))
     combo.save(out_jpg, "JPEG", quality=80)
     return combo.size
+
+
+def _save_single_thumb(im: Image.Image, out_jpg: Path) -> Tuple[int, int]:
+    cp = im.copy()
+    cp.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+    cp.save(out_jpg, "JPEG", quality=80)
+    return cp.size
 
 
 def main() -> None:
@@ -244,32 +382,40 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         ppt_jobs = []
-        for proj_name, _has_svg, _jpg in PROJECTS:
+        for spec in PROJECT_SPECS:
+            proj_name = str(spec["proj_dir"])
             pptx = ROOT / "examples" / proj_name / "figure_editable.pptx"
             assert pptx.is_file(), f"Missing deliverable {pptx}"
             ppt_jobs.append((pptx, tmp / f"{proj_name}.ppt.png"))
         export_ppts_batch(ppt_jobs)
 
         chrome_jobs = 0
-        for proj_name, has_svg, _jpg in PROJECTS:
-            assert has_svg, f"{proj_name} must be Chrome-verified"
+        for spec in PROJECT_SPECS:
+            proj_name = str(spec["proj_dir"])
             svg = ROOT / "examples" / proj_name / "figure_editable.svg"
             assert svg.is_file(), f"Missing SVG deliverable {svg}"
             render_chrome_svg(svg, tmp / f"{proj_name}.chrome.png")
             chrome_jobs += 1
-        assert chrome_jobs == len(PROJECTS), f"Chrome jobs {chrome_jobs} != {len(PROJECTS)}"
+        assert chrome_jobs == len(PROJECT_SPECS), f"Chrome jobs {chrome_jobs} != {len(PROJECT_SPECS)}"
         print(f"PASS headless Chrome rendered {chrome_jobs} SVG deliverables")
 
-        # Real-machine re-export refreshes the tracked preview JPGs and proves each render is non-blank.
-        for proj_name, has_svg, jpg_name in PROJECTS:
+        for spec in PROJECT_SPECS:
+            proj_name = str(spec["proj_dir"])
             proj_dir = ROOT / "examples" / proj_name
             ppt_im = _assert_rendered_nonblank(tmp / f"{proj_name}.ppt.png", f"{proj_name}/pptx")
             chrome_im = _assert_rendered_nonblank(tmp / f"{proj_name}.chrome.png", f"{proj_name}/chrome")
-            out_jpg = proj_dir / jpg_name
-            size = _compose_two(ppt_im, chrome_im, out_jpg)
-            print(f"  QA {proj_name}: {jpg_name} {size}")
+            if "paired_jpg" in spec:
+                jpg_name = str(spec["paired_jpg"])
+                size = _compose_two(ppt_im, chrome_im, proj_dir / jpg_name)
+                print(f"  QA {proj_name}: {jpg_name} {size}")
+            else:
+                ppt_jpg = str(spec["ppt_jpg"])
+                svg_jpg = str(spec["svg_jpg"])
+                s_ppt = _save_single_thumb(ppt_im, proj_dir / ppt_jpg)
+                s_svg = _save_single_thumb(chrome_im, proj_dir / svg_jpg)
+                print(f"  QA {proj_name}: {ppt_jpg} {s_ppt}, {svg_jpg} {s_svg}")
 
-    print(f"PASS all {len(PROJECTS)} example projects exported via PowerPoint COM + Chrome and previews refreshed")
+    print(f"PASS all {len(PROJECT_SPECS)} example & flagship projects exported via PowerPoint COM + Chrome and previews verified")
 
 
 if __name__ == "__main__":

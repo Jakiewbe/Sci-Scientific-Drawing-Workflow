@@ -32,6 +32,7 @@ examples/out_*/assets/
 examples/out_*/exports/
 examples/out_*/qa_powerpoint_*.png
 examples/out_*/qa_chrome_*.png
+benchmarks/out/
 
 # OS / IDE clutter
 .DS_Store

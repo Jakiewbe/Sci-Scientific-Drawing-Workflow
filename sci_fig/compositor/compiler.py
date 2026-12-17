@@ -33,6 +33,7 @@ from pptx.enum.text import PP_ALIGN
 from pptx.util import Mm, Pt
 
 from sci_fig.backends.capabilities import probe_capabilities, select_render_backend
+from sci_fig.backends.crystal_layout import estimate_analytic_sphere_count
 from sci_fig.backends.geometry_python import build_scene_group_glb
 from sci_fig.backends.lookdev import resolve_lookdev
 from sci_fig.backends.molecule_adapter import resolve_anchor_local_3d
@@ -290,6 +291,40 @@ def _group_likely_transparent(group: Dict[str, Any], obj_map: Dict[str, Dict[str
     return False
 
 
+def _select_group_render_backend(
+    group: Dict[str, Any],
+    obj_map: Dict[str, Dict[str, Any]],
+    entity_map: Dict[str, Dict[str, Any]],
+    evidence_map: Dict[str, Dict[str, Any]],
+    preferred_backend: str,
+    lookdev_cfg: Optional[Dict[str, Any]],
+    has_transparent: bool,
+    caps: Dict[str, Any],
+    *,
+    base_dir: Optional[Path] = None,
+    sphere_count: Optional[int] = None,
+) -> str:
+    group_pref = _resolve_group_preferred_backend(group, obj_map, preferred_backend)
+    if sphere_count is None:
+        sphere_count, _ = estimate_analytic_sphere_count(
+            group, obj_map, entity_map, evidence_map, base_dir=base_dir
+        )
+    has_shadow_catcher = group.get("shadow_catcher_z") is not None
+    ld = lookdev_cfg if isinstance(lookdev_cfg, dict) else {}
+    has_sss_lookdev = float(ld.get("subsurface_weight", 0.0) or 0.0) > 1e-4 or ld.get("preset") in (
+        "bio_translucent",
+        "molecular_satin",
+    )
+    return select_render_backend(
+        group_pref,
+        has_transparent,
+        caps=caps,
+        analytic_sphere_count=int(sphere_count),
+        has_shadow_catcher=has_shadow_catcher,
+        has_sss_lookdev=has_sss_lookdev,
+    )
+
+
 def make_default_render_fn(
     preferred_backend: str = "auto",
     samples: Optional[int] = None,
@@ -325,6 +360,55 @@ def make_default_render_fn(
         glb_path = stem.parent / f"{group['group_id']}_geom_{geom_hash}.glb"
         geom_meta_path = stem.parent / f"{group['group_id']}_geom_{geom_hash}.geom.json"
         blend_path = stem.with_suffix(".blend")
+
+        probes = probe_anchors.get(group["group_id"]) if probe_anchors else None
+        lookdev_cfg = resolve_lookdev(visual_direction_lookdev, group.get("lighting"))
+        sphere_cnt, all_analytic = estimate_analytic_sphere_count(
+            group, obj_map, entity_map, evidence_map, base_dir=base_dir
+        )
+        chosen_pre = _select_group_render_backend(
+            group,
+            obj_map,
+            entity_map,
+            evidence_map,
+            preferred_backend,
+            lookdev_cfg,
+            _group_likely_transparent(group, obj_map),
+            caps,
+            base_dir=base_dir,
+            sphere_count=sphere_cnt,
+        )
+
+        # Analytic fast path: skip slow triangle tessellation + .glb export for >2000 analytic spheres routed to OSPRay
+        if chosen_pre == "ospray_cpu" and all_analytic and sphere_cnt > 2000:
+            scene_ir = build_render_scene_ir(
+                group,
+                obj_map,
+                entity_map,
+                evidence_map,
+                colors,
+                lookdev=lookdev_cfg,
+                glb_path=None,
+                base_dir=base_dir,
+                quality=quality,
+                samples=samples,
+                probe_points_3d=probes,
+                prefer_analytic=True,
+                ext_map=ext_map,
+                allow_extensions=allow_extensions,
+                trust_mode=trust_mode,
+                approval_registry_path=approval_registry_path,
+            )
+            r_meta = render_scene_ir_with_ospray(scene_ir, out_png)
+            mesh_meta = {
+                "has_transparent_materials": bool(scene_ir.has_transparent_materials),
+                "parts_count": len(scene_ir.sphere_batches) + len(scene_ir.meshes),
+                "analytic_spheres": int(sphere_cnt),
+                "skipped_glb_for_analytic": True,
+                "geometry_hash": geom_hash,
+                "geometry_cache_hit": False,
+            }
+            return {"mesh": mesh_meta, "render": r_meta}
 
         geometry_cache_hit = False
         mesh_meta: Optional[Dict[str, Any]] = None
@@ -400,10 +484,18 @@ def make_default_render_fn(
         mesh_meta["geometry_hash"] = geom_hash
         mesh_meta["geometry_cache_hit"] = geometry_cache_hit
 
-        group_pref = _resolve_group_preferred_backend(group, obj_map, preferred_backend)
-        chosen = select_render_backend(group_pref, mesh_meta["has_transparent_materials"], caps=caps)
-        probes = probe_anchors.get(group["group_id"]) if probe_anchors else None
-        lookdev_cfg = resolve_lookdev(visual_direction_lookdev, group.get("lighting"))
+        chosen = _select_group_render_backend(
+            group,
+            obj_map,
+            entity_map,
+            evidence_map,
+            preferred_backend,
+            lookdev_cfg,
+            bool(mesh_meta["has_transparent_materials"]),
+            caps,
+            base_dir=base_dir,
+            sphere_count=sphere_cnt,
+        )
         if chosen == "blender_cpu":
             r_meta = render_with_blender_cpu(
                 glb_path,
@@ -822,12 +914,21 @@ def compile_figure_v1(
             gid = grp["group_id"]
             if _is_vector_group(grp, obj_map, modality):
                 continue
+            resolved_ld = resolve_lookdev(vd_lookdev, grp.get("lighting"))
             if render_group_fn is None:
-                group_pref = _resolve_group_preferred_backend(grp, obj_map, backend_tag)
-                resolved_bk = select_render_backend(group_pref, _group_likely_transparent(grp, obj_map), caps=caps)
+                resolved_bk = _select_group_render_backend(
+                    grp,
+                    obj_map,
+                    entity_map,
+                    evidence_map,
+                    backend_tag,
+                    resolved_ld,
+                    _group_likely_transparent(grp, obj_map),
+                    caps,
+                    base_dir=resolve_base,
+                )
             else:
                 resolved_bk = backend_tag
-            resolved_ld = resolve_lookdev(vd_lookdev, grp.get("lighting"))
             h = compute_group_hash(
                 grp,
                 obj_map,

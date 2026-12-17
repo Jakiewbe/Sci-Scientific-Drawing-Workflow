@@ -61,6 +61,13 @@ Same scientific `Figure IR v1` ([`examples/electrocatalysis_nanosheet.figure.jso
 
 ![Nature 2D Vector Catalysis Flagship (SVG 300-DPI)](examples/out_catalysis_nature_v3.project/qa_nature_v3_svg_thumb.jpg)
 
+### Science Sharp Clean Infographic Flagship (Phase 12: `science` Style Profile, Quantitative Render Gates)
+[`examples/solid_state_battery_science_v1.figure.json`](examples/solid_state_battery_science_v1.figure.json) completes the three-journal aesthetic triad (**Nature** / **Advanced Materials** / **Science**) using `style_profile: "science"` (L-cutaway solid-state Li|Li3InCl6|NCM811 cell via sandboxed `asslb_cell_science_3d.py` paired with data-derived `3×2×2` `LiF` COD 9008667 crystallography and editable `energy_profile` interfacial barrier plot, strict `Arial` typography and 7-color Okabe-Ito CVD palette; `sci-fig audit --journal science_double --strict` PASS, 0 errors, 0 warnings):
+
+![Science Solid-State Battery Flagship (SVG 300-DPI)](examples/out_solid_state_battery_science_v1.project/qa_science_v1_svg_thumb.jpg)
+
+![Science Solid-State Battery Flagship (Native Editable PowerPoint COM)](examples/out_solid_state_battery_science_v1.project/qa_science_v1_ppt_thumb.jpg)
+
 ---
 
 ## Core Architecture
@@ -74,14 +81,15 @@ User Prompt / Methods / CIF Data
         ▼
 [L3] Figure IR v1  (Entities, Relations, 3-Tier Evidence + SHA-256, Scene Graph, Anchors, Locks)
         │
-        ├── Geometry Backends: Python Mesh / ASE CIF / Sculta / Blender
-        ├── Render Backends:   Blender Cycles CPU (OIDN) / Jolteon CPU (opaque) / Native 2D Vector
+        ├── Geometry Backends: Python Mesh / ASE CIF (SSOT) / Sculta / Extension Mode (.py)
+        ├── Render Scene IR:   Backend-agnostic scene + native analytic spheres (retains .glb interchange)
+        └── Render Backends:   Cycles CPU (`bpy` module or Blender, OIDN) | Intel OSPRay 3.2 CPU (isolated worker + OIDN) | Jolteon CPU | Native 2D Vector
         │
         ▼
 [L4] Hybrid Compositor & Hard Layout Guards  (T_object 3D->2D anchors, leader/badge/overlap guards)
         │
         ▼
-[L5] Reproducible Delivery: figure_editable.svg + figure_editable.pptx + figure.project/
+[L5] Reproducible Delivery & Noise/Sharpness QA: figure_editable.svg + figure_editable.pptx + figure.project/
 ```
 
 ### Key Safeguards Implemented in Phase 1
@@ -105,6 +113,8 @@ User Prompt / Methods / CIF Data
 - **Interdisciplinary Expansion & Membrane Bilayer (Phase 5)**: Two cross-discipline Nature double-column examples (optoelectronics and mRNA-LNP delivery), a new procedural `membrane_bilayer` generator with 3D geometry and native SVG/PPTX 2.5D rendering, two domain Design Skills, and MCP stdio `-32603` fault isolation that keeps a failing request from terminating the session.
 - **Quality Reliability & Engineering Close-out (Phase 6)**: Single-source generator constraint module (`sci_fig/backends/generator_constraints.py`) shared by validator, 3D geometry and 2D/2.5D renderers; `membrane_bilayer` and `particle_array` 2D/2.5D layouts are drawn as true-scale projections of the 3D parameters so validated spacing invariants guarantee non-overlapping SVG/PPTX shapes at any panel size (the `n_lipids=40, width=10` overlap repro is regression-locked); stroke widths live in the shared layout and are painted strictly inside each physical envelope (head/particle strokes inside the validated radius, tail strokes = 2×tail_radius), unified in mm and converted to pt for PPTX so final painted outer edges satisfy the spacing constraints — regression tests parse the final SVG/PPTX geometry including stroke; 2.5D `particle_array` substrates are oblique prisms whose top-face depth vector is shared by slab polygons (SVG + PPTX freeform) and depth-row particle positions/anchors (perovskite film and electrocatalysis nanorod examples tested for slab containment and anchor alignment); dense `crystal_cif` supercells shrink atom radii perspective-correctly and an explicit `CRYSTAL_TOO_LARGE` atom budget fails fast (also in direct render calls); boundary matrix covers every generator in validator + 2D + 3D (core–shell bands must be 0 or meshable `>= max(0.02, 10% of outer radius)`, empty/low-fill beakers render safely, membrane tail-vs-head and tail-vs-tail spacing, `nanosheet_wrinkled` layer gap against the clamped thickness and `grid_n` aligned to `[12, 64]`, `hierarchical_porous` pore-count floors `[4, 6]`); annotations support an optional darker `text_color` so object colours stay unchanged while all 4 examples pass strict WCAG 2.2 AA callout contrast; `.gitattributes` pins CIF bytes against Windows CRLF checkout drift; an independent formal `.venv` + `requirements-lock.txt` replaces borrowing `poc/.venv`; `tests/run_regression.py` runs Phase 1–6 plus real-machine PowerPoint COM + Chrome QA over all 8 example projects in one command.
 - **Official `bpy` Runtime, Persistent Cycles Worker, `draft`/`publication` Split & Decoupled Geometry Cache (Phase 11)**: `sci_fig/backends/capabilities.py` auto-discovers official PyPI `bpy` Python modules (`SCI_FIG_BPY_PYTHON` / current interpreter / `~/.sci-fig/bpy-venv/`, verified at PSNR `> 50 dB` and silhouette IoU `1.00000` vs. Blender 4.3.2 at 41.5% smaller unpacked disk footprint, zero GUI install), while `_blender_worker.py --serve` + `_PersistentCyclesWorker` reuses a live Cycles process across groups and MCP calls with zero-orphan `atexit` cleanup; `--quality draft|publication` decouples fast Agent preview (`0.5x` res, 8 spp, ~2.8–3.3 s) from publication output (`1.0x`, 20 spp, `.blend` preserved) with hard anti-silent-downgrade gates (`DRAFT_QUALITY_NOT_FOR_PUBLICATION` in `audit`, `EXPORT_DRAFT_FORBIDDEN` in `export`); decoupled `compute_geometry_hash` caches `.glb` meshes separately so camera, lookdev, or `draft → publication` upgrades skip mesh regeneration.
+- **Quantitative Noise/Sharpness Render Audit & Science Flagship (Phase 12)**: `sci_fig/validation/render_audit.py` adds calibrated smooth-region `smooth_noise_mad` (`RENDER_RESIDUAL_NOISE` / `RENDER_EXCESSIVE_NOISE`) and foreground edge sharpness (`edge_sharpness_p99`, `edge_hf_ratio`, `RENDER_OVERBLURRED`) plus `compare_render_fidelity`, paired with `examples/solid_state_battery_science_v1.figure.json`.
+- **Render Scene IR, Analytic Spheres & Isolated Intel OSPRay 3.2 Worker (Phase 13–14)**: Backend-agnostic `Render Scene IR` (`sci_fig/backends/render_scene_ir.py`, `.scene.json` + `.scene.npz`, retaining `.glb` interchange) drives zero-triangle native analytic spheres for `crystal_cif` (unified SSOT `sci_fig/backends/crystal_layout.py`) and `ion_cluster` via optional Intel OSPRay 3.2 CPU path-tracer + bundled `OpenImageDenoise.dll` 2.x inside an isolated persistent subprocess (`_ospray_worker.py`), with conservative auto-routing (`>2000` analytic spheres without `shadow_catcher_z` or SSS lookdev skip `.glb` tessellation), explicit CLI `sci-fig install-runtime bpy|ospray` (SHA-256 verified), formal `benchmarks/cycles_vs_ospray_6scenes.py`, and 12-project real-machine QA.
 - **Visual Freedom, 3D Lookdev, Extension Mode & Publication Export (Phase 7)**: Figure IR `1.1.0` (100% backwards-compatible with `1.0.0`) unlocks frameless `nature` / `science` / `minimal` editorial profiles via single-source `sci_fig/compositor/chrome.py`, renders `panel` / `title` / `formula_box` nodes and `elbow_arrow` / `curved_arrow` / `zoom_inset` connectors in both SVG & PPTX, and adds `sci-fig layout` presets (`flow_row`, `grid_2x2`, `hero_left_zoom`, `vertical_multiscale`); `sci_fig/backends/lookdev.py` wires `visual_direction.lookdev` and `scene_groups[].lighting` into `_blender_worker.py` (procedural micro-bump, Fresnel rim sheen, subsurface scattering, lighting rigs) plus optional `organic_style` undulating curved-tail membranes; controlled **Extension Mode** (`sci_fig/backends/extension_runner.py`, `ext:<id>`) runs deterministic Python Mesh scripts in isolated `python -I` subprocesses with AST import/call/dunder guards, audit hooks, `sci-fig ext check` dual-run determinism verification, and explicit CLI `--allow-extensions` / MCP out-of-workspace SHA-256 human approval (`sci-fig ext approve`); `sci-fig export` and MCP `export` generate vector `figure.pdf` and exact-DPI `300/600 DPI` `PNG`/`TIFF` (LZW + sRGB ICC + `pHYs` DPI) with physical ruler verification.
 
 ---
@@ -124,16 +134,21 @@ py -3.12 -m venv .venv            # Linux/macOS: python3.12 -m venv .venv
 #   Linux/macOS: source .venv/bin/activate
 # (or replace `sci-fig` with `.venv/Scripts/python.exe -m sci_fig.cli`)
 
-# 2. Probe local render & geometry capabilities
+# 2. Optional: install isolated Cycles (`bpy==4.5.18`) or Intel OSPRay 3.2 CPU runtime (no Blender GUI required)
+sci-fig install-runtime bpy --mirror tsinghua --dry-run
+sci-fig install-runtime ospray --dry-run
+
+# 3. Probe local render & geometry capabilities
 .venv/Scripts/python.exe -m sci_fig.cli probe
 
-# 3. Validate a Figure IR v1 specification
+# 4. Validate & build (Cycles default, or `--backend ospray`, or `--quality draft` fast preview)
 sci-fig validate examples/fe3o4_lif_multiscale.figure.json
-
-# 4. Build Hybrid 3D (SVG + native PPTX + figure.project/)
 sci-fig build examples/fe3o4_lif_multiscale.figure.json \
   --out-dir examples/out_multiscale_3d.project \
   --backend auto --samples 20
+sci-fig build examples/fe3o4_lif_multiscale.figure.json \
+  --out-dir examples/out_multiscale_ospray.project \
+  --backend ospray --quality publication
 
 # 5. Switch the exact same Figure IR to Native 2D Vector
 sci-fig build examples/fe3o4_lif_multiscale.figure.json \
@@ -193,6 +208,8 @@ sci-fig audit examples/out_perovskite_qd_25d.project --journal nature_double --s
 | Phase 5 | Cross-discipline optoelectronics & biomedical delivery examples, `membrane_bilayer` generator, 2 domain Design Skills, MCP `-32603` guard | Completed & Verified |
 | Phase 6 | Generator constraint SSOT, 2D/2.5D true-scale overlap-free layouts, annotation `text_color` contrast, CIF `.gitattributes` pinning, formal `.venv` + lock, real-machine QA for all 8 examples, unified `tests/run_regression.py` | Completed & Verified |
 | Phase 7 | IR v1.1.0 layout freedom (`chrome.py`, `nature`/`science`/`minimal`, `panel`/`title`/`formula_box`, `zoom_inset`), Blender Lookdev/Lighting + organic curved membranes, controlled Extension Mode (`ext check`/`approve`), deterministic PDF + 300/600 DPI PNG/TIFF export (`sci-fig export` + MCP `export`), flagship Nature-style showcase | Completed & Verified |
+| Phase 8–10 | Strict `Arial`/`Times New Roman`, non-square framing, `advanced_materials` flagship (`perovskite_materials_v3`), Nature 2D/3D catalysis flagships (`catalytic_cycle`, `energy_profile`, `molecular_satin`), Sculta CSG adapter | Completed & Verified |
+| Phase 11–14 | Official `bpy`, persistent Cycles & isolated OSPRay 3.2 workers, `draft`/`publication` split, noise/sharpness render gates, Science flagship, `Render Scene IR` + analytic spheres, `crystal_cif` SSOT, `install-runtime`, `benchmarks/`, 12-project real-machine QA | Completed & Verified |
 
 ---
 
