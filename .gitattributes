@@ -16,5 +16,8 @@
 *.csv -text
 *.tsv -text
 *.json -text
+# These SVG snapshots preserve the matplotlib path formatting and asset digest.
+examples/plots/perovskite_band_alignment.svg -text whitespace=-blank-at-eol
+examples/out_perovskite_solar_cell_v2.project/figure_editable.svg -text whitespace=-blank-at-eol
 examples/extensions/granular_section.py text eol=lf
 examples/extensions/aggregate_shell.py text eol=lf

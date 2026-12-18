@@ -93,6 +93,8 @@ def _collect_group_geometry_inputs(
     if blender_native.group_requires_blender_native(group, obj_map):
         out["native_geometry_version"] = blender_native.NATIVE_GEOMETRY_VERSION
         out["material_library_version"] = material_library.MATERIAL_LIBRARY_VERSION
+    if any(m.get("generator") == "crystal_cif" and "polyhedra" in m.get("params", {}) for m in members):
+        out["coordination_geometry_version"] = "2"
     if ext_map:
         linked_exts = {}
         for m in members:
@@ -140,7 +142,7 @@ def compute_geometry_hash(
         "colors": geom["colors"],
         "linked_evidence": geom["linked_evidence"],
     }
-    for ek in ("extensions", "ext_runtime", "ext_colors", "native_geometry_version", "material_library_version"):
+    for ek in ("extensions", "ext_runtime", "ext_colors", "native_geometry_version", "material_library_version", "coordination_geometry_version"):
         if ek in geom:
             payload[ek] = geom[ek]
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -176,7 +178,7 @@ def compute_group_hash(
         payload["resolved_lookdev"] = resolved_lookdev
     if has_material_presets(resolved_lookdev):
         payload["material_library_version"] = material_library.MATERIAL_LIBRARY_VERSION
-    for ek in ("extensions", "ext_runtime", "ext_colors", "native_geometry_version", "material_library_version"):
+    for ek in ("extensions", "ext_runtime", "ext_colors", "native_geometry_version", "material_library_version", "coordination_geometry_version"):
         if ek in geom:
             payload[ek] = geom[ek]
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")

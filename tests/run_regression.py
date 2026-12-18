@@ -43,6 +43,7 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase17d", "test_phase17d_suite.py", False, "Flagship 1 solid_state_battery_v2 strict Nature audit, draft rejection & PowerPoint COM edit roundtrip"),
     ("phase18a", "test_phase18a_external_svg.py", False, "external SVG evidence, safety, inline vector audit and high-DPI PowerPoint picture"),
     ("phase18b", "test_phase18b_scatter_polyhedra.py", False, "deterministic surface scatter, CIF coordination polyhedra, Cycles shaders and caching"),
+    ("phase18c", "test_phase18c_perovskite_v2.py", False, "perovskite coordination and strict publication, Chrome export and PowerPoint edit roundtrip"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
 

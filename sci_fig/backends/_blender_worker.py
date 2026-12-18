@@ -373,13 +373,13 @@ def _scatter_instances(item):
         Euler(tuple(map(math.radians, transform.get("rotate_deg", (0., 0., 0.)))), "XYZ"),
         Vector(transform.get("scale", (1., 1., 1.))),
     )
-    radius = params["radius"]
-    scale = Matrix.Diagonal((radius, radius, radius, 1))
     actual_clearance = math.inf
     z_limits = [min(v.co.z for v in mesh.vertices), max(v.co.z for v in mesh.vertices)]
-    for i, (center, yaw) in enumerate(params["instances"]):
+    radii = params.get("radii", [params["radius"]] * len(params["instances"]))
+    for i, ((center, yaw), radius) in enumerate(zip(params["instances"], radii, strict=True)):
         instance = bpy.data.objects.new(f"{oid}__{i:03d}", mesh)
         bpy.context.scene.collection.objects.link(instance)
+        scale = Matrix.Diagonal((radius, radius, radius, 1))
         instance.matrix_world = model @ Matrix.Translation(center) @ Matrix.Rotation(yaw, 4, "Z") @ scale
         contact = center[2] + radius * z_limits[0 if params["side"] == 1 else 1]
         clearance = params["side"] * (contact - params["surface_z"])

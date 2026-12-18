@@ -23,7 +23,7 @@ def _number(value):
 def scatter_errors(obj: dict, prefix: str) -> list[str]:
     params = obj.get("params", {})
     errors = []
-    valid_keys = {"shape", "radius", "count", "min_spacing", "color_key", "surface", "z", "width", "depth"}
+    valid_keys = {"shape", "radius", "radius_range", "count", "min_spacing", "color_key", "surface", "z", "width", "depth"}
     if params.keys() - valid_keys:
         errors.append(f"{prefix} unexpected scatter parameters {sorted(params.keys() - valid_keys)}")
     if params.get("shape") not in SCATTER_SHAPES:
@@ -36,12 +36,21 @@ def scatter_errors(obj: dict, prefix: str) -> list[str]:
     if obj.get("modifiers"):
         errors.append(f"{prefix} scatter inherits sectioning from its target")
     radius = params.get("radius")
-    if not _number(radius) or radius <= 0:
+    if "radius_range" in params:
+        limits = params["radius_range"]
+        if ("radius" in params or not isinstance(limits, list) or len(limits) != 2
+                or not all(map(_number, limits)) or not 0 < limits[0] < limits[1]):
+            errors.append(f"{prefix} radius_range requires [min, max] with 0 < min < max and excludes radius")
+            radius = None
+        else:
+            radius = limits[1]
+    elif not _number(radius) or radius <= 0:
         errors.append(f"{prefix} radius must be finite and positive")
-    else:
+        radius = None
+    if radius is not None:
         spacing = params.get("min_spacing", 2 * radius)
         if not _number(spacing) or spacing < 2 * radius:
-            errors.append(f"{prefix} min_spacing must be at least twice radius")
+            errors.append(f"{prefix} min_spacing must be at least twice the largest radius")
     count = params.get("count")
     if type(count) is not int or not 1 <= count <= 512:
         errors.append(f"{prefix} count must be an integer in [1, 512]")
@@ -131,7 +140,8 @@ def build_scatter_item(scatter, stacks, material, existing):
         side, z = 1, params["z"]
         width, depth = params["width"], params["depth"]
         support = min(layer_intervals, key=lambda interval: max(interval[0] - z, z - interval[1], 0))[2] if stack else None
-    radius = params["radius"]
+    limits = params.get("radius_range")
+    radius = limits[1] if limits else params["radius"]
     gap = max(1e-7, radius * 1e-5)
     center_z = z + side * (radius + gap)
     bevel = max((mod["width"] for mod in support["modifiers"] if mod["type"] == "bevel"), default=0.) if support else 0.
@@ -149,6 +159,13 @@ def build_scatter_item(scatter, stacks, material, existing):
     target_cuts = list(_cuts(support)) if support else []
     obstacle_cuts = [list(_cuts(layer, obstacles=True)) for layer in obstacles]
     rng = random.Random(scatter["seed"])
+    count = params["count"]
+    if limits:
+        # One seeded draw per equal-width bin gives predictable size coverage.
+        lo, hi = limits
+        radii = [lo + (hi - lo) * (i + rng.random()) / count for i in reversed(range(count))]
+    else:
+        radii = [radius] * count
     spacing = max(params.get("min_spacing", 2 * radius), 2 * (radius + gap))
     instances = []
     frame = build_object_transform_matrix(transform)
@@ -156,14 +173,14 @@ def build_scatter_item(scatter, stacks, material, existing):
     neighbors, world_neighbors = [], []
     for item in existing:
         other_frame = build_object_transform_matrix(item["transform"])
-        other_radius = item["params"]["radius"]
+        other_params = item["params"]
+        other_radii = other_params.get("radii", [other_params["radius"]] * len(other_params["instances"]))
+        particles = zip(other_params["instances"], other_radii)
         if np.array_equal(frame, other_frame):
-            neighbors.extend((tuple(pos), other_radius, item["params"]["min_spacing"])
-                             for pos, _ in item["params"]["instances"])
+            neighbors.extend((tuple(pos), r, other_params["min_spacing"]) for (pos, _), r in particles)
         else:
             other_scale = max(item["transform"].get("scale", [1., 1., 1.]))
-            world_neighbors.extend(((other_frame @ (*pos, 1.))[:3], other_radius * other_scale)
-                                   for pos, _ in item["params"]["instances"])
+            world_neighbors.extend(((other_frame @ (*pos, 1.))[:3], r * other_scale) for (pos, _), r in particles)
     other_stacks = []
     for oid, other in stacks.items():
         if oid == stack_id:
@@ -186,13 +203,14 @@ def build_scatter_item(scatter, stacks, material, existing):
                 for cuts in obstacle_cuts
             ):
                 continue
-        pos = (x, y, center_z)
-        if any(math.dist(pos, point) < max(spacing, other_spacing, radius + other_radius + gap)
+        particle_radius = radii[len(instances)]
+        pos = (x, y, z + side * (particle_radius + gap))
+        if any(math.dist(pos, point) < max(spacing, other_spacing, particle_radius + other_radius + gap)
                for point, other_radius, other_spacing in neighbors):
             continue
         if world_neighbors:
             point = (frame @ (*pos, 1.))[:3]
-            if any(math.dist(point, other) < world_scale * radius + other_radius + gap
+            if any(math.dist(point, other) < world_scale * particle_radius + other_radius + gap
                    for other, other_radius in world_neighbors):
                 continue
         blocked = False
@@ -203,7 +221,7 @@ def build_scatter_item(scatter, stacks, material, existing):
         if blocked:
             continue
         instances.append((list(pos), rng.uniform(0, math.tau)))
-        neighbors.append((pos, radius, spacing))
+        neighbors.append((pos, particle_radius, spacing))
         if len(instances) == params["count"]:
             break
     else:
@@ -215,5 +233,6 @@ def build_scatter_item(scatter, stacks, material, existing):
         "object_id": scatter["object_id"],
         "generator": SCATTER_GENERATOR, "seed": scatter["seed"], "transform": transform,
         "params": {"shape": params["shape"], "radius": radius, "instances": instances,
+                   **({"radii": radii} if limits else {}),
                    "min_spacing": spacing, "surface_z": z, "side": side, "material": material},
     }

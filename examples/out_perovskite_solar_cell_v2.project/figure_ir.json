@@ -1,0 +1,662 @@
+{
+  "ir_version": "1.1.0",
+  "meta": {
+    "figure_id": "perovskite_solar_cell_v2",
+    "title": "n–i–p perovskite solar cell and γ-CsPbI3 coordination",
+    "style_profile": "nature",
+    "canvas_mm": {
+      "width": 183,
+      "height": 111
+    },
+    "dpi": 300,
+    "font_family": "Arial",
+    "target_venue": "Nature double column"
+  },
+  "scientific_entities": [
+    {
+      "id": "device",
+      "name": "n-i-p perovskite device",
+      "kind": "material",
+      "evidence_type": "schematic",
+      "evidence_ref": "device_illustration"
+    },
+    {
+      "id": "crystal",
+      "name": "Orthorhombic gamma-CsPbI3",
+      "formula": "CsPbI_3",
+      "kind": "material",
+      "evidence_type": "data_derived",
+      "evidence_ref": "cod4127359"
+    },
+    {
+      "id": "bands",
+      "name": "Illustrative band alignment",
+      "kind": "mechanism",
+      "evidence_type": "schematic",
+      "evidence_ref": "band_schematic"
+    }
+  ],
+  "scientific_relations": [],
+  "evidence": [
+    {
+      "id": "device_illustration",
+      "tier": "schematic",
+      "source": "Illustrative ITO/SnO2/γ-CsPbI3/Spiro-OMeTAD/Au stack. Layer thicknesses and grain geometry are schematic."
+    },
+    {
+      "id": "cod4127359",
+      "tier": "data_derived",
+      "source": "COD 4127359, Straus, Guo and Cava, JACS 141, 11435–11439 (2019), DOI 10.1021/jacs.9b06055, 295(2) K, Pnma",
+      "data_file": "data/cspbi3_gamma_cod4127359.cif",
+      "sha256": "bb6621844194759946ed91ef88d2c6704f4ed87cca0b3615e16c050302321c08"
+    },
+    {
+      "id": "band_schematic",
+      "tier": "schematic",
+      "source": "Qualitative illustration of electron and hole energy levels with no numerical offsets or measured energies."
+    }
+  ],
+  "visual_direction": {
+    "modality": "hybrid_3d",
+    "narrative_flow": "single",
+    "color_semantics": {
+      "grains": "#639387",
+      "polyhedron": "#79ADB9",
+      "leader": "#353535"
+    },
+    "lookdev": {
+      "preset": "calibrated_materials"
+    }
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "device_stack",
+      "entity_id": "device",
+      "generator": "blender_layered_stack",
+      "evidence_type": "schematic",
+      "seed": 1252,
+      "params": {
+        "width": 3.8,
+        "depth": 2.65,
+        "layers": [
+          {
+            "id": "ITO",
+            "thickness": 0.19,
+            "color": "#91B9CF",
+            "material_preset": "translucent_electrolyte",
+            "material_overrides": {
+              "roughness": 0.28,
+              "transmission": 0.37,
+              "absorption_density": 0.14,
+              "coat": 0.09
+            }
+          },
+          {
+            "id": "SnO2",
+            "thickness": 0.105,
+            "color": "#D9D2BE",
+            "material_preset": "matte_ceramic"
+          },
+          {
+            "id": "CsPbI3",
+            "thickness": 0.37,
+            "color": "#37434F",
+            "grain_count": 70,
+            "microstructure": "polycrystalline",
+            "material_overrides": {
+              "grain_variance": 0.13,
+              "roughness": 0.53
+            }
+          },
+          {
+            "id": "Spiro",
+            "thickness": 0.162,
+            "color": "#CC9A91",
+            "material_preset": "satin_polymer"
+          },
+          {
+            "id": "Au",
+            "thickness": 0.087,
+            "color": "#C7A153",
+            "material_preset": "brushed_metal",
+            "material_overrides": {
+              "roughness": 0.39,
+              "anisotropy": 0.52,
+              "bump_strength": 0.036
+            }
+          }
+        ]
+      },
+      "modifiers": [
+        {
+          "type": "cutaway",
+          "mode": "l_cut",
+          "x_frac": 0.82,
+          "y_frac": 0.84,
+          "z_from_layer": "SnO2",
+          "layer_overrides": {
+            "SnO2": {
+              "x_frac": 0.18,
+              "y_frac": 0.21
+            },
+            "CsPbI3": {
+              "x_frac": 0.36,
+              "y_frac": 0.4
+            },
+            "Spiro": {
+              "x_frac": 0.68,
+              "y_frac": 0.69
+            }
+          }
+        },
+        {
+          "type": "bevel",
+          "width": 0.016,
+          "segments": 3
+        }
+      ]
+    },
+    {
+      "object_id": "interface_grains",
+      "entity_id": "device",
+      "generator": "blender_surface_scatter",
+      "evidence_type": "schematic",
+      "seed": 6423,
+      "material_preset": "matte_ceramic",
+      "material_overrides": {
+        "roughness": 0.57,
+        "bump_strength": 0.026
+      },
+      "params": {
+        "surface": {
+          "stack_id": "device_stack",
+          "layer_id": "CsPbI3",
+          "side": "top"
+        },
+        "shape": "faceted_qd",
+        "count": 76,
+        "radius_range": [
+          0.021,
+          0.049
+        ],
+        "min_spacing": 0.102,
+        "color_key": "grains"
+      }
+    },
+    {
+      "object_id": "gamma_cspbi3",
+      "entity_id": "crystal",
+      "generator": "crystal_cif",
+      "evidence_type": "data_derived",
+      "params": {
+        "supercell": [
+          1,
+          1,
+          1
+        ],
+        "show_bonds": false,
+        "show_cell": false,
+        "element_color_keys": {
+          "Cs": "#A1682F",
+          "Pb": "#272A2F",
+          "I": "#5D486E"
+        },
+        "polyhedra": {
+          "center": "Pb",
+          "ligand": "I",
+          "max_bond_A": 3.4,
+          "coordination": 6,
+          "color_key": "polyhedron",
+          "material_preset": "translucent_crystal",
+          "ligand_radius_scale": 0.7
+        }
+      }
+    },
+    {
+      "object_id": "band_alignment_svg",
+      "entity_id": "bands",
+      "generator": "external_svg",
+      "evidence_type": "schematic",
+      "params": {
+        "svg_file": "plots/perovskite_band_alignment.svg",
+        "svg_sha256": "cb586f9a9192a5855ff854c2b8c54b9aad9613a4a6a22162158b45ddd3717d08",
+        "plotting_tool": "matplotlib"
+      }
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "device",
+      "render_granularity": "scene_group",
+      "member_object_ids": [
+        "device_stack",
+        "interface_grains"
+      ],
+      "camera": {
+        "eye": [
+          5.55,
+          -7.5,
+          4.9
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.46
+        ],
+        "fov_deg": 24,
+        "resolution": [
+          1160,
+          928
+        ]
+      },
+      "shadow_catcher_z": -0.015,
+      "lighting": {
+        "rig": "studio_dome",
+        "world_strength": 0.31,
+        "key_scale": 1.4,
+        "exposure": 0.24,
+        "fill_ratio": 0.25,
+        "rim_ratio": 0.53,
+        "strip_ratio": 0.18
+      }
+    },
+    {
+      "group_id": "crystal",
+      "render_granularity": "asset",
+      "member_object_ids": [
+        "gamma_cspbi3"
+      ],
+      "camera": {
+        "eye": [
+          -4.2085240114,
+          -2.52,
+          3.9991516886
+        ],
+        "target": [
+          -0.2785240114,
+          -0.4,
+          -0.2808483114
+        ],
+        "fov_deg": 24.5,
+        "resolution": [
+          1008,
+          960
+        ]
+      },
+      "lighting": {
+        "rig": "studio_dome",
+        "world_strength": 0.42,
+        "key_scale": 1.27,
+        "exposure": 0.24,
+        "fill_ratio": 0.29,
+        "rim_ratio": 0.31,
+        "strip_ratio": 0.12
+      }
+    },
+    {
+      "group_id": "bands",
+      "render_granularity": "asset",
+      "member_object_ids": [
+        "band_alignment_svg"
+      ],
+      "camera": {
+        "eye": [
+          0.0,
+          -2.0,
+          0.0
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 35.0,
+        "resolution": [
+          660,
+          420
+        ]
+      }
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "node_id": "panel_device",
+        "kind": "scene_group",
+        "ref_id": "device",
+        "entity_id": "device",
+        "x_mm": 18.0,
+        "y_mm": 2.0,
+        "w_mm": 93.0,
+        "h_mm": 98.0,
+        "label": "n–i–p device schematic",
+        "sublabel": "Layer thicknesses and grain sizes are illustrative",
+        "style": {
+          "chrome": "none",
+          "asset_fit": "fill",
+          "evidence_display": "none"
+        }
+      },
+      {
+        "node_id": "panel_crystal",
+        "kind": "scene_group",
+        "ref_id": "crystal",
+        "entity_id": "crystal",
+        "x_mm": 113.0,
+        "y_mm": 2.0,
+        "w_mm": 67.0,
+        "h_mm": 57.0,
+        "label": "γ-CsPbI_3 (Pnma) · COD 4127359",
+        "sublabel": "room-temperature structure",
+        "style": {
+          "chrome": "none",
+          "asset_fit": "fill",
+          "evidence_display": "none"
+        }
+      },
+      {
+        "node_id": "panel_bands",
+        "kind": "scene_group",
+        "ref_id": "bands",
+        "entity_id": "bands",
+        "x_mm": 113.0,
+        "y_mm": 60.0,
+        "w_mm": 67.0,
+        "h_mm": 48.0,
+        "label": "",
+        "sublabel": "",
+        "style": {
+          "chrome": "none",
+          "asset_fit": "fill",
+          "evidence_display": "none",
+          "label_position": "none"
+        }
+      }
+    ],
+    "connectors": [],
+    "annotations": [
+      {
+        "annotation_id": "layer_au",
+        "anchor_id": "anchor_au",
+        "text": "Au",
+        "offset_mm": [
+          -3.82866,
+          -7.01537
+        ],
+        "semantic_color_key": "leader",
+        "halo": true
+      },
+      {
+        "annotation_id": "layer_spiro",
+        "anchor_id": "anchor_spiro",
+        "text": "Spiro-OMeTAD",
+        "offset_mm": [
+          -4.03705,
+          -3.9035
+        ],
+        "semantic_color_key": "leader",
+        "halo": true
+      },
+      {
+        "annotation_id": "layer_absorber",
+        "anchor_id": "anchor_absorber",
+        "text": "γ-CsPbI_3",
+        "offset_mm": [
+          -4.46115,
+          -2.8368
+        ],
+        "semantic_color_key": "leader",
+        "halo": true
+      },
+      {
+        "annotation_id": "layer_sno2",
+        "anchor_id": "anchor_sno2",
+        "text": "SnO_2",
+        "offset_mm": [
+          -4.82675,
+          -1.21878
+        ],
+        "semantic_color_key": "leader",
+        "halo": true
+      },
+      {
+        "annotation_id": "layer_ito",
+        "anchor_id": "anchor_ito",
+        "text": "ITO",
+        "offset_mm": [
+          -5.05342,
+          1.72492
+        ],
+        "semantic_color_key": "leader",
+        "halo": true
+      }
+    ]
+  },
+  "anchors": [
+    {
+      "anchor_id": "anchor_au",
+      "group_id": "device",
+      "object_id": "device_stack",
+      "local_3d": [
+        -1.879,
+        -1.319,
+        0.872
+      ],
+      "projected_uv": [
+        0.0769,
+        0.40858
+      ]
+    },
+    {
+      "anchor_id": "anchor_spiro",
+      "group_id": "device",
+      "object_id": "device_stack",
+      "local_3d": [
+        -1.879,
+        -1.319,
+        0.743
+      ],
+      "projected_uv": [
+        0.07918,
+        0.43577
+      ]
+    },
+    {
+      "anchor_id": "anchor_absorber",
+      "group_id": "device",
+      "object_id": "device_stack",
+      "local_3d": [
+        -1.879,
+        -1.319,
+        0.477
+      ],
+      "projected_uv": [
+        0.08382,
+        0.49093
+      ]
+    },
+    {
+      "anchor_id": "anchor_sno2",
+      "group_id": "device",
+      "object_id": "device_stack",
+      "local_3d": [
+        -1.879,
+        -1.319,
+        0.2425
+      ],
+      "projected_uv": [
+        0.08782,
+        0.53855
+      ]
+    },
+    {
+      "anchor_id": "anchor_ito",
+      "group_id": "device",
+      "object_id": "device_stack",
+      "local_3d": [
+        -1.879,
+        -1.319,
+        0.095
+      ],
+      "projected_uv": [
+        0.0903,
+        0.56804
+      ]
+    }
+  ],
+  "constraints": {
+    "hard": {},
+    "soft": {}
+  },
+  "provenance": {
+    "journal_ai_policy_notice": "Procedural device and band schematics with COD-derived crystal coordinates. Check the journal disclosure policy."
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {
+      "device": {
+        "hash": "994a9be4548d57b8",
+        "png_rel_path": "assets/device_994a9be4548d57b8.png",
+        "backend": "blender_cpu",
+        "render_meta": {
+          "native_layer_bounds": {
+            "ITO": [
+              0.0,
+              0.1899999976158142
+            ],
+            "SnO2": [
+              0.1899999976158142,
+              0.29499998688697815
+            ],
+            "CsPbI3": [
+              0.29499998688697815,
+              0.6650000214576721
+            ],
+            "Spiro": [
+              0.6650000214576721,
+              0.8270000219345093
+            ],
+            "Au": [
+              0.8270000219345093,
+              0.9139999747276306
+            ]
+          },
+          "native_watertight": {
+            "device_stack": true
+          },
+          "native_scatter": {
+            "interface_grains": {
+              "count": 76,
+              "min_surface_clearance": 4.899999999086191e-07,
+              "shape": "faceted_qd"
+            }
+          },
+          "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
+          "render_res": [
+            1160,
+            928
+          ],
+          "render_samples": 48,
+          "render_exit_code": 0,
+          "render_elapsed_ms": 34536.81,
+          "render_peak_rss_mb": 1155.39,
+          "probe_uvs": {
+            "anchor_au": [
+              0.0769,
+              0.40858,
+              10.2076
+            ],
+            "anchor_spiro": [
+              0.07918,
+              0.43577,
+              10.26303
+            ],
+            "anchor_absorber": [
+              0.08382,
+              0.49093,
+              10.37733
+            ],
+            "anchor_sno2": [
+              0.08782,
+              0.53855,
+              10.4781
+            ],
+            "anchor_ito": [
+              0.0903,
+              0.56804,
+              10.54148
+            ]
+          },
+          "mesh_members_count": 2,
+          "mesh_parts_count": 81,
+          "mesh_has_transparent_materials": true,
+          "mesh_geometry_hash": "da5117ed102a2142",
+          "mesh_geometry_cache_hit": false,
+          "probe_world_coords": {
+            "anchor_au": [
+              -1.879,
+              -1.319,
+              0.872
+            ],
+            "anchor_spiro": [
+              -1.879,
+              -1.319,
+              0.743
+            ],
+            "anchor_absorber": [
+              -1.879,
+              -1.319,
+              0.477
+            ],
+            "anchor_sno2": [
+              -1.879,
+              -1.319,
+              0.2425
+            ],
+            "anchor_ito": [
+              -1.879,
+              -1.319,
+              0.095
+            ]
+          }
+        }
+      },
+      "crystal": {
+        "hash": "66513eecc72fdd49",
+        "png_rel_path": "assets/crystal_66513eecc72fdd49.png",
+        "backend": "blender_cpu",
+        "render_meta": {
+          "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
+          "render_res": [
+            1008,
+            960
+          ],
+          "render_samples": 48,
+          "render_exit_code": 0,
+          "render_elapsed_ms": 14517.01,
+          "render_peak_rss_mb": 1094.53,
+          "probe_uvs": {},
+          "mesh_members_count": 1,
+          "mesh_parts_count": 5,
+          "mesh_vertices": 4938,
+          "mesh_faces": 9568,
+          "mesh_has_transparent_materials": true,
+          "mesh_geometry_hash": "33b1d615a7945132",
+          "mesh_geometry_cache_hit": false
+        }
+      }
+    }
+  }
+}

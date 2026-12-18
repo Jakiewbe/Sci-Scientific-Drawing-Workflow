@@ -72,8 +72,11 @@ def polyhedra_param_errors(params: dict) -> list[str]:
         return ["CRYSTAL_POLYHEDRA_INVALID polyhedra must be an object"]
     errors = []
     fields = {"center", "ligand", "max_bond_A", "coordination", "color_key", "material_preset"}
-    if spec.keys() != fields:
-        errors.append(f"expected exactly these fields: {sorted(fields)}")
+    if not fields <= spec.keys() or spec.keys() - fields - {"ligand_radius_scale"}:
+        errors.append(f"required fields: {sorted(fields)}; optional: ligand_radius_scale")
+    radius_scale = spec.get("ligand_radius_scale", 1.)
+    if type(radius_scale) not in (int, float) or not .1 <= radius_scale <= 1.:
+        errors.append("ligand_radius_scale must be in [0.1, 1]")
     for field in ("center", "ligand"):
         if not isinstance(spec.get(field), str) or spec[field] not in atomic_numbers:
             errors.append(f"{field} must be an element symbol")
@@ -139,6 +142,27 @@ def compute_coordination_polyhedra(atoms, spec, origin, scale):
         result.append(CoordinationPolyhedron((site - origin) * scale, model_vertices, faces,
                                             [(model_vertices[i], model_vertices[j]) for i, j in edges], distances))
     return result
+
+
+def _complete_coordination_sites(atom_groups, polyhedra, spec):
+    """Match displayed sites to the same periodic coordinates as the hulls."""
+    vertices = np.concatenate([poly.vertices for poly in polyhedra])
+    centers = np.asarray([poly.center for poly in polyhedra])
+    envelope = ConvexHull(vertices).equations
+    center, ligand = spec["center"], spec["ligand"]
+    for group in atom_groups:
+        if group.symbol == ligand:
+            sites = np.vstack([centers, vertices]) if center == ligand else vertices
+            _, indices = np.unique(np.round(sites, 9), axis=0, return_index=True)
+            group.positions = sites[np.sort(indices)]
+            group.radius *= spec.get("ligand_radius_scale", 1.)
+        elif group.symbol == center:
+            group.positions = centers
+        else:
+            # Preserve real in-cell spectator sites inside the displayed framework.
+            inside = np.all(group.positions @ envelope[:, :3].T + envelope[:, 3] <= 1e-9, axis=1)
+            group.positions = group.positions[inside]
+    return [group for group in atom_groups if len(group.positions)]
 
 
 def uniform_positive_scale(transform: Optional[Dict[str, Any]]) -> Optional[float]:
@@ -291,8 +315,8 @@ def compute_crystal_cif_layout(
         if errors:
             raise ValueError("; ".join(errors))
         polyhedra = compute_coordination_polyhedra(sc, p["polyhedra"], center, scale)
-        if not p.get("show_bonds", True):
-            bonds = []
+        atom_groups = _complete_coordination_sites(atom_groups, polyhedra, p["polyhedra"])
+        bonds = [(poly.center, site) for poly in polyhedra for site in poly.vertices] if p.get("show_bonds", True) else []
         if not p.get("show_cell", True):
             cell_edges = []
     return CrystalLayout(atom_groups=atom_groups, bonds=bonds, cell_edges=cell_edges, polyhedra=polyhedra)
