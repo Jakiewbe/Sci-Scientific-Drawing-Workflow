@@ -10,6 +10,54 @@ Rather than wrapping a text-to-image generator or locking into a single 3D engin
 
 ---
 
+## Materials close-ups
+
+**LiF at a solid electrolyte interface** · [Source](examples/foil_interface.figure.json) · [PowerPoint](examples/out_foil_interface.project/figure_editable.pptx) · [SVG](examples/out_foil_interface.project/figure_editable.svg)
+
+![Direct Li contact, an LiF interlayer and a crop of the same interface](examples/out_foil_interface.project/preview.jpg)
+
+Panel c uses a 662 × 585 pixel region of panel b. Both formats embed the same unscaled crop. The strip light and directional texture on the Li foil are illustrative. Moving the selection in the source IR and rebuilding updates the crop and its labels. Moving a box in PowerPoint only moves that shape.
+
+**Irregular Fe₃O₄ aggregate** · [Source](examples/aggregate_carbon.figure.json) · [PowerPoint](examples/out_aggregate_carbon.project/figure_editable.pptx) · [SVG](examples/out_aggregate_carbon.project/figure_editable.svg)
+
+![Common magnetite core with a conformal carbon shell and an opening in the same shell](examples/out_aggregate_carbon.project/preview.jpg)
+
+The [aggregate extension](examples/extensions/aggregate_shell.py) shares the core and the surviving shell vertices across panels. Texture, thickness and color are schematic. Use microscopy or a calibrated model for quantitative dimensions.
+
+Review the [interface extension](examples/extensions/granular_section.py) before building. To reproduce the aggregate example substitute `aggregate_carbon` for `foil_interface` and use 24 samples.
+
+```sh
+sci-fig plan examples/foil_interface.figure.json --out examples/foil_interface.draft.json
+sci-fig build examples/foil_interface.draft.json --out-dir build/foil_interface.project --backend blender --samples 20 --allow-extensions
+sci-fig audit build/foil_interface.project --journal nature_double --base-dir examples --strict
+sci-fig export build/foil_interface.project --formats pdf,png --dpi 300
+```
+
+## Two materials questions, two layouts
+
+**Where is the LiF layer?** [Source](examples/lif_contact.figure.json) · [Editable PPTX](examples/out_lif_contact.project/figure_editable.pptx) · [SVG](examples/out_lif_contact.project/figure_editable.svg)
+
+![Identical electrolyte grains above Li metal, with a contrasting LiF interlayer on the right](examples/out_lif_contact.project/preview.jpg)
+
+**What does the carbon shell enclose?** [Source](examples/magnetite_carbon.figure.json) · [Editable PPTX](examples/out_magnetite_carbon.project/figure_editable.pptx) · [SVG](examples/out_magnetite_carbon.project/figure_editable.svg)
+
+![Magnetite before and after carbon coating, followed by an enlarged shell cutaway](examples/out_magnetite_carbon.project/preview.jpg)
+
+Both are idealized 3D schematics. Thickness, grain texture and color are illustrative. No measured dimensions, transport rates or activation barriers are implied. Labels and leaders remain editable over rendered images.
+
+Run from the repository root after reviewing [the mesh extension](examples/extensions/granular_section.py). Use a fresh sibling draft name each time.
+
+```sh
+sci-fig plan examples/lif_contact.figure.json --out examples/contact.draft.json
+sci-fig build examples/contact.draft.json --out-dir build/contact.project --backend blender --samples 24 --allow-extensions
+sci-fig audit build/contact.project --journal nature_double --base-dir examples --strict
+sci-fig export build/contact.project --formats pdf,png --dpi 300
+```
+
+`plan` reads a valid 3D source IR with one object per panel in reading order. It checks relations, camera, lighting, seed and transforms, then recalculates panel rectangles. It preserves the annotations and their offsets. Use `visual_direction.narrative_flow` = `matched_comparison` or `section_series` and `abstraction_level` = `detail` or `overview`. The first layout varies the central gap. The second gives the cutaway more space in detail mode and equal panel widths in overview mode. See the [authoring rules](skills/visual-narrative-composition/SKILL.md).
+
+Planning is explicit. Ordinary builds continue to use authored coordinates. Start with an unedited source without locks, overrides or render caches. Text bounds are estimates. Check the exported slide and SVG at final size, especially after external edits or font substitution.
+
 ## Real Verified Outputs (Phase 1 Multiscale Example)
 
 Same scientific `Figure IR v1` ([`examples/fe3o4_lif_multiscale.figure.json`](examples/fe3o4_lif_multiscale.figure.json)) compiled deterministically into **3D Hybrid** (PowerPoint COM export top, Chrome SVG render bottom) and **2D Native Vector** (PowerPoint COM export):
@@ -62,7 +110,7 @@ Same scientific `Figure IR v1` ([`examples/electrocatalysis_nanosheet.figure.jso
 ![Nature 2D Vector Catalysis Flagship (SVG 300-DPI)](examples/out_catalysis_nature_v3.project/qa_nature_v3_svg_thumb.jpg)
 
 ### Science Sharp Clean Infographic Flagship (Phase 12: `science` Style Profile, Quantitative Render Gates)
-[`examples/solid_state_battery_science_v1.figure.json`](examples/solid_state_battery_science_v1.figure.json) completes the three-journal aesthetic triad (**Nature** / **Advanced Materials** / **Science**) using `style_profile: "science"` (L-cutaway solid-state Li|Li3InCl6|NCM811 cell via sandboxed `asslb_cell_science_3d.py` paired with data-derived `3×2×2` `LiF` COD 9008667 crystallography and editable `energy_profile` interfacial barrier plot, strict `Arial` typography and 7-color Okabe-Ito CVD palette; `sci-fig audit --journal science_double --strict` PASS, 0 errors, 0 warnings):
+[`examples/solid_state_battery_science_v1.figure.json`](examples/solid_state_battery_science_v1.figure.json) shows a Li | Li₆PS₅Cl | NCM811 cell with an LiF interlayer. Only the bulk LiF crystal is based on COD 9008667. The energy profile uses illustrative barrier values. The `science_double` audit checks publication formatting and cannot establish a transport mechanism.
 
 ![Science Solid-State Battery Flagship (SVG 300-DPI)](examples/out_solid_state_battery_science_v1.project/qa_science_v1_svg_thumb.jpg)
 

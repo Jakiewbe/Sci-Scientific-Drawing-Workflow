@@ -255,7 +255,7 @@ def test_p95_native_materials_v3_flagship_audit_and_hybrid_vector() -> None:
         ir = _load_example("perovskite_materials_v3")
         with tempfile.TemporaryDirectory(prefix="scifig_p95_") as td:
             tproj = Path(td) / "out_perovskite_materials_v3.project"
-            compile_figure_v1(ir, tproj, backend_tag="auto", samples=16, base_dir=EXAMPLES, allow_extensions=True)
+            compile_figure_v1(ir, tproj, backend_tag="auto", render_params={"samples": 16}, base_dir=EXAMPLES, allow_extensions=True)
             export_figure_project(tproj, formats=("pdf", "png"), dpi=300)
             _assert_flagship_project(tproj)
     print("PASS test_p95_native_materials_v3_flagship_audit_and_hybrid_vector")

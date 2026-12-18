@@ -16,3 +16,5 @@
 *.csv -text
 *.tsv -text
 *.json -text
+examples/extensions/granular_section.py text eol=lf
+examples/extensions/aggregate_shell.py text eol=lf

@@ -1,0 +1,331 @@
+{
+  "ir_version": "1.1.0",
+  "meta": {
+    "figure_id": "magnetite_carbon",
+    "title": "Fe_3O_4@C particle architecture",
+    "canvas_mm": {
+      "width": 180,
+      "height": 72
+    },
+    "dpi": 300,
+    "style_profile": "advanced_materials"
+  },
+  "extensions": [
+    {
+      "ext_id": "section",
+      "entry": "extensions/granular_section.py",
+      "sha256": "3ab2741cc68b95b0786809dd553d885acb9596710784ecf2cc6e0c56b2db9fe9",
+      "api_version": "1.0",
+      "evidence_type": "schematic",
+      "outputs": [
+        "mesh"
+      ]
+    }
+  ],
+  "scientific_entities": [
+    {
+      "id": "bare",
+      "name": "Fe_3O_4",
+      "kind": "particle",
+      "evidence_type": "schematic",
+      "evidence_ref": "drawing"
+    },
+    {
+      "id": "coated",
+      "name": "Fe_3O_4@C",
+      "kind": "particle",
+      "evidence_type": "schematic",
+      "evidence_ref": "drawing"
+    },
+    {
+      "id": "section",
+      "name": "Shell cutaway",
+      "kind": "particle",
+      "evidence_type": "schematic",
+      "evidence_ref": "drawing"
+    }
+  ],
+  "scientific_relations": [
+    {
+      "id": "rel_coated",
+      "source_id": "bare",
+      "target_id": "coated",
+      "relation_type": "coating",
+      "evidence_type": "schematic"
+    },
+    {
+      "id": "rel_section",
+      "source_id": "coated",
+      "target_id": "section",
+      "relation_type": "cutaway_view",
+      "evidence_type": "schematic"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "drawing",
+      "tier": "schematic",
+      "source": "Idealized geometry based on fe3o4_lif_multiscale.figure.json. The core texture and shell thickness are illustrative, not microscopy data."
+    }
+  ],
+  "visual_direction": {
+    "narrative_flow": "section_series",
+    "modality": "hybrid_3d",
+    "color_semantics": {
+      "magnetite": "#B7330B",
+      "carbon": "#102742"
+    },
+    "lookdev": {
+      "preset": "calibrated_materials",
+      "exposure": -0.11,
+      "world_strength": 0.52,
+      "rim_sheen": 0.14,
+      "materials": {
+        "magnetite": {
+          "bump_strength": 0.28,
+          "roughness": 0.5,
+          "coat": 0.1
+        },
+        "carbon": {
+          "bump_strength": 0.32,
+          "roughness": 0.46,
+          "coat": 0.09
+        }
+      }
+    },
+    "abstraction_level": "detail"
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_bare",
+      "entity_id": "bare",
+      "generator": "ext:section",
+      "params": {
+        "state": "bare"
+      },
+      "seed": 42,
+      "evidence_type": "schematic"
+    },
+    {
+      "object_id": "obj_coated",
+      "entity_id": "coated",
+      "generator": "ext:section",
+      "params": {
+        "state": "coated"
+      },
+      "seed": 42,
+      "evidence_type": "schematic"
+    },
+    {
+      "object_id": "obj_section",
+      "entity_id": "section",
+      "generator": "ext:section",
+      "params": {
+        "state": "section"
+      },
+      "seed": 42,
+      "evidence_type": "schematic"
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_bare",
+      "member_object_ids": [
+        "obj_bare"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          2.4,
+          -6,
+          2.6
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "fov_deg": 20,
+        "resolution": [
+          768,
+          768
+        ]
+      },
+      "lighting": {
+        "key_scale": 1.35,
+        "fill_ratio": 0.2,
+        "rim_ratio": 0.82
+      }
+    },
+    {
+      "group_id": "grp_coated",
+      "member_object_ids": [
+        "obj_coated"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          2.4,
+          -6,
+          2.6
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "fov_deg": 20,
+        "resolution": [
+          768,
+          768
+        ]
+      },
+      "lighting": {
+        "key_scale": 1.35,
+        "fill_ratio": 0.2,
+        "rim_ratio": 0.82
+      }
+    },
+    {
+      "group_id": "grp_section",
+      "member_object_ids": [
+        "obj_section"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          2.4,
+          -6,
+          2.6
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "fov_deg": 20,
+        "resolution": [
+          768,
+          768
+        ]
+      },
+      "lighting": {
+        "key_scale": 1.35,
+        "fill_ratio": 0.2,
+        "rim_ratio": 0.82
+      }
+    }
+  ],
+  "anchors": [
+    {
+      "anchor_id": "a_0",
+      "group_id": "grp_section",
+      "object_id": "obj_section",
+      "local_3d": [
+        -0.49,
+        -0.83,
+        0.52
+      ]
+    },
+    {
+      "anchor_id": "a_1",
+      "group_id": "grp_section",
+      "object_id": "obj_section",
+      "local_3d": [
+        0.69,
+        -0.6,
+        0.32
+      ]
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "kind": "scene_group",
+        "node_id": "view_bare",
+        "ref_id": "grp_bare",
+        "x_mm": 1,
+        "y_mm": 1.5,
+        "w_mm": 48,
+        "h_mm": 68,
+        "style": {
+          "numbering": "panel_letter",
+          "label_position": "top"
+        }
+      },
+      {
+        "kind": "scene_group",
+        "node_id": "view_coated",
+        "ref_id": "grp_coated",
+        "x_mm": 57,
+        "y_mm": 1.5,
+        "w_mm": 48,
+        "h_mm": 68,
+        "style": {
+          "numbering": "panel_letter",
+          "label_position": "top"
+        }
+      },
+      {
+        "kind": "scene_group",
+        "node_id": "view_section",
+        "ref_id": "grp_section",
+        "x_mm": 116,
+        "y_mm": 1.5,
+        "w_mm": 56,
+        "h_mm": 68,
+        "style": {
+          "numbering": "panel_letter",
+          "label_position": "top"
+        }
+      }
+    ],
+    "connectors": [
+      {
+        "connector_id": "coat",
+        "from_node_id": "view_bare",
+        "to_node_id": "view_coated",
+        "style": "auto",
+        "relation_id": "rel_coated",
+        "label": "Coat"
+      }
+    ],
+    "annotations": [
+      {
+        "annotation_id": "label_a_0",
+        "anchor_id": "a_0",
+        "text": "C shell",
+        "offset_mm": [
+          -5,
+          -12
+        ]
+      },
+      {
+        "annotation_id": "label_a_1",
+        "anchor_id": "a_1",
+        "text": "Fe_3O_4",
+        "offset_mm": [
+          6,
+          22
+        ]
+      }
+    ]
+  },
+  "constraints": {
+    "hard": {
+      "require_evidence_tagging": true,
+      "forbid_hypothetical_overclaim": true,
+      "forbid_text_overlap": true,
+      "min_font_pt": 7
+    },
+    "soft": {}
+  },
+  "provenance": {
+    "journal_ai_policy_notice": "AI-assisted procedural schematic. Verify journal disclosure requirements before submission."
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {}
+  }
+}

@@ -634,6 +634,8 @@ def validate_ir_v1(
                 )
 
     conn_ids = set()
+    crop_targets = set()
+    crop_sources = set()
     for conn in ir.get("layout", {}).get("connectors", []):
         conn_ids.add(conn["connector_id"])
         _claim_editable_id(conn["connector_id"], "layout.connectors")
@@ -643,9 +645,27 @@ def validate_ir_v1(
         if rid and rid not in rel_map:
             errors.append(f"CONNECTOR '{conn['connector_id']}' binds unknown relation_id '{rid}'")
         zuv = conn.get("zoom_box_uv")
+        if conn.get("crop_source"):
+            src, dst = conn["from_node_id"], conn["to_node_id"]
+            a, b = layout_node_map.get(src, {}), layout_node_map.get(dst, {})
+            if (conn.get("style") != "zoom_inset" or not zuv
+                    or ir["visual_direction"]["modality"] not in ("hybrid_3d", "full_3d")
+                    or a.get("kind") != "scene_group" or b.get("kind") != "scene_group"
+                    or a.get("ref_id") != b.get("ref_id") or dst in crop_targets
+                    or a.get("entity_id") != b.get("entity_id")):
+                errors.append(f"CROP_INVALID {src} -> {dst}: use one explicit zoom_inset between views of the same 3D scene and entity")
+            crop_targets.add(dst)
+            crop_sources.add(src)
         if zuv is not None:
             if not (0.0 <= zuv[0] < zuv[2] <= 1.0 and 0.0 <= zuv[1] < zuv[3] <= 1.0):
                 errors.append(f"CONNECTOR '{conn['connector_id']}' zoom_box_uv={zuv} must satisfy 0<=u0<u1<=1 and 0<=v0<v1<=1")
+
+    if crop_targets & crop_sources:
+        errors.append("CROP_INVALID nested or cyclic crops are not supported")
+    for anchor in ir.get("anchors", []):
+        target = anchor.get("crop_node_id")
+        if target and (target not in crop_targets or layout_node_map.get(target, {}).get("ref_id") != anchor["group_id"]):
+            errors.append(f"CROP_INVALID anchor {anchor['anchor_id']} needs a crop of its own scene")
 
     ann_ids = set()
     for ann in ir.get("layout", {}).get("annotations", []):

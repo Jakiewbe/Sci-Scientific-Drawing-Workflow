@@ -1,4 +1,4 @@
-"""CLI entrypoint for sci-fig: probe | install-runtime | validate | build | lock | unlock | edit | audit | analyze-ref | export | layout | ext | mcp."""
+"""CLI entrypoint for sci-fig: probe | install-runtime | validate | plan | build | lock | unlock | edit | audit | analyze-ref | export | layout | ext | mcp."""
 from __future__ import annotations
 
 import argparse
@@ -28,6 +28,7 @@ from sci_fig.export.publication import export_figure_project
 from sci_fig.ir.validator import validate_ir_v1
 from sci_fig.compositor.chrome import STYLE_PROFILES
 from sci_fig.layout.presets import LAYOUT_PRESETS, generate_layout_preset
+from sci_fig.layout.narrative import plan_narrative_layout
 from sci_fig.mcp.sandbox import SandboxError
 from sci_fig.mcp.server import run_mcp_server
 from sci_fig.validation.critique import audit_figure_project
@@ -129,6 +130,10 @@ def main(argv=None) -> int:
 
     p_val = sub.add_parser("validate", help="Validate a Figure IR v1 JSON file")
     p_val.add_argument("ir_file", type=Path)
+
+    p_plan = sub.add_parser("plan", help="Lay out a comparison, magnified detail or coating/cutaway series in a new draft")
+    p_plan.add_argument("ir_file", type=Path)
+    p_plan.add_argument("--out", type=Path, required=True, help="New sibling JSON file, preserving relative asset paths")
 
     p_bld = sub.add_parser("build", help="Compile a Figure IR v1 JSON file into SVG, PPTX, and figure.project/")
     p_bld.add_argument("ir_file", type=Path)
@@ -277,6 +282,21 @@ def main(argv=None) -> int:
         except Exception as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1
+
+    if args.cmd == "plan":
+        try:
+            if args.out.parent.resolve() != args.ir_file.parent.resolve() or args.out.suffix.lower() != ".json":
+                raise ValueError("Choose a new JSON beside the source to preserve relative paths.")
+            source = json.loads(args.ir_file.read_text(encoding="utf-8"))
+            draft = plan_narrative_layout(source, base_dir=args.ir_file.parent)
+            data = json.dumps(draft, indent=2, ensure_ascii=False)
+            with args.out.open("x", encoding="utf-8") as output:
+                output.write(data + "\n")
+        except (ValueError, OSError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        print(f"Draft: {args.out}")
+        return 0
 
     if args.cmd == "layout":
         res = generate_layout_preset(

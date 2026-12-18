@@ -1,7 +1,7 @@
-"""Unified regression entry for sci-fig (one command = Phase 1-10 suites + real-machine QA).
+"""Unified regression entry for sci-fig (one command = Phase 1-16 suites + real-machine QA).
 
 Usage:
-    python tests/run_regression.py                # everything (Phase 1-10 + PowerPoint/Chrome QA)
+    python tests/run_regression.py                # everything (Phase 1-16 + PowerPoint/Chrome QA)
     python tests/run_regression.py --skip-qa      # skip real-machine PowerPoint COM + Chrome QA
     python tests/run_regression.py --only phase10 # run selected stages (comma separated)
     python tests/run_regression.py --list         # list available stages
@@ -35,6 +35,8 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase12", "test_phase12_suite.py", False, "Phase 11 polish, noise/sharpness render audit gates & Science sharp clean flagship"),
     ("phase13", "test_phase13_suite.py", False, "Render Scene IR, native analytic spheres & optional Intel OSPRay 3.2 CPU backend"),
     ("phase14", "test_phase14_suite.py", False, "crystal_cif SSOT, isolated OSPRay worker, conservative auto-routing, install-runtime & MCP cleanup"),
+    ("phase15", "test_phase15_suite.py", False, "matched scenes, shell cutaways, draft planning and label bounds"),
+    ("phase16", "test_phase16_suite.py", False, "foil lighting, irregular aggregates and matched SVG/PPTX pixel crops"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
 
@@ -54,7 +56,7 @@ def _select(only: str | None, skip_qa: bool) -> List[Tuple[str, str, bool, str]]
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Unified sci-fig regression runner")
-    ap.add_argument("--only", default=None, help="Comma-separated stage names (phase1..phase6,qa)")
+    ap.add_argument("--only", default=None, help="Comma-separated stage names (see --list)")
     ap.add_argument("--skip-qa", action="store_true", help="Skip real-machine PowerPoint/Chrome QA stage")
     ap.add_argument("--list", action="store_true", help="List stages and exit")
     ap.add_argument("--python", default=None, help="Interpreter to run suites with (default: this interpreter)")

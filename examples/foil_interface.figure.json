@@ -1,0 +1,334 @@
+{
+  "ir_version": "1.1.0",
+  "meta": {
+    "figure_id": "foil_interface",
+    "title": "Li | Li_6PS_5Cl contact geometries",
+    "canvas_mm": {
+      "width": 180,
+      "height": 60
+    },
+    "dpi": 300,
+    "style_profile": "advanced_materials"
+  },
+  "extensions": [
+    {
+      "ext_id": "section",
+      "entry": "extensions/granular_section.py",
+      "sha256": "3ab2741cc68b95b0786809dd553d885acb9596710784ecf2cc6e0c56b2db9fe9",
+      "api_version": "1.0",
+      "evidence_type": "schematic",
+      "outputs": [
+        "mesh"
+      ]
+    }
+  ],
+  "scientific_entities": [
+    {
+      "id": "direct",
+      "name": "Direct contact",
+      "kind": "interface",
+      "evidence_type": "schematic",
+      "evidence_ref": "drawing"
+    },
+    {
+      "id": "interlayer",
+      "name": "LiF interlayer",
+      "kind": "interface",
+      "evidence_type": "schematic",
+      "evidence_ref": "drawing"
+    }
+  ],
+  "scientific_relations": [
+    {
+      "id": "rel_interlayer",
+      "source_id": "direct",
+      "target_id": "interlayer",
+      "relation_type": "comparison",
+      "evidence_type": "schematic"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "drawing",
+      "tier": "schematic",
+      "source": "Idealized geometry based on solid_state_battery_science_v1.figure.json, with a direct contact control. No barrier or transport results."
+    }
+  ],
+  "visual_direction": {
+    "narrative_flow": "comparison_detail",
+    "modality": "hybrid_3d",
+    "color_semantics": {
+      "argyrodite": "#055469",
+      "lithium": "#BBCFE6",
+      "lif": "#FA6005"
+    },
+    "lookdev": {
+      "preset": "calibrated_materials",
+      "exposure": -0.23,
+      "world_strength": 0.29,
+      "rim_sheen": 0.14,
+      "materials": {
+        "argyrodite": {
+          "bump_strength": 0.4,
+          "roughness": 0.52,
+          "transmission": 0,
+          "coat": 0
+        },
+        "lithium": {
+          "roughness": 0.24,
+          "bump_strength": 0.26,
+          "metallic": 0.96,
+          "brush_ratio": 24
+        },
+        "lif": {
+          "coat": 0.12
+        }
+      }
+    },
+    "abstraction_level": "detail"
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_direct",
+      "entity_id": "direct",
+      "generator": "ext:section",
+      "params": {
+        "state": "direct"
+      },
+      "seed": 42,
+      "evidence_type": "schematic"
+    },
+    {
+      "object_id": "obj_interlayer",
+      "entity_id": "interlayer",
+      "generator": "ext:section",
+      "params": {
+        "state": "interlayer"
+      },
+      "seed": 42,
+      "evidence_type": "schematic"
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_direct",
+      "member_object_ids": [
+        "obj_direct"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          4.2,
+          -11,
+          4.7
+        ],
+        "target": [
+          0,
+          0,
+          0.095
+        ],
+        "fov_deg": 14.5,
+        "resolution": [
+          1840,
+          1520
+        ]
+      },
+      "lighting": {
+        "key_scale": 1.35,
+        "fill_ratio": 0.12,
+        "rim_ratio": 0.82,
+        "rig": "studio_dome",
+        "strip_ratio": 0.16
+      }
+    },
+    {
+      "group_id": "grp_interlayer",
+      "member_object_ids": [
+        "obj_interlayer"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          4.2,
+          -11,
+          4.7
+        ],
+        "target": [
+          0,
+          0,
+          0.095
+        ],
+        "fov_deg": 14.5,
+        "resolution": [
+          1840,
+          1520
+        ]
+      },
+      "lighting": {
+        "key_scale": 1.35,
+        "fill_ratio": 0.12,
+        "rim_ratio": 0.82,
+        "rig": "studio_dome",
+        "strip_ratio": 0.16
+      }
+    }
+  ],
+  "anchors": [
+    {
+      "anchor_id": "a_0",
+      "group_id": "grp_direct",
+      "object_id": "obj_direct",
+      "local_3d": [
+        -1.07,
+        -0.91,
+        0.55
+      ]
+    },
+    {
+      "anchor_id": "a_1",
+      "group_id": "grp_direct",
+      "object_id": "obj_direct",
+      "local_3d": [
+        -1.07,
+        -0.91,
+        -0.31
+      ]
+    },
+    {
+      "anchor_id": "a_2",
+      "group_id": "grp_interlayer",
+      "object_id": "obj_interlayer",
+      "local_3d": [
+        1.6,
+        -0.27,
+        -0.063
+      ],
+      "crop_node_id": "detail"
+    },
+    {
+      "anchor_id": "a_3",
+      "group_id": "grp_interlayer",
+      "object_id": "obj_interlayer",
+      "local_3d": [
+        -1.07,
+        -0.91,
+        0.55
+      ]
+    },
+    {
+      "anchor_id": "a_4",
+      "group_id": "grp_interlayer",
+      "object_id": "obj_interlayer",
+      "local_3d": [
+        -1.07,
+        -0.91,
+        -0.436
+      ]
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "kind": "scene_group",
+        "node_id": "view_direct",
+        "ref_id": "grp_direct",
+        "x_mm": 10,
+        "y_mm": 1.5,
+        "w_mm": 54,
+        "h_mm": 57,
+        "style": {
+          "numbering": "panel_letter",
+          "label_position": "top"
+        }
+      },
+      {
+        "kind": "scene_group",
+        "node_id": "view_interlayer",
+        "ref_id": "grp_interlayer",
+        "x_mm": 68,
+        "y_mm": 1.5,
+        "w_mm": 54,
+        "h_mm": 57,
+        "style": {
+          "numbering": "panel_letter",
+          "label_position": "top"
+        }
+      },
+      {
+        "kind": "scene_group",
+        "node_id": "detail",
+        "ref_id": "grp_interlayer",
+        "label": "Interface detail",
+        "x_mm": 131,
+        "y_mm": 1.5,
+        "w_mm": 41,
+        "h_mm": 57,
+        "style": {
+          "numbering": "panel_letter",
+          "label_position": "top"
+        }
+      }
+    ],
+    "connectors": [
+      {
+        "connector_id": "interface_zoom",
+        "style": "zoom_inset",
+        "from_node_id": "view_interlayer",
+        "to_node_id": "detail",
+        "crop_source": true,
+        "zoom_box_uv": [
+          0.575,
+          0.48,
+          0.935,
+          0.865
+        ]
+      }
+    ],
+    "annotations": [
+      {
+        "annotation_id": "label_a_0",
+        "anchor_id": "a_0",
+        "text": "Li_6PS_5Cl",
+        "offset_mm": [
+          -4,
+          -12
+        ]
+      },
+      {
+        "annotation_id": "label_a_1",
+        "anchor_id": "a_1",
+        "text": "Li metal",
+        "offset_mm": [
+          -4,
+          11
+        ]
+      },
+      {
+        "annotation_id": "label_a_2",
+        "anchor_id": "a_2",
+        "text": "LiF",
+        "offset_mm": [
+          7,
+          0
+        ]
+      }
+    ]
+  },
+  "constraints": {
+    "hard": {
+      "require_evidence_tagging": true,
+      "forbid_hypothetical_overclaim": true,
+      "forbid_text_overlap": true,
+      "min_font_pt": 7
+    },
+    "soft": {}
+  },
+  "provenance": {
+    "journal_ai_policy_notice": "AI-assisted procedural schematic. Verify journal disclosure requirements before submission."
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {}
+  }
+}

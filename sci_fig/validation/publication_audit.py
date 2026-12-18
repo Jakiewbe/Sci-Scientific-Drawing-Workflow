@@ -23,6 +23,7 @@ from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from sci_fig.compositor.chem_text import ALLOWED_FONT_FAMILIES
+from sci_fig.compositor.layout_guard import estimate_text_bbox_mm, outside_canvas
 from sci_fig.validation.render_audit import resolve_project_assets_dir, validate_png_bytes
 
 # Publisher figure dimension limits (mm):
@@ -763,6 +764,12 @@ def audit_publication_compliance(
                 sy_mm = (phys_h / vb_h) if vb_h > 1e-6 else 1.0
 
                 layer_els = {el.get("id"): el for el in root if _local_tag(el.tag) == "g" and el.get("id")}
+                # Generated labels are direct, untransformed children. The scale-only
+                # transform walker cannot locate translated or rotated editor groups.
+                annotations = layer_els.get("layer_annotations")
+                plain_labels = set()
+                if annotations is not None and not root.get("transform") and not annotations.get("transform"):
+                    plain_labels = {el for el in annotations if _local_tag(el.tag) == "text" and not el.get("transform")}
                 layer_ids = [el.get("id") for el in root if _local_tag(el.tag) == "g"]
                 missing_layers = [lid for lid in _REQUIRED_SVG_LAYERS if lid not in layer_els]
 
@@ -820,6 +827,26 @@ def audit_publication_compliance(
                         )
                         if t_chunks:
                             all_visible_texts.extend(t_chunks)
+                            if el in plain_labels and el.get("x") and el.get("y"):
+                                tx_u = _parse_svg_user_length(el.get("x"), pct_ref=vb_w, allow_signed=True)
+                                ty_u = _parse_svg_user_length(el.get("y"), pct_ref=vb_h, allow_signed=True)
+                                if tx_u is not None and ty_u is not None:
+                                    label = "".join(t_chunks)
+                                    box = estimate_text_bbox_mm(
+                                        (tx_u - float(vb[0])) * sx_mm,
+                                        (ty_u - float(vb[1])) * sy_mm,
+                                        label, cur_font_user * loc_font_mm / 0.3528,
+                                        anchor=_get_svg_prop(el, "text-anchor") or "start",
+                                        font_family=cur_ff or "Arial",
+                                    )
+                                    if outside_canvas(box, phys_w, phys_h):
+                                        issues.append({
+                                            "layer": "L5_PUBLICATION", "severity": "error",
+                                            "code": "ANNOTATION_OUT_OF_CANVAS",
+                                            "target_id": el.get("id") or "layer_annotations",
+                                            "message": f"Estimated bounds for '{label}' extend beyond the SVG canvas.",
+                                            "suggested_patch": {"action": "adjust_annotation_offset"},
+                                        })
                             svg_font_pts.extend(t_pts)
                             for ff in t_fams:
                                 ff_clean = ff.strip().strip("'\"")

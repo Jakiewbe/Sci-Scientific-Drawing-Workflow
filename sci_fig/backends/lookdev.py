@@ -229,6 +229,7 @@ _ALLOWED_LIGHTING_KEYS = frozenset({
     "key_scale",
     "fill_ratio",
     "rim_ratio",
+    "strip_ratio",
     "world_color",
     "world_strength",
     "exposure",
@@ -290,6 +291,7 @@ def validate_lookdev_and_lighting(
                             ("transmission", 0.0, 1.0),
                             ("coat", 0.0, 1.0),
                             ("bump_strength", 0.0, 0.5),
+                            ("brush_ratio", 1.0, 64.0),
                             ("ior", 1.0, 2.6),
                         ):
                             if pk in mv and mv[pk] is not None:
@@ -301,6 +303,8 @@ def validate_lookdev_and_lighting(
             errs.append(f"LIGHTING_INVALID {context} must be an object")
         else:
             rig = lighting.get("rig")
+            if "strip_ratio" in lighting and rig != "studio_dome":
+                errs.append(f"LIGHTING_INVALID {context}.strip_ratio requires explicit studio_dome rig")
             if rig is not None and rig not in LIGHTING_RIGS:
                 errs.append(f"LIGHTING_INVALID {context}.rig={rig!r} not in {LIGHTING_RIGS}")
             for num_k, lo, hi in (
@@ -309,6 +313,7 @@ def validate_lookdev_and_lighting(
                 ("key_scale", 0.1, 4.0),
                 ("fill_ratio", 0.0, 2.0),
                 ("rim_ratio", 0.0, 3.0),
+                ("strip_ratio", 0.0, 1.0),
                 ("world_strength", 0.0, 3.0),
                 ("exposure", -2.0, 2.0),
             ):
@@ -433,6 +438,14 @@ def resolve_lookdev(
                 "color": [0.88, 0.95, 1.0],
             },
         ]
+        # Low strip light reflects in vertical foils facing -Y, below the key.
+        strip = lt.get("strip_ratio")
+        if strip:
+            lights.append({
+                "name": "FoilStrip", "location": [-2.35, -4.2, -2.0],
+                "energy": round(key_e * strip, 3), "size": 0.84, "size_y": 3.6,
+                "color": [0.95, 0.97, 1.0],
+            })
         if fill_r > 1e-4:
             lights.append({
                 "name": "FillSubtle",

@@ -28,6 +28,11 @@ def estimate_text_bbox_mm(
     return (x, y - h_mm * 0.8, x + w_mm, y + h_mm * 0.25)
 
 
+def outside_canvas(box: BBox, width: float, height: float) -> bool:
+    # Allow for rounding coordinates and font sizes when serializing SVG.
+    return box[0] < -0.05 or box[1] < -0.05 or box[2] > width + 0.05 or box[3] > height + 0.05
+
+
 def boxes_overlap(a: BBox, b: BBox, pad: float = 0.15) -> bool:
     return not (a[2] + pad <= b[0] or b[2] + pad <= a[0] or a[3] + pad <= b[1] or b[3] + pad <= a[1])
 

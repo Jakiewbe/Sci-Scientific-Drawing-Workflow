@@ -1,0 +1,457 @@
+{
+  "ir_version": "1.1.0",
+  "meta": {
+    "figure_id": "lif_contact",
+    "title": "Li | Li_6PS_5Cl contact geometries",
+    "canvas_mm": {
+      "width": 180,
+      "height": 76
+    },
+    "dpi": 300,
+    "style_profile": "advanced_materials"
+  },
+  "extensions": [
+    {
+      "ext_id": "section",
+      "entry": "extensions/granular_section.py",
+      "sha256": "3ab2741cc68b95b0786809dd553d885acb9596710784ecf2cc6e0c56b2db9fe9",
+      "api_version": "1.0",
+      "evidence_type": "schematic",
+      "outputs": [
+        "mesh"
+      ]
+    }
+  ],
+  "scientific_entities": [
+    {
+      "id": "direct",
+      "name": "Direct contact",
+      "kind": "interface",
+      "evidence_type": "schematic",
+      "evidence_ref": "drawing"
+    },
+    {
+      "id": "interlayer",
+      "name": "LiF interlayer",
+      "kind": "interface",
+      "evidence_type": "schematic",
+      "evidence_ref": "drawing"
+    }
+  ],
+  "scientific_relations": [
+    {
+      "id": "rel_interlayer",
+      "source_id": "direct",
+      "target_id": "interlayer",
+      "relation_type": "comparison",
+      "evidence_type": "schematic"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "drawing",
+      "tier": "schematic",
+      "source": "Idealized geometry based on solid_state_battery_science_v1.figure.json, with a direct contact control. No barrier or transport results."
+    }
+  ],
+  "visual_direction": {
+    "narrative_flow": "matched_comparison",
+    "modality": "hybrid_3d",
+    "color_semantics": {
+      "argyrodite": "#095867",
+      "lithium": "#A8B7D0",
+      "lif": "#FD5B04"
+    },
+    "lookdev": {
+      "preset": "calibrated_materials",
+      "exposure": -0.13,
+      "world_strength": 0.41,
+      "rim_sheen": 0.14,
+      "materials": {
+        "argyrodite": {
+          "bump_strength": 0.4,
+          "roughness": 0.52,
+          "transmission": 0,
+          "coat": 0
+        },
+        "lithium": {
+          "roughness": 0.22,
+          "bump_strength": 0.055,
+          "metallic": 0.86
+        },
+        "lif": {
+          "coat": 0.12
+        }
+      }
+    },
+    "abstraction_level": "detail"
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_direct",
+      "entity_id": "direct",
+      "generator": "ext:section",
+      "params": {
+        "state": "direct"
+      },
+      "seed": 42,
+      "evidence_type": "schematic"
+    },
+    {
+      "object_id": "obj_interlayer",
+      "entity_id": "interlayer",
+      "generator": "ext:section",
+      "params": {
+        "state": "interlayer"
+      },
+      "seed": 42,
+      "evidence_type": "schematic"
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_direct",
+      "member_object_ids": [
+        "obj_direct"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          4.2,
+          -11,
+          4.7
+        ],
+        "target": [
+          0,
+          0,
+          0.095
+        ],
+        "fov_deg": 14.5,
+        "resolution": [
+          1104,
+          912
+        ]
+      },
+      "lighting": {
+        "key_scale": 1.35,
+        "fill_ratio": 0.2,
+        "rim_ratio": 0.82
+      }
+    },
+    {
+      "group_id": "grp_interlayer",
+      "member_object_ids": [
+        "obj_interlayer"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          4.2,
+          -11,
+          4.7
+        ],
+        "target": [
+          0,
+          0,
+          0.095
+        ],
+        "fov_deg": 14.5,
+        "resolution": [
+          1104,
+          912
+        ]
+      },
+      "lighting": {
+        "key_scale": 1.35,
+        "fill_ratio": 0.2,
+        "rim_ratio": 0.82
+      }
+    }
+  ],
+  "anchors": [
+    {
+      "anchor_id": "a_0",
+      "group_id": "grp_direct",
+      "object_id": "obj_direct",
+      "local_3d": [
+        -1.07,
+        -0.91,
+        0.55
+      ],
+      "projected_uv": [
+        0.14293,
+        0.41738
+      ]
+    },
+    {
+      "anchor_id": "a_1",
+      "group_id": "grp_direct",
+      "object_id": "obj_direct",
+      "local_3d": [
+        -1.07,
+        -0.91,
+        -0.31
+      ],
+      "projected_uv": [
+        0.15199,
+        0.67428
+      ]
+    },
+    {
+      "anchor_id": "a_2",
+      "group_id": "grp_interlayer",
+      "object_id": "obj_interlayer",
+      "local_3d": [
+        1.6,
+        -0.27,
+        -0.063
+      ],
+      "projected_uv": [
+        0.88046,
+        0.64718
+      ]
+    },
+    {
+      "anchor_id": "a_3",
+      "group_id": "grp_interlayer",
+      "object_id": "obj_interlayer",
+      "local_3d": [
+        -1.07,
+        -0.91,
+        0.55
+      ],
+      "projected_uv": [
+        0.14293,
+        0.41738
+      ]
+    },
+    {
+      "anchor_id": "a_4",
+      "group_id": "grp_interlayer",
+      "object_id": "obj_interlayer",
+      "local_3d": [
+        -1.07,
+        -0.91,
+        -0.436
+      ],
+      "projected_uv": [
+        0.15328,
+        0.71083
+      ]
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "kind": "scene_group",
+        "node_id": "view_direct",
+        "ref_id": "grp_direct",
+        "x_mm": 10,
+        "y_mm": 1.5,
+        "w_mm": 76,
+        "h_mm": 73,
+        "style": {
+          "numbering": "panel_letter",
+          "label_position": "top"
+        }
+      },
+      {
+        "kind": "scene_group",
+        "node_id": "view_interlayer",
+        "ref_id": "grp_interlayer",
+        "x_mm": 94,
+        "y_mm": 1.5,
+        "w_mm": 76,
+        "h_mm": 73,
+        "style": {
+          "numbering": "panel_letter",
+          "label_position": "top"
+        }
+      }
+    ],
+    "connectors": [],
+    "annotations": [
+      {
+        "annotation_id": "label_a_0",
+        "anchor_id": "a_0",
+        "text": "Li_6PS_5Cl",
+        "offset_mm": [
+          -6,
+          -16
+        ]
+      },
+      {
+        "annotation_id": "label_a_1",
+        "anchor_id": "a_1",
+        "text": "Li metal",
+        "offset_mm": [
+          -6,
+          14
+        ]
+      },
+      {
+        "annotation_id": "label_a_2",
+        "anchor_id": "a_2",
+        "text": "LiF",
+        "offset_mm": [
+          9,
+          0
+        ]
+      },
+      {
+        "annotation_id": "label_a_3",
+        "anchor_id": "a_3",
+        "text": "Li_6PS_5Cl",
+        "offset_mm": [
+          -6,
+          -16
+        ]
+      },
+      {
+        "annotation_id": "label_a_4",
+        "anchor_id": "a_4",
+        "text": "Li metal",
+        "offset_mm": [
+          -6,
+          14
+        ]
+      }
+    ]
+  },
+  "constraints": {
+    "hard": {
+      "require_evidence_tagging": true,
+      "forbid_hypothetical_overclaim": true,
+      "forbid_text_overlap": true,
+      "min_font_pt": 7
+    },
+    "soft": {}
+  },
+  "provenance": {
+    "journal_ai_policy_notice": "AI-assisted procedural schematic. Verify journal disclosure requirements before submission.",
+    "generated_scripts": [
+      {
+        "ext_id": "section",
+        "entry": "extensions/granular_section.py",
+        "sha256": "3ab2741cc68b95b0786809dd553d885acb9596710784ecf2cc6e0c56b2db9fe9",
+        "api_version": "1.0"
+      }
+    ]
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {
+      "grp_direct": {
+        "hash": "bcddd4384bfbe8d8",
+        "png_rel_path": "assets/grp_direct_bcddd4384bfbe8d8.png",
+        "backend": "blender_cpu",
+        "render_meta": {
+          "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
+          "render_res": [
+            1104,
+            912
+          ],
+          "render_samples": 24,
+          "render_exit_code": 0,
+          "render_elapsed_ms": 13420.67,
+          "render_peak_rss_mb": 1094.05,
+          "probe_uvs": {
+            "a_0": [
+              0.14293,
+              0.41738,
+              12.04101
+            ],
+            "a_1": [
+              0.15199,
+              0.67428,
+              12.35425
+            ]
+          },
+          "mesh_members_count": 1,
+          "mesh_parts_count": 2,
+          "mesh_vertices": 3100,
+          "mesh_faces": 5580,
+          "mesh_has_transparent_materials": false,
+          "mesh_geometry_hash": "9d022396e3718ab2",
+          "mesh_geometry_cache_hit": true,
+          "probe_world_coords": {
+            "a_0": [
+              -1.07,
+              -0.91,
+              0.55
+            ],
+            "a_1": [
+              -1.07,
+              -0.91,
+              -0.31
+            ]
+          }
+        }
+      },
+      "grp_interlayer": {
+        "hash": "432947c87cb80a69",
+        "png_rel_path": "assets/grp_interlayer_432947c87cb80a69.png",
+        "backend": "blender_cpu",
+        "render_meta": {
+          "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
+          "render_res": [
+            1104,
+            912
+          ],
+          "render_samples": 24,
+          "render_exit_code": 0,
+          "render_elapsed_ms": 12595.1,
+          "render_peak_rss_mb": 1113.54,
+          "probe_uvs": {
+            "a_2": [
+              0.88046,
+              0.64718,
+              11.93414
+            ],
+            "a_3": [
+              0.14293,
+              0.41738,
+              12.04101
+            ],
+            "a_4": [
+              0.15328,
+              0.71083,
+              12.40014
+            ]
+          },
+          "mesh_members_count": 1,
+          "mesh_parts_count": 3,
+          "mesh_vertices": 3108,
+          "mesh_faces": 5592,
+          "mesh_has_transparent_materials": false,
+          "mesh_geometry_hash": "a915db830717219b",
+          "mesh_geometry_cache_hit": true,
+          "probe_world_coords": {
+            "a_2": [
+              1.6,
+              -0.27,
+              -0.063
+            ],
+            "a_3": [
+              -1.07,
+              -0.91,
+              0.55
+            ],
+            "a_4": [
+              -1.07,
+              -0.91,
+              -0.436
+            ]
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,454 @@
+{
+  "ir_version": "1.1.0",
+  "meta": {
+    "figure_id": "aggregate_carbon",
+    "title": "Fe_3O_4@C particle architecture",
+    "canvas_mm": {
+      "width": 180,
+      "height": 72
+    },
+    "dpi": 300,
+    "style_profile": "advanced_materials"
+  },
+  "extensions": [
+    {
+      "ext_id": "section",
+      "entry": "extensions/aggregate_shell.py",
+      "sha256": "4be715513c23dfa762a6aa415d01c9a116346b97d01696fa6213a067998f5666",
+      "api_version": "1.0",
+      "evidence_type": "schematic",
+      "outputs": [
+        "mesh"
+      ]
+    }
+  ],
+  "scientific_entities": [
+    {
+      "id": "bare",
+      "name": "Fe_3O_4",
+      "kind": "particle",
+      "evidence_type": "schematic",
+      "evidence_ref": "drawing"
+    },
+    {
+      "id": "coated",
+      "name": "Fe_3O_4@C",
+      "kind": "particle",
+      "evidence_type": "schematic",
+      "evidence_ref": "drawing"
+    },
+    {
+      "id": "section",
+      "name": "Shell cutaway",
+      "kind": "particle",
+      "evidence_type": "schematic",
+      "evidence_ref": "drawing"
+    }
+  ],
+  "scientific_relations": [
+    {
+      "id": "rel_coated",
+      "source_id": "bare",
+      "target_id": "coated",
+      "relation_type": "coating",
+      "evidence_type": "schematic"
+    },
+    {
+      "id": "rel_section",
+      "source_id": "coated",
+      "target_id": "section",
+      "relation_type": "cutaway_view",
+      "evidence_type": "schematic"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "drawing",
+      "tier": "schematic",
+      "source": "Idealized aggregate and carbon coating. Grain distribution, shell relief, color and thickness are schematic. The opening only exposes the same core."
+    }
+  ],
+  "visual_direction": {
+    "narrative_flow": "section_series",
+    "modality": "hybrid_3d",
+    "color_semantics": {
+      "magnetite": "#AB2909",
+      "carbon": "#11283B"
+    },
+    "lookdev": {
+      "preset": "calibrated_materials",
+      "exposure": -0.18,
+      "world_strength": 0.31,
+      "rim_sheen": 0.14,
+      "materials": {
+        "magnetite": {
+          "bump_strength": 0.31,
+          "roughness": 0.59,
+          "coat": 0.02,
+          "metallic": 0.12
+        },
+        "carbon": {
+          "bump_strength": 0.28,
+          "roughness": 0.45,
+          "coat": 0.09,
+          "metallic": 0.28
+        }
+      }
+    },
+    "abstraction_level": "detail"
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_bare",
+      "entity_id": "bare",
+      "generator": "ext:section",
+      "params": {
+        "state": "bare"
+      },
+      "seed": 42,
+      "evidence_type": "schematic"
+    },
+    {
+      "object_id": "obj_coated",
+      "entity_id": "coated",
+      "generator": "ext:section",
+      "params": {
+        "state": "coated"
+      },
+      "seed": 42,
+      "evidence_type": "schematic"
+    },
+    {
+      "object_id": "obj_section",
+      "entity_id": "section",
+      "generator": "ext:section",
+      "params": {
+        "state": "section"
+      },
+      "seed": 42,
+      "evidence_type": "schematic"
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_bare",
+      "member_object_ids": [
+        "obj_bare"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          2.4,
+          -6,
+          2.6
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "fov_deg": 19.5,
+        "resolution": [
+          960,
+          960
+        ]
+      },
+      "lighting": {
+        "key_scale": 1.55,
+        "fill_ratio": 0.15,
+        "rim_ratio": 1.12
+      }
+    },
+    {
+      "group_id": "grp_coated",
+      "member_object_ids": [
+        "obj_coated"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          2.4,
+          -6,
+          2.6
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "fov_deg": 19.5,
+        "resolution": [
+          960,
+          960
+        ]
+      },
+      "lighting": {
+        "key_scale": 1.55,
+        "fill_ratio": 0.15,
+        "rim_ratio": 1.12
+      }
+    },
+    {
+      "group_id": "grp_section",
+      "member_object_ids": [
+        "obj_section"
+      ],
+      "render_granularity": "asset",
+      "camera": {
+        "eye": [
+          2.4,
+          -6,
+          2.6
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "fov_deg": 19.5,
+        "resolution": [
+          960,
+          960
+        ]
+      },
+      "lighting": {
+        "key_scale": 1.55,
+        "fill_ratio": 0.15,
+        "rim_ratio": 1.12
+      }
+    }
+  ],
+  "anchors": [
+    {
+      "anchor_id": "a_0",
+      "group_id": "grp_section",
+      "object_id": "obj_section",
+      "local_3d": [
+        -0.49,
+        -0.83,
+        0.52
+      ],
+      "projected_uv": [
+        0.14327,
+        0.37721
+      ]
+    },
+    {
+      "anchor_id": "a_1",
+      "group_id": "grp_section",
+      "object_id": "obj_section",
+      "local_3d": [
+        0.69,
+        -0.6,
+        0.32
+      ],
+      "projected_uv": [
+        0.69958,
+        0.50321
+      ]
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "kind": "scene_group",
+        "node_id": "view_bare",
+        "ref_id": "grp_bare",
+        "x_mm": 1,
+        "y_mm": 1.5,
+        "w_mm": 48,
+        "h_mm": 68,
+        "style": {
+          "numbering": "panel_letter",
+          "label_position": "top"
+        }
+      },
+      {
+        "kind": "scene_group",
+        "node_id": "view_coated",
+        "ref_id": "grp_coated",
+        "x_mm": 57,
+        "y_mm": 1.5,
+        "w_mm": 48,
+        "h_mm": 68,
+        "style": {
+          "numbering": "panel_letter",
+          "label_position": "top"
+        }
+      },
+      {
+        "kind": "scene_group",
+        "node_id": "view_section",
+        "ref_id": "grp_section",
+        "x_mm": 116,
+        "y_mm": 1.5,
+        "w_mm": 56,
+        "h_mm": 68,
+        "style": {
+          "numbering": "panel_letter",
+          "label_position": "top"
+        }
+      }
+    ],
+    "connectors": [
+      {
+        "connector_id": "coat",
+        "from_node_id": "view_bare",
+        "to_node_id": "view_coated",
+        "style": "auto",
+        "relation_id": "rel_coated",
+        "label": "Coat"
+      }
+    ],
+    "annotations": [
+      {
+        "annotation_id": "label_a_0",
+        "anchor_id": "a_0",
+        "text": "C shell",
+        "offset_mm": [
+          -5,
+          -12
+        ]
+      },
+      {
+        "annotation_id": "label_a_1",
+        "anchor_id": "a_1",
+        "text": "Fe_3O_4",
+        "offset_mm": [
+          6,
+          22
+        ]
+      }
+    ]
+  },
+  "constraints": {
+    "hard": {
+      "require_evidence_tagging": true,
+      "forbid_hypothetical_overclaim": true,
+      "forbid_text_overlap": true,
+      "min_font_pt": 7
+    },
+    "soft": {}
+  },
+  "provenance": {
+    "journal_ai_policy_notice": "AI-assisted procedural schematic. Verify journal disclosure requirements before submission.",
+    "generated_scripts": [
+      {
+        "ext_id": "section",
+        "entry": "extensions/aggregate_shell.py",
+        "sha256": "4be715513c23dfa762a6aa415d01c9a116346b97d01696fa6213a067998f5666",
+        "api_version": "1.0"
+      }
+    ]
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {
+      "grp_bare": {
+        "hash": "542f24efa8db529e",
+        "png_rel_path": "assets/grp_bare_542f24efa8db529e.png",
+        "backend": "blender_cpu",
+        "render_meta": {
+          "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
+          "render_res": [
+            960,
+            960
+          ],
+          "render_samples": 24,
+          "render_exit_code": 0,
+          "render_elapsed_ms": 14382.1,
+          "render_peak_rss_mb": 1060.19,
+          "probe_uvs": {},
+          "mesh_members_count": 1,
+          "mesh_parts_count": 1,
+          "mesh_vertices": 16722,
+          "mesh_faces": 33440,
+          "mesh_has_transparent_materials": false,
+          "mesh_geometry_hash": "c52ff1d815eb8a75",
+          "mesh_geometry_cache_hit": false
+        }
+      },
+      "grp_coated": {
+        "hash": "6a10c9832aa9a84e",
+        "png_rel_path": "assets/grp_coated_6a10c9832aa9a84e.png",
+        "backend": "blender_cpu",
+        "render_meta": {
+          "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
+          "render_res": [
+            960,
+            960
+          ],
+          "render_samples": 24,
+          "render_exit_code": 0,
+          "render_elapsed_ms": 18969.61,
+          "render_peak_rss_mb": 1087.27,
+          "probe_uvs": {},
+          "mesh_members_count": 1,
+          "mesh_parts_count": 2,
+          "mesh_vertices": 28438,
+          "mesh_faces": 56864,
+          "mesh_has_transparent_materials": false,
+          "mesh_geometry_hash": "1192c7d2b248853b",
+          "mesh_geometry_cache_hit": false
+        }
+      },
+      "grp_section": {
+        "hash": "8b1415bb4db4d6f3",
+        "png_rel_path": "assets/grp_section_8b1415bb4db4d6f3.png",
+        "backend": "blender_cpu",
+        "render_meta": {
+          "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
+          "render_res": [
+            960,
+            960
+          ],
+          "render_samples": 24,
+          "render_exit_code": 0,
+          "render_elapsed_ms": 18457.52,
+          "render_peak_rss_mb": 1093.72,
+          "probe_uvs": {
+            "a_0": [
+              0.14327,
+              0.37721,
+              6.22542
+            ],
+            "a_1": [
+              0.69958,
+              0.50321,
+              6.09162
+            ]
+          },
+          "mesh_members_count": 1,
+          "mesh_parts_count": 2,
+          "mesh_vertices": 25388,
+          "mesh_faces": 50768,
+          "mesh_has_transparent_materials": false,
+          "mesh_geometry_hash": "39adf75c6d96f2e9",
+          "mesh_geometry_cache_hit": false,
+          "probe_world_coords": {
+            "a_0": [
+              -0.49,
+              -0.83,
+              0.52
+            ],
+            "a_1": [
+              0.69,
+              -0.6,
+              0.32
+            ]
+          }
+        }
+      }
+    }
+  }
+}

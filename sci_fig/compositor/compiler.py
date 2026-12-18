@@ -41,6 +41,7 @@ from sci_fig.backends.render_engines import (
     RENDER_QUALITY_PRESETS,
     render_with_blender_cpu,
     render_with_jolteon_cpu,
+    resolve_quality_settings,
 )
 from sci_fig.backends.render_ospray import render_scene_ir_with_ospray
 from sci_fig.backends.render_scene_ir import build_render_scene_ir
@@ -72,6 +73,7 @@ from sci_fig.compositor.layout_guard import (
     Segment,
     check_layout_hard_constraints,
     estimate_text_bbox_mm,
+    outside_canvas,
 )
 from sci_fig.ir.ssot import EVIDENCE_BADGE_STYLE, effective_node_evidence_tier, resolve_ssot_layout
 from sci_fig.ir.validator import is_vector_group as _is_vector_group, validate_ir_v1
@@ -577,16 +579,19 @@ def _build_node_chrome_map(
     group_map: Dict[str, Dict[str, Any]],
     obj_map: Dict[str, Dict[str, Any]],
     entity_map: Dict[str, Dict[str, Any]],
+    quality: str = "publication",
 ) -> Dict[str, Dict[str, Any]]:
     style_profile = eff["meta"].get("style_profile", "legacy_card")
     global_mod = eff.get("visual_direction", {}).get("modality", "hybrid_3d")
     out: Dict[str, Dict[str, Any]] = {}
+    crops = {c["to_node_id"]: c["zoom_box_uv"] for c in eff["layout"]["connectors"] if c.get("crop_source")}
     step_num = 0
     for node in eff["layout"]["nodes"]:
         if node.get("kind") == "scene_group":
             step_num += 1
             tier = effective_node_evidence_tier(node, group_map, obj_map, entity_map)
             cam_ar: Optional[float] = None
+            crop = None
             gid = node.get("ref_id")
             is_vec_grp = global_mod in VECTOR_MODALITIES
             if gid and gid in group_map:
@@ -594,10 +599,67 @@ def _build_node_chrome_map(
                 res = group_map[gid].get("camera", {}).get("resolution")
                 if not is_vec_grp and isinstance(res, list) and len(res) == 2 and float(res[1]) > 0:
                     cam_ar = float(res[0]) / float(res[1])
+                if node["node_id"] in crops:
+                    if is_vec_grp or not res:
+                        raise ValueError("CROP_INVALID requires a raster scene with explicit resolution")
+                    w, h = resolve_quality_settings(group_map[gid]["camera"], quality=quality)["resolution"]
+                    x0, y0, x1, y1 = [round(v*s) for v, s in zip(crops[node["node_id"]], (w, h, w, h))]
+                    if x1 <= x0 or y1 <= y0:
+                        raise ValueError("CROP_INVALID selection contains no whole pixels")
+                    cam_ar = (x1-x0) / (y1-y0)
+                    crop = ((x0, y0, x1, y1), (w, h))
             out[node["node_id"]] = resolve_node_chrome(
                 node, style_profile, step_num, tier, camera_aspect=cam_ar, is_vector=is_vec_grp
             )
+            if crop:
+                out[node["node_id"]]["crop"] = crop
     return out
+
+
+def _anchor_panels(nodes, chrome):
+    # Crops reuse their parent's group but never take ownership of its labels.
+    return {n["ref_id"]: n for n in nodes if n["kind"] == "scene_group" and "crop" not in chrome[n["node_id"]]}
+
+
+def _canvas_position(ch, u, v, anchor_id):
+    if "crop" in ch:
+        (x0, y0, x1, y1), (w, h) = ch["crop"]
+        u, v = (u*w-x0)/(x1-x0), (v*h-y0)/(y1-y0)
+        if not (0 <= u <= 1 and 0 <= v <= 1):
+            raise ValueError(f"CROP_INVALID anchor {anchor_id} outside selected pixels")
+    x, y, width, height = ch["img_rect"]
+    return x + u*width, y + v*height
+
+
+def _crop_png(path, crop):
+    box, size = crop
+    buf = io.BytesIO()
+    with Image.open(path) as image:
+        if image.size != size:
+            raise ValueError(f"CROP_INVALID expected source size {size}, got {image.size}")
+        image.crop(box).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _zoom_bounds(conn, chrome):
+    x, y, width, height = chrome[conn["from_node_id"]]["img_rect"]
+    if conn.get("crop_source"):
+        (x0, y0, x1, y1), (w, h) = chrome[conn["to_node_id"]]["crop"]
+        u0, v0, u1, v1 = x0/w, y0/h, x1/w, y1/h
+    else:
+        u0, v0, u1, v1 = conn.get("zoom_box_uv") or [0.55, 0.25, 0.88, 0.62]
+    return x + u0*width, y + v0*height, x + u1*width, y + v1*height
+
+
+def _annotation_label(tx, ty, ox, ann, font, canvas, boxes, violations):
+    """Measure at the drawn baseline, including the gap from the leader tip."""
+    x, y = tx + (0.6 if ox >= 0 else -0.6), ty + 0.8
+    align = "start" if ox >= 0 else "end"
+    box = estimate_text_bbox_mm(x, y, ann["text"], 7.0, anchor=align, font_family=font)
+    boxes.append((ann["annotation_id"], box))
+    if outside_canvas(box, canvas["width"], canvas["height"]):
+        violations.append(f"annotation_out_of_canvas: {ann['annotation_id']} estimated bounds {box}")
+    return x, y, align
 
 
 def check_effective_ir_layout_hard_constraints(
@@ -624,13 +686,11 @@ def check_effective_ir_layout_hard_constraints(
     }
 
     anchor_canvas_mm: Dict[str, Tuple[float, float]] = {}
-    group_to_node = {
-        n["ref_id"]: n for n in eff["layout"]["nodes"] if n.get("kind") == "scene_group" and n.get("ref_id")
-    }
+    group_to_node = _anchor_panels(eff["layout"]["nodes"], chrome_map)
     for anc in eff.get("anchors", []):
         gid = anc["group_id"]
         obj = obj_map[anc["object_id"]]
-        node = group_to_node.get(gid)
+        node = node_map[anc["crop_node_id"]] if "crop_node_id" in anc else group_to_node.get(gid)
         panel_sz = None
         if node:
             _, _, _iw, _ih = chrome_map[node["node_id"]]["img_rect"]
@@ -655,8 +715,7 @@ def check_effective_ir_layout_hard_constraints(
             local_3d = _effective_anchor_local_3d(anc, obj)
             u, v, _, _ = project_anchor_to_uv(local_3d, obj.get("transform"), group_map[gid]["camera"])
         if node:
-            img_x, img_y, img_w, img_h = chrome_map[node["node_id"]]["img_rect"]
-            anchor_canvas_mm[anc["anchor_id"]] = (img_x + u * img_w, img_y + v * img_h)
+            anchor_canvas_mm[anc["anchor_id"]] = _canvas_position(chrome_map[node["node_id"]], u, v, anc["anchor_id"])
 
     W = float(eff["meta"]["canvas_mm"]["width"])
     style_profile = eff["meta"].get("style_profile", "legacy_card")
@@ -738,6 +797,7 @@ def check_effective_ir_layout_hard_constraints(
             conn_label_bboxes.append((f"{conn['connector_id']}_sub", bb))
             font_sizes_seen.append(7.0)
 
+    bounds_errors = _check_nodes_in_canvas(eff)
     for ann in eff["layout"]["annotations"]:
         aid = ann["anchor_id"]
         if aid not in anchor_canvas_mm:
@@ -746,12 +806,11 @@ def check_effective_ir_layout_hard_constraints(
         ox, oy = ann["offset_mm"]
         tx, ty = ax + ox, ay + oy
         leader_segments.append((f"leader_{ann['annotation_id']}", (tx, ty, ax, ay)))
-        al = "start" if ox >= 0 else "end"
-        text_bboxes.append((ann["annotation_id"], estimate_text_bbox_mm(tx, ty + 0.8, ann["text"], 7.0, anchor=al, font_family=fig_font)))
+        _annotation_label(tx, ty, ox, ann, fig_font, eff["meta"]["canvas_mm"], text_bboxes, bounds_errors)
         font_sizes_seen.append(7.0)
 
     min_font_req = float(eff["constraints"]["hard"].get("min_font_pt", 7.0))
-    return _check_nodes_in_canvas(eff) + check_layout_hard_constraints(
+    return bounds_errors + check_layout_hard_constraints(
         text_bboxes, conn_label_bboxes, card_bboxes, badge_bboxes, leader_segments, font_sizes_seen, min_font_req
     )
 
@@ -806,7 +865,13 @@ def compile_figure_v1(
     group_map = {g["group_id"]: g for g in eff["scene_groups"]}
     node_map = {n["node_id"]: n for n in eff["layout"]["nodes"]}
     ext_map = {e["ext_id"]: e for e in eff.get("extensions", [])}
-    chrome_map = _build_node_chrome_map(eff, group_map, obj_map, entity_map)
+    rp_in = dict(render_params or {})
+    eff_quality = str(rp_in.get("quality") or "publication").strip().lower()
+    if eff_quality not in RENDER_QUALITY_PRESETS:
+        raise ValueError(
+            f"INVALID_RENDER_QUALITY quality must be one of {sorted(RENDER_QUALITY_PRESETS)}, got {eff_quality!r}"
+        )
+    chrome_map = _build_node_chrome_map(eff, group_map, obj_map, entity_map, quality=eff_quality)
     if ext_map:
         work_ir.setdefault("provenance", {})["generated_scripts"] = [
             {"ext_id": e["ext_id"], "entry": e["entry"], "sha256": e["sha256"], "api_version": e["api_version"]}
@@ -832,13 +897,11 @@ def compile_figure_v1(
         a["anchor_id"]: (float(a["offset_mm"][0]), float(a["offset_mm"][1]))
         for a in eff.get("layout", {}).get("annotations", [])
     }
-    group_to_node = {
-        n["ref_id"]: n for n in eff["layout"]["nodes"] if n.get("kind") == "scene_group" and n.get("ref_id")
-    }
+    group_to_node = _anchor_panels(eff["layout"]["nodes"], chrome_map)
     for anc in eff.get("anchors", []):
         gid = anc["group_id"]
         obj = obj_map[anc["object_id"]]
-        node = group_to_node.get(gid)
+        node = node_map[anc["crop_node_id"]] if "crop_node_id" in anc else group_to_node.get(gid)
         panel_sz = None
         if node:
             _, _, _iw, _ih = chrome_map[node["node_id"]]["img_rect"]
@@ -865,8 +928,7 @@ def compile_figure_v1(
             probe_anchors_by_group.setdefault(gid, {})[anc["anchor_id"]] = world_3d
         anc["projected_uv"] = [u, v]
         if node:
-            img_x, img_y, img_w, img_h = chrome_map[node["node_id"]]["img_rect"]
-            anchor_canvas_mm[anc["anchor_id"]] = (img_x + u * img_w, img_y + v * img_h)
+            anchor_canvas_mm[anc["anchor_id"]] = _canvas_position(chrome_map[node["node_id"]], u, v, anc["anchor_id"])
 
     work_ir["anchors"] = eff["anchors"]
 
@@ -876,12 +938,6 @@ def compile_figure_v1(
     cached_groups: List[str] = []
     geometry_cached_groups: List[str] = []
     group_pngs: Dict[str, Path] = {}
-    rp_in = dict(render_params or {})
-    eff_quality = str(rp_in.get("quality") or "publication").strip().lower()
-    if eff_quality not in RENDER_QUALITY_PRESETS:
-        raise ValueError(
-            f"INVALID_RENDER_QUALITY quality must be one of {sorted(RENDER_QUALITY_PRESETS)}, got {eff_quality!r}"
-        )
 
     if modality in RASTER_3D_MODALITIES:
         raw_samples = rp_in.get("samples")
@@ -1007,6 +1063,8 @@ def compile_figure_v1(
                 group_pngs[gid] = out_png
 
     # 5. Build Layered SVG (NOTE: layer_badges is strictly ABOVE layer_3d_or_2d_assets!)
+    crop_pngs = {nid: _crop_png(group_pngs[node_map[nid]["ref_id"]], ch["crop"])
+                 for nid, ch in chrome_map.items() if "crop" in ch}
     W, H = float(eff["meta"]["canvas_mm"]["width"]), float(eff["meta"]["canvas_mm"]["height"])
     svg = ET.Element(
         "svg",
@@ -1111,10 +1169,12 @@ def compile_figure_v1(
             if chrome_kind == "loupe" and ch.get("loupe_circle") is not None:
                 asset_parent = ET.SubElement(g_assets, "g", {"clip-path": f"url(#loupe_clip_{nid})"})
             if not _is_vector_group(grp, obj_map, modality):
-                b64 = base64.b64encode(group_pngs[gid].read_bytes()).decode("ascii")
+                payload = crop_pngs[nid] if nid in crop_pngs else group_pngs[gid].read_bytes()
+                b64 = base64.b64encode(payload).decode("ascii")
+                asset_id = f"crop_{nid}" if nid in crop_pngs else f"asset_{gid}"
                 ET.SubElement(
                     asset_parent, "image",
-                    {"id": f"asset_{gid}", "x": f"{img_x:.2f}", "y": f"{img_y:.2f}", "width": f"{img_w:.2f}", "height": f"{img_h:.2f}", "href": f"data:image/png;base64,{b64}", "preserveAspectRatio": "xMidYMid meet"},
+                    {"id": asset_id, "x": f"{img_x:.2f}", "y": f"{img_y:.2f}", "width": f"{img_w:.2f}", "height": f"{img_h:.2f}", "href": f"data:image/png;base64,{b64}", "preserveAspectRatio": "xMidYMid meet"},
                 )
             else:
                 asset_parent.append(
@@ -1271,12 +1331,15 @@ def compile_figure_v1(
         tx1, ty1 = _nudge_port(x1, y1, from_p, 0.8)
         tx2, ty2 = _nudge_port(x2, y2, to_p, 1.2)
         if cstyle == "zoom_inset" and fn["node_id"] in chrome_map:
-            u0, v0, u1, v1 = conn.get("zoom_box_uv") or [0.55, 0.25, 0.88, 0.62]
-            ix, iy, iw, ih = chrome_map[fn["node_id"]]["img_rect"]
-            bx0, by0, bx1, by1 = ix + u0 * iw, iy + v0 * ih, ix + u1 * iw, iy + v1 * ih
+            bx0, by0, bx1, by1 = _zoom_bounds(conn, chrome_map)
             tn_ch = chrome_map.get(tn["node_id"])
             is_loupe_tgt = bool(tn_ch and tn_ch.get("chrome") == "loupe" and tn_ch.get("loupe_circle"))
             z_stroke = "#B8381E" if is_loupe_tgt else "#475569"
+            if conn.get("crop_source"):
+                ET.SubElement(g_conns, "rect", {
+                    "x": f"{bx0:.2f}", "y": f"{by0:.2f}", "width": f"{bx1-bx0:.2f}", "height": f"{by1-by0:.2f}",
+                    "fill": "none", "stroke": "#FFFFFF", "stroke-width": "0.58", "rx": "0.4",
+                })
             ET.SubElement(
                 g_conns, "rect",
                 {"id": f"{conn['connector_id']}_box", "x": f"{bx0:.2f}", "y": f"{by0:.2f}", "width": f"{bx1 - bx0:.2f}", "height": f"{by1 - by0:.2f}", "rx": "0.3" if is_loupe_tgt else "0.6", "fill": "none", "stroke": z_stroke, "stroke-width": "0.36", **({} if is_loupe_tgt else {"stroke-dasharray": "1.2,0.8"})},
@@ -1331,6 +1394,7 @@ def compile_figure_v1(
             text_bboxes.append((f"{conn['connector_id']}_sub", bb))
             conn_label_bboxes.append((f"{conn['connector_id']}_sub", bb))
 
+    bounds_errors = _check_nodes_in_canvas(eff)
     for ann in eff["layout"]["annotations"]:
         aid = ann["anchor_id"]
         if aid not in anchor_canvas_mm:
@@ -1343,9 +1407,10 @@ def compile_figure_v1(
         ET.SubElement(g_ann, "line", {"id": f"leader_{ann['annotation_id']}", "x1": f"{tx:.2f}", "y1": f"{ty:.2f}", "x2": f"{ax:.2f}", "y2": f"{ay:.2f}", "stroke": col, "stroke-width": "0.38"})
         leader_segments.append((f"leader_{ann['annotation_id']}", (tx, ty, ax, ay)))
         ET.SubElement(g_ann, "circle", {"cx": f"{ax:.2f}", "cy": f"{ay:.2f}", "r": "0.75", "fill": col, "stroke": "#FFFFFF", "stroke-width": "0.24"})
-        al = "start" if ox >= 0 else "end"
-        append_svg_rich_text(g_ann, tx + (0.6 if ox >= 0 else -0.6), ty + 0.8, ann["text"], 7.0, font_sizes_seen, fill=text_col, anchor=al, weight="bold", font_family=fig_font)
-        text_bboxes.append((ann["annotation_id"], estimate_text_bbox_mm(tx, ty + 0.8, ann["text"], 7.0, anchor=al, font_family=fig_font)))
+        x_label, y_label, al = _annotation_label(
+            tx, ty, ox, ann, fig_font, eff["meta"]["canvas_mm"], text_bboxes, bounds_errors
+        )
+        append_svg_rich_text(g_ann, x_label, y_label, ann["text"], 7.0, font_sizes_seen, fill=text_col, anchor=al, weight="bold", font_family=fig_font)
 
     # 6. Build Native Editable PPTX (matching SVG z-order, chrome styles, panel/title/formula_box, zoom_inset, and native 2D shapes)
     prs = Presentation()
@@ -1434,8 +1499,9 @@ def compile_figure_v1(
 
             img_x, img_y, img_w, img_h = ch["img_rect"]
             if not _is_vector_group(grp, obj_map, modality):
-                pic = slide.shapes.add_picture(str(group_pngs[gid]), Mm(img_x), Mm(img_y), width=Mm(img_w), height=Mm(img_h))
-                pic.name = f"asset_{gid}"
+                source = io.BytesIO(crop_pngs[nid]) if nid in crop_pngs else str(group_pngs[gid])
+                pic = slide.shapes.add_picture(source, Mm(img_x), Mm(img_y), width=Mm(img_w), height=Mm(img_h))
+                pic.name = f"crop_{nid}" if nid in crop_pngs else f"asset_{gid}"
                 pic._element.nvPicPr.cNvPr.set("descr", f"evidence-tier:{tier}")
                 if chrome_kind == "loupe" and ch.get("loupe_circle") is not None:
                     # Clip raster loupe picture natively to an ellipse in PowerPoint (matches SVG clipPath)
@@ -1627,12 +1693,17 @@ def compile_figure_v1(
         tx1, ty1 = _nudge_port(x1, y1, from_p, 0.8)
         tx2, ty2 = _nudge_port(x2, y2, to_p, 1.0)
         if cstyle == "zoom_inset" and fn["node_id"] in chrome_map:
-            u0, v0, u1, v1 = conn.get("zoom_box_uv") or [0.55, 0.25, 0.88, 0.62]
-            ix, iy, iw, ih = chrome_map[fn["node_id"]]["img_rect"]
-            bx0, by0, bx1, by1 = ix + u0 * iw, iy + v0 * ih, ix + u1 * iw, iy + v1 * ih
+            bx0, by0, bx1, by1 = _zoom_bounds(conn, chrome_map)
             tn_ch = chrome_map.get(tn["node_id"])
             is_loupe_tgt = bool(tn_ch and tn_ch.get("chrome") == "loupe" and tn_ch.get("loupe_circle"))
             z_rgb = RGBColor(0xB8, 0x38, 0x1E) if is_loupe_tgt else RGBColor(0x47, 0x55, 0x69)
+            if conn.get("crop_source"):
+                outline = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Mm(bx0), Mm(by0), Mm(bx1-bx0), Mm(by1-by0))
+                outline.name = f"{conn['connector_id']}_outline"
+                strip_pptx_shadow(outline)
+                outline.fill.background()
+                outline.line.color.rgb = RGBColor(255, 255, 255)
+                outline.line.width = Pt(1.6)
             zbox = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Mm(bx0), Mm(by0), Mm(bx1 - bx0), Mm(by1 - by0))
             zbox.name = f"{conn['connector_id']}_box"
             strip_pptx_shadow(zbox)
@@ -1731,7 +1802,7 @@ def compile_figure_v1(
 
     # 7. Hard layout, canvas bounds & leader-vs-badge intersection check (FAIL-FAST!)
     min_font_req = float(eff["constraints"]["hard"].get("min_font_pt", 7.0))
-    violations = _check_nodes_in_canvas(eff) + check_layout_hard_constraints(
+    violations = bounds_errors + check_layout_hard_constraints(
         text_bboxes, conn_label_bboxes, card_bboxes, badge_bboxes, leader_segments, font_sizes_seen, min_font_req
     )
     if violations:

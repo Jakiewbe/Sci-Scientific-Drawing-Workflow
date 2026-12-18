@@ -265,7 +265,16 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
                 bump = nodes.new("ShaderNodeBump")
                 bump.inputs["Strength"].default_value = bump_s
                 bump.inputs["Distance"].default_value = 0.025
-                links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
+                coords = tex_coord.outputs["Object"]
+                ratio = float((matched_ov or {}).get("brush_ratio") or 1.0)
+                if ratio > 1.0:
+                    # Elongate the noise along local X, preserving object-space registration.
+                    stretch = nodes.new("ShaderNodeVectorMath")
+                    stretch.operation = "MULTIPLY"
+                    stretch.inputs[1].default_value = (1.6 / ratio, 1.6, 1.6)
+                    links.new(coords, stretch.inputs[0])
+                    coords = stretch.outputs[0]
+                links.new(coords, noise.inputs["Vector"])
                 links.new(noise.outputs["Fac"], bump.inputs["Height"])
                 links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
 
