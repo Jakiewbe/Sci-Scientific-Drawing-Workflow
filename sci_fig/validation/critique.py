@@ -215,7 +215,7 @@ def audit_figure_project(
         return _early_fail_report(fig_id, journal_preset, issues)
 
     # L2: Semantic color separation, CVD safety & WCAG 2.2 AA callout contrast (on EFFECTIVE IR)
-    color_issues, color_metrics = audit_color_semantics(eff_ir)
+    color_issues, color_metrics = audit_color_semantics(eff_ir, base_dir=resolve_base)
     issues.extend(color_issues)
 
     # L3: Rendered asset pixel-level framing, linear luminance, PNG chunk/CRC hygiene & LIVE anchor/Oracle parity
@@ -227,7 +227,7 @@ def audit_figure_project(
 
     # L5: Publication compliance, ACTUAL deliverable effective PPI, rendered font floor & SVG/PPTX integrity
     pub_issues, pub_metrics = audit_publication_compliance(
-        eff_ir, project_dir, journal_preset=journal_preset, render_metrics=render_metrics
+        eff_ir, project_dir, journal_preset=journal_preset, render_metrics=render_metrics, base_dir=resolve_base
     )
     issues.extend(pub_issues)
 

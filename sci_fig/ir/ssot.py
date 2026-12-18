@@ -20,6 +20,10 @@ EVIDENCE_BADGE_STYLE = {
 }
 
 
+def geometry_node_evidence_tier(node: Dict[str, Any], entity: Dict[str, Any]) -> str:
+    return min(node["evidence_type"], entity.get("evidence_type", "hypothetical"), key=EVIDENCE_RANK.__getitem__)
+
+
 def effective_group_evidence_tier(
     group: Dict[str, Any],
     obj_map: Dict[str, Dict[str, Any]],

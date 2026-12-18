@@ -1605,6 +1605,7 @@ def compile_figure_v1(
                         trust_mode=trust_mode,
                         approval_registry_path=approval_registry_path,
                         font_family=nfont,
+                        placement_id=nid,
                     )
                 )
 
@@ -2045,6 +2046,7 @@ def compile_figure_v1(
                     trust_mode=trust_mode,
                     approval_registry_path=approval_registry_path,
                     font_family=nfont,
+                    dpi=int(eff["meta"]["dpi"]),
                 )
                 if len(slide.shapes) > vec_start_idx:
                     c_nv = slide.shapes[vec_start_idx]._element.find(

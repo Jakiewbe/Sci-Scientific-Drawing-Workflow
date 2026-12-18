@@ -15,6 +15,7 @@ import io
 import math
 import re
 from pathlib import Path
+import hashlib
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 from xml.etree import ElementTree as ET
 
@@ -645,6 +646,7 @@ def audit_publication_compliance(
     project_dir: Path,
     journal_preset: str = "custom",
     render_metrics: Optional[Dict[str, Any]] = None,
+    base_dir: Optional[Path] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Audit journal dimensions, ACTUAL deliverable effective raster PPI, W3C PNG stream integrity,
     rendered font floor, required SVG semantic layer structure, native PPTX text, and project hygiene."""
@@ -653,6 +655,66 @@ def audit_publication_compliance(
 
     spec = JOURNAL_PRESETS[journal_preset]
     issues: List[Dict[str, Any]] = []
+    from sci_fig.backends.external_svg import ExternalSvgError, load_external_svg, place_external_svg
+    from sci_fig.ir.ssot import geometry_node_evidence_tier
+    from sci_fig.ir.validator import resolve_scientific_data_file
+
+    external_nodes = {n["object_id"]: n for n in ir.get("geometry_nodes", []) if n["generator"] == "external_svg"}
+    external_panels: Dict[str, Dict[str, Any]] = {}
+    external_places: Dict[str, set[str]] = {oid: set() for oid in external_nodes}
+    external_inspections = {}
+    entities = {e["id"]: e for e in ir.get("scientific_entities", [])}
+    evidence = {e["id"]: e for e in ir.get("evidence", [])}
+    groups = {g["group_id"]: g["member_object_ids"] for g in ir.get("scene_groups", [])}
+    placements = {
+        (oid, panel["node_id"])
+        for panel in ir.get("layout", {}).get("nodes", [])
+        if panel.get("kind") == "scene_group"
+        for oid in groups.get(panel.get("ref_id"), [])
+        if oid in external_nodes
+    }
+
+    def external_issue(code: str, oid: str, message: str, severity: str = "error") -> None:
+        issues.append({
+            "layer": "L5_PUBLICATION", "code": code, "severity": severity,
+            "target_id": oid, "message": message, "suggested_patch": {},
+        })
+
+    for oid, node in external_nodes.items():
+        params = node["params"]
+        ent = entities.get(node["entity_id"], {})
+        ev = evidence.get(ent.get("evidence_ref"), {})
+        source = resolve_scientific_data_file(ev.get("data_file", ""), base_dir or project_dir)
+        raw_verified = False
+        if source and ev.get("tier") == "data_derived" and ev.get("sha256") and ev.get("source", "").strip():
+            try:
+                raw_verified = hashlib.sha256(source.read_bytes()).hexdigest().startswith(ev["sha256"].lower())
+            except OSError:
+                pass
+        tier = geometry_node_evidence_tier(node, ent)
+        if tier == "data_derived" and not raw_verified:
+            external_issue("EVIDENCE_SVG_CANNOT_UPGRADE_DATA_DERIVED", oid, "The source data checksum could not be verified.")
+        panel = external_panels[oid] = {
+            "node_id": oid, "plotting_tool": params.get("plotting_tool"), "evidence_tier": tier,
+            "has_raw_data_file": raw_verified, "svg_editability": None, "pptx_editability": None,
+            "text_mode": None, "text_editability_verified": False, "effective_ppi": None,
+        }
+        try:
+            svg = load_external_svg(params, base_dir or project_dir)
+        except ExternalSvgError as exc:
+            external_issue(exc.code, oid, str(exc))
+            continue
+        external_inspections[oid] = svg
+        panel["text_mode"] = svg.text_mode
+        if svg.outlined_text_detected:
+            allowed = params.get("allow_outlined_text", False)
+            external_issue(
+                "EXTERNAL_SVG_OUTLINED_TEXT_UNVERIFIED" if allowed else "EXTERNAL_SVG_OUTLINED_TEXT",
+                oid, "Outlined glyph paths prevent verification of original font, size and text editability.",
+                "warning" if allowed else "error",
+            )
+
+    external_pictures: Dict[str, List[float]] = {oid: [] for oid in external_nodes}
     meta = ir.get("meta", {})
     canvas = meta.get("canvas_mm", {})
     try:
@@ -802,6 +864,65 @@ def audit_publication_compliance(
                     if loc_sx_mm <= 1e-6 or loc_sy_mm <= 1e-6:
                         return
                     loc_font_mm = min(loc_sx_mm, loc_sy_mm)
+
+                    if el.get("data-external-svg") == "true":
+                        oid, pid = el.get("data-object-id", ""), el.get("data-placement-id", "")
+                        if oid not in external_inspections:
+                            external_issue("EXTERNAL_SVG_DELIVERY_MISMATCH", oid, "External SVG source could not be verified.")
+                            return
+                        svg = external_inspections[oid]
+                        params = external_nodes[oid]["params"]
+                        child = el[0] if len(el) == 1 else None
+                        if (
+                            child is None or _local_tag(child.tag) != "svg"
+                            or (oid, pid) not in placements or pid in external_places[oid]
+                            or el.get("data-svg-sha256") != params["svg_sha256"]
+                            or el.get("data-editability-svg") != "vector_inline"
+                            or el.get("data-editability-pptx") != "whole_panel_movable"
+                            or el.get("data-text-mode") != svg.text_mode
+                            or el.get("data-text-editability-verified") != str(svg.text_editability_verified).lower()
+                        ):
+                            external_issue("EXTERNAL_SVG_DELIVERY_MISMATCH", oid, "Inline SVG panel or editability metadata differs from the source.")
+                            return
+                        placed_w = _parse_svg_user_length(child.get("width"))
+                        placed_h = _parse_svg_user_length(child.get("height"))
+                        if not placed_w or not placed_h or min(placed_w, placed_h) <= 0:
+                            external_issue("EXTERNAL_SVG_DELIVERY_MISMATCH", oid, "Inline SVG viewport has invalid dimensions.")
+                            return
+                        expected = load_external_svg(params, base_dir or project_dir, repr((pid, oid)))
+                        place_external_svg(expected, dict(params, preserve_aspect=False), (0, 0, placed_w, placed_h))
+
+                        def content_signature(element):
+                            return (
+                                _local_tag(element.tag), {k: v for k, v in element.attrib.items()
+                                                          if element is not child and element is not expected.root or k not in {"x", "y", "width", "height"}},
+                                element.text, tuple((content_signature(c), c.tail) for c in element),
+                            )
+
+                        if content_signature(child) != content_signature(expected.root):
+                            external_issue("EXTERNAL_SVG_DELIVERY_MISMATCH", oid, "Inline SVG content differs from the verified asset.")
+                            return
+                        external_places[oid].add(pid)
+                        if active_layer in layer_visible_primitives:
+                            layer_visible_primitives[active_layer] += 1
+                        x_user = placed_w / svg.view_box[2]
+                        y_user = placed_h / svg.view_box[3]
+                        for run in svg.texts:
+                            mat = _mat2_mul(cur_mat, (x_user, 0, 0, y_user))
+                            for transform in run.transforms:
+                                mat = _mat2_mul(mat, _parse_svg_transform_mat2(transform))
+                            ta, tb, tc, td = mat
+                            pt = run.font_size_user * min(math.hypot(ta * sx_mm, tb * sy_mm), math.hypot(tc * sx_mm, td * sy_mm)) * 72 / 25.4
+                            all_visible_texts.append(run.content)
+                            if not math.isfinite(pt) or pt < spec["min_font_pt"] - 1e-6:
+                                external_issue("FONT_SIZE_BELOW_JOURNAL_FLOOR", oid, f"External text {run.content!r} renders at {pt:.2f} pt, floor {spec['min_font_pt']} pt.")
+                            if math.isfinite(pt):
+                                svg_font_pts.append(pt)
+                            if not _is_allowed_font_family(run.font_family):
+                                external_issue("DISALLOWED_FONT_FAMILY", oid, f"External text {run.content!r} declares {run.font_family or '<missing>'!r}.")
+                            elif run.font_family:
+                                svg_font_families.add(run.font_family.strip().strip("'\""))
+                        return
 
                     has_fill, has_stroke, fill, stroke, sw, fop, sop = _is_svg_painted(el, *paint_state, vb_diag)
                     next_paint = (fill, stroke, sw, fop, sop)
@@ -1046,6 +1167,9 @@ def audit_publication_compliance(
                                     f"Invalid visible picture dimensions ({vis_px_w}x{vis_px_h} px in {w_in:.3f}x{h_in:.3f} in)"
                                 )
                             eff_ppi = min(vis_px_w / w_in, vis_px_h / h_in)
+                            for oid in external_pictures:
+                                if sh.name == f"external_svg:{oid}:whole_panel_movable" and declared_png:
+                                    external_pictures[oid].append(eff_ppi)
                             observed_ppi_sources += 1
                             min_eff_ppi = eff_ppi if min_eff_ppi is None else min(min_eff_ppi, eff_ppi)
                             if eff_ppi < spec["min_dpi"] - 1e-6:
@@ -1295,6 +1419,20 @@ def audit_publication_compliance(
                 }
             )
 
+    for oid, panel in external_panels.items():
+        expected_places = {pid for obj, pid in placements if obj == oid}
+        if expected_places and external_places[oid] == expected_places:
+            panel["svg_editability"] = "vector_inline"
+            panel["text_editability_verified"] = external_inspections[oid].text_editability_verified
+        else:
+            external_issue("EXTERNAL_SVG_DELIVERY_MISMATCH", oid, "Missing verified inline SVG placement.")
+        ppis = external_pictures[oid]
+        if expected_places and len(ppis) == len(expected_places) and min(ppis) >= max(300, spec["min_dpi"]) - 1e-6:
+            panel["pptx_editability"] = "whole_panel_movable"
+            panel["effective_ppi"] = round(min(ppis), 2)
+        else:
+            external_issue("EXTERNAL_SVG_PPTX_PICTURE_MISSING", oid, "Expected one named PNG picture per placement at the required effective PPI.")
+
     metrics = {
         "journal_preset": journal_preset,
         "canvas_mm": [w_mm, h_mm],
@@ -1306,5 +1444,6 @@ def audit_publication_compliance(
         "pptx_native_text_shapes": pptx_text_shapes,
         "stray_tmp_count": len(tmp_files),
         "export_manifest_checked": export_checked,
+        "external_svg_panels": list(external_panels.values()),
     }
     return issues, metrics

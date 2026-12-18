@@ -64,15 +64,15 @@ def _normalize_formats(formats: Sequence[str]) -> List[str]:
     return out
 
 
-def _build_inline_svg_html(svg_text: str, width_mm: float, height_mm: float, css_w: Optional[float] = None, css_h: Optional[float] = None) -> str:
+def _build_inline_svg_html(svg_text: str, width_mm: float, height_mm: float, css_w: Optional[float] = None, css_h: Optional[float] = None, *, transparent: bool = False) -> str:
     # Strip XML declaration so SVG embeds cleanly into HTML5
     body_svg = re.sub(r"^\s*<\?xml[^>]*\?>\s*", "", svg_text, count=1)
     if css_w is not None and css_h is not None:
         # Override outer <svg ...> width/height to exact CSS px for device-scale rasterization
         def _patch_open_tag(m: re.Match[str]) -> str:
             tag = m.group(0)
-            tag = re.sub(r'\bwidth="[^"]*"', f'width="{css_w:.6f}px"', tag, count=1)
-            tag = re.sub(r'\bheight="[^"]*"', f'height="{css_h:.6f}px"', tag, count=1)
+            tag = re.sub(r'\swidth="[^"]*"', f' width="{css_w:.6f}px"', tag, count=1)
+            tag = re.sub(r'\sheight="[^"]*"', f' height="{css_h:.6f}px"', tag, count=1)
             if 'style="' in tag:
                 tag = re.sub(r'style="([^"]*)"', r'style="\1;display:block;"', tag, count=1)
             else:
@@ -93,7 +93,7 @@ def _build_inline_svg_html(svg_text: str, width_mm: float, height_mm: float, css
     return (
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>sci-fig</title><style>"
         f"{page_css}"
-        "html, body { margin: 0; padding: 0; background: #ffffff; overflow: hidden; }"
+        f"html, body {{ margin: 0; padding: 0; background: {'transparent' if transparent else '#ffffff'}; overflow: hidden; }}"
         "</style></head><body>"
         f"{body_svg}"
         "</body></html>"
@@ -130,6 +130,8 @@ def _run_chrome_raster(
     height_mm: float,
     dpi: int,
     timeout_sec: int = 90,
+    *,
+    transparent: bool = False,
 ) -> Image.Image:
     pw = max(1, int(round(width_mm * dpi / 25.4)))
     ph = max(1, int(round(height_mm * dpi / 25.4)))
@@ -151,7 +153,7 @@ def _run_chrome_raster(
         raw_png = tmp / "raw.png"
         prof_dir = tmp / "chrome_profile"
         html_path.write_text(
-            _build_inline_svg_html(svg_text, width_mm, height_mm, css_w=css_w, css_h=css_h),
+            _build_inline_svg_html(svg_text, width_mm, height_mm, css_w=css_w, css_h=css_h, transparent=transparent),
             encoding="utf-8",
         )
         cmd = [
@@ -162,6 +164,7 @@ def _run_chrome_raster(
             f"--user-data-dir={prof_dir.resolve()}",
             f"--window-size={win_w},{win_h}",
             f"--force-device-scale-factor={scale}",
+            *(["--default-background-color=00000000"] if transparent else []),
             f"--screenshot={raw_png.resolve()}",
             html_path.resolve().as_uri(),
         ]
@@ -175,6 +178,8 @@ def _run_chrome_raster(
                     f"EXPORT_RASTER_TRUNCATED Chrome screenshot {im.size} smaller than target {(pw, ph)}"
                 )
             cropped = im.crop((0, 0, pw, ph))
+            if transparent:
+                return cropped.convert("RGBA")
             if cropped.mode in ("RGBA", "LA"):
                 bg = Image.new("RGB", (pw, ph), (255, 255, 255))
                 bg.paste(cropped, mask=cropped.split()[-1])

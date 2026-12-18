@@ -9,6 +9,7 @@ Upgrades in Phase 3:
 """
 from __future__ import annotations
 
+import io
 import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -20,6 +21,10 @@ from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Mm, Pt
+
+from sci_fig.backends.external_svg import (
+    SVG_NS, load_external_svg, place_external_svg, rasterize_external_svg_to_png,
+)
 
 from sci_fig.backends.generator_constraints import (
     assert_generator_valid,
@@ -1134,6 +1139,7 @@ def render_svg_vector2d(
     trust_mode: str = "cli",
     approval_registry_path: Optional[Path] = None,
     font_family: str = DEFAULT_FONT_FAMILY,
+    placement_id: Optional[str] = None,
 ) -> ET.Element:
     ff = normalize_font_family(font_family)
     is_25d = modality == "2.5d"
@@ -1141,12 +1147,13 @@ def render_svg_vector2d(
     coupled = _is_coupled_interface_group(group, obj_map)
     member_gens = [obj_map[oid]["generator"] for oid in group["member_object_ids"]]
     kind_label = "solid_liquid_interface" if coupled else ",".join(member_gens)
-    g = _el("g", {"id": f"vec2d_{group['group_id']}", "data-kind": kind_label, "data-modality": modality})
+    vector_id = placement_id if "external_svg" in member_gens and placement_id else group["group_id"]
+    g = _el("g", {"id": f"vec2d_{vector_id}", "data-kind": kind_label, "data-modality": modality})
 
     skip_generic_shadow = (
         not coupled
         and len(member_gens) == 1
-        and (member_gens[0] in ("molecule_2d", "membrane_bilayer", "band_alignment", "energy_profile", "catalytic_cycle") or member_gens[0].startswith("ext:"))
+        and (member_gens[0] in ("molecule_2d", "membrane_bilayer", "band_alignment", "energy_profile", "catalytic_cycle", "external_svg") or member_gens[0].startswith("ext:"))
     )
     if is_25d and not skip_generic_shadow:
         g.append(
@@ -1218,6 +1225,24 @@ def render_svg_vector2d(
         return g
 
     for oid in group["member_object_ids"]:
+        if obj_map[oid]["generator"] == "external_svg":
+            params = obj_map[oid]["params"]
+            inspection = load_external_svg(params, base_dir, repr((vector_id, oid)))
+            place_external_svg(inspection, params, (x, y, w, h))
+            panel = ET.SubElement(g, "g", {
+                "id": f"external_svg_{vector_id}_{oid}",
+                "data-external-svg": "true",
+                "data-object-id": oid,
+                "data-placement-id": vector_id,
+                "data-plotting-tool": params["plotting_tool"],
+                "data-svg-sha256": params["svg_sha256"],
+                "data-editability-svg": "vector_inline",
+                "data-editability-pptx": "whole_panel_movable",
+                "data-text-mode": inspection.text_mode,
+                "data-text-editability-verified": str(inspection.text_editability_verified).lower(),
+            })
+            panel.append(inspection.root)
+            continue
         member_g = _el("g", {"id": f"member_{oid}"})
         _render_svg_single_member(
             member_g,
@@ -1261,6 +1286,7 @@ def render_pptx_vector2d(
     trust_mode: str = "cli",
     approval_registry_path: Optional[Path] = None,
     font_family: str = DEFAULT_FONT_FAMILY,
+    dpi: int = 300,
 ) -> None:
     ff = normalize_font_family(font_family)
     is_25d = modality == "2.5d"
@@ -1685,4 +1711,14 @@ def render_pptx_vector2d(
         return
 
     for oid in group["member_object_ids"]:
+        if obj_map[oid]["generator"] == "external_svg":
+            params = obj_map[oid]["params"]
+            inspection = load_external_svg(params, base_dir, oid)
+            px, py, pw, ph = place_external_svg(inspection, params, (x, y, w, h))
+            inspection.root.attrib.update({"xmlns": SVG_NS, "x": "0", "y": "0"})
+            payload = rasterize_external_svg_to_png(ET.tostring(inspection.root, encoding="unicode"), pw, ph, dpi)
+            picture = slide.shapes.add_picture(io.BytesIO(payload), Mm(px), Mm(py), Mm(pw), Mm(ph))
+            picture.name = f"external_svg:{oid}:whole_panel_movable"
+            strip_pptx_shadow(picture)
+            continue
         _render_pptx_member(obj_map[oid], x, y, w, h)

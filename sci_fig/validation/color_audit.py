@@ -3,9 +3,13 @@ from __future__ import annotations
 
 import math
 import re
+from itertools import combinations
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+
+from sci_fig.backends.external_svg import ExternalSvgError, load_external_svg
 
 # Machado, Oliveira & Fernandes (2009) severity=1.0 linear-RGB CVD simulation matrices
 _CVD_MATRICES: Dict[str, np.ndarray] = {
@@ -104,7 +108,7 @@ def wcag_contrast_ratio(hex_fg: str, hex_bg: str = "#FFFFFF") -> float:
     return (hi + 0.05) / (lo + 0.05)
 
 
-def audit_color_semantics(ir: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+def audit_color_semantics(ir: Dict[str, Any], base_dir: Optional[Path] = None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Audit semantic color palette for normal-vision separation, unconditional Deuteranopia &
     Protanopia CVD safety (ΔE_cvd >= 9.5), palette budget, and WCAG 2.2 AA (4.5:1) callout contrast."""
     issues: List[Dict[str, Any]] = []
@@ -258,4 +262,34 @@ def audit_color_semantics(ir: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dic
         "min_deuteranopia_delta_e": round(min_deut_de, 2) if min_deut_de != float("inf") else None,
         "min_protanopia_delta_e": round(min_prot_de, 2) if min_prot_de != float("inf") else None,
     }
+    external_colors = {}
+    for node in ir.get("geometry_nodes", []):
+        if node["generator"] != "external_svg":
+            continue
+        oid = node["object_id"]
+        try:
+            svg = load_external_svg(node["params"], base_dir)
+        except ExternalSvgError as exc:
+            issues.append({
+                "layer": "L2_COLOR_CVD", "code": exc.code, "severity": "error",
+                "target_id": oid, "message": str(exc), "suggested_patch": {},
+            })
+            continue
+        external_colors[oid] = {"all": sorted(svg.colors), "chromatic": svg.chromatic_colors}
+        for ha, hb in combinations(svg.chromatic_colors, 2):
+            normal = delta_e_lab(ha, hb)
+            checks = [("COLOR_NEAR_DUPLICATE" if normal < 6 else "COLOR_LOW_SEPARATION", normal, 6.0, 12.0)]
+            for kind in ("deuteranopia", "protanopia"):
+                cvd = delta_e_lab(simulate_cvd_hex(ha, kind), simulate_cvd_hex(hb, kind))
+                checks.append((f"CVD_{kind.upper()}_COLLISION", cvd, 6.5, 9.5))
+            for code, delta, error_floor, warning_floor in checks:
+                if delta < warning_floor:
+                    issues.append({
+                        "layer": "L2_COLOR_CVD", "code": code,
+                        "severity": "error" if delta < error_floor else "warning",
+                        "target_id": f"{oid}:{ha}<->{hb}",
+                        "message": f"External SVG colors {ha} and {hb} have ΔE {delta:.1f} (threshold {warning_floor:g}).",
+                        "suggested_patch": {"hint": "Separate the series colors in the source plot."},
+                    })
+    metrics["external_svg_colors"] = external_colors
     return issues, metrics

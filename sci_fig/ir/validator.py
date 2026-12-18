@@ -25,6 +25,7 @@ import jsonschema
 from sci_fig.backends.blender_native import (
     NATIVE_BLENDER_GENERATORS, is_native_blender_node, validate_native_blender_node,
 )
+from sci_fig.backends.external_svg import ExternalSvgError, load_external_svg
 
 from sci_fig.backends.generator_constraints import (
     crystal_atom_count_errors,
@@ -45,8 +46,8 @@ from sci_fig.ir.ssot import (
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema_v1.json"
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DATA_DERIVED_GENERATORS = frozenset({"crystal_cif"})
-PURE_VECTOR_2D_GENERATORS = frozenset({"band_alignment", "energy_profile", "catalytic_cycle"})
+DATA_DERIVED_GENERATORS = frozenset({"crystal_cif", "external_svg"})
+PURE_VECTOR_2D_GENERATORS = frozenset({"band_alignment", "energy_profile", "catalytic_cycle", "external_svg"})
 
 
 def is_vector_group(
@@ -84,6 +85,7 @@ SUPPORTED_GENERATORS = frozenset(
         "band_alignment",
         "energy_profile",
         "catalytic_cycle",
+        "external_svg",
     }
 )
 _FORMULA_STOPWORDS = frozenset({"A", "I", "In", "At", "As", "No", "He", "Be", "Am", "Or", "So", "By", "To", "Of", "On", "Up"})
@@ -217,6 +219,14 @@ def resolve_scientific_data_file(data_file: str, base_dir: Optional[Path] = None
         if p.suffix.lower() not in ALLOWED_SCIENTIFIC_DATA_EXTS:
             return None
 
+        return resolve_file_in_data_roots(p, base_dir)
+    except (OSError, ValueError):
+        return None
+
+
+def resolve_file_in_data_roots(p: Path, base_dir: Optional[Path] = None) -> Optional[Path]:
+    """Resolve a validated path under the roots shared by evidence and display assets."""
+    try:
         restricted_root = _RESTRICTED_DATA_ROOT.get()
         if restricted_root is not None:
             rr = restricted_root.resolve()
@@ -266,7 +276,7 @@ def resolve_scientific_data_file(data_file: str, base_dir: Optional[Path] = None
                 continue
             if cand.is_file():
                 return cand
-    except (OSError, ValueError):
+    except (OSError, RuntimeError, ValueError):
         return None
     return None
 
@@ -330,6 +340,7 @@ def validate_ir_v1(
     entity_map = {e["id"]: e for e in ir.get("scientific_entities", [])}
     evidence_map = {e["id"]: e for e in ir.get("evidence", [])}
 
+    verified_raw_evidence = set()
     # 1. Entity <-> Evidence integrity + SHA-256 binding for data_derived
     for ent in ir.get("scientific_entities", []):
         eid = ent["id"]
@@ -359,11 +370,17 @@ def validate_ir_v1(
                             if not expected_sha:
                                 errors.append(f"EVIDENCE data_derived '{ev_ref}' MUST specify sha256 checksum for data_file")
                             else:
-                                actual_sha = hashlib.sha256(resolved.read_bytes()).hexdigest()
+                                try:
+                                    actual_sha = hashlib.sha256(resolved.read_bytes()).hexdigest()
+                                except OSError:
+                                    errors.append(f"EVIDENCE could not read data_file for '{ev_ref}'")
+                                    continue
                                 if not actual_sha.lower().startswith(expected_sha.lower()):
                                     errors.append(
                                         f"EVIDENCE_HASH_MISMATCH '{ev_ref}': expected prefix {expected_sha}, got {actual_sha[:16]}"
                                     )
+                                elif ev["tier"] == "data_derived" and ev["source"].strip():
+                                    verified_raw_evidence.add(ev_ref)
 
     # 1b. v1.0.0 vs v1.1.0 version gate + extensions registry + lookdev validation
     ir_ver = ir.get("ir_version", "1.0.0")
@@ -436,6 +453,15 @@ def validate_ir_v1(
         obj_map[oid] = node
         params = node.get("params", {})
         _validate_generator_params(oid, node["generator"], params, errors, ext_map=ext_map)
+        if node["generator"] == "external_svg":
+            if ir_ver != "1.1.0":
+                errors.append(f"VERSION_FEATURE_GATE external_svg node '{oid}' requires ir_version '1.1.0'")
+            if node.get("preferred_render_backend", "auto") not in ("auto", "vector2d"):
+                errors.append(f"BACKEND_UNSUPPORTED_FEATURE external_svg node '{oid}' requires vector2d")
+            try:
+                load_external_svg(params, base_dir)
+            except ExternalSvgError as exc:
+                errors.append(str(exc))
         if is_native_blender_node(node) or node.keys() & {"material_preset", "material_overrides", "modifiers"}:
             if ir_ver == "1.0.0":
                 errors.append(f"VERSION_FEATURE_GATE node '{oid}' Blender features require ir_version '1.1.0'")
@@ -469,6 +495,10 @@ def validate_ir_v1(
                     f"EVIDENCE_GENERATOR_MISMATCH node '{oid}' uses procedural generator '{node['generator']}' "
                     f"which does not consume evidence.data_file; cannot bind to data_derived evidence/entity '{ent['id']}'"
                 )
+            if node["generator"] == "external_svg" and "data_derived" in (
+                node["evidence_type"], ent["evidence_type"],
+            ) and ent.get("evidence_ref") not in verified_raw_evidence:
+                errors.append(f"EVIDENCE_SVG_CANNOT_UPGRADE_DATA_DERIVED node '{oid}' requires verified raw scientific evidence")
             if node["generator"] == "crystal_cif":
                 if "data_file" in params:
                     errors.append(
@@ -565,6 +595,9 @@ def validate_ir_v1(
         members = g.get("member_object_ids", [])
         if not members:
             errors.append(f"SCENE_GROUP '{gid}' has no member_object_ids")
+        if any(obj_map.get(oid, {}).get("generator") == "external_svg" for oid in members):
+            if not all(obj_map.get(oid, {}).get("generator") in PURE_VECTOR_2D_GENERATORS for oid in members):
+                errors.append(f"BACKEND_UNSUPPORTED_FEATURE external SVG requires vector members in scene_group '{gid}'")
         layer_ids = set()
         for oid in members:
             if oid not in obj_map:

@@ -238,6 +238,10 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
     """Return ordered parameter/invariant error messages (without the `GENERATOR_PARAM_INVALID` prefix)."""
     if not isinstance(params, dict):
         return []
+    if gen == "external_svg":
+        from sci_fig.backends.external_svg import external_svg_param_errors
+
+        return external_svg_param_errors(params)
     errs: List[str] = []
 
     if gen == "beaker_liquid":
