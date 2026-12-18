@@ -121,6 +121,9 @@
           "object_id": { "type": "string", "minLength": 1 },
           "entity_id": { "type": "string", "minLength": 1 },
           "generator": { "type": "string", "minLength": 1 },
+          "material_preset": { "type": "string", "minLength": 1 },
+          "material_overrides": { "type": "object" },
+          "modifiers": { "type": "array", "items": { "type": "object" } },
           "params": { "type": "object" },
           "transform": {
             "type": "object",

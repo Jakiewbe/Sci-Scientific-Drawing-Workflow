@@ -11,6 +11,8 @@ import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from sci_fig.backends.material_library import resolve_slot_material, validate_material_preset
+
 LOOKDEV_PRESETS: Tuple[str, ...] = (
     "studio_soft",
     "bio_translucent",
@@ -284,6 +286,11 @@ def validate_lookdev_and_lighting(
                         if not isinstance(mv, dict):
                             errs.append(f"LOOKDEV_INVALID {context}.materials[{mk!r}] must be an object")
                             continue
+                        if "preset" in mv:
+                            errs.extend(validate_material_preset(
+                                mv["preset"], {k: v for k, v in mv.items() if k != "preset"},
+                                f"{context}.materials[{mk!r}]"))
+                            continue
                         for pk, lo, hi in (
                             ("roughness", 0.0, 1.0),
                             ("metallic", 0.0, 1.0),
@@ -376,6 +383,21 @@ def _spherical_pos(dist: float, az_deg: float, el_deg: float) -> List[float]:
         round(r_xy * math.sin(az), 4),
         round(dist * math.sin(el), 4),
     ]
+
+
+def _resolve_slots(ld):
+    slots = {}
+    for name, slot in (ld.get("materials") or {}).items():
+        if "preset" in slot:
+            overrides = {k: v for k, v in slot.items() if k != "preset"}
+            spec = resolve_slot_material(slot["preset"], overrides)
+            slot = {"preset": slot["preset"], "resolved_material": spec}
+        slots[name] = slot
+    return slots
+
+
+def has_material_presets(lookdev):
+    return any("preset" in slot for slot in ((lookdev or {}).get("materials") or {}).values())
 
 
 def resolve_lookdev(
@@ -478,7 +500,7 @@ def resolve_lookdev(
             "look": base["look"],
             "lights": lights,
             "material_defaults": {k: round(float(v), 5) for k, v in mat_defs.items()},
-            "materials": ld.get("materials") if isinstance(ld.get("materials"), dict) else {},
+            "materials": _resolve_slots(ld),
         }
         if base.get("flat_angle_deg") is not None:
             payload["flat_angle_deg"] = float(base["flat_angle_deg"])
@@ -539,7 +561,7 @@ def resolve_lookdev(
         "look": base["look"],
         "lights": lights,
         "material_defaults": {k: round(float(v), 5) for k, v in mat_defs.items()},
-        "materials": ld.get("materials") if isinstance(ld.get("materials"), dict) else {},
+        "materials": _resolve_slots(ld),
     }
     if base.get("flat_angle_deg") is not None:
         payload_std["flat_angle_deg"] = float(base["flat_angle_deg"])

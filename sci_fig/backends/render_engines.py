@@ -367,6 +367,7 @@ class _PersistentCyclesWorker(_PersistentJsonLineWorker):
         res = self.render_job(job, Path(job["out_png"]), timeout_sec=timeout_sec)
         rdata = res.pop("reply_data", {})
         res["probe_uvs"] = rdata.get("probe_uvs", {}) if isinstance(rdata.get("probe_uvs"), dict) else {}
+        res.update({key: rdata[key] for key in _NATIVE_REPLY_KEYS if key in rdata})
         return res
 
 
@@ -403,8 +404,11 @@ def _persistent_enabled(persistent: Optional[bool]) -> bool:
     return env not in ("0", "false", "no", "off")
 
 
+_NATIVE_REPLY_KEYS = ("native_layer_bounds", "native_watertight", "blender_version")
+
+
 def render_with_blender_cpu(
-    glb_path: Path,
+    glb_path: Optional[Path],
     camera: Dict[str, Any],
     out_png: Path,
     samples: Optional[int] = None,
@@ -416,11 +420,14 @@ def render_with_blender_cpu(
     quality: str = "publication",
     runtime: str = "auto",
     persistent: Optional[bool] = None,
+    native_scene: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    if glb_path is None and not (native_scene and native_scene.get("objects")):
+        raise ValueError("Blender requires glb_path or a non-empty native_scene")
     selected = select_cycles_runtime(runtime)
     if selected is None:
         raise RuntimeError(
-            "No Cycles runtime found; install official `bpy` (`SCI_FIG_BPY_PYTHON`) or Blender 4.3+ (`BLENDER_BIN`)."
+            "BACKEND_UNAVAILABLE No Cycles runtime found; install official `bpy` (`SCI_FIG_BPY_PYTHON`) or Blender 4.3+ (`BLENDER_BIN`)."
         )
     runtime_kind, exe_path = selected
     qcfg = resolve_quality_settings(camera, quality=quality, samples=samples)
@@ -428,7 +435,8 @@ def render_with_blender_cpu(
     out_png.parent.mkdir(parents=True, exist_ok=True)
     probe_json = out_png.with_suffix(".probes.json") if probe_points_3d else None
     job_payload: Dict[str, Any] = {
-        "glb_path": str(glb_path.resolve()),
+        "glb_path": str(glb_path.resolve()) if glb_path is not None else None,
+        "native_scene": native_scene,
         "camera": camera,
         "resolution": qcfg["resolution"],
         "samples": qcfg["samples"],
@@ -453,13 +461,25 @@ def render_with_blender_cpu(
                 pass
     else:
         job_json = out_png.with_suffix(".blender_job.json")
-        job_json.write_text(json.dumps(job_payload, indent=2), encoding="utf-8")
-        res = _run_safe(_cycles_cmd(runtime_kind, exe_path, [str(job_json)]))
-        probe_uvs = json.loads(probe_json.read_text(encoding="utf-8")) if (probe_json and probe_json.exists()) else {}
-        for tmp_f in (job_json, probe_json):
-            if tmp_f is not None and tmp_f.exists():
-                tmp_f.unlink()
+        reply = out_png.with_suffix(".blender_reply.json")
+        try:
+            if native_scene:
+                reply.unlink(missing_ok=True)
+                job_payload["reply_json"] = str(reply.resolve())
+            job_json.write_text(json.dumps(job_payload, indent=2), encoding="utf-8")
+            res = _run_safe(_cycles_cmd(runtime_kind, exe_path, [str(job_json)]))
+            if native_scene and reply.exists():
+                data = json.loads(reply.read_text(encoding="utf-8"))
+                res.update({key: data[key] for key in _NATIVE_REPLY_KEYS if key in data})
+            probe_uvs = json.loads(probe_json.read_text(encoding="utf-8")) if (probe_json and probe_json.exists()) else {}
+        finally:
+            for tmp_f in (job_json, probe_json, reply if native_scene else None):
+                if tmp_f is not None:
+                    tmp_f.unlink(missing_ok=True)
+    if native_scene and (res["exit_code"] or not all(key in res for key in _NATIVE_REPLY_KEYS)):
+        raise RuntimeError(f"RENDER_FAIL missing native Blender result: {res['stderr_tail']}")
     return {
+        **({key: res[key] for key in _NATIVE_REPLY_KEYS} if native_scene else {}),
         "engine": "blender_cycles_cpu_oidn",
         "runtime": runtime_kind,
         "persistent": use_persistent,

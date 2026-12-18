@@ -4,11 +4,14 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
 from PIL import Image
 
+from sci_fig.backends import blender_native, material_library
+from sci_fig.backends.lookdev import has_material_presets
 from sci_fig.backends.molecule_adapter import resolve_molecule_graph
 from sci_fig.compositor.atomic import atomic_commit_files, file_sha256, project_exclusive_lock
 
@@ -48,6 +51,11 @@ def _collect_group_geometry_inputs(
     resolved_molecules: Dict[str, Dict[str, Any]] = {}
     for m in members:
         params = m.get("params", {})
+        if blender_native.is_native_blender_node(m):
+            for layer in params.get("layers", []):
+                key = layer.get("color_key")
+                if key in color_semantics:
+                    used_colors[key] = color_semantics[key]
         if m.get("generator") == "molecule_2d":
             resolved_molecules[m["object_id"]] = resolve_molecule_graph(params)
         for def_k in GENERATOR_DEFAULT_COLOR_KEYS.get(m.get("generator", ""), []):
@@ -75,6 +83,11 @@ def _collect_group_geometry_inputs(
         "colors": used_colors,
         "linked_evidence": linked_evidence,
     }
+    # Members already contain seeds, overrides and ordered modifier lists.
+    # Keep the legacy payload byte-for-byte identical for all other groups.
+    if blender_native.group_requires_blender_native(group, obj_map):
+        out["native_geometry_version"] = blender_native.NATIVE_GEOMETRY_VERSION
+        out["material_library_version"] = material_library.MATERIAL_LIBRARY_VERSION
     if ext_map:
         linked_exts = {}
         for m in members:
@@ -122,7 +135,7 @@ def compute_geometry_hash(
         "colors": geom["colors"],
         "linked_evidence": geom["linked_evidence"],
     }
-    for ek in ("extensions", "ext_runtime", "ext_colors"):
+    for ek in ("extensions", "ext_runtime", "ext_colors", "native_geometry_version", "material_library_version"):
         if ek in geom:
             payload[ek] = geom[ek]
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -156,7 +169,9 @@ def compute_group_hash(
     }
     if resolved_lookdev is not None:
         payload["resolved_lookdev"] = resolved_lookdev
-    for ek in ("extensions", "ext_runtime", "ext_colors"):
+    if has_material_presets(resolved_lookdev):
+        payload["material_library_version"] = material_library.MATERIAL_LIBRARY_VERSION
+    for ek in ("extensions", "ext_runtime", "ext_colors", "native_geometry_version", "material_library_version"):
         if ek in geom:
             payload[ek] = geom[ek]
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -195,6 +210,18 @@ def sanitize_render_meta(meta: Any) -> Dict[str, Any]:
         clean["probe_uvs"] = meta["probe_uvs"]
     if "probe_world_coords" in meta and isinstance(meta["probe_world_coords"], dict):
         clean["probe_world_coords"] = meta["probe_world_coords"]
+    for source in (meta, meta.get("render")):
+        if isinstance(source, dict):
+            bounds = source.get("native_layer_bounds")
+            if isinstance(bounds, dict) and all(
+                isinstance(pair, list) and len(pair) == 2
+                and all(type(z) in (float, int) and math.isfinite(z) for z in pair) and pair[0] < pair[1]
+                for pair in bounds.values()
+            ):
+                clean["native_layer_bounds"] = bounds
+            closed = source.get("native_watertight")
+            if isinstance(closed, dict) and all(isinstance(value, bool) for value in closed.values()):
+                clean["native_watertight"] = closed
     for sub in ("render", "mesh"):
         if sub in meta and isinstance(meta[sub], dict):
             for k in allowed_scalar:

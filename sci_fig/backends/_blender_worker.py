@@ -23,6 +23,213 @@ REPLY_SENTINEL = "__SCIFIG_REPLY__"
 READY_SENTINEL = "__SCIFIG_READY__"
 
 
+_SOCKETS = {
+    "roughness": "Roughness", "metallic": "Metallic", "specular": "Specular IOR Level",
+    "anisotropy": "Anisotropic", "transmission": "Transmission Weight",
+    "ior": "IOR", "coat": "Coat Weight", "sheen": "Sheen Weight",
+    "subsurface": "Subsurface Weight", "subsurface_scale": "Subsurface Scale",
+    "emission_strength": "Emission Strength",
+}
+
+
+def _physical_material(mat, spec, seed=0):
+    """Build a closed set of node graphs from resolved numbers. Preserve glTF base color."""
+    mat.use_nodes = True
+    tree = mat.node_tree
+    new, link = tree.nodes.new, tree.links.new
+    bsdf = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    base = bsdf.inputs["Base Color"]
+    if "base_color_rgb" in spec:
+        rgb = spec["base_color_rgb"]
+        base.default_value = (*[v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb], 1.)
+    for key, value in spec["bsdf"].items():
+        bsdf.inputs[_SOCKETS[key]].default_value = value
+    if "emission_strength" in spec["bsdf"]:
+        bsdf.inputs["Emission Color"].default_value = base.default_value[:]
+    p = spec["procedural"]
+    if "absorption_density" in p:
+        # Cycles integrates the tint over the actual ray length through the closed volume.
+        absorption = new("ShaderNodeVolumeAbsorption")
+        absorption.inputs["Color"].default_value = base.default_value[:]
+        absorption.inputs["Density"].default_value = p["absorption_density"]
+        output = next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output)
+        link(absorption.outputs["Volume"], output.inputs["Volume"])
+    if not p.get("bump_strength") and "grain_scale" not in p and "roughness_variance" not in p:
+        return
+
+    coords = new("ShaderNodeTexCoord").outputs["Object"]
+    offset = new("ShaderNodeVectorMath")
+    offset.operation = "ADD"
+    offset.inputs[1].default_value = tuple(((seed * k) % 10007) / 997 for k in (193, 787, 571))
+    link(coords, offset.inputs[0])
+    coords = offset.outputs[0]
+
+    def texture(kind, scale):
+        node = new(kind)
+        node.inputs["Scale"].default_value = scale
+        link(coords, node.inputs["Vector"])
+        return node
+
+    def vary_roughness(source, amount):
+        adjust = new("ShaderNodeMapRange")
+        r = spec["bsdf"]["roughness"]
+        adjust.inputs["To Min"].default_value = max(0., r - amount / 2)
+        adjust.inputs["To Max"].default_value = min(1., r + amount / 2)
+        link(source, adjust.inputs["Value"])
+        link(adjust.outputs["Result"], bsdf.inputs["Roughness"])
+
+    if "grain_scale" in p:
+        edge = texture("ShaderNodeTexVoronoi", p["grain_scale"])
+        edge.feature = "DISTANCE_TO_EDGE"
+        grains = texture("ShaderNodeTexVoronoi", p["grain_scale"])
+        vary_roughness(grains.outputs["Color"], p["grain_variance"])
+        mask = new("ShaderNodeMapRange")
+        mask.inputs["From Max"].default_value = .045
+        link(edge.outputs["Distance"], mask.inputs["Value"])
+        height = mask.outputs["Result"]
+        mix = new("ShaderNodeMixRGB")
+        mix.inputs[1].default_value = tuple(c * (1 - p["boundary_contrast"]) for c in base.default_value[:3]) + (1.,)
+        mix.inputs[2].default_value = base.default_value[:]
+        link(height, mix.inputs[0])
+        link(mix.outputs[0], base)
+    else:
+        if "brush_ratio" in p:
+            axis = "XYZ".index(p["brush_axis"])
+            stretch = new("ShaderNodeVectorMath")
+            stretch.operation = "MULTIPLY"
+            stretch.inputs[1].default_value = tuple(1 / p["brush_ratio"] if i == axis else 1. for i in range(3))
+            link(coords, stretch.inputs[0])
+            coords = stretch.outputs[0]
+            tangent = new("ShaderNodeVectorTransform")
+            tangent.vector_type = "VECTOR"
+            tangent.convert_from, tangent.convert_to = "OBJECT", "WORLD"
+            tangent.inputs[0].default_value = tuple(float(i == axis) for i in range(3))
+            link(tangent.outputs[0], bsdf.inputs["Tangent"])
+        height = texture("ShaderNodeTexNoise", p["bump_scale"]).outputs["Fac"]
+        if "fine_scale" in p:
+            detail = texture("ShaderNodeTexNoise", p["fine_scale"])
+            blend = new("ShaderNodeMath")
+            blend.operation = "MULTIPLY"
+            link(height, blend.inputs[0])
+            link(detail.outputs["Fac"], blend.inputs[1])
+            height = blend.outputs[0]
+        if "roughness_variance" in p:
+            vary_roughness(height, p["roughness_variance"])
+    bump = new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = p["bump_strength"]
+    bump.inputs["Distance"].default_value = .025
+    link(height, bump.inputs["Height"])
+    link(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+
+def _prism(name, xy, bottom, top):
+    """Extrude a CCW footprint into a closed mesh with outward oriented caps."""
+    n = len(xy)
+    mesh = bpy.data.meshes.new(name)
+    faces = [tuple(reversed(range(n))), tuple(range(n, 2 * n))]
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, j, j + n, i + n))
+    mesh.from_pydata([(x, y, z) for z in (bottom, top) for x, y in xy], [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def _apply_modifiers(obj, modifiers, index=0, layer_indices=None):
+    bpy.context.view_layer.objects.active = obj
+    bpy.context.view_layer.update()
+    (x0, x1), (y0, y1), (z0, z1) = [(min(a), max(a)) for a in zip(*obj.bound_box)]
+    w, d = x1 - x0, y1 - y0
+    pad = max(w, d, z1 - z0) * .1
+    for spec in modifiers:
+        cutter = None
+        if spec["type"] == "bevel":
+            if not spec["width"]:
+                continue
+            mod = obj.modifiers.new("Edge bevel", "BEVEL")
+            mod.width, mod.segments = spec["width"], spec["segments"]
+            mod.limit_method = "ANGLE"
+            mod.use_clamp_overlap = True
+        elif spec["type"] == "cutaway":
+            first = layer_indices[spec["z_from_layer"]] if "z_from_layer" in spec else 0
+            if index < first:
+                continue
+            x = x1 - w * spec["x_frac"]
+            y = y0 + d * spec["y_frac"]
+            right, front = x1 + pad, y0 - pad
+            if spec["mode"] == "l_cut":
+                footprint = [(x, front), (right, front), (right, y), (x, y)]
+            elif spec["mode"] == "step":
+                # Recede across the whole width from the first affected layer upwards.
+                y += (y1 - y) * (1 - (1 - spec["x_frac"]) ** (index - first))
+                footprint = [(x0 - pad, front), (right, front), (right, y), (x0 - pad, y)]
+            elif spec["mode"] == "plane":
+                slope = (y - y0) / (x1 - x)
+                footprint = [(x - pad / slope, front), (right, front), (right, y + pad * slope)]
+            else:
+                raise ValueError("Unsupported cutaway mode")
+            cutter = _prism("Section tool", footprint, z0 - pad, z1 + pad)
+            cutter.matrix_world = obj.matrix_world.copy()
+            mod = obj.modifiers.new("Capped section", "BOOLEAN")
+            mod.operation, mod.solver, mod.object = "DIFFERENCE", "EXACT", cutter
+        else:
+            raise ValueError("Unsupported modifier")
+        try:
+            if "FINISHED" not in bpy.ops.object.modifier_apply(modifier=mod.name):
+                raise RuntimeError(f"Could not apply modifier to {obj.name}")
+        finally:
+            if cutter is not None:
+                mesh = cutter.data
+                bpy.data.objects.remove(cutter, do_unlink=True)
+                bpy.data.meshes.remove(mesh)
+
+
+def _build_native_scene(payload):
+    import bmesh
+
+    bounds, watertight = {}, {}
+    for item in payload["objects"]:
+        if item["generator"] != "blender_layered_stack":
+            raise ValueError("Unsupported native generator")
+        params, transform = item["params"], item["transform"]
+        oid = item["object_id"]
+        layers = params["layers"]
+        indices = {layer["id"]: i for i, layer in enumerate(layers)}
+        x, y = params["width"] / 2, params["depth"] / 2
+        bottom = 0.
+        for i, layer in enumerate(layers):
+            top = bottom + layer["thickness"]
+            lid = layer["id"]
+            obj = _prism(f"{oid}__{lid}", [(-x, -y), (x, -y), (x, y), (-x, y)], bottom, top)
+            _apply_modifiers(obj, item["modifiers"], i, indices)
+            bm = bmesh.new()
+            try:
+                bm.from_mesh(obj.data)
+                closed = (bool(bm.faces) and all(v.is_manifold for v in bm.verts)
+                          and all(e.is_manifold and e.is_contiguous for e in bm.edges)
+                          and bm.calc_volume(signed=True) > 0)
+                watertight[oid] = watertight.get(oid, True) and closed
+                if not closed:
+                    raise ValueError(f"Non-watertight layer {oid}.{lid}")
+                zs = [v.co.z for v in bm.verts]
+                bounds[lid] = [min(zs), max(zs)]  # object space, before T_object
+                if any(not math.isclose(a, b, abs_tol=1e-6, rel_tol=1e-6)
+                       for a, b in zip(bounds[lid], (bottom, top))):
+                    raise ValueError(f"Section changed Z bounds for {oid}.{lid}")
+            finally:
+                bm.free()
+            obj.location = transform.get("translate", (0., 0., 0.))
+            obj.rotation_euler = tuple(map(math.radians, transform.get("rotate_deg", (0., 0., 0.))))
+            obj.scale = transform.get("scale", (1., 1., 1.))
+            mat = bpy.data.materials.new(obj.name)
+            _physical_material(mat, layer["resolved_material"], item["seed"] + i)
+            obj.data.materials.append(mat)
+            bottom = top
+    return {"native_layer_bounds": bounds, "native_watertight": watertight}
+
+
 def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
     t0 = time.perf_counter()
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -135,7 +342,17 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
         # Keep softbox lights invisible to primary camera rays so they never clip into transparent PNG borders
         lobj.visible_camera = False
 
-    bpy.ops.import_scene.gltf(filepath=str(job["glb_path"]))
+    if job.get("glb_path"):
+        bpy.ops.import_scene.gltf(filepath=str(job["glb_path"]))
+    elif not (job.get("native_scene") or {}).get("objects"):
+        raise ValueError("Empty Blender scene")
+    glb_settings = (ld or {}).get("glb_objects", {})
+    if glb_settings:
+        for obj in list(scene.objects):
+            if obj.type == "MESH":
+                settings = glb_settings.get(obj.name.partition("__")[0], {})
+                if settings.get("modifiers"):
+                    _apply_modifiers(obj, settings["modifiers"])
     flat_angle_deg = float(ld["flat_angle_deg"]) if (isinstance(ld, dict) and ld.get("flat_angle_deg") is not None) else None
     if flat_angle_deg is not None:
         import bmesh as _bm
@@ -166,6 +383,14 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
         if bsdf is None:
             continue
         mn = mat.name.lower()
+        settings = glb_settings.get(mat.name.partition("__")[0], {})
+        prefix, _, suffix = mn.partition("__")
+        slot = next((v for k, v in ((ld or {}).get("materials") or {}).items()
+                     if "preset" in v and k.lower() in (mn, prefix, suffix)), None)
+        physical = (slot or settings).get("resolved_material")
+        if physical:
+            _physical_material(mat, physical, settings.get("seed", 0))
+            continue
         if "beaker_glass" in mn:
             bsdf.inputs["Base Color"].default_value = (0.95, 0.985, 1.0, 1.0)
             bsdf.inputs["Roughness"].default_value = 0.025
@@ -301,6 +526,8 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
                 links.new(math_mul.outputs["Value"], mix_c.inputs[0])
                 links.new(mix_c.outputs[2], bsdf.inputs["Base Color"])
 
+    native_meta = _build_native_scene(job["native_scene"]) if job.get("native_scene") else {}
+
     if job.get("shadow_catcher_z") is not None:
         bpy.ops.mesh.primitive_circle_add(
             vertices=64, radius=1.55, fill_type="NGON", location=(0.0, 0.0, float(job["shadow_catcher_z"]))
@@ -335,6 +562,7 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
     bpy.ops.render.render(write_still=True)
     return {
         "ok": True,
+        **native_meta,
         "probe_uvs": probes,
         "render_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         "blender_version": bpy.app.version_string,
@@ -400,7 +628,9 @@ def main() -> None:
         serve_loop()
         return
     job = json.loads(Path(tail[0]).read_text(encoding="utf-8"))
-    render_job(job)
+    reply = render_job(job)
+    if job.get("reply_json"):
+        Path(job["reply_json"]).write_text(json.dumps(reply), encoding="utf-8")
 
 
 if __name__ == "__main__":

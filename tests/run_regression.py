@@ -1,7 +1,7 @@
-"""Unified regression entry for sci-fig (one command = Phase 1-16 suites + real-machine QA).
+"""Unified regression entry for sci-fig (one command = Phase 1-17A suites + real-machine QA).
 
 Usage:
-    python tests/run_regression.py                # everything (Phase 1-16 + PowerPoint/Chrome QA)
+    python tests/run_regression.py                # everything (Phase 1-17A + PowerPoint/Chrome QA)
     python tests/run_regression.py --skip-qa      # skip real-machine PowerPoint COM + Chrome QA
     python tests/run_regression.py --only phase10 # run selected stages (comma separated)
     python tests/run_regression.py --list         # list available stages
@@ -37,6 +37,7 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase14", "test_phase14_suite.py", False, "crystal_cif SSOT, isolated OSPRay worker, conservative auto-routing, install-runtime & MCP cleanup"),
     ("phase15", "test_phase15_suite.py", False, "matched scenes, shell cutaways, draft planning and label bounds"),
     ("phase16", "test_phase16_suite.py", False, "foil lighting, irregular aggregates and matched SVG/PPTX pixel crops"),
+    ("phase17a", "test_phase17a_suite.py", False, "native Blender stacks, physical materials and joint GLB rendering"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
 

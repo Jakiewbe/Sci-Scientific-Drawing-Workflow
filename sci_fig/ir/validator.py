@@ -22,6 +22,10 @@ from typing import Any, Dict, Iterator, List, Optional
 
 import jsonschema
 
+from sci_fig.backends.blender_native import (
+    NATIVE_BLENDER_GENERATORS, is_native_blender_node, validate_native_blender_node,
+)
+
 from sci_fig.backends.generator_constraints import (
     crystal_atom_count_errors,
     generator_param_errors,
@@ -63,6 +67,7 @@ def is_vector_group(
     )
 SUPPORTED_GENERATORS = frozenset(
     {
+        *NATIVE_BLENDER_GENERATORS,
         "beaker_liquid",
         "core_shell_cutaway",
         "porous_sphere",
@@ -151,6 +156,8 @@ def _validate_generator_params(
     if gen not in SUPPORTED_GENERATORS:
         errors.append(f"UNSUPPORTED_GENERATOR node '{oid}' uses unknown generator '{gen}'")
         return
+    if gen in NATIVE_BLENDER_GENERATORS:
+        return  # Validated with the complete node, including seed and modifiers.
     if gen == "crystal_cif":
         if "supercell" in params:
             sc_param = params["supercell"]
@@ -375,7 +382,13 @@ def validate_ir_v1(
             if "zoom_box_uv" in c or c.get("style") in ("elbow_arrow", "curved_arrow", "zoom_inset"):
                 errors.append(f"VERSION_FEATURE_GATE connector '{c.get('connector_id')}' v1.1 style/zoom_box_uv requires ir_version '1.1.0'")
 
-    errors.extend(validate_lookdev_and_lighting(ir.get("visual_direction", {}).get("lookdev"), None, "visual_direction.lookdev"))
+    lookdev = ir["visual_direction"].get("lookdev")
+    errors.extend(validate_lookdev_and_lighting(lookdev, None, "visual_direction.lookdev"))
+    slots = lookdev.get("materials") if isinstance(lookdev, dict) else None
+    if ir_ver == "1.0.0" and isinstance(slots, dict) and any(
+        isinstance(slot, dict) and "preset" in slot for slot in slots.values()
+    ):
+        errors.append("VERSION_FEATURE_GATE lookdev material presets require ir_version '1.1.0'")
 
     ext_map: Dict[str, Dict[str, Any]] = {}
     for ext in ir.get("extensions", []):
@@ -420,6 +433,15 @@ def validate_ir_v1(
         obj_map[oid] = node
         params = node.get("params", {})
         _validate_generator_params(oid, node["generator"], params, errors, ext_map=ext_map)
+        if is_native_blender_node(node) or node.keys() & {"material_preset", "material_overrides", "modifiers"}:
+            if ir_ver == "1.0.0":
+                errors.append(f"VERSION_FEATURE_GATE node '{oid}' Blender features require ir_version '1.1.0'")
+            errors.extend(validate_native_blender_node(node, f"node '{oid}'"))
+            if is_native_blender_node(node) and isinstance(params.get("layers"), list):
+                for layer in params["layers"]:
+                    key = layer.get("color_key") if isinstance(layer, dict) else None
+                    if isinstance(key, str) and key not in ir["visual_direction"]["color_semantics"]:
+                        errors.append(f"NATIVE_INVALID node '{oid}' unknown color_key {key!r}")
         ent = entity_map.get(node["entity_id"])
         if ent is None:
             errors.append(f"ENTITY geometry node '{oid}' references unknown entity '{node['entity_id']}'")
@@ -539,9 +561,17 @@ def validate_ir_v1(
         members = g.get("member_object_ids", [])
         if not members:
             errors.append(f"SCENE_GROUP '{gid}' has no member_object_ids")
+        layer_ids = set()
         for oid in members:
             if oid not in obj_map:
                 errors.append(f"SCENE_GROUP '{gid}' references unknown object_id '{oid}'")
+            elif is_native_blender_node(obj_map[oid]):
+                layers = obj_map[oid]["params"].get("layers")
+                for layer in layers if isinstance(layers, list) else []:
+                    if isinstance(layer, dict) and isinstance(layer.get("id"), str):
+                        if layer["id"] in layer_ids:
+                            errors.append(f"NATIVE_INVALID duplicate layer id {layer['id']!r} in '{gid}'")
+                        layer_ids.add(layer["id"])
         cam = g.get("camera", {})
         res = cam.get("resolution", [0, 0])
         if len(res) != 2 or res[0] <= 0 or res[1] <= 0:

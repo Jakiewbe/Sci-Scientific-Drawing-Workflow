@@ -32,10 +32,14 @@ from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Mm, Pt
 
+from sci_fig.backends.blender_native import (
+    build_native_scene_payload, group_requires_blender_native, is_native_blender_node,
+)
 from sci_fig.backends.capabilities import probe_capabilities, select_render_backend
 from sci_fig.backends.crystal_layout import estimate_analytic_sphere_count
 from sci_fig.backends.geometry_python import build_scene_group_glb
-from sci_fig.backends.lookdev import resolve_lookdev
+from sci_fig.backends.lookdev import has_material_presets, resolve_lookdev
+from sci_fig.backends.material_library import resolve_slot_material
 from sci_fig.backends.molecule_adapter import resolve_anchor_local_3d
 from sci_fig.backends.render_engines import (
     RENDER_QUALITY_PRESETS,
@@ -307,6 +311,13 @@ def _select_group_render_backend(
     sphere_count: Optional[int] = None,
 ) -> str:
     group_pref = _resolve_group_preferred_backend(group, obj_map, preferred_backend)
+    if group_requires_blender_native(group, obj_map) or has_material_presets(lookdev_cfg):
+        if group_pref not in ("auto", "blender"):
+            raise ValueError(f"BACKEND_UNSUPPORTED_FEATURE '{group_pref}' cannot render Blender features in {group['group_id']}")
+        render = caps.get("render", {})
+        if not any(render.get(key, {}).get("available") for key in ("blender_cpu", "bpy_module")):
+            raise RuntimeError(f"BACKEND_UNAVAILABLE {group['group_id']} requires Blender Cycles (blender.exe or bpy)")
+        return "blender_cpu"
     if sphere_count is None:
         sphere_count, _ = estimate_analytic_sphere_count(
             group, obj_map, entity_map, evidence_map, base_dir=base_dir
@@ -412,9 +423,26 @@ def make_default_render_fn(
             }
             return {"mesh": mesh_meta, "render": r_meta}
 
+        native_scene = build_native_scene_payload(group, obj_map, entity_map, colors)
+        glb_ids = [oid for oid in group["member_object_ids"] if not is_native_blender_node(obj_map[oid])]
+        glb_group = {**group, "member_object_ids": glb_ids} if native_scene else group
+        glb_settings = {}
+        for oid in glb_ids:
+            obj = obj_map[oid]
+            if "material_preset" in obj or obj.get("modifiers"):
+                settings = {"modifiers": obj.get("modifiers", []), "seed": obj.get("seed", 0)}
+                if "material_preset" in obj:
+                    settings["resolved_material"] = resolve_slot_material(
+                        obj["material_preset"], obj.get("material_overrides"))
+                glb_settings[oid] = settings
+        if glb_settings:
+            lookdev_cfg = {**(lookdev_cfg or {}), "glb_objects": glb_settings}
         geometry_cache_hit = False
         mesh_meta: Optional[Dict[str, Any]] = None
-        if glb_path.is_file() and glb_path.stat().st_size > 0 and geom_meta_path.is_file():
+        if not glb_ids:
+            glb_path = None
+            mesh_meta = {"members_count": 0, "parts_count": 0, "has_transparent_materials": False}
+        elif glb_path.is_file() and glb_path.stat().st_size > 0 and geom_meta_path.is_file():
             # Enforce Extension Mode trust boundary BEFORE accepting cached geometry for any ext: member
             ext_members = [
                 obj_map[oid]
@@ -459,7 +487,7 @@ def make_default_render_fn(
             tmp_gm = Path(tmp_gm_name)
             try:
                 mesh_meta = build_scene_group_glb(
-                    group,
+                    glb_group,
                     obj_map,
                     entity_map,
                     evidence_map,
@@ -483,6 +511,15 @@ def make_default_render_fn(
                             pass
 
         mesh_meta = dict(mesh_meta)
+        if native_scene:
+            mesh_meta["members_count"] = len(group["member_object_ids"])
+            mesh_meta["parts_count"] = mesh_meta.get("parts_count", 0) + sum(
+                len(o["params"]["layers"]) for o in native_scene["objects"])
+            mesh_meta["has_transparent_materials"] |= native_scene["has_transparent_materials"]
+        slots = (lookdev_cfg or {}).get("materials", {})
+        if any(s.get("resolved_material", {}).get("is_transparent")
+               for source in (glb_settings, slots) for s in source.values()):
+            mesh_meta["has_transparent_materials"] = True
         mesh_meta["geometry_hash"] = geom_hash
         mesh_meta["geometry_cache_hit"] = geometry_cache_hit
 
@@ -511,6 +548,7 @@ def make_default_render_fn(
                 quality=quality,
                 runtime=cycles_runtime,
                 persistent=persistent,
+                native_scene=native_scene,
             )
         elif chosen == "ospray_cpu":
             scene_ir = build_render_scene_ir(
@@ -879,6 +917,13 @@ def compile_figure_v1(
         ]
 
     # Reject conflicting modality + backend combinations before doing any work
+    lookdev_has_presets = has_material_presets(eff["visual_direction"].get("lookdev"))
+    if lookdev_has_presets and (modality in VECTOR_MODALITIES or backend_tag in ("vector2d", "jolteon", "ospray")):
+        raise ValueError("BACKEND_UNSUPPORTED_FEATURE lookdev material presets require Cycles 3D rendering")
+    for grp in eff["scene_groups"]:
+        if group_requires_blender_native(grp, obj_map):
+            if backend_tag in ("vector2d", "jolteon", "ospray") or _is_vector_group(grp, obj_map, modality):
+                raise ValueError(f"BACKEND_UNSUPPORTED_FEATURE Blender features require a Cycles 3D group '{grp['group_id']}'")
     if modality in RASTER_3D_MODALITIES and backend_tag == "vector2d":
         raise ValueError(
             f"BACKEND_MODALITY_CONFLICT backend='vector2d' is incompatible with modality='{modality}'; "
