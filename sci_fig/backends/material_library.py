@@ -5,7 +5,7 @@ import math
 import re
 from typing import Any, Dict, List, Optional
 
-MATERIAL_LIBRARY_VERSION = "1.1"
+MATERIAL_LIBRARY_VERSION = "1.2"
 
 # Only parameters declared by a preset can be overridden. No node names or code
 # are accepted from IR. Distances and volume density use Blender scene units.
@@ -24,6 +24,7 @@ MATERIAL_PRESETS = {
     "active_particle": dict(roughness=.53, coat=.045, sheen=.055, bump_strength=.34,
                             bump_scale=26., fine_scale=90.),
     "emissive_ion": dict(roughness=.21, specular=.48, coat=.4, emission_strength=.65),
+    "translucent_crystal": dict(roughness=.39, specular=.14, transmission=.24, ior=1.16, alpha=.43),
 }
 
 _RANGES = {
@@ -33,7 +34,7 @@ _RANGES = {
     **{key: (.01, 1000.) for key in ("grain_scale", "bump_scale", "fine_scale")},
 }
 _BSDF = frozenset(("roughness", "metallic", "specular", "anisotropy", "transmission",
-                   "ior", "coat", "sheen", "subsurface", "subsurface_scale", "emission_strength"))
+                   "ior", "coat", "sheen", "subsurface", "subsurface_scale", "emission_strength", "alpha"))
 
 
 def validate_material_preset(preset_name: str, overrides: Optional[dict] = None,
@@ -65,7 +66,7 @@ def resolve_slot_material(preset_name: str, overrides: Optional[dict] = None) ->
     values = {"metallic": 0., **MATERIAL_PRESETS[preset_name], **(overrides or {})}
     if "brush_axis" in values:
         values["brush_axis"] = values["brush_axis"].upper()
-    transparent = values.get("transmission", 0.) > 0
+    transparent = values.get("transmission", 0.) > 0 or values.get("alpha", 1.) < 1.
     return {
         "material_library_version": MATERIAL_LIBRARY_VERSION,
         "preset": preset_name,

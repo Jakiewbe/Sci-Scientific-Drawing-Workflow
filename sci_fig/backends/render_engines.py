@@ -411,6 +411,7 @@ _NATIVE_REPLY_KEYS = (
     "native_watertight",
     "native_particle_bounds_ok",
     "native_particle_clearance",
+    "native_scatter",
     "blender_version",
 )
 

@@ -7,9 +7,10 @@ import re
 from typing import Any, Dict, List, Optional
 
 from sci_fig.backends import material_library as materials
+from sci_fig.backends.surface_scatter import SCATTER_GENERATOR, build_scatter_item, scatter_errors
 
-NATIVE_GEOMETRY_VERSION = "1.1"
-NATIVE_BLENDER_GENERATORS = frozenset({"blender_layered_stack"})
+NATIVE_GEOMETRY_VERSION = "1.2"
+NATIVE_BLENDER_GENERATORS = frozenset({"blender_layered_stack", SCATTER_GENERATOR})
 _DEFAULT_MATERIAL = {
     "dense": "matte_ceramic", "polycrystalline": "polycrystalline_solid",
     "particle_bed": "active_particle", "porous": "porous_carbon",
@@ -24,6 +25,7 @@ def is_native_blender_node(obj: Dict[str, Any]) -> bool:
 
 def group_requires_blender_native(group: Dict[str, Any], obj_map: Dict[str, Dict[str, Any]]) -> bool:
     return any(is_native_blender_node(obj) or "material_preset" in obj or "modifiers" in obj
+               or (obj.get("generator") == "crystal_cif" and "polyhedra" in obj.get("params", {}))
                for obj in (obj_map[oid] for oid in group["member_object_ids"]))
 
 
@@ -73,6 +75,8 @@ def validate_native_blender_node(obj: Dict[str, Any], context: str = "") -> List
         params = obj.get("params")
         if not isinstance(params, dict):
             return errors + [f"{prefix} params must be an object"]
+        if obj["generator"] == SCATTER_GENERATOR:
+            return errors + scatter_errors(obj, prefix)
         for key in ("width", "depth"):
             if not _finite(params.get(key)) or params[key] <= 0:
                 errors.append(f"{prefix} {key} must be positive")
@@ -269,6 +273,7 @@ def build_native_scene_payload(group, obj_map, entity_map, colors) -> Optional[D
     objects = []
     transparent = False
     seen = set()
+    scatter_nodes = []
     for oid in group["member_object_ids"]:
         obj = obj_map[oid]
         if not is_native_blender_node(obj):
@@ -276,6 +281,9 @@ def build_native_scene_payload(group, obj_map, entity_map, colors) -> Optional[D
         errors = validate_native_blender_node(obj, oid)
         if errors:
             raise ValueError("; ".join(errors))
+        if obj["generator"] == SCATTER_GENERATOR:
+            scatter_nodes.append(obj)
+            continue
         params = obj["params"]
         layers = []
         indices = {layer["id"]: i for i, layer in enumerate(params["layers"])}
@@ -319,6 +327,16 @@ def build_native_scene_payload(group, obj_map, entity_map, colors) -> Optional[D
             "transform": obj.get("transform", {}), "params": {**params, "layers": layers},
             "modifiers": modifiers,
         })
+    stacks = {item["object_id"]: item for item in objects}
+    scatters = []
+    for obj in scatter_nodes:
+        color_key = obj["params"]["color_key"]
+        if color_key not in colors:
+            raise ValueError(f"NATIVE_INVALID {obj['object_id']} unknown color_key {color_key!r}")
+        spec = materials.resolve_material_spec(obj["material_preset"], colors[color_key], obj.get("material_overrides"))
+        scatters.append(build_scatter_item(obj, stacks, spec, scatters))
+        transparent |= spec["is_transparent"]
+    objects.extend(scatters)
     if not objects:
         return None
     return {

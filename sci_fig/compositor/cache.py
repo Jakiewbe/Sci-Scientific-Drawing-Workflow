@@ -69,6 +69,10 @@ def _collect_group_geometry_inputs(
                 for ek, ev_val in pv.items():
                     if isinstance(ev_val, str) and ev_val in color_semantics:
                         used_colors[ev_val] = color_semantics[ev_val]
+            elif pk == "polyhedra" and isinstance(pv, dict):
+                key = pv.get("color_key")
+                if isinstance(key, str) and key in color_semantics:
+                    used_colors[key] = color_semantics[key]
         ent = entity_map.get(m["entity_id"], {})
         ev_ref = ent.get("evidence_ref")
         if ev_ref and ev_ref in evidence_map:
@@ -223,6 +227,17 @@ def sanitize_render_meta(meta: Any) -> Dict[str, Any]:
             closed = source.get("native_watertight")
             if isinstance(closed, dict) and all(isinstance(value, bool) for value in closed.values()):
                 clean["native_watertight"] = closed
+            scatter = source.get("native_scatter")
+            if isinstance(scatter, dict) and all(
+                isinstance(item, dict)
+                and set(item) == {"count", "min_surface_clearance", "shape"}
+                and type(item["count"]) is int and item["count"] > 0
+                and type(item["min_surface_clearance"]) in (float, int)
+                and math.isfinite(item["min_surface_clearance"])
+                and item["shape"] in ("sphere", "octahedron", "rod", "faceted_qd")
+                for item in scatter.values()
+            ):
+                clean["native_scatter"] = scatter
             ovis = source.get("overlay_visibility")
             if isinstance(ovis, dict) and all(
                 isinstance(k, str) and isinstance(v, list) and all(isinstance(b, bool) for b in v)

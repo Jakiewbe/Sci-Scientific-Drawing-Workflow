@@ -437,6 +437,12 @@ def make_default_render_fn(
                     settings["resolved_material"] = resolve_slot_material(
                         obj["material_preset"], obj.get("material_overrides"))
                 glb_settings[oid] = settings
+            if obj["generator"] == "crystal_cif" and "polyhedra" in obj["params"]:
+                spec = obj["params"]["polyhedra"]
+                settings = glb_settings.setdefault(oid, {})
+                settings["part_materials"] = {
+                    "coordination_faces": resolve_slot_material(spec["material_preset"])
+                }
         if glb_settings:
             lookdev_cfg = {**(lookdev_cfg or {}), "glb_objects": glb_settings}
         geometry_cache_hit = False
@@ -516,7 +522,7 @@ def make_default_render_fn(
         if native_scene:
             mesh_meta["members_count"] = len(group["member_object_ids"])
             mesh_meta["parts_count"] = mesh_meta.get("parts_count", 0) + sum(
-                len(o["params"]["layers"]) for o in native_scene["objects"])
+                len(o["params"].get("layers", o["params"].get("instances", []))) for o in native_scene["objects"])
             mesh_meta["has_transparent_materials"] |= native_scene["has_transparent_materials"]
         slots = (lookdev_cfg or {}).get("materials", {})
         if any(s.get("resolved_material", {}).get("is_transparent")

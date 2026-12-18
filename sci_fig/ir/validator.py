@@ -37,6 +37,7 @@ from sci_fig.backends.molecule_adapter import (
     resolve_molecule_anchor_atom,
     resolve_molecule_graph,
 )
+from sci_fig.backends.surface_scatter import SCATTER_GENERATOR, scatter_target_errors
 from sci_fig.compositor.chrome import resolve_node_style
 from sci_fig.ir.ssot import (
     EVIDENCE_RANK,
@@ -453,6 +454,24 @@ def validate_ir_v1(
         obj_map[oid] = node
         params = node.get("params", {})
         _validate_generator_params(oid, node["generator"], params, errors, ext_map=ext_map)
+        scatter = node["generator"] == SCATTER_GENERATOR
+        has_polyhedra = node["generator"] == "crystal_cif" and "polyhedra" in params
+        if scatter or has_polyhedra:
+            if ir.get("visual_direction", {}).get("modality") in ("vector_2d", "2.5d") or (
+                node.get("preferred_render_backend", "auto") not in ("auto", "blender")
+            ):
+                errors.append(f"BACKEND_UNSUPPORTED_FEATURE node '{oid}' requires Blender Cycles")
+        if scatter and isinstance(params.get("color_key"), str) and params["color_key"] not in ir["visual_direction"]["color_semantics"]:
+            errors.append(f"NATIVE_INVALID node '{oid}' unknown scatter color_key {params['color_key']!r}")
+        if has_polyhedra:
+            from sci_fig.backends.crystal_layout import compute_coordination_polyhedra, polyhedra_param_errors
+
+            poly_errors = polyhedra_param_errors(params)
+            errors.extend(poly_errors)
+            if ir_ver != "1.1.0":
+                errors.append(f"VERSION_FEATURE_GATE crystal polyhedra on node '{oid}' require ir_version '1.1.0'")
+            if not poly_errors and params["polyhedra"]["color_key"] not in ir["visual_direction"]["color_semantics"]:
+                errors.append(f"CRYSTAL_POLYHEDRA_INVALID node '{oid}' references unknown color_key")
         if node["generator"] == "external_svg":
             if ir_ver != "1.1.0":
                 errors.append(f"VERSION_FEATURE_GATE external_svg node '{oid}' requires ir_version '1.1.0'")
@@ -517,10 +536,17 @@ def validate_ir_v1(
                             from ase.io import read as ase_read
 
                             cif_atoms = ase_read(str(cif_path))
-                            for sc_msg in crystal_atom_count_errors(
+                            sc_errors = crystal_atom_count_errors(
                                 len(cif_atoms), params.get("supercell", [2, 2, 2])
-                            ):
+                            )
+                            for sc_msg in sc_errors:
                                 errors.append(f"CRYSTAL_TOO_LARGE crystal_cif node '{oid}' {sc_msg}")
+                            if has_polyhedra and not poly_errors and not sc_errors:
+                                try:
+                                    sc_atoms = cif_atoms.repeat(params.get("supercell", [2, 2, 2]))
+                                    compute_coordination_polyhedra(sc_atoms, params["polyhedra"], (0., 0., 0.), 1.0)
+                                except ValueError as exc:
+                                    errors.append(str(exc))
                             cif_elems = set(cif_atoms.get_chemical_symbols())
                             if cif_elems:
                                 node_expected_elements[oid] = cif_elems
@@ -598,6 +624,15 @@ def validate_ir_v1(
         if any(obj_map.get(oid, {}).get("generator") == "external_svg" for oid in members):
             if not all(obj_map.get(oid, {}).get("generator") in PURE_VECTOR_2D_GENERATORS for oid in members):
                 errors.append(f"BACKEND_UNSUPPORTED_FEATURE external SVG requires vector members in scene_group '{gid}'")
+        stacks = {
+            oid: obj_map[oid] for oid in members
+            if obj_map.get(oid, {}).get("generator") == "blender_layered_stack"
+            and not validate_native_blender_node(obj_map[oid])
+        }
+        for oid in members:
+            member = obj_map.get(oid, {})
+            if member.get("generator") == SCATTER_GENERATOR and not validate_native_blender_node(member):
+                errors.extend(scatter_target_errors(member, stacks))
         layer_ids = set()
         for oid in members:
             if oid not in obj_map:

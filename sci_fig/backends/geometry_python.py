@@ -14,6 +14,7 @@ import trimesh
 from skimage.measure import marching_cubes
 
 from sci_fig.backends.crystal_layout import compute_crystal_cif_layout
+from sci_fig.backends.material_library import resolve_material_spec
 from sci_fig.backends.generator_constraints import assert_generator_valid
 from sci_fig.backends.molecule_adapter import ELEMENT_COLORS, resolve_molecule_graph
 from sci_fig.projection import build_object_transform_matrix
@@ -388,6 +389,34 @@ def _build_node_parts(
                 frame_m.append(cyl)
         if frame_m:
             parts.append(("unit_cell_box", _make_pbr_mesh(trimesh.util.concatenate(frame_m), "unit_cell_box", "#334155", 0.50, 0.40, 1.0), False))
+        if layout.polyhedra:
+            spec = p["polyhedra"]
+            col = colors[spec["color_key"]]
+            surfaces = [trimesh.Trimesh(vertices=poly.vertices, faces=poly.faces, process=False)
+                        for poly in layout.polyhedra]
+            name = "coordination_faces"
+            material = resolve_material_spec(spec["material_preset"], col)
+            alpha = material["bsdf"].get("alpha", 1.)
+            roughness = material["bsdf"]["roughness"]
+            mesh = _make_pbr_mesh(trimesh.util.concatenate(surfaces), name, col, 0., roughness, alpha)
+            parts.append((name, mesh, material["is_transparent"]))
+            edges = {}
+            for poly in layout.polyhedra:
+                for p0, p1 in poly.edges:
+                    key = tuple(sorted((tuple(np.round(p0, 9)), tuple(np.round(p1, 9)))))
+                    edges[key] = p0, p1
+            tubes = []
+            for p0, p1 in edges.values():
+                vec = p1 - p0
+                dist = float(np.linalg.norm(vec))
+                cyl = trimesh.creation.cylinder(radius=min(.005, dist * .026), height=dist, sections=8)
+                cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
+                cyl.apply_translation(.5 * (p0 + p1))
+                tubes.append(cyl)
+            if tubes:
+                name = "coordination_edges"
+                edge_col = "#" + "".join(f"{round(int(col[i:i + 2], 16) * .55):02x}" for i in (1, 3, 5))
+                parts.append((name, _make_pbr_mesh(trimesh.util.concatenate(tubes), name, edge_col, 0., .54, 1.), False))
         return parts
 
     if gen == "nanosheet_wrinkled":

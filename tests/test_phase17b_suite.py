@@ -141,7 +141,7 @@ class Contracts(unittest.TestCase):
 
     def test_benchmark(self):
         self.assertEqual((native.NATIVE_GEOMETRY_VERSION, material_library.MATERIAL_LIBRARY_VERSION),
-                         ("1.1", "1.1"))
+                         ("1.2", "1.2"))
         for close, size in ((False, [960, 960]), (True, [800, 640])):
             ir = build_benchmark_battery_device_ir(close)
             self.assertEqual(validate_ir_v1(ir), [])
@@ -153,9 +153,9 @@ class Contracts(unittest.TestCase):
     def test_resolved_presets(self):
         for name in material_library.MATERIAL_PRESETS:
             spec = material_library.resolve_material_spec(name, "#1020FF")
-            self.assertEqual(spec["material_library_version"], "1.1")
+            self.assertEqual(spec["material_library_version"], "1.2")
             self.assertEqual(spec["base_color_rgb"], [16 / 255, 32 / 255, 1.])
-            self.assertEqual(spec["is_transparent"], name == "translucent_electrolyte")
+            self.assertEqual(spec["is_transparent"], name in ("translucent_electrolyte", "translucent_crystal"))
             self.assertEqual(spec, json.loads(json.dumps(spec, allow_nan=False)))
         for name, overrides in [("glass", {}), ("emissive_ion", {"emission_strength": 99}),
                                 ("brushed_metal", {"brush_axis": "W"}), ("satin_polymer", {"code": "x"}),

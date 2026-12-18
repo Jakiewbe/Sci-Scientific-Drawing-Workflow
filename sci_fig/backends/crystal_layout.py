@@ -3,14 +3,16 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from itertools import product
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from ase.data import atomic_numbers, covalent_radii
 from ase.io import read as ase_read
-from scipy.spatial import cKDTree
+from scipy.spatial import ConvexHull, QhullError, cKDTree
 
+from sci_fig.backends.material_library import validate_material_preset
 from sci_fig.backends.generator_constraints import crystal_atom_count_errors, crystal_supercell
 from sci_fig.ir.validator import resolve_scientific_data_file
 
@@ -52,6 +54,91 @@ class CrystalLayout:
     atom_groups: List[CrystalAtomGroup]
     bonds: List[Tuple[np.ndarray, np.ndarray]]  # (p_start, p_end) local coordinates
     cell_edges: List[Tuple[np.ndarray, np.ndarray]]  # 12 unit cell edges when cell valid
+    polyhedra: List["CoordinationPolyhedron"]
+
+
+@dataclass
+class CoordinationPolyhedron:
+    center: np.ndarray
+    vertices: np.ndarray
+    faces: np.ndarray
+    edges: List[Tuple[np.ndarray, np.ndarray]]
+    bond_lengths_A: np.ndarray
+
+
+def polyhedra_param_errors(params: dict) -> list[str]:
+    spec = params.get("polyhedra")
+    if not isinstance(spec, dict):
+        return ["CRYSTAL_POLYHEDRA_INVALID polyhedra must be an object"]
+    errors = []
+    fields = {"center", "ligand", "max_bond_A", "coordination", "color_key", "material_preset"}
+    if spec.keys() != fields:
+        errors.append(f"expected exactly these fields: {sorted(fields)}")
+    for field in ("center", "ligand"):
+        if not isinstance(spec.get(field), str) or spec[field] not in atomic_numbers:
+            errors.append(f"{field} must be an element symbol")
+    cutoff = spec.get("max_bond_A")
+    if type(cutoff) not in (int, float) or not 0 < cutoff <= 20:
+        errors.append("max_bond_A must be in (0, 20] Å")
+    coord = spec.get("coordination")
+    if type(coord) is not int or not 4 <= coord <= 12:
+        errors.append("coordination must be an integer in [4, 12]")
+    if not isinstance(spec.get("color_key"), str) or not spec["color_key"].strip():
+        errors.append("color_key must name a semantic color")
+    errors.extend(validate_material_preset(spec.get("material_preset")))
+    for name in ("show_bonds", "show_cell"):
+        if name in params and type(params[name]) is not bool:
+            errors.append(f"{name} must be boolean")
+    return [f"CRYSTAL_POLYHEDRA_INVALID {msg}" for msg in errors]
+
+
+def compute_coordination_polyhedra(atoms, spec, origin, scale):
+    """Use actual ASE sites, including neighboring periodic cells, in Å."""
+    pos = atoms.get_positions(wrap=True)
+    symbols = np.asarray(atoms.get_chemical_symbols())
+    centers, ligands = pos[symbols == spec["center"]], pos[symbols == spec["ligand"]]
+    if not len(centers) or not len(ligands):
+        raise ValueError("CRYSTAL_POLYHEDRA_INVALID center and ligand elements must occur in the CIF")
+    cutoff = float(spec["max_bond_A"])
+    cell = atoms.cell.array
+    if np.any(atoms.pbc):
+        reciprocal = np.linalg.pinv(cell)
+        steps = [math.ceil(cutoff * np.linalg.norm(reciprocal[:, i])) if pbc else 0 for i, pbc in enumerate(atoms.pbc)]
+        if math.prod(2 * step + 1 for step in steps) * len(ligands) > 200_000:
+            raise ValueError("CRYSTAL_POLYHEDRA_INVALID cutoff exceeds the periodic neighbor budget")
+        offsets = np.asarray(list(product(*(range(-step, step + 1) for step in steps)))) @ cell
+        ligands = (ligands[None, :, :] + offsets[:, None, :]).reshape(-1, 3)
+    tree = cKDTree(ligands)
+    result = []
+    for site, indices in zip(centers, tree.query_ball_point(centers, cutoff + 1e-9, return_sorted=True)):
+        vertices = ligands[indices]
+        distances = np.linalg.norm(vertices - site, axis=1)
+        vertices, distances = vertices[distances > 1e-8], distances[distances > 1e-8]
+        if len(vertices) != spec["coordination"]:
+            raise ValueError(f"CRYSTAL_POLYHEDRA_INVALID {spec['center']} at {site.tolist()} has "
+                             f"{len(vertices)} {spec['ligand']} neighbors within {cutoff:g} Å, expected {spec['coordination']}")
+        try:
+            hull = ConvexHull(vertices - site)
+        except QhullError as exc:
+            raise ValueError("CRYSTAL_POLYHEDRA_INVALID coordination has no three-dimensional hull") from exc
+        if len(hull.vertices) != len(vertices) or np.any(hull.equations[:, 3] >= 0):
+            raise ValueError("CRYSTAL_POLYHEDRA_INVALID ligand vertices must enclose the center")
+        faces = hull.simplices.copy()
+        a, b, c = vertices[faces].transpose(1, 0, 2)
+        reverse = (np.cross(b - a, c - a) * hull.equations[:, :3]).sum(axis=1) < 0
+        faces[reverse] = faces[reverse, ::-1]
+        incidences = {}
+        for index, face in enumerate(faces):
+            for i, j in zip(face, np.roll(face, -1)):
+                key = (min(i, j), max(i, j))
+                incidences.setdefault(key, []).append(index)
+        # Suppress diagonals between coplanar triangles.
+        edges = [(i, j) for (i, j), (f, g) in sorted(incidences.items())
+                 if not np.allclose(hull.equations[f], hull.equations[g], atol=1e-8)]
+        model_vertices = (vertices - origin) * scale
+        result.append(CoordinationPolyhedron((site - origin) * scale, model_vertices, faces,
+                                            [(model_vertices[i], model_vertices[j]) for i, j in edges], distances))
+    return result
 
 
 def uniform_positive_scale(transform: Optional[Dict[str, Any]]) -> Optional[float]:
@@ -198,7 +285,17 @@ def compute_crystal_cif_layout(
             if float(np.linalg.norm(vec)) > 1e-5:
                 cell_edges.append((corners[a].copy(), corners[b].copy()))
 
-    return CrystalLayout(atom_groups=atom_groups, bonds=bonds, cell_edges=cell_edges)
+    polyhedra = []
+    if "polyhedra" in p:
+        errors = polyhedra_param_errors(p)
+        if errors:
+            raise ValueError("; ".join(errors))
+        polyhedra = compute_coordination_polyhedra(sc, p["polyhedra"], center, scale)
+        if not p.get("show_bonds", True):
+            bonds = []
+        if not p.get("show_cell", True):
+            cell_edges = []
+    return CrystalLayout(atom_groups=atom_groups, bonds=bonds, cell_edges=cell_edges, polyhedra=polyhedra)
 
 
 def estimate_analytic_sphere_count(

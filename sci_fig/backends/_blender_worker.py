@@ -20,7 +20,7 @@ from typing import Any, Dict
 
 import bpy
 from bpy_extras.object_utils import world_to_camera_view
-from mathutils import Vector
+from mathutils import Euler, Matrix, Vector
 
 REPLY_SENTINEL = "__SCIFIG_REPLY__"
 READY_SENTINEL = "__SCIFIG_READY__"
@@ -32,6 +32,7 @@ _SOCKETS = {
     "ior": "IOR", "coat": "Coat Weight", "sheen": "Sheen Weight",
     "subsurface": "Subsurface Weight", "subsurface_scale": "Subsurface Scale",
     "emission_strength": "Emission Strength",
+    "alpha": "Alpha",
 }
 
 
@@ -325,12 +326,78 @@ def _particles(name, layer, bottom, top, seed):
     return obj, clearance, min(z_clearances)
 
 
+def _scatter_instances(item):
+    """Build one shared mesh, then position bounded instances in the support frame."""
+    import bmesh
+
+    params = item["params"]
+    shape, oid = params["shape"], item["object_id"]
+    if shape == "sphere":
+        bm = bmesh.new()
+        try:
+            bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=12, radius=1)
+            mesh = bpy.data.meshes.new(oid)
+            bm.to_mesh(mesh)
+        finally:
+            bm.free()
+        for face in mesh.polygons:
+            face.use_smooth = True
+    elif shape in ("octahedron", "faceted_qd", "rod"):
+        sides, rad, dz = {"octahedron": (4, 1., 0.), "faceted_qd": (6, .82, .48), "rod": (10, .28, .96)}[shape]
+        vertices = [(rad * math.cos(i * math.tau / sides), rad * math.sin(i * math.tau / sides), z)
+                    for z in ((-dz, dz) if dz else (0.,)) for i in range(sides)]
+        bottom, top = len(vertices), len(vertices) + 1
+        vertices.extend(((0., 0., -1.), (0., 0., 1.)))
+        faces = []
+        for i in range(sides):
+            j = (i + 1) % sides
+            faces.append((bottom, j, i))
+            if dz:
+                faces.append((i, j, j + sides, i + sides))
+                faces.append((top, i + sides, j + sides))
+            else:
+                faces.append((top, i, j))
+        mesh = bpy.data.meshes.new(oid)
+        mesh.from_pydata(vertices, [], faces)
+    else:
+        raise ValueError(f"Unsupported scatter shape {shape!r}")
+    mesh.update()
+    if any(v.co.length > 1.00001 for v in mesh.vertices):
+        raise ValueError(f"Scatter prototype exceeds its declared bound: {oid}")
+    mat = bpy.data.materials.new(oid)
+    _physical_material(mat, params["material"], item["seed"])
+    mesh.materials.append(mat)
+    transform = item["transform"]
+    model = Matrix.LocRotScale(
+        Vector(transform.get("translate", (0., 0., 0.))),
+        Euler(tuple(map(math.radians, transform.get("rotate_deg", (0., 0., 0.)))), "XYZ"),
+        Vector(transform.get("scale", (1., 1., 1.))),
+    )
+    radius = params["radius"]
+    scale = Matrix.Diagonal((radius, radius, radius, 1))
+    actual_clearance = math.inf
+    z_limits = [min(v.co.z for v in mesh.vertices), max(v.co.z for v in mesh.vertices)]
+    for i, (center, yaw) in enumerate(params["instances"]):
+        instance = bpy.data.objects.new(f"{oid}__{i:03d}", mesh)
+        bpy.context.scene.collection.objects.link(instance)
+        instance.matrix_world = model @ Matrix.Translation(center) @ Matrix.Rotation(yaw, 4, "Z") @ scale
+        contact = center[2] + radius * z_limits[0 if params["side"] == 1 else 1]
+        clearance = params["side"] * (contact - params["surface_z"])
+        if clearance < -1e-7:
+            raise ValueError(f"Scatter prototype intersects the support: {instance.name}")
+        actual_clearance = min(actual_clearance, clearance)
+    return {"count": len(params["instances"]), "min_surface_clearance": actual_clearance, "shape": shape}
+
+
 def _build_native_scene(payload):
     import bmesh
 
     bounds, watertight, digests, volumes, counts = {}, {}, {}, {}, {}
-    clearances, z_clearances = [], []
+    clearances, z_clearances, scatter = [], [], {}
     for item in payload["objects"]:
+        if item["generator"] == "blender_surface_scatter":
+            scatter[item["object_id"]] = _scatter_instances(item)
+            continue
         if item["generator"] != "blender_layered_stack":
             raise ValueError("Unsupported native generator")
         params, transform = item["params"], item["transform"]
@@ -408,7 +475,8 @@ def _build_native_scene(payload):
             "native_layer_hashes": digests, "native_layer_volumes": volumes,
             "native_particle_counts": counts, "native_particle_clearance": min(clearances, default=None),
             "native_particle_z_clearance": min(z_clearances, default=None),
-            "native_particle_bounds_ok": all(gap > 0 for gap in z_clearances)}
+            "native_particle_bounds_ok": all(gap > 0 for gap in z_clearances),
+            "native_scatter": scatter}
 
 
 def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
@@ -572,7 +640,7 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
         prefix, _, suffix = mn.partition("__")
         slot = next((v for k, v in ((ld or {}).get("materials") or {}).items()
                      if "preset" in v and k.lower() in (mn, prefix, suffix)), None)
-        physical = (slot or settings).get("resolved_material")
+        physical = settings.get("part_materials", {}).get(suffix) or (slot or settings).get("resolved_material")
         if physical:
             _physical_material(mat, physical, settings.get("seed", 0))
             continue

@@ -67,12 +67,12 @@ class Contracts(unittest.TestCase):
     def test_materials(self):
         self.assertEqual(set(materials.MATERIAL_PRESETS), {
             "brushed_metal", "matte_ceramic", "polycrystalline_solid", "translucent_electrolyte",
-            "satin_polymer", "porous_carbon", "active_particle", "emissive_ion"})
+            "satin_polymer", "porous_carbon", "active_particle", "emissive_ion", "translucent_crystal"})
         for name in materials.MATERIAL_PRESETS:
             spec = materials.resolve_material_spec(name, "#1020FF")
             self.assertEqual(spec["material_library_version"], materials.MATERIAL_LIBRARY_VERSION)
             self.assertEqual(spec["base_color_rgb"], [16 / 255, 32 / 255, 1.])
-            self.assertEqual(spec["is_transparent"], name == "translucent_electrolyte")
+            self.assertEqual(spec["is_transparent"], name in ("translucent_electrolyte", "translucent_crystal"))
             self.assertEqual(spec, json.loads(json.dumps(spec, allow_nan=False)))
         for name, overrides in [("glass", {}), ("emissive_ion", {"emission_strength": 99}),
                                 ("brushed_metal", {"brush_axis": "W"}), ("satin_polymer", {"code": "x"}),
@@ -329,7 +329,8 @@ mesh.free()
             data = compile_figure_v1(ir, out, render_params=dict(samples=2, persistent=False, quality="draft"))
             self.assertFalse(list(out.rglob("*.glb")))
             entry = json.loads(Path(data["ir_path"]).read_text("utf-8"))["edit_state"]["render_cache"]["g"]
-            self.assertEqual(len(entry["render_meta"]["native_layer_bounds"]), 8)
+            self.assertEqual(set(entry["render_meta"]["native_layer_bounds"]),
+                             {layer["id"] for layer in node["params"]["layers"]})
             self.assertEqual(entry["render_meta"]["native_watertight"], {"stack": True})
 
 
