@@ -70,7 +70,7 @@ class Contracts(unittest.TestCase):
             "satin_polymer", "porous_carbon", "active_particle", "emissive_ion"})
         for name in materials.MATERIAL_PRESETS:
             spec = materials.resolve_material_spec(name, "#1020FF")
-            self.assertEqual(spec["material_library_version"], "1.0")
+            self.assertEqual(spec["material_library_version"], materials.MATERIAL_LIBRARY_VERSION)
             self.assertEqual(spec["base_color_rgb"], [16 / 255, 32 / 255, 1.])
             self.assertEqual(spec["is_transparent"], name == "translucent_electrolyte")
             self.assertEqual(spec, json.loads(json.dumps(spec, allow_nan=False)))

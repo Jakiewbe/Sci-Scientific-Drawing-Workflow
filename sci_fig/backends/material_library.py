@@ -5,25 +5,25 @@ import math
 import re
 from typing import Any, Dict, List, Optional
 
-MATERIAL_LIBRARY_VERSION = "1.0"
+MATERIAL_LIBRARY_VERSION = "1.1"
 
 # Only parameters declared by a preset can be overridden. No node names or code
 # are accepted from IR. Distances and volume density use Blender scene units.
 MATERIAL_PRESETS = {
-    "brushed_metal": dict(roughness=.29, metallic=.96, anisotropy=.72,
-                          brush_ratio=18., brush_axis="X", bump_strength=.12, bump_scale=95.),
-    "matte_ceramic": dict(roughness=.72, specular=.26, bump_strength=.065, bump_scale=125.),
-    "polycrystalline_solid": dict(roughness=.42, specular=.42, grain_scale=14.,
-                                   boundary_contrast=.24, grain_variance=.12, bump_strength=.13),
-    "translucent_electrolyte": dict(roughness=.085, transmission=.82, ior=1.38,
-                                    absorption_density=.65, coat=.12),
-    "satin_polymer": dict(roughness=.38, specular=.35, sheen=.22, subsurface=.075,
+    "brushed_metal": dict(roughness=.32, metallic=.94, anisotropy=.78,
+                          brush_ratio=48., brush_axis="X", bump_strength=.075, bump_scale=78.),
+    "matte_ceramic": dict(roughness=.65, specular=.29, bump_strength=.055, bump_scale=105.),
+    "polycrystalline_solid": dict(roughness=.49, specular=.38, grain_scale=32.,
+                                   boundary_contrast=.095, grain_variance=.15, bump_strength=.095),
+    "translucent_electrolyte": dict(roughness=.12, transmission=.76, ior=1.41,
+                                    absorption_density=.38, coat=.16),
+    "satin_polymer": dict(roughness=.43, specular=.32, sheen=.18, subsurface=.055,
                            subsurface_scale=.04),
-    "porous_carbon": dict(roughness=.89, specular=.09, bump_strength=.32,
-                          bump_scale=28., fine_scale=180., roughness_variance=.16),
-    "active_particle": dict(roughness=.34, coat=.18, sheen=.12, bump_strength=.19,
-                            bump_scale=8., fine_scale=65.),
-    "emissive_ion": dict(roughness=.16, specular=.55, coat=.55, emission_strength=.65),
+    "porous_carbon": dict(roughness=.9, specular=.12, bump_strength=.42,
+                          bump_scale=22., fine_scale=115., roughness_variance=.17),
+    "active_particle": dict(roughness=.53, coat=.045, sheen=.055, bump_strength=.34,
+                            bump_scale=26., fine_scale=90.),
+    "emissive_ion": dict(roughness=.21, specular=.48, coat=.4, emission_strength=.65),
 }
 
 _RANGES = {

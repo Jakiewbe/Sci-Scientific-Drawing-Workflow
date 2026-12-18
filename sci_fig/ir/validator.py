@@ -439,9 +439,10 @@ def validate_ir_v1(
             errors.extend(validate_native_blender_node(node, f"node '{oid}'"))
             if is_native_blender_node(node) and isinstance(params.get("layers"), list):
                 for layer in params["layers"]:
-                    key = layer.get("color_key") if isinstance(layer, dict) else None
-                    if isinstance(key, str) and key not in ir["visual_direction"]["color_semantics"]:
-                        errors.append(f"NATIVE_INVALID node '{oid}' unknown color_key {key!r}")
+                    for field in ("color_key", "matrix_color_key"):
+                        key = layer.get(field) if isinstance(layer, dict) else None
+                        if isinstance(key, str) and key not in ir["visual_direction"]["color_semantics"]:
+                            errors.append(f"NATIVE_INVALID node '{oid}' unknown {field} {key!r}")
         ent = entity_map.get(node["entity_id"])
         if ent is None:
             errors.append(f"ENTITY geometry node '{oid}' references unknown entity '{node['entity_id']}'")

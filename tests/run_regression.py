@@ -38,6 +38,7 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase15", "test_phase15_suite.py", False, "matched scenes, shell cutaways, draft planning and label bounds"),
     ("phase16", "test_phase16_suite.py", False, "foil lighting, irregular aggregates and matched SVG/PPTX pixel crops"),
     ("phase17a", "test_phase17a_suite.py", False, "native Blender stacks, physical materials and joint GLB rendering"),
+    ("phase17b", "test_phase17b_suite.py", False, "native battery microstructures, section geometry and Cycles image audit"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
 

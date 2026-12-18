@@ -404,7 +404,13 @@ def _persistent_enabled(persistent: Optional[bool]) -> bool:
     return env not in ("0", "false", "no", "off")
 
 
-_NATIVE_REPLY_KEYS = ("native_layer_bounds", "native_watertight", "blender_version")
+_NATIVE_REPLY_KEYS = (
+    "native_layer_bounds",
+    "native_watertight",
+    "native_particle_bounds_ok",
+    "native_particle_clearance",
+    "blender_version",
+)
 
 
 def render_with_blender_cpu(

@@ -7,11 +7,14 @@ The parent `sci_fig` core communicates with it strictly via CLI + JSON process b
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
+import random
 import sys
 import time
+from array import array
 from pathlib import Path
 from typing import Any, Dict
 
@@ -54,7 +57,25 @@ def _physical_material(mat, spec, seed=0):
         absorption.inputs["Density"].default_value = p["absorption_density"]
         output = next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output)
         link(absorption.outputs["Volume"], output.inputs["Volume"])
-    if not p.get("bump_strength") and "grain_scale" not in p and "roughness_variance" not in p:
+
+    def tint(source, amount):
+        mix = new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        mix.blend_type = "MULTIPLY"
+        mix.inputs[0].default_value = amount
+        if base.is_linked:
+            link(base.links[0].from_socket, mix.inputs[6])
+        else:
+            mix.inputs[6].default_value = base.default_value[:]
+        link(source, mix.inputs[7])
+        link(mix.outputs[2], base)
+
+    if not spec["is_transparent"] and spec["preset"] != "emissive_ion":
+        ao = new("ShaderNodeAmbientOcclusion")
+        ao.inputs["Distance"].default_value = .24
+        ao.samples = 4
+        tint(ao.outputs["AO"], .31)
+    if "bump_strength" not in p:
         return
 
     coords = new("ShaderNodeTexCoord").outputs["Object"]
@@ -87,11 +108,7 @@ def _physical_material(mat, spec, seed=0):
         mask.inputs["From Max"].default_value = .045
         link(edge.outputs["Distance"], mask.inputs["Value"])
         height = mask.outputs["Result"]
-        mix = new("ShaderNodeMixRGB")
-        mix.inputs[1].default_value = tuple(c * (1 - p["boundary_contrast"]) for c in base.default_value[:3]) + (1.,)
-        mix.inputs[2].default_value = base.default_value[:]
-        link(height, mix.inputs[0])
-        link(mix.outputs[0], base)
+        tint(height, p["boundary_contrast"])
     else:
         if "brush_ratio" in p:
             axis = "XYZ".index(p["brush_axis"])
@@ -105,7 +122,23 @@ def _physical_material(mat, spec, seed=0):
             tangent.convert_from, tangent.convert_to = "OBJECT", "WORLD"
             tangent.inputs[0].default_value = tuple(float(i == axis) for i in range(3))
             link(tangent.outputs[0], bsdf.inputs["Tangent"])
-        height = texture("ShaderNodeTexNoise", p["bump_scale"]).outputs["Fac"]
+        if spec["preset"] in ("porous_carbon", "active_particle"):
+            cells = texture("ShaderNodeTexVoronoi", p["bump_scale"])
+            relief = new("ShaderNodeMapRange")
+            if spec["preset"] == "porous_carbon":
+                relief.inputs["From Min"].default_value = .11
+                relief.inputs["From Max"].default_value = .46
+            else:
+                cells.feature = "DISTANCE_TO_EDGE"
+                relief.inputs["From Max"].default_value = .13
+            link(cells.outputs["Distance"], relief.inputs["Value"])
+            height = relief.outputs["Result"]
+            tint(height, .76 if spec["preset"] == "porous_carbon" else .29)
+        else:
+            height = texture("ShaderNodeTexNoise", p["bump_scale"]).outputs["Fac"]
+            if "brush_ratio" in p:
+                vary_roughness(height, .19)
+                tint(height, .12)
         if "fine_scale" in p:
             detail = texture("ShaderNodeTexNoise", p["fine_scale"])
             blend = new("ShaderNodeMath")
@@ -117,30 +150,35 @@ def _physical_material(mat, spec, seed=0):
             vary_roughness(height, p["roughness_variance"])
     bump = new("ShaderNodeBump")
     bump.inputs["Strength"].default_value = p["bump_strength"]
-    bump.inputs["Distance"].default_value = .025
+    bump.inputs["Distance"].default_value = .009 if "brush_ratio" in p else .017
     link(height, bump.inputs["Height"])
     link(bump.outputs["Normal"], bsdf.inputs["Normal"])
 
 
-def _prism(name, xy, bottom, top):
-    """Extrude a CCW footprint into a closed mesh with outward oriented caps."""
-    n = len(xy)
+def _mesh_object(name, vertices, faces):
     mesh = bpy.data.meshes.new(name)
-    faces = [tuple(reversed(range(n))), tuple(range(n, 2 * n))]
-    for i in range(n):
-        j = (i + 1) % n
-        faces.append((i, j, j + n, i + n))
-    mesh.from_pydata([(x, y, z) for z in (bottom, top) for x, y in xy], [], faces)
+    mesh.from_pydata(vertices, [], faces)
     mesh.update()
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
     return obj
 
 
-def _apply_modifiers(obj, modifiers, index=0, layer_indices=None):
+def _prism(name, xy, bottom, top):
+    """Extrude a CCW footprint into a closed mesh with outward oriented caps."""
+    n = len(xy)
+    faces = [tuple(reversed(range(n))), tuple(range(n, 2 * n))]
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, j, j + n, i + n))
+    return _mesh_object(name, [(x, y, z) for z in (bottom, top) for x, y in xy], faces)
+
+
+def _apply_modifiers(obj, modifiers, inset=0.):
     bpy.context.view_layer.objects.active = obj
     bpy.context.view_layer.update()
     (x0, x1), (y0, y1), (z0, z1) = [(min(a), max(a)) for a in zip(*obj.bound_box)]
+    x0, x1, y0, y1 = x0 - inset, x1 + inset, y0 - inset, y1 + inset
     w, d = x1 - x0, y1 - y0
     pad = max(w, d, z1 - z0) * .1
     for spec in modifiers:
@@ -153,24 +191,20 @@ def _apply_modifiers(obj, modifiers, index=0, layer_indices=None):
             mod.limit_method = "ANGLE"
             mod.use_clamp_overlap = True
         elif spec["type"] == "cutaway":
-            first = layer_indices[spec["z_from_layer"]] if "z_from_layer" in spec else 0
-            if index < first:
-                continue
             x = x1 - w * spec["x_frac"]
             y = y0 + d * spec["y_frac"]
             right, front = x1 + pad, y0 - pad
             if spec["mode"] == "l_cut":
                 footprint = [(x, front), (right, front), (right, y), (x, y)]
             elif spec["mode"] == "step":
-                # Recede across the whole width from the first affected layer upwards.
-                y += (y1 - y) * (1 - (1 - spec["x_frac"]) ** (index - first))
                 footprint = [(x0 - pad, front), (right, front), (right, y), (x0 - pad, y)]
             elif spec["mode"] == "plane":
                 slope = (y - y0) / (x1 - x)
                 footprint = [(x - pad / slope, front), (right, front), (right, y + pad * slope)]
             else:
                 raise ValueError("Unsupported cutaway mode")
-            cutter = _prism("Section tool", footprint, z0 - pad, z1 + pad)
+            floor = z0 + spec["shelf"] if "shelf" in spec else z0 - pad
+            cutter = _prism("Section tool", footprint, floor, z1 + pad)
             cutter.matrix_world = obj.matrix_world.copy()
             mod = obj.modifiers.new("Capped section", "BOOLEAN")
             mod.operation, mod.solver, mod.object = "DIFFERENCE", "EXACT", cutter
@@ -186,48 +220,195 @@ def _apply_modifiers(obj, modifiers, index=0, layer_indices=None):
                 bpy.data.meshes.remove(mesh)
 
 
+def _finish(obj, spec, seed, variants=1):
+    for i in range(variants):
+        mat = bpy.data.materials.new(obj.name)
+        delta = (i - (variants - 1) / 2) * spec["procedural"].get("grain_variance", .14)
+        shade = dict(spec, base_color_rgb=[min(1., v * (1 + .25 * delta))
+                                           for v in spec["base_color_rgb"]])
+        shade["bsdf"] = dict(spec["bsdf"], roughness=max(0., min(1., spec["bsdf"]["roughness"] + .23 * delta)))
+        _physical_material(mat, shade, seed + i)
+        obj.data.materials.append(mat)
+
+
+def _ceramic(name, layer, mid, seed):
+    verts, faces, slots = [], [], []
+    for points, triangles, variant in layer["cells"]:
+        offset = len(verts)
+        verts.extend((x, y, z + mid) for x, y, z in points)
+        faces.extend(tuple(offset + j for j in tri) for tri in triangles)
+        slots.extend([variant] * len(triangles))
+    obj = _mesh_object(name, verts, faces)
+    _finish(obj, layer["resolved_material"], seed, 5)
+    obj.data.polygons.foreach_set("material_index", slots)
+    return obj
+
+
+def _porous(name, x, y, bottom, top, seed):
+    """Closed height field with a solid base, a level rim and two pore sizes."""
+    rng = random.Random(seed)
+    n = 80
+    heights = [[0.] * (n + 1) for _ in range(n + 1)]
+    for _ in range(560):
+        u, v = rng.uniform(1, n - 1), rng.uniform(1, n - 1)
+        r = rng.choice((1.2, 2.7))
+        for i in range(max(1, int(u - r)), min(n, int(u + r) + 1)):
+            for j in range(max(1, int(v - r)), min(n, int(v + r) + 1)):
+                pit = 1 - ((i - u) ** 2 + (j - v) ** 2) / r ** 2
+                heights[i][j] = max(heights[i][j], pit)
+    depth = min(.42 * (top - bottom), min(x, y) * .045)
+    vertices = [(x * (2 * i / n - 1), y * (2 * j / n - 1), top - depth * heights[i][j])
+                for i in range(n + 1) for j in range(n + 1)]
+    stride = n + 1
+    faces = []
+    for i in range(n):
+        for j in range(n):
+            a = i * stride + j
+            faces.extend(((a, a + stride, a + stride + 1), (a, a + stride + 1, a + 1)))
+    rim = ([i * stride for i in range(n)] + [n * stride + j for j in range(n)]
+           + [i * stride + n for i in range(n, 0, -1)] + list(range(n, 0, -1)))
+    center = len(vertices)
+    vertices.append((0., 0., bottom))
+    vertices.extend((*vertices[k][:2], bottom) for k in rim)
+    for i, k in enumerate(rim):
+        j = (i + 1) % len(rim)
+        a, b = center + 1 + i, center + 1 + j
+        faces.extend(((a, b, rim[j], k), (center, b, a)))
+    return _mesh_object(name, vertices, faces)
+
+
+def _particles(name, layer, bottom, top, seed):
+    import bmesh
+
+    rng = random.Random(seed)
+    unit = bmesh.new()
+    bmesh.ops.create_icosphere(unit, subdivisions=4, radius=1.)
+    unit.verts.index_update()
+    directions = [v.co.normalized() for v in unit.verts]
+    triangles = [tuple(v.index for v in face.verts) for face in unit.faces]
+    unit.free()
+    verts, faces, slots, centers = [], [], [], []
+    for (x, y, z), radius in layer["balls"]:
+        center = Vector((x, y, z + bottom))
+        centers.append(center)
+        offset = len(verts)
+        phases = [rng.uniform(0, math.tau) for _ in range(4)]
+        # A low-frequency envelope, finer fused lobes and small planar facets.
+        # Normalize the actual outer radius to the ball used for rejection.
+        shell = []
+        for vec in directions:
+            u, v, w = vec
+            lobes = (math.sin(4 * u + phases[0]) * math.cos(5 * v + phases[1])
+                     + .62 * math.sin(8 * w + 5 * v + phases[2])
+                     + .46 * math.cos(15 * u - 10 * w + phases[3]))
+            shell.append(vec * (1 + .095 * lobes + rng.uniform(-.055, .055)))
+        scale = radius / max(p.length for p in shell)
+        verts.extend(center + p * scale for p in shell)
+        faces.extend(tuple(offset + j for j in tri) for tri in triangles)
+        slots.extend([rng.randrange(5)] * len(triangles))
+    obj = _mesh_object(name, verts, faces)
+    _finish(obj, layer["resolved_material"], seed, 5)
+    obj.data.polygons.foreach_set("material_index", slots)
+    # Measure the final float32 Blender vertices, including the displacement.
+    radii, z_clearances = [], []
+    for i, center in enumerate(centers):
+        start = i * len(directions)
+        points = [obj.data.vertices[j].co for j in range(start, start + len(directions))]
+        z_clearances.append(min(min(p.z - bottom, top - p.z) for p in points))
+        if z_clearances[-1] <= 0:
+            raise ValueError(f"Particle outside {name}")
+        radii.append(max((p - center).length for p in points))
+    clearance = min((a - b).length - radii[i] - radii[j]
+                    for i, a in enumerate(centers) for j, b in enumerate(centers[:i]))
+    if clearance < 0:
+        raise ValueError(f"Overlapping particles in {name}")
+    return obj, clearance, min(z_clearances)
+
+
 def _build_native_scene(payload):
     import bmesh
 
-    bounds, watertight = {}, {}
+    bounds, watertight, digests, volumes, counts = {}, {}, {}, {}, {}
+    clearances, z_clearances = [], []
     for item in payload["objects"]:
         if item["generator"] != "blender_layered_stack":
             raise ValueError("Unsupported native generator")
         params, transform = item["params"], item["transform"]
         oid = item["object_id"]
         layers = params["layers"]
-        indices = {layer["id"]: i for i, layer in enumerate(layers)}
         x, y = params["width"] / 2, params["depth"] / 2
         bottom = 0.
         for i, layer in enumerate(layers):
             top = bottom + layer["thickness"]
-            lid = layer["id"]
-            obj = _prism(f"{oid}__{lid}", [(-x, -y), (x, -y), (x, y), (-x, y)], bottom, top)
-            _apply_modifiers(obj, item["modifiers"], i, indices)
-            bm = bmesh.new()
-            try:
-                bm.from_mesh(obj.data)
-                closed = (bool(bm.faces) and all(v.is_manifold for v in bm.verts)
-                          and all(e.is_manifold and e.is_contiguous for e in bm.edges)
-                          and bm.calc_volume(signed=True) > 0)
-                watertight[oid] = watertight.get(oid, True) and closed
-                if not closed:
-                    raise ValueError(f"Non-watertight layer {oid}.{lid}")
-                zs = [v.co.z for v in bm.verts]
-                bounds[lid] = [min(zs), max(zs)]  # object space, before T_object
-                if any(not math.isclose(a, b, abs_tol=1e-6, rel_tol=1e-6)
-                       for a, b in zip(bounds[lid], (bottom, top))):
-                    raise ValueError(f"Section changed Z bounds for {oid}.{lid}")
-            finally:
-                bm.free()
-            obj.location = transform.get("translate", (0., 0., 0.))
-            obj.rotation_euler = tuple(map(math.radians, transform.get("rotate_deg", (0., 0., 0.))))
-            obj.scale = transform.get("scale", (1., 1., 1.))
-            mat = bpy.data.materials.new(obj.name)
-            _physical_material(mat, layer["resolved_material"], item["seed"] + i)
-            obj.data.materials.append(mat)
+            lid, seed = layer["id"], item["seed"] + i
+            name = f"{oid}__{lid}"
+            kind = layer.get("microstructure", "dense")
+            mods = layer["modifiers"]
+            parts = []
+            inset = 0.
+            if kind == "polycrystalline":
+                obj = _ceramic(name, layer, (bottom + top) / 2, seed)
+                # Gaps are physical. Avoid folding tiny edges on clipped cells.
+                mods = [m for m in mods if m["type"] == "cutaway"]
+            else:
+                if kind == "porous":
+                    obj = _porous(name, x, y, bottom, top, seed)
+                    mods = [m for m in mods if m["type"] == "cutaway"]
+                else:
+                    if kind == "particle_bed":
+                        inset = min(.52 * max(r for _, r in layer["balls"]), .1 * min(x, y))
+                    a, b = x - inset, y - inset
+                    obj = _prism(name, [(-a, -b), (a, -b), (a, b), (-a, b)], bottom, top)
+                if kind == "particle_bed":
+                    bed_mods = []
+                    for m in mods:
+                        if m.get("mode") == "l_cut":
+                            bed_mods.append(dict(m, shelf=.19 * layer["thickness"]))
+                            m = dict(m, x_frac=m["x_frac"] / 2, y_frac=m["y_frac"] / 2)
+                        bed_mods.append(m)
+                    mods = bed_mods
+                    particles, gap, z_gap = _particles(name + "__oxide", layer, bottom, top, seed)
+                    parts.append(particles)
+                    counts[lid] = len(layer["balls"])
+                    clearances.append(gap)
+                    z_clearances.append(z_gap)
+                _finish(obj, layer["matrix"] if kind == "particle_bed" else layer["resolved_material"], seed)
+            _apply_modifiers(obj, mods, inset)
+            parts.append(obj)
+            digest = hashlib.sha256()
+            for part in parts:
+                bm = bmesh.new()
+                try:
+                    bm.from_mesh(part.data)
+                    volume = bm.calc_volume(signed=True)
+                    if (not bm.faces or volume <= 0 or not all(v.is_manifold for v in bm.verts)
+                            or not all(e.is_manifold and e.is_contiguous for e in bm.edges)):
+                        raise ValueError(f"Non-watertight mesh {part.name}")
+                    if part == obj:
+                        zs = [v.co.z for v in bm.verts]
+                        bounds[lid] = [min(zs), max(zs)]
+                        volumes[lid] = volume
+                        if any(not math.isclose(a, b, abs_tol=1e-6, rel_tol=1e-6)
+                               for a, b in zip(bounds[lid], (bottom, top))):
+                            raise ValueError(f"Section changed Z bounds for {oid}.{lid}")
+                finally:
+                    bm.free()
+                for collection, prop, code, size in ((part.data.vertices, "co", "f", 3),
+                                                     (part.data.loops, "vertex_index", "i", 1)):
+                    buf = array(code, [0]) * (len(collection) * size)
+                    collection.foreach_get(prop, buf)
+                    digest.update(buf)
+                part.location = transform.get("translate", (0., 0., 0.))
+                part.rotation_euler = tuple(map(math.radians, transform.get("rotate_deg", (0., 0., 0.))))
+                part.scale = transform.get("scale", (1., 1., 1.))
+            digests[lid] = digest.hexdigest()
             bottom = top
-    return {"native_layer_bounds": bounds, "native_watertight": watertight}
+        watertight[oid] = True
+    return {"native_layer_bounds": bounds, "native_watertight": watertight,
+            "native_layer_hashes": digests, "native_layer_volumes": volumes,
+            "native_particle_counts": counts, "native_particle_clearance": min(clearances, default=None),
+            "native_particle_z_clearance": min(z_clearances, default=None),
+            "native_particle_bounds_ok": all(gap > 0 for gap in z_clearances)}
 
 
 def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
@@ -329,6 +510,10 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
             ("FillLight", (-4.8, -2.5, 3.2), 105.0, 4.2, None, (0.93, 0.97, 1.0)),
             ("RimLight", (-1.5, 5.2, 4.6), 135.0, 2.2, None, (0.99, 0.995, 1.0)),
         ]
+    if job.get("native_scene") and (ld or {}).get("rig") == "studio_dome":
+        # Broad grazing reflection across rolled foil. Leave legacy GLB rigs alone.
+        light_specs.append(("Overhead ribbon", (-4.8, 4.8, 5.4), .48 * light_specs[0][2],
+                            6.5, 1.45, (.94, .97, 1.)))
     for name, loc, energy, size, size_y, col in light_specs:
         ldata = bpy.data.lights.new(name, type="AREA")
         ldata.energy, ldata.size, ldata.color = energy, size, col
@@ -529,10 +714,40 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
     native_meta = _build_native_scene(job["native_scene"]) if job.get("native_scene") else {}
 
     if job.get("shadow_catcher_z") is not None:
+        center_x = center_y = 0.
+        radius = 1.55
+        if native_meta:
+            bpy.context.view_layer.update()
+            corners = [o.matrix_world @ Vector(p) for o in scene.objects if o.type == "MESH"
+                       for p in o.bound_box]
+            center_x, center_y = [(min(axis) + max(axis)) / 2 for axis in list(zip(*corners))[:2]]
+            radius = 1.26 * max(math.hypot(p.x - center_x, p.y - center_y) for p in corners)
         bpy.ops.mesh.primitive_circle_add(
-            vertices=64, radius=1.55, fill_type="NGON", location=(0.0, 0.0, float(job["shadow_catcher_z"]))
+            vertices=64, radius=radius * 2 if native_meta else radius, fill_type="NGON",
+            location=(center_x, center_y, float(job["shadow_catcher_z"]))
         )
-        bpy.context.active_object.is_shadow_catcher = True
+        ground = bpy.context.active_object
+        if native_meta:
+            # Ray-traced finite-range contact shadow. Beyond AO distance the
+            # ground transmits 100%, including at its physical perimeter.
+            mat = bpy.data.materials.new("Contact shadow")
+            mat.use_nodes = True
+            tree = mat.node_tree
+            tree.nodes.clear()
+            ao = tree.nodes.new("ShaderNodeAmbientOcclusion")
+            ao.inputs["Distance"].default_value = radius * .36
+            ao.samples = 12
+            ramp = tree.nodes.new("ShaderNodeMapRange")
+            ramp.inputs["To Min"].default_value = .44
+            tree.links.new(ao.outputs["AO"], ramp.inputs["Value"])
+            transparent = tree.nodes.new("ShaderNodeBsdfTransparent")
+            tree.links.new(ramp.outputs["Result"], transparent.inputs["Color"])
+            output = tree.nodes.new("ShaderNodeOutputMaterial")
+            tree.links.new(transparent.outputs[0], output.inputs["Surface"])
+            ground.data.materials.append(mat)
+            ground.visible_shadow = ground.visible_glossy = ground.visible_diffuse = False
+        else:
+            ground.is_shadow_catcher = True
 
     cam = job["camera"]
     cam_data = bpy.data.cameras.new("SciCam")

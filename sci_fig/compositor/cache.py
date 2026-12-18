@@ -53,9 +53,10 @@ def _collect_group_geometry_inputs(
         params = m.get("params", {})
         if blender_native.is_native_blender_node(m):
             for layer in params.get("layers", []):
-                key = layer.get("color_key")
-                if key in color_semantics:
-                    used_colors[key] = color_semantics[key]
+                for field in ("color_key", "matrix_color_key"):
+                    key = layer.get(field)
+                    if key in color_semantics:
+                        used_colors[key] = color_semantics[key]
         if m.get("generator") == "molecule_2d":
             resolved_molecules[m["object_id"]] = resolve_molecule_graph(params)
         for def_k in GENERATOR_DEFAULT_COLOR_KEYS.get(m.get("generator", ""), []):
