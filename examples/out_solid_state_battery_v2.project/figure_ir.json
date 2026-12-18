@@ -1,0 +1,995 @@
+{
+  "ir_version": "1.1.0",
+  "meta": {
+    "figure_id": "fig_asslb_v2_flagship",
+    "title": "LiF Interlayer Modulation of Li^+ Transport in an All-Solid-State Battery",
+    "target_venue": "Nature Double-Column (183 mm)",
+    "style_profile": "advanced_materials",
+    "font_family": "Arial",
+    "canvas_mm": {
+      "width": 183.0,
+      "height": 106.0
+    },
+    "dpi": 300
+  },
+  "scientific_entities": [
+    {
+      "id": "ent_cell",
+      "name": "All-Solid-State Battery Stack",
+      "formula": "Cu | Li | LiF | Li_6PS_5Cl | NCM811 | Al",
+      "kind": "solid_state_battery",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_cell_schematic"
+    },
+    {
+      "id": "ent_ion_transport",
+      "name": "Interfacial Li^+ Transport",
+      "formula": "Li^+",
+      "kind": "ion_transport",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_cell_schematic"
+    },
+    {
+      "id": "ent_barrier",
+      "name": "Interfacial Migration Barrier",
+      "formula": "$\\Delta E_a$ = −0.34 eV",
+      "kind": "activation_barrier",
+      "evidence_type": "schematic",
+      "evidence_ref": "ev_barrier_schematic"
+    }
+  ],
+  "scientific_relations": [
+    {
+      "id": "rel_interface_zoom",
+      "source_id": "ent_cell",
+      "target_id": "ent_ion_transport",
+      "relation_type": "interfacial_transport",
+      "label": "",
+      "evidence_type": "schematic"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev_cell_schematic",
+      "tier": "schematic",
+      "source": "Schematic stepped L-cutaway solid-state cell architecture illustrating polycrystalline Li6PS5Cl, irregular NCM811 secondary particles, and an idealized thin LiF passivation interlayer on brushed Li metal (illustrative dimensions and colors)."
+    },
+    {
+      "id": "ev_barrier_schematic",
+      "tier": "schematic",
+      "source": "Illustrative interfacial Li+ migration activation barrier comparison (0.62 eV vs. 0.28 eV, schematic values not representing quantitative DFT or experimental measurements)."
+    }
+  ],
+  "visual_direction": {
+    "modality": "hybrid_3d",
+    "narrative_flow": "architecture_detail_energetics",
+    "abstraction_level": "detail",
+    "color_semantics": {
+      "metal_charcoal": "#28323E",
+      "cu_bronze": "#9A3412",
+      "lif_teal": "#0F766E",
+      "ncm_blue": "#1D4ED8",
+      "ion_amber": "#D97706"
+    },
+    "lookdev": {
+      "preset": "calibrated_materials"
+    }
+  },
+  "geometry_nodes": [
+    {
+      "object_id": "obj_cell_native",
+      "entity_id": "ent_cell",
+      "generator": "blender_layered_stack",
+      "evidence_type": "schematic",
+      "seed": 781,
+      "params": {
+        "width": 3.5,
+        "depth": 2.65,
+        "layers": [
+          {
+            "id": "Cu",
+            "thickness": 0.095,
+            "color": "#E18A59",
+            "microstructure": "dense",
+            "material_preset": "brushed_metal"
+          },
+          {
+            "id": "Li",
+            "thickness": 0.265,
+            "color": "#CAD2DC",
+            "microstructure": "dense",
+            "material_preset": "brushed_metal",
+            "material_overrides": {
+              "roughness": 0.3
+            }
+          },
+          {
+            "id": "LiF",
+            "thickness": 0.055,
+            "color": "#2BB5A7",
+            "microstructure": "dense",
+            "material_preset": "matte_ceramic"
+          },
+          {
+            "id": "LPSCl",
+            "thickness": 0.47,
+            "color": "#DDD7C3",
+            "microstructure": "polycrystalline",
+            "grain_count": 172,
+            "material_overrides": {
+              "grain_variance": 0.3
+            }
+          },
+          {
+            "id": "NCM811",
+            "thickness": 0.54,
+            "color": "#466789",
+            "microstructure": "particle_bed",
+            "particle_count": 125,
+            "radius_range": [
+              0.073,
+              0.18
+            ],
+            "matrix_color_key": "metal_charcoal",
+            "material_overrides": {
+              "roughness": 0.45,
+              "coat": 0.1
+            }
+          },
+          {
+            "id": "Al",
+            "thickness": 0.088,
+            "color": "#D0D9E3",
+            "microstructure": "dense",
+            "material_preset": "brushed_metal",
+            "material_overrides": {
+              "roughness": 0.24
+            }
+          }
+        ]
+      },
+      "modifiers": [
+        {
+          "type": "cutaway",
+          "mode": "l_cut",
+          "x_frac": 0.69,
+          "y_frac": 0.72,
+          "z_from_layer": "LiF",
+          "z_to_layer": "Al",
+          "layer_overrides": {
+            "LiF": {
+              "x_frac": 0.137,
+              "y_frac": 0.143
+            },
+            "LPSCl": {
+              "x_frac": 0.266,
+              "y_frac": 0.28
+            },
+            "NCM811": {
+              "x_frac": 0.635,
+              "y_frac": 0.665
+            }
+          }
+        },
+        {
+          "type": "bevel",
+          "width": 0.023,
+          "segments": 4
+        }
+      ]
+    },
+    {
+      "object_id": "obj_barrier_plot",
+      "entity_id": "ent_barrier",
+      "generator": "energy_profile",
+      "evidence_type": "schematic",
+      "params": {
+        "states": [
+          "Bulk SE",
+          "Interface TS",
+          "Li metal"
+        ],
+        "y_label": "$E_a$ (eV)",
+        "x_label": "Transport coordinate",
+        "y_min": -0.05,
+        "y_max": 0.86,
+        "y_step": 0.2,
+        "show_values": true,
+        "pathways": [
+          {
+            "label": "LiF-passivated",
+            "color_key": "lif_teal",
+            "dashed": false,
+            "values": [
+              0.0,
+              0.28,
+              0.05
+            ]
+          },
+          {
+            "label": "Bare Li | LPSCl",
+            "color_key": "metal_charcoal",
+            "dashed": true,
+            "values": [
+              0.0,
+              0.62,
+              0.05
+            ]
+          }
+        ],
+        "delta_callout": {
+          "state_index": 1,
+          "prefix": "$\\Delta E_a$",
+          "color_key": "ncm_blue"
+        }
+      }
+    }
+  ],
+  "scene_groups": [
+    {
+      "group_id": "grp_device",
+      "render_granularity": "scene_group",
+      "member_object_ids": [
+        "obj_cell_native"
+      ],
+      "camera": {
+        "eye": [
+          6.6,
+          -8.8,
+          6.35
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.65
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 23.0,
+        "resolution": [
+          1800,
+          1800
+        ]
+      },
+      "shadow_catcher_z": -0.012,
+      "lighting": {
+        "rig": "studio_dome",
+        "world_strength": 0.28,
+        "key_scale": 1.52,
+        "exposure": 0.25,
+        "fill_ratio": 0.16,
+        "rim_ratio": 0.68,
+        "strip_ratio": 0.22
+      }
+    },
+    {
+      "group_id": "grp_barrier",
+      "render_granularity": "scene_group",
+      "member_object_ids": [
+        "obj_barrier_plot"
+      ],
+      "camera": {
+        "eye": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 35.0,
+        "resolution": [
+          640,
+          440
+        ]
+      }
+    }
+  ],
+  "layout": {
+    "nodes": [
+      {
+        "node_id": "node_device",
+        "kind": "scene_group",
+        "ref_id": "grp_device",
+        "entity_id": "ent_cell",
+        "x_mm": 20.0,
+        "y_mm": 4.0,
+        "w_mm": 86.0,
+        "h_mm": 96.0,
+        "label": "a",
+        "style": {
+          "chrome": "none",
+          "asset_fit": "fill"
+        }
+      },
+      {
+        "node_id": "node_detail",
+        "kind": "scene_group",
+        "ref_id": "grp_device",
+        "entity_id": "ent_cell",
+        "x_mm": 114.0,
+        "y_mm": 4.0,
+        "w_mm": 64.0,
+        "h_mm": 47.0,
+        "label": "b",
+        "style": {
+          "chrome": "none",
+          "asset_fit": "fill"
+        }
+      },
+      {
+        "node_id": "node_barrier",
+        "kind": "scene_group",
+        "ref_id": "grp_barrier",
+        "entity_id": "ent_barrier",
+        "x_mm": 111.0,
+        "y_mm": 54.0,
+        "w_mm": 70.0,
+        "h_mm": 48.0,
+        "label": "c",
+        "style": {
+          "chrome": "none",
+          "asset_fit": "fill"
+        }
+      }
+    ],
+    "connectors": [
+      {
+        "connector_id": "conn_interface_crop",
+        "from_node_id": "node_device",
+        "to_node_id": "node_detail",
+        "style": "zoom_inset",
+        "crop_source": true,
+        "zoom_box_uv": [
+          0.42,
+          0.5,
+          0.78,
+          0.78
+        ]
+      }
+    ],
+    "projected_overlays": [
+      {
+        "overlay_id": "ov_ion_flow_hero",
+        "kind": "occluded_path",
+        "group_id": "grp_device",
+        "object_id": "obj_cell_native",
+        "entity_id": "ent_ion_transport",
+        "evidence_type": "schematic",
+        "points_3d": [
+          [
+            0.72,
+            -0.45,
+            0.96
+          ],
+          [
+            0.88,
+            -0.58,
+            0.72
+          ],
+          [
+            1.06,
+            -0.78,
+            0.44
+          ],
+          [
+            1.24,
+            -0.94,
+            0.37
+          ]
+        ],
+        "smooth": true,
+        "arrow_end": true,
+        "occluded_style": "dashed",
+        "occluded_opacity": 0.45,
+        "stroke_width_mm": 0.46,
+        "semantic_color_key": "ion_amber",
+        "halo": true
+      },
+      {
+        "overlay_id": "ov_ion_flow_detail",
+        "kind": "schematic_overlay",
+        "group_id": "grp_device",
+        "object_id": "obj_cell_native",
+        "crop_node_id": "node_detail",
+        "entity_id": "ent_ion_transport",
+        "evidence_type": "schematic",
+        "overlay_mode": "schematic_always_on_top",
+        "points_3d": [
+          [
+            0.82,
+            -0.52,
+            0.86
+          ],
+          [
+            0.98,
+            -0.68,
+            0.6
+          ],
+          [
+            1.15,
+            -0.85,
+            0.41
+          ],
+          [
+            1.34,
+            -0.98,
+            0.34
+          ]
+        ],
+        "smooth": true,
+        "arrow_end": true,
+        "stroke_width_mm": 0.52,
+        "semantic_color_key": "ion_amber",
+        "label": "Li^+ flux",
+        "label_offset_mm": [
+          10.0,
+          -3.5
+        ],
+        "halo": true
+      }
+    ],
+    "annotations": [
+      {
+        "annotation_id": "ann_al",
+        "anchor_id": "anc_al",
+        "text": "Al foil",
+        "offset_mm": [
+          -8.5,
+          -5.5
+        ],
+        "semantic_color_key": "metal_charcoal",
+        "halo": true
+      },
+      {
+        "annotation_id": "ann_ncm",
+        "anchor_id": "anc_ncm",
+        "text": "NCM811",
+        "offset_mm": [
+          -9.5,
+          -2.5
+        ],
+        "semantic_color_key": "ncm_blue",
+        "halo": true
+      },
+      {
+        "annotation_id": "ann_lpscl",
+        "anchor_id": "anc_lpscl",
+        "text": "Li_6PS_5Cl",
+        "offset_mm": [
+          -9.5,
+          1.5
+        ],
+        "semantic_color_key": "metal_charcoal",
+        "halo": true
+      },
+      {
+        "annotation_id": "ann_lif",
+        "anchor_id": "anc_lif",
+        "text": "LiF SEI",
+        "offset_mm": [
+          -9.5,
+          5.5
+        ],
+        "semantic_color_key": "lif_teal",
+        "halo": true
+      },
+      {
+        "annotation_id": "ann_li",
+        "anchor_id": "anc_li",
+        "text": "Li metal",
+        "offset_mm": [
+          -9.0,
+          10.5
+        ],
+        "semantic_color_key": "metal_charcoal",
+        "halo": true
+      },
+      {
+        "annotation_id": "ann_cu",
+        "anchor_id": "anc_cu",
+        "text": "Cu foil",
+        "offset_mm": [
+          -8.5,
+          15.5
+        ],
+        "semantic_color_key": "cu_bronze",
+        "halo": true
+      },
+      {
+        "annotation_id": "ann_lif_detail",
+        "anchor_id": "anc_lif_detail",
+        "text": "LiF interlayer",
+        "offset_mm": [
+          9.5,
+          3.6
+        ],
+        "semantic_color_key": "lif_teal",
+        "halo": true
+      }
+    ]
+  },
+  "anchors": [
+    {
+      "anchor_id": "anc_al",
+      "group_id": "grp_device",
+      "object_id": "obj_cell_native",
+      "local_3d": [
+        -1.72,
+        -1.25,
+        1.47
+      ],
+      "projected_uv": [
+        0.06605,
+        0.34839
+      ]
+    },
+    {
+      "anchor_id": "anc_ncm",
+      "group_id": "grp_device",
+      "object_id": "obj_cell_native",
+      "local_3d": [
+        -1.7,
+        -1.25,
+        1.15
+      ],
+      "projected_uv": [
+        0.07415,
+        0.40855
+      ]
+    },
+    {
+      "anchor_id": "anc_lpscl",
+      "group_id": "grp_device",
+      "object_id": "obj_cell_native",
+      "local_3d": [
+        -1.72,
+        -1.25,
+        0.66
+      ],
+      "projected_uv": [
+        0.07908,
+        0.49533
+      ]
+    },
+    {
+      "anchor_id": "anc_lif",
+      "group_id": "grp_device",
+      "object_id": "obj_cell_native",
+      "local_3d": [
+        -1.72,
+        -1.25,
+        0.388
+      ],
+      "projected_uv": [
+        0.08328,
+        0.54271
+      ]
+    },
+    {
+      "anchor_id": "anc_li",
+      "group_id": "grp_device",
+      "object_id": "obj_cell_native",
+      "local_3d": [
+        -1.72,
+        -1.25,
+        0.23
+      ],
+      "projected_uv": [
+        0.08569,
+        0.5698
+      ]
+    },
+    {
+      "anchor_id": "anc_cu",
+      "group_id": "grp_device",
+      "object_id": "obj_cell_native",
+      "local_3d": [
+        -1.72,
+        -1.25,
+        0.05
+      ],
+      "projected_uv": [
+        0.08839,
+        0.60029
+      ]
+    },
+    {
+      "anchor_id": "anc_lif_detail",
+      "group_id": "grp_device",
+      "crop_node_id": "node_detail",
+      "object_id": "obj_cell_native",
+      "local_3d": [
+        1.02,
+        -0.82,
+        0.4
+      ],
+      "projected_uv": [
+        0.56998,
+        0.67395
+      ]
+    }
+  ],
+  "constraints": {
+    "hard": {
+      "min_font_pt": 6.0
+    },
+    "soft": {}
+  },
+  "provenance": {
+    "journal_ai_policy_notice": "Procedural 3D schematic and illustrative activation barrier diagram; verify target journal figure disclosure policy before submission."
+  },
+  "edit_state": {
+    "locked_objects": [],
+    "user_overrides": {},
+    "render_cache": {
+      "grp_device": {
+        "hash": "bd245747f44d8286",
+        "png_rel_path": "assets/grp_device_bd245747f44d8286.png",
+        "backend": "blender_cpu",
+        "render_meta": {
+          "native_layer_bounds": {
+            "Cu": [
+              0.0,
+              0.0949999988079071
+            ],
+            "Li": [
+              0.0949999988079071,
+              0.36000001430511475
+            ],
+            "LiF": [
+              0.36000001430511475,
+              0.41499999165534973
+            ],
+            "LPSCl": [
+              0.41499999165534973,
+              0.8849999904632568
+            ],
+            "NCM811": [
+              0.8849999904632568,
+              1.4249999523162842
+            ],
+            "Al": [
+              1.4249999523162842,
+              1.5130000114440918
+            ]
+          },
+          "native_watertight": {
+            "obj_cell_native": true
+          },
+          "overlay_visibility": {
+            "ov_ion_flow_hero": [
+              true,
+              true,
+              true,
+              true,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false
+            ]
+          },
+          "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
+          "render_res": [
+            1800,
+            1800
+          ],
+          "render_samples": 28,
+          "render_exit_code": 0,
+          "render_elapsed_ms": 81846.5,
+          "render_peak_rss_mb": 2797.57,
+          "probe_uvs": {
+            "anc_al": [
+              0.06605,
+              0.34839,
+              12.04025
+            ],
+            "anc_ncm": [
+              0.07415,
+              0.40855,
+              12.17682
+            ],
+            "anc_lpscl": [
+              0.07908,
+              0.49533,
+              12.41292
+            ],
+            "anc_lif": [
+              0.08328,
+              0.54271,
+              12.53806
+            ],
+            "anc_li": [
+              0.08569,
+              0.5698,
+              12.61075
+            ],
+            "anc_cu": [
+              0.08839,
+              0.60029,
+              12.69357
+            ],
+            "anc_lif_detail": [
+              0.56998,
+              0.67395,
+              11.3783
+            ]
+          },
+          "mesh_members_count": 1,
+          "mesh_parts_count": 6,
+          "mesh_has_transparent_materials": false,
+          "mesh_geometry_hash": "1d6057cfda680299",
+          "mesh_geometry_cache_hit": false,
+          "probe_world_coords": {
+            "anc_al": [
+              -1.72,
+              -1.25,
+              1.47
+            ],
+            "anc_ncm": [
+              -1.7,
+              -1.25,
+              1.15
+            ],
+            "anc_lpscl": [
+              -1.72,
+              -1.25,
+              0.66
+            ],
+            "anc_lif": [
+              -1.72,
+              -1.25,
+              0.388
+            ],
+            "anc_li": [
+              -1.72,
+              -1.25,
+              0.23
+            ],
+            "anc_cu": [
+              -1.72,
+              -1.25,
+              0.05
+            ],
+            "anc_lif_detail": [
+              1.02,
+              -0.82,
+              0.4
+            ]
+          },
+          "overlay_ray_probes": {
+            "ov_ion_flow_hero": [
+              [
+                0.72,
+                -0.45,
+                0.96
+              ],
+              [
+                0.73333,
+                -0.46083,
+                0.94
+              ],
+              [
+                0.74667,
+                -0.47167,
+                0.92
+              ],
+              [
+                0.76,
+                -0.4825,
+                0.9
+              ],
+              [
+                0.77333,
+                -0.49333,
+                0.88
+              ],
+              [
+                0.78667,
+                -0.50417,
+                0.86
+              ],
+              [
+                0.8,
+                -0.515,
+                0.84
+              ],
+              [
+                0.81333,
+                -0.52583,
+                0.82
+              ],
+              [
+                0.82667,
+                -0.53667,
+                0.8
+              ],
+              [
+                0.84,
+                -0.5475,
+                0.78
+              ],
+              [
+                0.85333,
+                -0.55833,
+                0.76
+              ],
+              [
+                0.86667,
+                -0.56917,
+                0.74
+              ],
+              [
+                0.88,
+                -0.58,
+                0.72
+              ],
+              [
+                0.895,
+                -0.59667,
+                0.69667
+              ],
+              [
+                0.91,
+                -0.61333,
+                0.67333
+              ],
+              [
+                0.925,
+                -0.63,
+                0.65
+              ],
+              [
+                0.94,
+                -0.64667,
+                0.62667
+              ],
+              [
+                0.955,
+                -0.66333,
+                0.60333
+              ],
+              [
+                0.97,
+                -0.68,
+                0.58
+              ],
+              [
+                0.985,
+                -0.69667,
+                0.55667
+              ],
+              [
+                1.0,
+                -0.71333,
+                0.53333
+              ],
+              [
+                1.015,
+                -0.73,
+                0.51
+              ],
+              [
+                1.03,
+                -0.74667,
+                0.48667
+              ],
+              [
+                1.045,
+                -0.76333,
+                0.46333
+              ],
+              [
+                1.06,
+                -0.78,
+                0.44
+              ],
+              [
+                1.075,
+                -0.79333,
+                0.43417
+              ],
+              [
+                1.09,
+                -0.80667,
+                0.42833
+              ],
+              [
+                1.105,
+                -0.82,
+                0.4225
+              ],
+              [
+                1.12,
+                -0.83333,
+                0.41667
+              ],
+              [
+                1.135,
+                -0.84667,
+                0.41083
+              ],
+              [
+                1.15,
+                -0.86,
+                0.405
+              ],
+              [
+                1.165,
+                -0.87333,
+                0.39917
+              ],
+              [
+                1.18,
+                -0.88667,
+                0.39333
+              ],
+              [
+                1.195,
+                -0.9,
+                0.3875
+              ],
+              [
+                1.21,
+                -0.91333,
+                0.38167
+              ],
+              [
+                1.225,
+                -0.92667,
+                0.37583
+              ],
+              [
+                1.24,
+                -0.94,
+                0.37
+              ]
+            ]
+          }
+        }
+      }
+    }
+  }
+}
