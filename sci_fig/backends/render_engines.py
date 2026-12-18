@@ -367,6 +367,8 @@ class _PersistentCyclesWorker(_PersistentJsonLineWorker):
         res = self.render_job(job, Path(job["out_png"]), timeout_sec=timeout_sec)
         rdata = res.pop("reply_data", {})
         res["probe_uvs"] = rdata.get("probe_uvs", {}) if isinstance(rdata.get("probe_uvs"), dict) else {}
+        if isinstance(rdata.get("overlay_visibility"), dict):
+            res["overlay_visibility"] = rdata["overlay_visibility"]
         res.update({key: rdata[key] for key in _NATIVE_REPLY_KEYS if key in rdata})
         return res
 
@@ -427,6 +429,7 @@ def render_with_blender_cpu(
     runtime: str = "auto",
     persistent: Optional[bool] = None,
     native_scene: Optional[Dict[str, Any]] = None,
+    overlay_ray_probes: Optional[Dict[str, List[List[float]]]] = None,
 ) -> Dict[str, Any]:
     if glb_path is None and not (native_scene and native_scene.get("objects")):
         raise ValueError("Blender requires glb_path or a non-empty native_scene")
@@ -453,6 +456,7 @@ def render_with_blender_cpu(
         "save_blend": str(eff_save_blend.resolve()) if eff_save_blend else None,
         "probe_points_3d": probe_points_3d,
         "probe_out_json": str(probe_json.resolve()) if probe_json else None,
+        "overlay_ray_probes": overlay_ray_probes,
         "lookdev": lookdev,
     }
     use_persistent = _persistent_enabled(persistent)
@@ -468,24 +472,30 @@ def render_with_blender_cpu(
     else:
         job_json = out_png.with_suffix(".blender_job.json")
         reply = out_png.with_suffix(".blender_reply.json")
+        need_reply = bool(native_scene or overlay_ray_probes)
         try:
-            if native_scene:
+            if need_reply:
                 reply.unlink(missing_ok=True)
                 job_payload["reply_json"] = str(reply.resolve())
             job_json.write_text(json.dumps(job_payload, indent=2), encoding="utf-8")
             res = _run_safe(_cycles_cmd(runtime_kind, exe_path, [str(job_json)]))
-            if native_scene and reply.exists():
+            if need_reply and reply.exists():
                 data = json.loads(reply.read_text(encoding="utf-8"))
                 res.update({key: data[key] for key in _NATIVE_REPLY_KEYS if key in data})
+                if isinstance(data.get("overlay_visibility"), dict):
+                    res["overlay_visibility"] = data["overlay_visibility"]
             probe_uvs = json.loads(probe_json.read_text(encoding="utf-8")) if (probe_json and probe_json.exists()) else {}
         finally:
-            for tmp_f in (job_json, probe_json, reply if native_scene else None):
+            for tmp_f in (job_json, probe_json, reply if need_reply else None):
                 if tmp_f is not None:
                     tmp_f.unlink(missing_ok=True)
     if native_scene and (res["exit_code"] or not all(key in res for key in _NATIVE_REPLY_KEYS)):
         raise RuntimeError(f"RENDER_FAIL missing native Blender result: {res['stderr_tail']}")
+    if overlay_ray_probes and (res["exit_code"] or "overlay_visibility" not in res):
+        raise RuntimeError(f"RENDER_FAIL missing overlay_visibility result: {res['stderr_tail']}")
     return {
         **({key: res[key] for key in _NATIVE_REPLY_KEYS} if native_scene else {}),
+        **({"overlay_visibility": res["overlay_visibility"]} if "overlay_visibility" in res else {}),
         "engine": "blender_cycles_cpu_oidn",
         "runtime": runtime_kind,
         "persistent": use_persistent,

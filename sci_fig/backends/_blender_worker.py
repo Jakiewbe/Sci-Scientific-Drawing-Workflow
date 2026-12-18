@@ -756,10 +756,17 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
     scene.camera = cam_obj
     cam_obj.location = Vector(cam["eye"])
     cam_obj.rotation_euler = (Vector(cam["target"]) - Vector(cam["eye"])).to_track_quat("-Z", "Y").to_euler()
-    cam_data.type = "PERSP"
     cam_data.sensor_fit = "VERTICAL"
     cam_data.sensor_height = 24.0
-    cam_data.lens = 24.0 / (2.0 * math.tan(math.radians(float(cam.get("fov_deg", 32.0))) * 0.5))
+    if cam.get("projection") == "orthographic":
+        cam_data.type = "ORTHO"
+        dist_et = max(1e-4, (Vector(cam["target"]) - Vector(cam["eye"])).length)
+        ortho_h = 2.0 * dist_et * math.tan(math.radians(float(cam.get("fov_deg", 32.0))) * 0.5)
+        aspect = float(res[0]) / max(1.0, float(res[1]))
+        cam_data.ortho_scale = ortho_h * max(1.0, aspect)
+    else:
+        cam_data.type = "PERSP"
+        cam_data.lens = 24.0 / (2.0 * math.tan(math.radians(float(cam.get("fov_deg", 32.0))) * 0.5))
 
     probes: Dict[str, Any] = {}
     if job.get("probe_points_3d"):
@@ -770,6 +777,77 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
         if job.get("probe_out_json"):
             Path(job["probe_out_json"]).write_text(json.dumps(probes, indent=2), encoding="utf-8")
 
+    overlay_visibility: Dict[str, List[bool]] = {}
+    if job.get("overlay_ray_probes"):
+        ground_obj = next(
+            (o for o in scene.objects if o.type == "MESH" and (o.is_shadow_catcher or any(m and m.name == "Contact shadow" for m in o.data.materials))),
+            None,
+        )
+        if ground_obj is not None:
+            ground_obj.hide_viewport = True
+        bpy.context.view_layer.update()
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        cam_loc = cam_obj.location.copy()
+        cam_fwd = (Vector(cam["target"]) - cam_loc).normalized()
+
+        def _is_transparent_obj(hit_obj) -> bool:
+            if hit_obj is None or hit_obj.type != "MESH":
+                return False
+            for m in hit_obj.data.materials:
+                if m and m.use_nodes:
+                    bsdf = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+                    if bsdf is not None:
+                        tw = bsdf.inputs.get("Transmission Weight")
+                        al = bsdf.inputs.get("Alpha")
+                        if (tw is not None and float(tw.default_value) > 0.15) or (al is not None and float(al.default_value) < 0.85):
+                            return True
+            return False
+
+        try:
+            for oid, pts in job["overlay_ray_probes"].items():
+                vis_list: List[bool] = []
+                for pt in pts:
+                    target_v = Vector(pt)
+                    if cam_data.type == "ORTHO":
+                        depth_along = (target_v - cam_loc).dot(cam_fwd)
+                        if depth_along <= 1e-4:
+                            vis_list.append(False)
+                            continue
+                        ray_origin = target_v - cam_fwd * depth_along
+                        ray_dir = cam_fwd
+                        total_dist = depth_along
+                    else:
+                        vec = target_v - cam_loc
+                        total_dist = vec.length
+                        if total_dist <= 1e-4:
+                            vis_list.append(True)
+                            continue
+                        ray_origin = cam_loc.copy()
+                        ray_dir = vec / total_dist
+
+                    cur_origin = ray_origin
+                    rem_dist = total_dist - 2e-3
+                    is_vis = True
+                    for _ in range(8):
+                        if rem_dist <= 1e-4:
+                            break
+                        hit, hit_loc, _norm, _idx, hit_obj, _mat = scene.ray_cast(depsgraph, cur_origin, ray_dir, distance=rem_dist)
+                        if not hit:
+                            break
+                        if _is_transparent_obj(hit_obj):
+                            step = (hit_loc - cur_origin).length + 1e-3
+                            cur_origin = cur_origin + ray_dir * step
+                            rem_dist -= step
+                            continue
+                        is_vis = False
+                        break
+                    vis_list.append(is_vis)
+                overlay_visibility[oid] = vis_list
+        finally:
+            if ground_obj is not None:
+                ground_obj.hide_viewport = False
+                bpy.context.view_layer.update()
+
     if job.get("save_blend"):
         bpy.ops.wm.save_as_mainfile(filepath=str(job["save_blend"]))
 
@@ -779,6 +857,7 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
         "ok": True,
         **native_meta,
         "probe_uvs": probes,
+        **({"overlay_visibility": overlay_visibility} if overlay_visibility else {}),
         "render_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         "blender_version": bpy.app.version_string,
     }

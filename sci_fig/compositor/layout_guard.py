@@ -2,8 +2,9 @@
 leader-vs-leader crossings, and leader-vs-text intersections."""
 from __future__ import annotations
 
-import re
 from typing import List, Tuple
+
+from sci_fig.compositor.chem_text import strip_rich_markup
 
 BBox = Tuple[float, float, float, float]
 Segment = Tuple[float, float, float, float]
@@ -17,7 +18,7 @@ def estimate_text_bbox_mm(
     anchor: str = "middle",
     font_family: str = "Arial",
 ) -> BBox:
-    clean = re.sub(r"[_^{}]", "", text)
+    clean = strip_rich_markup(text)
     h_mm = font_pt * 0.3528 * 1.15
     width_factor = 0.50 if font_family == "Times New Roman" else 0.54
     w_mm = len(clean) * font_pt * 0.3528 * width_factor

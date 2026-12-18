@@ -223,6 +223,17 @@ def sanitize_render_meta(meta: Any) -> Dict[str, Any]:
             closed = source.get("native_watertight")
             if isinstance(closed, dict) and all(isinstance(value, bool) for value in closed.values()):
                 clean["native_watertight"] = closed
+            ovis = source.get("overlay_visibility")
+            if isinstance(ovis, dict) and all(
+                isinstance(k, str) and isinstance(v, list) and all(isinstance(b, bool) for b in v)
+                for k, v in ovis.items()
+            ):
+                clean["overlay_visibility"] = ovis
+            oprobes = source.get("overlay_ray_probes")
+            if isinstance(oprobes, dict) and all(
+                isinstance(k, str) and isinstance(v, list) for k, v in oprobes.items()
+            ):
+                clean["overlay_ray_probes"] = oprobes
     for sub in ("render", "mesh"):
         if sub in meta and isinstance(meta[sub], dict):
             for k in allowed_scalar:

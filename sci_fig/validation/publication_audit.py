@@ -769,7 +769,10 @@ def audit_publication_compliance(
                 annotations = layer_els.get("layer_annotations")
                 plain_labels = set()
                 if annotations is not None and not root.get("transform") and not annotations.get("transform"):
-                    plain_labels = {el for el in annotations if _local_tag(el.tag) == "text" and not el.get("transform")}
+                    plain_labels = {
+                        el for el in annotations if _local_tag(el.tag) == "text"
+                        and not any(child.get("transform") or child.get("rotate") for child in el.iter())
+                    }
                 layer_ids = [el.get("id") for el in root if _local_tag(el.tag) == "g"]
                 missing_layers = [lid for lid in _REQUIRED_SVG_LAYERS if lid not in layer_els]
 

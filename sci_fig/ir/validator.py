@@ -312,7 +312,8 @@ def validate_ir_v1(
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     validator = jsonschema.Draft202012Validator(schema)
     for err in sorted(validator.iter_errors(ir), key=lambda e: list(e.path)):
-        errors.append(f"SCHEMA {list(err.path)}: {err.message}")
+        code = "OVERLAY_INVALID" if "projected_overlays" in err.path else "SCHEMA"
+        errors.append(f"{code} {list(err.path)}: {err.message}")
     _scan_non_finite_numbers(ir, errors)
     if errors:
         return errors
@@ -367,6 +368,8 @@ def validate_ir_v1(
     # 1b. v1.0.0 vs v1.1.0 version gate + extensions registry + lookdev validation
     ir_ver = ir.get("ir_version", "1.0.0")
     if ir_ver == "1.0.0":
+        if "projected_overlays" in ir["layout"]:
+            errors.append("VERSION_FEATURE_GATE layout.projected_overlays requires ir_version '1.1.0'")
         if "style_profile" in ir.get("meta", {}):
             errors.append("VERSION_FEATURE_GATE meta.style_profile requires ir_version '1.1.0'")
         if "font_family" in ir.get("meta", {}):
@@ -698,6 +701,44 @@ def validate_ir_v1(
         if target and (target not in crop_targets or layout_node_map.get(target, {}).get("ref_id") != anchor["group_id"]):
             errors.append(f"CROP_INVALID anchor {anchor['anchor_id']} needs a crop of its own scene")
 
+    for overlay in ir["layout"].get("projected_overlays", []):
+        oid, kind, gid = overlay["overlay_id"], overlay["kind"], overlay["group_id"]
+        _claim_editable_id(oid, "layout.projected_overlays")
+        group = group_map.get(gid)
+        if (not group or is_vector_group(group, obj_map, ir["visual_direction"]["modality"])
+                or not any(n["kind"] == "scene_group" and n.get("ref_id") == gid for n in layout_nodes)):
+            errors.append(f"OVERLAY_INVALID '{oid}' needs a displayed 3D group")
+            continue
+        if "object_id" in overlay and overlay["object_id"] not in group["member_object_ids"]:
+            errors.append(f"OVERLAY_INVALID '{oid}' object is not a member of '{gid}'")
+        target = overlay.get("crop_node_id")
+        if target and (target not in crop_targets or layout_node_map.get(target, {}).get("ref_id") != gid):
+            errors.append(f"CROP_INVALID overlay '{oid}' requires a crop of its own scene")
+        key = overlay.get("semantic_color_key")
+        if key and (key not in ir["visual_direction"]["color_semantics"] or "color" in overlay):
+            errors.append(f"OVERLAY_INVALID '{oid}' use one known semantic color or explicit color")
+        tier = overlay.get("evidence_type")
+        entity = entity_map.get(overlay.get("entity_id"))
+        if "entity_id" in overlay and not entity:
+            errors.append(f"OVERLAY_INVALID '{oid}' unknown entity")
+        bound_tier = entity["evidence_type"] if entity else None
+        if tier and bound_tier and EVIDENCE_RANK[tier] > EVIDENCE_RANK[bound_tier]:
+            errors.append(f"EVIDENCE_UPGRADE '{oid}' exceeds entity evidence")
+        if kind == "schematic_overlay" and "data_derived" in (tier, bound_tier):
+            errors.append(f"EVIDENCE_UPGRADE '{oid}' schematic overlay cannot claim data-derived evidence")
+        if kind == "scale_bar":
+            plane = overlay.get("calibrated_plane")
+            if group["camera"].get("projection") != "orthographic" and plane is None:
+                errors.append(f"SCALE_BAR_PERSPECTIVE_FORBIDDEN '{oid}' needs calibrated_plane")
+            if plane and not math.hypot(*plane["axis"]):
+                errors.append(f"OVERLAY_INVALID '{oid}' calibrated_plane.axis must be nonzero")
+        elif kind == "dimension_line":
+            if overlay["p0_3d"] == overlay["p1_3d"] or not re.search(
+                r"(?<![A-Za-z])(?:[fpnuµμmcdk]?m|Å|Å|in|ft|angstroms?|microns?)(?![A-Za-z])"
+                r"|\b(?:schematic|not to scale|illustrative)\b|示意|非等比|米|埃", overlay["label"], re.I
+            ):
+                errors.append(f"OVERLAY_INVALID '{oid}' needs distinct endpoints and physical units or schematic label")
+
     ann_ids = set()
     for ann in ir.get("layout", {}).get("annotations", []):
         ann_ids.add(ann["annotation_id"])
@@ -879,6 +920,9 @@ def validate_ir_v1(
         is_hypo_rel = bool(rid and rid in rel_map and rel_map[rid]["evidence_type"] == "hypothetical")
         if is_hypo_rel or c["from_node_id"] in hypo_node_ids or c["to_node_id"] in hypo_node_ids:
             _scan(f"rendered connector '{c['connector_id']}'", f"{c.get('label', '')} {c.get('sublabel', '')}")
+    for overlay in ir["layout"].get("projected_overlays", []):
+        if overlay.get("entity_id") in hypo_entity_ids or overlay.get("evidence_type") == "hypothetical":
+            _scan(f"rendered overlay '{overlay['overlay_id']}'", overlay.get("label", ""))
     for a in ir.get("layout", {}).get("annotations", []):
         if a["anchor_id"] in hypo_anchor_ids:
             _scan(f"rendered annotation '{a['annotation_id']}'", a.get("text", ""))

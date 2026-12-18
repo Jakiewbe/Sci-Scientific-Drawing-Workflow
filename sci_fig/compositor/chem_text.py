@@ -5,6 +5,7 @@ import re
 from typing import List, Optional, Tuple
 from xml.etree import ElementTree as ET
 
+from pptx.oxml.xmlchemy import OxmlElement
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Pt
@@ -48,6 +49,51 @@ def parse_chem_runs(text: str) -> List[Tuple[str, str]]:
     return runs or [(text, "normal")]
 
 
+_MATH_SPAN = re.compile(r"\$([^$\n]+)\$")
+_SYMBOLS = {r"\Delta": "Δ", r"\Omega": "Ω", r"\ddagger": "‡"}
+_MATH_TOKEN = re.compile(
+    r"(?P<script>[_^])(?P<value>\{(?:\\mathrm\{[^{}]*\}|[^{}])+\}|\\[A-Za-z]+|[^{}])"
+    r"|\\mathrm\{(?P<roman>[^{}]*)\}|\\[A-Za-z]+|[A-Za-z]+|.", re.DOTALL
+)
+
+
+def parse_rich_runs(text: str) -> List[Tuple[str, str, bool]]:
+    """Keep chemistry outside paired dollars. Only standalone math variables are italic."""
+    runs: List[Tuple[str, str, bool]] = []
+    pos = 0
+    for span in _MATH_SPAN.finditer(text):
+        if span.start() > pos:
+            runs.extend((s, mode, False) for s, mode in parse_chem_runs(text[pos:span.start()]))
+        start = len(runs)
+        for token in _MATH_TOKEN.finditer(span[1]):
+            value, mode, italic = token[0], "normal", False
+            if token["script"]:
+                mode = "sub" if token["script"] == "_" else "super"
+                value = token["value"]
+                if value.startswith("{"):
+                    value = value[1:-1]
+                value = re.sub(r"\\mathrm\{([^{}]*)\}", r"\1", value)
+                value = re.sub(r"\\[A-Za-z]+", lambda m: _SYMBOLS.get(m[0], m[0]), value)
+            elif token["roman"] is not None:
+                value = token["roman"]
+            elif value in ("{", "}"):
+                continue
+            else:
+                value = _SYMBOLS.get(value, value)
+                italic = len(value) == 1 and value.isascii() and value.isalpha()
+            if len(runs) > start and runs[-1][1:] == (mode, italic):
+                value = runs.pop()[0] + value
+            runs.append((value, mode, italic))
+        pos = span.end()
+    if pos < len(text) or not runs:
+        runs.extend((s, mode, False) for s, mode in parse_chem_runs(text[pos:]))
+    return runs
+
+
+def strip_rich_markup(text: str) -> str:
+    return "".join(s for s, _, _ in parse_rich_runs(text))
+
+
 def hex_to_rgb(hex_color: str) -> Tuple[int, int, int]:
     h = hex_color.lstrip("#")
     return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
@@ -64,6 +110,9 @@ def append_svg_rich_text(
     anchor: str = "middle",
     weight: str = "normal",
     font_family: str = DEFAULT_FONT_FAMILY,
+    transform: Optional[str] = None,
+    halo_color: Optional[str] = None,
+    halo_width: float = 0.0,
 ) -> ET.Element:
     ff = normalize_font_family(font_family)
     font_tracker.append(float(font_pt))
@@ -80,7 +129,12 @@ def append_svg_rich_text(
             "text-anchor": anchor,
         },
     )
-    for seg, mode in parse_chem_runs(text):
+    if transform:
+        t.set("transform", transform)
+    if halo_color and halo_width > 0:
+        t.attrib.update({"paint-order": "stroke", "stroke": halo_color,
+                         "stroke-width": str(halo_width), "stroke-linejoin": "round"})
+    for seg, mode, italic in parse_rich_runs(text):
         if mode == "normal":
             sp = ET.SubElement(t, "tspan")
             sp.text = seg
@@ -94,6 +148,8 @@ def append_svg_rich_text(
                 },
             )
             sp.text = seg
+        if italic:
+            sp.set("font-style", "italic")
     return t
 
 
@@ -107,19 +163,33 @@ def add_pptx_rich_text(
     align=PP_ALIGN.CENTER,
     first_para: bool = True,
     font_family: str = DEFAULT_FONT_FAMILY,
+    halo: bool = False,
 ) -> None:
     ff = normalize_font_family(font_family)
     font_tracker.append(float(font_pt))
     p = text_frame.paragraphs[0] if first_para else text_frame.add_paragraph()
     p.alignment = align
     rgb = RGBColor(*hex_to_rgb(color_hex))
-    for seg, mode in parse_chem_runs(text):
+    for seg, mode, italic in parse_rich_runs(text):
         run = p.add_run()
         run.text = seg
         run.font.name = ff
         run.font.size = Pt(font_pt)
         run.font.bold = bold
         run.font.color.rgb = rgb
+        if italic:
+            run.font.italic = True
+        if halo:
+            # DrawingML glow sits behind the glyphs, unlike a centered outline.
+            props = run._r.get_or_add_rPr()
+            effects = OxmlElement("a:effectLst")
+            props.insert_element_before(effects, "a:latin")
+            glow = OxmlElement("a:glow")
+            glow.set("rad", str(int(Pt(0.85))))
+            white = OxmlElement("a:srgbClr")
+            white.set("val", "FFFFFF")
+            glow.append(white)
+            effects.append(glow)
         if mode in ("sub", "super"):
             rPr = run._r.get_or_add_rPr()
             rPr.set("baseline", "-25000" if mode == "sub" else "30000")

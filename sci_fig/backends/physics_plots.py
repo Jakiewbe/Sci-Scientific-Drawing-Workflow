@@ -29,11 +29,8 @@ from sci_fig.compositor.chem_text import (
 )
 
 
-def _el(tag: str, attrs: Optional[Dict[str, str]] = None, text: Optional[str] = None) -> ET.Element:
-    e = ET.Element(tag, attrs or {})
-    if text is not None:
-        e.text = text
-    return e
+def _el(tag: str, attrs: Optional[Dict[str, str]] = None) -> ET.Element:
+    return ET.Element(tag, attrs or {})
 
 
 def _strip_shadow(shape) -> None:
@@ -146,21 +143,10 @@ def render_svg_band_alignment(
         append_svg_rich_text(parent, px0 - 2.0, yy + 0.72, txt_t, 6.0, fs_seen, fill="#1E293B", anchor="end", font_family=ff)
 
     ymid = (py0 + py1) * 0.5
-    ytxt = _el(
-        "text",
-        {
-            "x": f"{x + 2.6:.2f}",
-            "y": f"{ymid:.2f}",
-            "font-family": ff,
-            "font-size": "2.20",
-            "font-weight": "bold",
-            "fill": "#0F172A",
-            "text-anchor": "middle",
-            "transform": f"rotate(-90 {x + 2.6:.2f} {ymid:.2f})",
-        },
-        text=y_label,
+    append_svg_rich_text(
+        parent, x + 2.6, ymid, y_label, 6.5, fs_seen, weight="bold", font_family=ff,
+        transform=f"rotate(-90 {x + 2.6:.2f} {ymid:.2f})",
     )
-    parent.append(ytxt)
 
     n = len(layers)
     slot = pw / max(1, n)
@@ -501,12 +487,9 @@ def render_svg_energy_profile(
         append_svg_rich_text(parent, px0 - 1.9, yy + 0.72, v_lbl, 6.0, fs_seen, fill="#1E293B", anchor="end", font_family=ff)
 
     ymid = (py0 + py1) * 0.5
-    parent.append(
-        _el(
-            "text",
-            {"x": f"{x + 2.6:.2f}", "y": f"{ymid:.2f}", "font-family": ff, "font-size": "2.20", "font-weight": "bold", "fill": "#0F172A", "text-anchor": "middle", "transform": f"rotate(-90 {x + 2.6:.2f} {ymid:.2f})"},
-            text=y_label,
-        )
+    append_svg_rich_text(
+        parent, x + 2.6, ymid, y_label, 6.5, fs_seen, weight="bold", font_family=ff,
+        transform=f"rotate(-90 {x + 2.6:.2f} {ymid:.2f})",
     )
     append_svg_rich_text(parent, (px0 + px1) * 0.5, y + h - 1.6, x_label, 6.2, fs_seen, fill="#0F172A", weight="bold", anchor="middle", font_family=ff)
 

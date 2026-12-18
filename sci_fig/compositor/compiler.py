@@ -20,7 +20,7 @@ import os
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 from xml.etree import ElementTree as ET
 
 from lxml import etree as lxml_et
@@ -81,7 +81,7 @@ from sci_fig.compositor.layout_guard import (
 )
 from sci_fig.ir.ssot import EVIDENCE_BADGE_STYLE, effective_node_evidence_tier, resolve_ssot_layout
 from sci_fig.ir.validator import is_vector_group as _is_vector_group, validate_ir_v1
-from sci_fig.projection import project_anchor_to_uv
+from sci_fig.projection import apply_object_transform, project_anchor_to_uv, project_point_3d_to_uv
 
 
 def _port_coords(node: Dict[str, Any], port: str) -> Tuple[float, float]:
@@ -343,6 +343,7 @@ def make_default_render_fn(
     samples: Optional[int] = None,
     base_dir: Optional[Path] = None,
     probe_anchors: Optional[Dict[str, Dict[str, List[float]]]] = None,
+    overlay_ray_probes: Optional[Dict[str, Dict[str, List[List[float]]]]] = None,
     caps: Optional[Dict[str, Any]] = None,
     visual_direction_lookdev: Optional[Dict[str, Any]] = None,
     ext_map: Optional[Dict[str, Dict[str, Any]]] = None,
@@ -375,6 +376,7 @@ def make_default_render_fn(
         blend_path = stem.with_suffix(".blend")
 
         probes = probe_anchors.get(group["group_id"]) if probe_anchors else None
+        group_overlay_probes = overlay_ray_probes.get(group["group_id"]) if overlay_ray_probes else None
         lookdev_cfg = resolve_lookdev(visual_direction_lookdev, group.get("lighting"))
         sphere_cnt, all_analytic = estimate_analytic_sphere_count(
             group, obj_map, entity_map, evidence_map, base_dir=base_dir
@@ -549,6 +551,7 @@ def make_default_render_fn(
                 runtime=cycles_runtime,
                 persistent=persistent,
                 native_scene=native_scene,
+                overlay_ray_probes=group_overlay_probes,
             )
         elif chosen == "ospray_cpu":
             scene_ir = build_render_scene_ir(
@@ -698,6 +701,351 @@ def _annotation_label(tx, ty, ox, ann, font, canvas, boxes, violations):
     if outside_canvas(box, canvas["width"], canvas["height"]):
         violations.append(f"annotation_out_of_canvas: {ann['annotation_id']} estimated bounds {box}")
     return x, y, align
+
+
+def _project_world_point_uv(world_3d: Sequence[float], camera: Dict[str, Any]) -> Tuple[float, float]:
+    res = camera["resolution"]
+    aspect = float(res[0]) / float(res[1])
+    if camera.get("projection") == "orthographic":
+        import numpy as _np
+
+        p = _np.asarray(world_3d, dtype=_np.float64)
+        e = _np.asarray(camera["eye"], dtype=_np.float64)
+        t = _np.asarray(camera["target"], dtype=_np.float64)
+        u_vec = _np.asarray(camera.get("up", [0.0, 0.0, 1.0]), dtype=_np.float64)
+        fwd = t - e
+        dist_et = max(1e-4, float(_np.linalg.norm(fwd)))
+        forward = fwd / dist_et
+        right = _np.cross(forward, u_vec)
+        right = right / float(_np.linalg.norm(right))
+        true_up = _np.cross(right, forward)
+        rel = p - t
+        x_cam = float(_np.dot(rel, right))
+        y_cam = float(_np.dot(rel, true_up))
+        ortho_h = 2.0 * dist_et * math.tan(math.radians(float(camera.get("fov_deg", 32.0))) * 0.5)
+        ortho_scale = ortho_h * max(1.0, aspect)
+        if aspect >= 1.0:
+            half_w = 0.5 * ortho_scale
+            half_h = half_w / aspect
+        else:
+            half_h = 0.5 * ortho_scale
+            half_w = half_h * aspect
+        u = 0.5 * (x_cam / half_w + 1.0)
+        v = 0.5 * (1.0 - y_cam / half_h)
+        return (round(u, 5), round(v, 5))
+    u, v, _ = project_point_3d_to_uv(
+        world_3d,
+        eye=camera["eye"],
+        target=camera["target"],
+        up=camera.get("up", [0.0, 0.0, 1.0]),
+        fov_deg=float(camera["fov_deg"]),
+        aspect=aspect,
+    )
+    return (u, v)
+
+
+def _sample_3d_polyline(world_pts: List[List[float]], steps_per_seg: int = 12) -> List[List[float]]:
+    if len(world_pts) < 2:
+        return world_pts
+    out: List[List[float]] = []
+    for i in range(len(world_pts) - 1):
+        p0, p1 = world_pts[i], world_pts[i + 1]
+        for s in range(steps_per_seg):
+            t = s / float(steps_per_seg)
+            out.append([round(p0[k] + (p1[k] - p0[k]) * t, 5) for k in range(3)])
+    out.append([round(float(v), 5) for v in world_pts[-1]])
+    return out
+
+
+def _collect_overlay_ray_probes(
+    eff: Dict[str, Any],
+    obj_map: Dict[str, Dict[str, Any]],
+) -> Dict[str, Dict[str, List[List[float]]]]:
+    probes: Dict[str, Dict[str, List[List[float]]]] = {}
+    for ov in eff.get("layout", {}).get("projected_overlays", []):
+        if ov.get("kind") != "occluded_path":
+            continue
+        gid = ov["group_id"]
+        tf = obj_map[ov["object_id"]].get("transform") if ov.get("object_id") else None
+        world_pts = [
+            [round(float(v), 5) for v in apply_object_transform(p, tf)]
+            for p in ov["points_3d"]
+        ]
+        probes.setdefault(gid, {})[ov["overlay_id"]] = _sample_3d_polyline(world_pts)
+    return probes
+
+
+def _split_visibility_runs(
+    pts_2d: List[Tuple[float, float]],
+    vis: List[bool],
+) -> List[Tuple[bool, List[Tuple[float, float]]]]:
+    if len(pts_2d) < 2:
+        return []
+    if len(vis) != len(pts_2d):
+        return [(True, pts_2d)]
+    runs: List[Tuple[bool, List[Tuple[float, float]]]] = []
+    cur_vis = bool(vis[0])
+    cur_pts: List[Tuple[float, float]] = [pts_2d[0]]
+    for i in range(1, len(pts_2d)):
+        v = bool(vis[i])
+        if v == cur_vis:
+            cur_pts.append(pts_2d[i])
+        else:
+            mid = ((pts_2d[i - 1][0] + pts_2d[i][0]) * 0.5, (pts_2d[i - 1][1] + pts_2d[i][1]) * 0.5)
+            cur_pts.append(mid)
+            if len(cur_pts) >= 2:
+                runs.append((cur_vis, cur_pts))
+            cur_vis = v
+            cur_pts = [mid, pts_2d[i]]
+    if len(cur_pts) >= 2:
+        runs.append((cur_vis, cur_pts))
+    return runs
+
+
+def _svg_path_d(pts: List[Tuple[float, float]], smooth: bool = True) -> str:
+    if len(pts) < 2:
+        return ""
+    if not smooth or len(pts) == 2:
+        return f"M {pts[0][0]:.2f} {pts[0][1]:.2f} " + " ".join(f"L {x:.2f} {y:.2f}" for x, y in pts[1:])
+    # Catmull-Rom to cubic Bezier conversion for clean editorial flow curves
+    segs = [f"M {pts[0][0]:.2f} {pts[0][1]:.2f}"]
+    n = len(pts)
+    for i in range(n - 1):
+        p0 = pts[max(0, i - 1)]
+        p1 = pts[i]
+        p2 = pts[i + 1]
+        p3 = pts[min(n - 1, i + 2)]
+        c1x = p1[0] + (p2[0] - p0[0]) / 6.0
+        c1y = p1[1] + (p2[1] - p0[1]) / 6.0
+        c2x = p2[0] - (p3[0] - p1[0]) / 6.0
+        c2y = p2[1] - (p3[1] - p1[1]) / 6.0
+        segs.append(f"C {c1x:.2f} {c1y:.2f} {c2x:.2f} {c2y:.2f} {p2[0]:.2f} {p2[1]:.2f}")
+    return " ".join(segs)
+
+
+def _ensure_svg_arrow_marker(defs: ET.Element, color_hex: str, seen: Dict[str, str]) -> str:
+    key = color_hex.lower()
+    if key in seen:
+        return seen[key]
+    mid = f"ov_arrow_{key.lstrip('#')}"
+    mk = ET.SubElement(
+        defs,
+        "marker",
+        {
+            "id": mid,
+            "viewBox": "0 0 10 10",
+            "refX": "8.2",
+            "refY": "5",
+            "markerWidth": "4.8",
+            "markerHeight": "4.8",
+            "orient": "auto-start-reverse",
+        },
+    )
+    ET.SubElement(mk, "path", {"d": "M 0 1.4 L 10 5 L 0 8.6 z", "fill": color_hex})
+    seen[key] = mid
+    return mid
+
+
+def _add_pptx_overlay_polyline(
+    slide,
+    pts_mm: List[Tuple[float, float]],
+    name: str,
+    color_hex: str,
+    stroke_width_mm: float = 0.45,
+    *,
+    dashed: bool = False,
+    opacity: float = 1.0,
+    arrow_end: bool = False,
+    arrow_start: bool = False,
+) -> None:
+    if len(pts_mm) < 2:
+        return
+    rgb = RGBColor(*hex_to_rgb(color_hex))
+    width_pt = max(0.5, stroke_width_mm / 0.3528)
+    a_ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    if len(pts_mm) == 2:
+        sh = slide.shapes.add_connector(
+            MSO_CONNECTOR.STRAIGHT, Mm(pts_mm[0][0]), Mm(pts_mm[0][1]), Mm(pts_mm[1][0]), Mm(pts_mm[1][1])
+        )
+    else:
+        fb = slide.shapes.build_freeform(Mm(pts_mm[0][0]), Mm(pts_mm[0][1]))
+        fb.add_line_segments([(Mm(x), Mm(y)) for x, y in pts_mm[1:]], close=False)
+        sh = fb.convert_to_shape()
+        sh.fill.background()
+    sh.name = name
+    strip_pptx_shadow(sh)
+    sh.line.color.rgb = rgb
+    sh.line.width = Pt(width_pt)
+    ln = sh.line._get_or_add_ln()
+    if opacity < 0.999:
+        srgb = ln.find(f".//{a_ns}srgbClr")
+        if srgb is not None:
+            al = lxml_et.SubElement(srgb, f"{a_ns}alpha")
+            al.set("val", str(int(round(max(0.05, min(1.0, opacity)) * 100000))))
+    if dashed:
+        lxml_et.SubElement(ln, f"{a_ns}prstDash").set("val", "dash")
+    if arrow_start:
+        he = lxml_et.SubElement(ln, f"{a_ns}headEnd")
+        he.set("type", "triangle")
+        he.set("w", "med")
+        he.set("len", "med")
+    if arrow_end:
+        te = lxml_et.SubElement(ln, f"{a_ns}tailEnd")
+        te.set("type", "triangle")
+        te.set("w", "med")
+        te.set("len", "med")
+
+
+def _resolve_projected_overlays(
+    eff: Dict[str, Any],
+    group_map: Dict[str, Dict[str, Any]],
+    obj_map: Dict[str, Dict[str, Any]],
+    node_map: Dict[str, Dict[str, Any]],
+    chrome_map: Dict[str, Dict[str, Any]],
+    group_to_node: Dict[str, Dict[str, Any]],
+    colors: Dict[str, str],
+    overlay_visibility_by_group: Dict[str, Dict[str, List[bool]]],
+) -> List[Dict[str, Any]]:
+    resolved: List[Dict[str, Any]] = []
+    for ov in eff.get("layout", {}).get("projected_overlays", []):
+        oid = ov["overlay_id"]
+        kind = ov["kind"]
+        gid = ov["group_id"]
+        grp = group_map[gid]
+        cam = grp["camera"]
+        node = node_map[ov["crop_node_id"]] if ov.get("crop_node_id") else group_to_node.get(gid)
+        if not node:
+            continue
+        ch = chrome_map[node["node_id"]]
+        tf = obj_map[ov["object_id"]].get("transform") if ov.get("object_id") else None
+        col = ov.get("color") or colors.get(ov.get("semantic_color_key", ""), "#0F172A")
+        halo = bool(ov.get("halo", kind in ("dimension_line", "scale_bar")))
+
+        def _proj(pt3: Sequence[float], apply_tf: bool = True) -> Tuple[float, float]:
+            w3 = apply_object_transform(pt3, tf) if apply_tf else pt3
+            u, v = _project_world_point_uv(w3, cam)
+            return _canvas_position(ch, u, v, oid)
+
+        if kind in ("surface_path", "schematic_overlay", "occluded_path"):
+            world_pts = [
+                [round(float(v), 5) for v in apply_object_transform(p, tf)]
+                for p in ov["points_3d"]
+            ]
+            smooth = bool(ov.get("smooth", True))
+            arrow_end = bool(ov.get("arrow_end", True))
+            sw = float(ov.get("stroke_width_mm", 0.45))
+            if kind == "occluded_path":
+                sampled_w = _sample_3d_polyline(world_pts)
+                pts_2d = [_proj(p, apply_tf=False) for p in sampled_w]
+                vis = overlay_visibility_by_group.get(gid, {}).get(oid)
+                if vis is None:
+                    vis = [True] * len(pts_2d)
+                runs = _split_visibility_runs(pts_2d, vis)
+                occ_style = ov.get("occluded_style", "dashed")
+                occ_op = float(ov.get("occluded_opacity", 0.45))
+            else:
+                pts_2d = [_proj(p, apply_tf=False) for p in world_pts]
+                runs = [(True, pts_2d)]
+                occ_style = "dashed"
+                occ_op = 1.0
+            label_pos = None
+            if ov.get("label"):
+                mid_pt = pts_2d[len(pts_2d) // 2]
+                lox, loy = ov.get("label_offset_mm") or [0.0, -2.2]
+                label_pos = (mid_pt[0] + float(lox), mid_pt[1] + float(loy))
+            resolved.append({
+                "overlay_id": oid,
+                "kind": kind,
+                "color": col,
+                "halo": halo,
+                "smooth": smooth,
+                "arrow_end": arrow_end,
+                "stroke_width_mm": sw,
+                "runs": runs,
+                "occluded_style": occ_style,
+                "occluded_opacity": occ_op,
+                "label": ov.get("label"),
+                "label_pos": label_pos,
+            })
+        elif kind == "dimension_line":
+            p0 = _proj(ov["p0_3d"])
+            p1 = _proj(ov["p1_3d"])
+            dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+            seg_len = max(1e-6, math.hypot(dx, dy))
+            nx, ny = -dy / seg_len, dx / seg_len
+            off = float(ov.get("offset_mm", 2.5))
+            q0 = (p0[0] + nx * off, p0[1] + ny * off)
+            q1 = (p1[0] + nx * off, p1[1] + ny * off)
+            t_sgn = 1.0 if off >= 0 else -1.0
+            tick0 = ((p0[0] + nx * t_sgn * 0.6, p0[1] + ny * t_sgn * 0.6), (q0[0] + nx * t_sgn * 0.9, q0[1] + ny * t_sgn * 0.9))
+            tick1 = ((p1[0] + nx * t_sgn * 0.6, p1[1] + ny * t_sgn * 0.6), (q1[0] + nx * t_sgn * 0.9, q1[1] + ny * t_sgn * 0.9))
+            mx, my = (q0[0] + q1[0]) * 0.5, (q0[1] + q1[1]) * 0.5
+            lbl_x = mx + nx * (t_sgn * 2.2)
+            lbl_y = my + ny * (t_sgn * 2.2) + 0.7
+            resolved.append({
+                "overlay_id": oid,
+                "kind": kind,
+                "color": col,
+                "halo": halo,
+                "q0": q0,
+                "q1": q1,
+                "ticks": (tick0, tick1),
+                "label": ov["label"],
+                "label_pos": (lbl_x, lbl_y),
+                "anchor": "start" if nx * t_sgn > 0.3 else ("end" if nx * t_sgn < -0.3 else "middle"),
+            })
+        elif kind == "scale_bar":
+            length_w = float(ov["length_world"])
+            plane = ov.get("calibrated_plane")
+            if plane is not None:
+                o3 = [float(v) for v in plane["origin"]]
+                ax = [float(v) for v in plane["axis"]]
+                ax_n = math.hypot(*ax)
+                p_end = [o3[k] + (ax[k] / ax_n) * length_w for k in range(3)]
+                c0 = _proj(o3, apply_tf=False)
+                c1 = _proj(p_end, apply_tf=False)
+                bar_mm = math.hypot(c1[0] - c0[0], c1[1] - c0[1])
+            else:
+                import numpy as _np
+
+                e = _np.asarray(cam["eye"], dtype=_np.float64)
+                t = _np.asarray(cam["target"], dtype=_np.float64)
+                u_v = _np.asarray(cam.get("up", [0.0, 0.0, 1.0]), dtype=_np.float64)
+                fwd = (t - e) / max(1e-6, float(_np.linalg.norm(t - e)))
+                right = _np.cross(fwd, u_v)
+                right = right / max(1e-6, float(_np.linalg.norm(right)))
+                o3 = [float(v) for v in (ov.get("origin_3d") or cam["target"])]
+                p_end = [o3[k] + float(right[k]) * length_w for k in range(3)]
+                c0 = _proj(o3, apply_tf=False)
+                c1 = _proj(p_end, apply_tf=False)
+                bar_mm = math.hypot(c1[0] - c0[0], c1[1] - c0[1])
+            if ov.get("origin_3d") is not None:
+                b0 = _proj(ov["origin_3d"], apply_tf=False)
+                b1 = (b0[0] + bar_mm, b0[1])
+            else:
+                ix, iy, iw, ih = ch["img_rect"]
+                corner = ov.get("anchor_corner", "bottom_right")
+                pad_x, pad_y = 3.0, 3.2
+                if corner == "bottom_left":
+                    b0 = (ix + pad_x, iy + ih - pad_y)
+                elif corner == "top_left":
+                    b0 = (ix + pad_x, iy + pad_y + 2.6)
+                elif corner == "top_right":
+                    b0 = (ix + iw - pad_x - bar_mm, iy + pad_y + 2.6)
+                else:
+                    b0 = (ix + iw - pad_x - bar_mm, iy + ih - pad_y)
+                b1 = (b0[0] + bar_mm, b0[1])
+            resolved.append({
+                "overlay_id": oid,
+                "kind": kind,
+                "color": col,
+                "halo": halo,
+                "b0": b0,
+                "b1": b1,
+                "label": ov["label"],
+                "label_pos": ((b0[0] + b1[0]) * 0.5, b0[1] - 1.4),
+            })
+    return resolved
 
 
 def check_effective_ir_layout_hard_constraints(
@@ -976,6 +1324,8 @@ def compile_figure_v1(
             anchor_canvas_mm[anc["anchor_id"]] = _canvas_position(chrome_map[node["node_id"]], u, v, anc["anchor_id"])
 
     work_ir["anchors"] = eff["anchors"]
+    overlay_ray_probes_by_group = _collect_overlay_ray_probes(eff, obj_map)
+    overlay_visibility_by_group: Dict[str, Dict[str, List[bool]]] = {}
 
     # 4. Strict content-addressed incremental rendering cache (atomic write, zero .tmp leftovers, PNG metadata stripped)
     cache = work_ir.setdefault("edit_state", {}).setdefault("render_cache", {})
@@ -1001,6 +1351,7 @@ def compile_figure_v1(
             samples=eff_samples,
             base_dir=resolve_base,
             probe_anchors=probe_anchors_by_group,
+            overlay_ray_probes=overlay_ray_probes_by_group,
             caps=caps,
             visual_direction_lookdev=vd_lookdev,
             ext_map=ext_map,
@@ -1045,17 +1396,28 @@ def compile_figure_v1(
             out_png = project_dir / rel_png
             meta_sidecar = assets_dir / f"{gid}_{h}.meta.json"
             cur_probes = probe_anchors_by_group.get(gid)
+            cur_ov_probes = overlay_ray_probes_by_group.get(gid)
+            cache_meta_ok = True
+            preserved_meta: Dict[str, Any] = {}
             if verify_png_file(out_png):
-                cached_groups.append(gid)
-                group_pngs[gid] = out_png
                 prev_entry = cache.get(gid) if isinstance(cache.get(gid), dict) else {}
                 preserved_meta = copy.deepcopy(prev_entry.get("render_meta", {})) if prev_entry.get("hash") == h else {}
                 if not preserved_meta and meta_sidecar.exists():
                     preserved_meta = json.loads(meta_sidecar.read_text(encoding="utf-8"))
+                if cur_ov_probes and (
+                    preserved_meta.get("overlay_ray_probes") != cur_ov_probes
+                    or not isinstance(preserved_meta.get("overlay_visibility"), dict)
+                ):
+                    cache_meta_ok = False
+            if verify_png_file(out_png) and cache_meta_ok:
+                cached_groups.append(gid)
+                group_pngs[gid] = out_png
                 # Drop stale probe_uvs if anchor world coordinates changed without triggering a re-render
                 if preserved_meta.get("probe_world_coords") != cur_probes:
                     preserved_meta.pop("probe_uvs", None)
                     preserved_meta.pop("probe_world_coords", None)
+                if isinstance(preserved_meta.get("overlay_visibility"), dict):
+                    overlay_visibility_by_group[gid] = preserved_meta["overlay_visibility"]
                 cache[gid] = {"hash": h, "png_rel_path": rel_png, "backend": resolved_bk, "render_meta": preserved_meta}
             else:
                 fd_t, tmp_name = tempfile.mkstemp(prefix=f"{gid}_{h}.", suffix=".tmp.png", dir=str(assets_dir))
@@ -1086,6 +1448,9 @@ def compile_figure_v1(
                         geometry_cached_groups.append(gid)
                     if cur_probes and "probe_uvs" in clean_meta:
                         clean_meta["probe_world_coords"] = cur_probes
+                    if cur_ov_probes and "overlay_visibility" in clean_meta:
+                        clean_meta["overlay_ray_probes"] = cur_ov_probes
+                        overlay_visibility_by_group[gid] = clean_meta["overlay_visibility"]
                     fd_m, m_name = tempfile.mkstemp(prefix=f"{gid}_{h}.", suffix=".tmp.meta.json", dir=str(assets_dir))
                     tmp_meta = Path(m_name)
                     with os.fdopen(fd_m, "w", encoding="utf-8") as mfh:
@@ -1455,7 +1820,107 @@ def compile_figure_v1(
         x_label, y_label, al = _annotation_label(
             tx, ty, ox, ann, fig_font, eff["meta"]["canvas_mm"], text_bboxes, bounds_errors
         )
-        append_svg_rich_text(g_ann, x_label, y_label, ann["text"], 7.0, font_sizes_seen, fill=text_col, anchor=al, weight="bold", font_family=fig_font)
+        ann_halo = bool(ann.get("halo", False))
+        append_svg_rich_text(
+            g_ann, x_label, y_label, ann["text"], 7.0, font_sizes_seen,
+            fill=text_col, anchor=al, weight="bold", font_family=fig_font,
+            halo_color="#FFFFFF" if ann_halo else None, halo_width=0.9 if ann_halo else 0.0,
+        )
+
+    resolved_overlays = _resolve_projected_overlays(
+        eff, group_map, obj_map, node_map, chrome_map, group_to_node, colors, overlay_visibility_by_group
+    )
+    svg_arrow_markers: Dict[str, str] = {}
+    for ov in resolved_overlays:
+        oid = ov["overlay_id"]
+        col = ov["color"]
+        halo_c = "#FFFFFF" if ov["halo"] else None
+        halo_w = 0.9 if ov["halo"] else 0.0
+        if ov["kind"] in ("surface_path", "schematic_overlay", "occluded_path"):
+            runs = ov["runs"]
+            last_vis_idx = max((idx for idx, (vis, _) in enumerate(runs) if vis), default=-1)
+            for idx, (is_vis, pts) in enumerate(runs):
+                if not is_vis and ov["occluded_style"] == "hidden":
+                    continue
+                d_str = _svg_path_d(pts, smooth=ov["smooth"])
+                if not d_str:
+                    continue
+                attrs = {
+                    "id": f"overlay_{oid}_{'vis' if is_vis else 'occ'}_{idx}",
+                    "d": d_str,
+                    "fill": "none",
+                    "stroke": col,
+                    "stroke-width": f"{ov['stroke_width_mm']:.2f}",
+                    "stroke-linecap": "round",
+                    "stroke-linejoin": "round",
+                }
+                if not is_vis:
+                    attrs["stroke-dasharray"] = "1.4,1.0"
+                    attrs["opacity"] = f"{ov['occluded_opacity']:.2f}"
+                elif ov["arrow_end"] and idx == last_vis_idx:
+                    mid = _ensure_svg_arrow_marker(defs, col, svg_arrow_markers)
+                    attrs["marker-end"] = f"url(#{mid})"
+                ET.SubElement(g_ann, "path", attrs)
+            if ov.get("label") and ov.get("label_pos"):
+                lx, ly = ov["label_pos"]
+                append_svg_rich_text(
+                    g_ann, lx, ly, ov["label"], 7.0, font_sizes_seen,
+                    fill=col, anchor="middle", weight="bold", font_family=fig_font,
+                    halo_color=halo_c, halo_width=halo_w,
+                )
+                bb = estimate_text_bbox_mm(lx, ly, ov["label"], 7.0, anchor="middle", font_family=fig_font)
+                text_bboxes.append((f"overlay_{oid}_lbl", bb))
+                if outside_canvas(bb, eff["meta"]["canvas_mm"]["width"], eff["meta"]["canvas_mm"]["height"]):
+                    bounds_errors.append(f"annotation_out_of_canvas: overlay_{oid}_lbl estimated bounds {bb}")
+        elif ov["kind"] == "dimension_line":
+            mid = _ensure_svg_arrow_marker(defs, col, svg_arrow_markers)
+            for t_i, (ta, tb) in enumerate(ov["ticks"]):
+                ET.SubElement(
+                    g_ann, "line",
+                    {"id": f"overlay_{oid}_tick{t_i}", "x1": f"{ta[0]:.2f}", "y1": f"{ta[1]:.2f}", "x2": f"{tb[0]:.2f}", "y2": f"{tb[1]:.2f}", "stroke": col, "stroke-width": "0.28"},
+                )
+            q0, q1 = ov["q0"], ov["q1"]
+            ET.SubElement(
+                g_ann, "line",
+                {
+                    "id": f"overlay_{oid}_dim",
+                    "x1": f"{q0[0]:.2f}", "y1": f"{q0[1]:.2f}", "x2": f"{q1[0]:.2f}", "y2": f"{q1[1]:.2f}",
+                    "stroke": col, "stroke-width": "0.34",
+                    "marker-start": f"url(#{mid})", "marker-end": f"url(#{mid})",
+                },
+            )
+            lx, ly = ov["label_pos"]
+            anc = ov["anchor"]
+            append_svg_rich_text(
+                g_ann, lx, ly, ov["label"], 7.0, font_sizes_seen,
+                fill=col, anchor=anc, weight="bold", font_family=fig_font,
+                halo_color=halo_c, halo_width=halo_w,
+            )
+            bb = estimate_text_bbox_mm(lx, ly, ov["label"], 7.0, anchor=anc, font_family=fig_font)
+            text_bboxes.append((f"overlay_{oid}_lbl", bb))
+            if outside_canvas(bb, eff["meta"]["canvas_mm"]["width"], eff["meta"]["canvas_mm"]["height"]):
+                bounds_errors.append(f"annotation_out_of_canvas: overlay_{oid}_lbl estimated bounds {bb}")
+        elif ov["kind"] == "scale_bar":
+            b0, b1 = ov["b0"], ov["b1"]
+            if ov["halo"]:
+                ET.SubElement(
+                    g_ann, "line",
+                    {"x1": f"{b0[0]:.2f}", "y1": f"{b0[1]:.2f}", "x2": f"{b1[0]:.2f}", "y2": f"{b1[1]:.2f}", "stroke": "#FFFFFF", "stroke-width": "1.35", "stroke-linecap": "butt"},
+                )
+            ET.SubElement(
+                g_ann, "line",
+                {"id": f"overlay_{oid}_bar", "x1": f"{b0[0]:.2f}", "y1": f"{b0[1]:.2f}", "x2": f"{b1[0]:.2f}", "y2": f"{b1[1]:.2f}", "stroke": col, "stroke-width": "0.75", "stroke-linecap": "butt"},
+            )
+            lx, ly = ov["label_pos"]
+            append_svg_rich_text(
+                g_ann, lx, ly, ov["label"], 7.0, font_sizes_seen,
+                fill=col, anchor="middle", weight="bold", font_family=fig_font,
+                halo_color=halo_c, halo_width=halo_w,
+            )
+            bb = estimate_text_bbox_mm(lx, ly, ov["label"], 7.0, anchor="middle", font_family=fig_font)
+            text_bboxes.append((f"overlay_{oid}_lbl", bb))
+            if outside_canvas(bb, eff["meta"]["canvas_mm"]["width"], eff["meta"]["canvas_mm"]["height"]):
+                bounds_errors.append(f"annotation_out_of_canvas: overlay_{oid}_lbl estimated bounds {bb}")
 
     # 6. Build Native Editable PPTX (matching SVG z-order, chrome styles, panel/title/formula_box, zoom_inset, and native 2D shapes)
     prs = Presentation()
@@ -1843,7 +2308,62 @@ def compile_figure_v1(
         atb.text_frame.margin_left = atb.text_frame.margin_right = Mm(0.3)
         atb.text_frame.margin_top = atb.text_frame.margin_bottom = Mm(0.2)
         atb.text_frame.word_wrap = False
-        add_pptx_rich_text(atb.text_frame, ann["text"], 7.0, font_sizes_seen, color_hex=text_hex, bold=True, align=PP_ALIGN.LEFT if ox >= 0 else PP_ALIGN.RIGHT, font_family=fig_font)
+        add_pptx_rich_text(
+            atb.text_frame, ann["text"], 7.0, font_sizes_seen,
+            color_hex=text_hex, bold=True, align=PP_ALIGN.LEFT if ox >= 0 else PP_ALIGN.RIGHT,
+            font_family=fig_font, halo=bool(ann.get("halo", False)),
+        )
+
+    for ov in resolved_overlays:
+        oid = ov["overlay_id"]
+        col = ov["color"]
+        if ov["kind"] in ("surface_path", "schematic_overlay", "occluded_path"):
+            runs = ov["runs"]
+            last_vis_idx = max((idx for idx, (vis, _) in enumerate(runs) if vis), default=-1)
+            for idx, (is_vis, pts) in enumerate(runs):
+                if not is_vis and ov["occluded_style"] == "hidden":
+                    continue
+                _add_pptx_overlay_polyline(
+                    slide,
+                    pts,
+                    name=f"overlay_{oid}_{'vis' if is_vis else 'occ'}_{idx}",
+                    color_hex=col,
+                    stroke_width_mm=ov["stroke_width_mm"],
+                    dashed=not is_vis,
+                    opacity=1.0 if is_vis else ov["occluded_opacity"],
+                    arrow_end=bool(is_vis and ov["arrow_end"] and idx == last_vis_idx),
+                )
+            if ov.get("label") and ov.get("label_pos"):
+                lx, ly = ov["label_pos"]
+                tb = slide.shapes.add_textbox(Mm(lx - 12.0), Mm(ly - 2.6), Mm(24.0), Mm(5.0))
+                tb.name = f"overlay_{oid}_lbl"
+                tb.text_frame.word_wrap = False
+                add_pptx_rich_text(tb.text_frame, ov["label"], 7.0, font_sizes_seen, color_hex=col, bold=True, align=PP_ALIGN.CENTER, font_family=fig_font, halo=ov["halo"])
+        elif ov["kind"] == "dimension_line":
+            for t_i, (ta, tb_pt) in enumerate(ov["ticks"]):
+                _add_pptx_overlay_polyline(slide, [ta, tb_pt], name=f"overlay_{oid}_tick{t_i}", color_hex=col, stroke_width_mm=0.28)
+            _add_pptx_overlay_polyline(
+                slide, [ov["q0"], ov["q1"]], name=f"overlay_{oid}_dim", color_hex=col,
+                stroke_width_mm=0.34, arrow_start=True, arrow_end=True,
+            )
+            lx, ly = ov["label_pos"]
+            anc = ov["anchor"]
+            al_p = PP_ALIGN.LEFT if anc == "start" else (PP_ALIGN.RIGHT if anc == "end" else PP_ALIGN.CENTER)
+            x_box = lx if anc == "start" else (lx - 22.0 if anc == "end" else lx - 11.0)
+            tb = slide.shapes.add_textbox(Mm(x_box), Mm(ly - 2.8), Mm(22.0), Mm(5.0))
+            tb.name = f"overlay_{oid}_lbl"
+            tb.text_frame.word_wrap = False
+            add_pptx_rich_text(tb.text_frame, ov["label"], 7.0, font_sizes_seen, color_hex=col, bold=True, align=al_p, font_family=fig_font, halo=ov["halo"])
+        elif ov["kind"] == "scale_bar":
+            b0, b1 = ov["b0"], ov["b1"]
+            if ov["halo"]:
+                _add_pptx_overlay_polyline(slide, [b0, b1], name=f"overlay_{oid}_bar_halo", color_hex="#FFFFFF", stroke_width_mm=1.35)
+            _add_pptx_overlay_polyline(slide, [b0, b1], name=f"overlay_{oid}_bar", color_hex=col, stroke_width_mm=0.75)
+            lx, ly = ov["label_pos"]
+            tb = slide.shapes.add_textbox(Mm(lx - 11.0), Mm(ly - 3.0), Mm(22.0), Mm(4.8))
+            tb.name = f"overlay_{oid}_lbl"
+            tb.text_frame.word_wrap = False
+            add_pptx_rich_text(tb.text_frame, ov["label"], 7.0, font_sizes_seen, color_hex=col, bold=True, align=PP_ALIGN.CENTER, font_family=fig_font, halo=ov["halo"])
 
     # 7. Hard layout, canvas bounds & leader-vs-badge intersection check (FAIL-FAST!)
     min_font_req = float(eff["constraints"]["hard"].get("min_font_pt", 7.0))

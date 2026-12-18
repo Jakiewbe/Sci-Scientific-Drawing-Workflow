@@ -27,11 +27,8 @@ from sci_fig.compositor.chem_text import (
 )
 
 
-def _el(tag: str, attrs: Optional[Dict[str, str]] = None, text: Optional[str] = None) -> ET.Element:
-    e = ET.Element(tag, attrs or {})
-    if text is not None:
-        e.text = text
-    return e
+def _el(tag: str, attrs: Optional[Dict[str, str]] = None) -> ET.Element:
+    return ET.Element(tag, attrs or {})
 
 
 def _strip_shadow(shape) -> None:
