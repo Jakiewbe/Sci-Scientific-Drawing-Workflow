@@ -1,17 +1,17 @@
-# REVIEW.md — Phase 11 Official `bpy` Runtime, Persistent Cycles Worker, `draft/publication` Split & Decoupled Geometry Cache
+# Phase 18 review baseline
 
-## Scope & Baseline
-- Baseline is `57bffe3` (Phase 10 PASS). Frozen `poc/` and `vendor/` remain untouched.
-- Phase 11 deliverables:
-  1. **Official `bpy` Runtime Discovery (`capabilities.py`)**: `find_bpy_python()` (`SCI_FIG_BPY_PYTHON` / current interpreter / `~/.sci-fig/bpy-venv/`) + `select_cycles_runtime()` + redacted `probe_capabilities()` `bpy_module` entry; `blender_cpu` routes cleanly on `bpy`-only hosts without full Blender GUI.
-  2. **Persistent Cycles Worker (`_blender_worker.py`, `render_engines.py`)**: `--serve` NDJSON daemon with sentinel + atomic `reply_json` framing (immune to Cycles stdout noise), `max_jobs=32` recycling, per-job timeouts, `atexit` + MCP `finally` zero-orphan shutdown, works for both `bpy` and `blender.exe`.
-  3. **Explicit `draft` vs `publication` Split & Anti-Silent-Downgrade Gates (`render_engines.py`, `compiler.py`, `editor.py`, `cli.py`, `mcp/server.py`, `render_audit.py`, `export/publication.py`)**: SSOT `RENDER_QUALITY_PRESETS`, `audit` rejects draft via `DRAFT_QUALITY_NOT_FOR_PUBLICATION`, `export` refuses draft via `EXPORT_DRAFT_FORBIDDEN` unless `allow_draft=True`; upgrading `draft -> publication` resets default samples to 20.
-  4. **Decoupled Geometry Cache (`cache.py`, `compiler.py`)**: `compute_geometry_hash` caches `<gid>_geom_<hash>.glb` + `.geom.json` independently from camera/lookdev/quality/samples while preserving legacy `publication` render hashes 100%.
+## Verify
 
-## High-Priority Review Focus
-1. **Subprocess & IPC Safety (`_blender_worker.py`, `render_engines.py`)**: Pipe deadlock immunity (stdout+stderr drained), clean process termination on timeout/crash/shutdown, no stale temp files or orphan Blender/Python processes.
-2. **Quality Gate & Hash Integrity (`cache.py`, `compiler.py`, `editor.py`, `render_audit.py`, `export/publication.py`)**: Draft assets cannot collide with publication hashes or silently pass audit/export; upgrading `draft -> publication` never retains draft 8 spp; `geometry_hash` invalidates whenever GLB bytes would change.
-3. **Security & Backwards Compatibility (`capabilities.py`, `mcp/server.py`)**: Redacted `probe` leaks zero host paths; Phase 1–10 suites & legacy publication caches remain 100% compatible.
+- Run `.venv/Scripts/python.exe tests/run_regression.py` from the repository root.
+- The Windows reference environment uses CPython 3.12, Blender 4.3.2, Chrome and PowerPoint COM. The runner reports unavailable optional Intel OSPRay checks separately.
+- Rebuild each flagship in a fresh directory with `--quality publication`. Run `sci-fig audit <project> --journal nature_double --base-dir examples --strict` and require zero errors and warnings.
+- Export PDF and 300 DPI PNG. Open the SVG in Chrome. Edit a native label and move a native overlay or an external panel in a PowerPoint copy, then save, reopen and export it.
 
-## Noise Reduction
-- Skip pure style nitpicks. Merge findings sharing one root cause. Cite exact file paths and line numbers; distinguish verified facts from inferences.
+## Review focus
+
+- **Scientific evidence.** Verify data paths, checksums and sources. The perovskite CIF determines the coordinates for the complete periodic PbI₆ vertices. The device layers, surface grains and energy diagrams are illustrative.
+- **Geometry and routing.** Check native/GLB composition, cut bounds, surface-scatter spacing and collisions, transparency, backend rejection and cache invalidation.
+- **Vector boundaries.** Check ray-cast visibility and crop propagation for projected overlays. Verify that external SVG IDs and references are isolated and that forbidden elements, URLs and invalid asset paths are rejected.
+- **Publication fidelity.** Check scaled text, colors, typography, effective PPI and native PowerPoint editability. Outlined external text remains unverified. An external SVG picture is movable as a whole in PowerPoint.
+
+[Flagship instructions](README.md) · [Architecture](docs/architecture_v2.md) · [Regression entry point](tests/run_regression.py)
