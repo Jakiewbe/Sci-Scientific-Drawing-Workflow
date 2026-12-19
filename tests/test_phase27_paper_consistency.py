@@ -366,6 +366,23 @@ class PaperConsistency(unittest.TestCase):
             if connector["from_node_id"] == mix_node["node_id"]
         )
         self.assertEqual(mix_connector["style"], "dashed_arrow")
+
+        # Verify narrow 3-layer band_alignment keeps highlighted first-layer VB label clear of the y-axis.
+        import xml.etree.ElementTree as ET
+        from sci_fig.backends.physics_plots import render_svg_band_alignment
+        band_parent = ET.Element("g")
+        render_svg_band_alignment(
+            band_parent,
+            {"layers": [
+                {"name": "A", "kind": "semiconductor", "cb": -3.8, "vb": -5.5, "highlight": True},
+                {"name": "B", "kind": "semiconductor", "cb": -4.0, "vb": -6.0},
+                {"name": "C", "kind": "semiconductor", "cb": -4.2, "vb": -6.5},
+            ], "show_transport": True},
+            {}, 0.0, 0.0, 35.2, 42.0,
+        )
+        y_axis_x = min(float(el.get("x1")) for el in band_parent.iter("line") if el.get("x1") == el.get("x2"))
+        vb_text = next(el for el in band_parent.iter("text") if "".join(el.itertext()).strip() == "−5.5")
+        self.assertGreaterEqual(float(vb_text.get("x")), y_axis_x + 2.8)
         m_bad_arrow = proj / "bad_arrow.yaml"
         m_bad_arrow.write_text(json.dumps({
             "schema_version": "1.0",
