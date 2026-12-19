@@ -1,0 +1,170 @@
+# 三分钟上手科研建模
+
+在已安装的环境中，先选一个近似模型，改几项参数，看预览，再导出。要用 PPT 拼图，可以只拿透明 PNG。需要一起调整文字和箭头时，直接打开流程图 PPTX。
+
+## 1. 准备环境
+
+在仓库根目录打开 PowerShell。首次安装需要 Python 3.12、项目依赖和 Blender Cycles。可以使用已安装的 Blender，或按 [README](../README.md) 的运行时说明安装 bpy。矢量图转透明 PNG、带投影路径的素材、组合 PNG 和 PDF 还需要本机 Chrome 或 Edge。制作 PPTX 无需启动 PowerPoint。
+
+```powershell
+py -3.12 -m venv .venv
+.venv/Scripts/python.exe -m pip install -r requirements-lock.txt
+.venv/Scripts/python.exe -m pip install -e . --no-deps
+.venv/Scripts/sci-fig.exe probe
+```
+
+以下命令均从仓库根目录执行。激活虚拟环境后可以把 `.venv/Scripts/sci-fig.exe` 简写成 `sci-fig`。
+
+## 2. 做一颗可剖切的包覆颗粒
+
+例如对助手说「画一颗多孔氧化物微球，碳壳剖开四分之一。内核橙色，外壳蓝灰色，白底幻灯片上要看清孔道。先给透明预览。」
+
+将下面的内容保存为根目录中的 `particle.yaml`，也可以直接使用 [03_shell.yaml](../examples/showcase_v3/03_shell.yaml)。
+
+```yaml
+model: core_shell_particle
+title: Porous oxide@C
+style: soft_3d
+core:
+  material: porous_oxide
+  radius: 0.66
+  porosity: 0.26
+  color: "#DE8142"
+shell:
+  material: translucent_carbon
+  thickness: 0.11
+  opacity: 0.83
+  color: "#224662"
+cutaway: quarter
+azimuth: 18
+elevation: 25
+seed: 43
+background: transparent
+```
+
+```powershell
+.venv/Scripts/sci-fig.exe asset build particle.yaml --out build/particle
+.venv/Scripts/sci-fig.exe asset build particle.yaml --out build/particle --set shell.thickness=0.16 --set azimuth=33
+.venv/Scripts/sci-fig.exe asset build particle.yaml --out build/particle --set shell.thickness=0.16 --set azimuth=33 --quality final
+```
+
+打开 `build/particle/asset.png`。默认预览为 512 × 512，正式图为 1024 × 1024。正式构建同时保存一张缩到 512 的 `asset_preview.png`。每次运行都从输入文件读取参数，`--set` 只对本次生效。满意后将修改写回自己的 YAML，或复制自动保存的 `asset_spec.json` 作为下一版输入。CIF 工程需要一起保留相邻的 `data/`。
+
+## 3. 拼成制备和机理图
+
+```powershell
+.venv/Scripts/sci-fig.exe flow build examples/showcase_v3/flow.yaml --out build/process --quality preview
+.venv/Scripts/sci-fig.exe flow build examples/showcase_v3/flow.yaml --out build/process --quality final
+.venv/Scripts/sci-fig.exe flow build examples/showcase_v3/flow.yaml --out build/process --set 3.shell.thickness=0.16
+.venv/Scripts/sci-fig.exe flow build examples/showcase_v3/flow.yaml --out build/process --set 3.shell.thickness=0.16 --set "2.condition=Ar / H₂"
+```
+
+步骤从 1 开始。最后一条命令延续第三步新壳厚，只改第二步文字。查看输出中的 `rendered_groups` 和 `cached_groups`。两次使用相同目录、风格、质量及采样设置，文字修改应产生零次三维渲染。排版和文件导出仍需时间。直接重新启动 CLI 会重启工作进程，同一 Python 进程反复调用 `build_asset` 或 `build_flow` 可复用 Cycles worker。
+
+文件引用相对于流程 YAML。下例与 `particle.yaml` 放在同一目录。每步可内联参数，或通过 `set` 覆盖引用文件中的字段。整个流程采用同一风格，`arrow` 控制从本步出发的连线，可填 `solid`、`dashed` 或 `none`。
+
+```yaml
+title: Dispersion and coating
+style: soft_3d
+layout: row
+steps:
+  - asset: {model: beaker, particles: 40}
+    name: Dispersion
+    condition: Stirring
+  - asset: particle.yaml
+    set: {shell.thickness: 0.16}
+    name: Oxide@C
+    condition: Carbon coating
+    arrow: dashed
+  - asset: {model: interface, grains: 35}
+    name: Interface
+    condition: Li⁺ transfer
+```
+
+[双行示例](../examples/flows/two_rows.yaml) 使用 `layout: two_rows`，第一行从左到右，第二行从右到左。标题建议用短词组。支持 Unicode 上下标和 `Fe_{3}O_{4}@C` 格式。中文图注的字形取决于本机字体。示例里的气氛和过程是示意，正式使用时请换成研究所依据的条件。
+
+| 需要 | 取用文件 |
+| --- | --- |
+| 拖入 PPT 或 Illustrator | `assets_standalone/step_01.png` 等独立透明图 |
+| 继续排版 | `figure_editable.svg`、`figure_editable.pptx`。三维场景各为一张图片，投影箭头与文字另存为原生对象。移动整个步骤时一起选中 |
+| 成片 | `figure.pdf`、`figure_300dpi.png` 与同内容的 `figure.png`。预览工程的场景分辨率较低，交付前使用 final |
+| 再建模 | `flow_spec.json`、`figure_ir.json`、`assets/` 和可能存在的 `data/`。已锁定或经编辑器修改的工程另存目录 |
+
+## 参数速查
+
+| 模型 | 可调参数 | 说明 |
+| --- | --- | --- |
+| [烧杯](../examples/showcase_v3/01_dispersion.yaml) | radius、height、wall_thickness、liquid_fill、liquid_color、vortex、particles、graduations、stirrer、dropper | 液位 0–1，漩涡 0–0.45，颗粒 0–300。布尔项用 true 或 false |
+| [管式炉](../examples/showcase_v3/02_furnace.yaml) | direction、coils、body_color、sample_color | 方向 left 或 right，加热段 3–30 |
+| [核壳](../examples/showcase_v3/03_shell.yaml) | core.radius、core.porosity、core.morphology、shell.material、shell.thickness、shell.opacity、cutaway | 壳材可选 translucent_carbon、carbon、polymer。剖切取 quarter、half、wedge、none 或角度 0–180 |
+| [纳米片](../examples/showcase_v3/04_sheets.yaml) | layers、layer_gap、wrinkle_amplitude、wrinkle_freq、curl、loading、particle_radius、metal_color | 1–6 层。层间距至少为 0.032 加两倍振幅。负载过密需减小粒径或数量 |
+| [多孔球](../examples/showcase_v3/05_pores.yaml) | radius、porosity、pore_radius、hollow、morphology、cutaway、color | 形貌 sphere 或 irregular_sphere。porosity 为 0–0.62 的造孔阈值分位数，连通性筛选后实际孔体积分数会变化 |
+| [晶格](../examples/showcase_v3/06_lattice.yaml) | cif、source、supercell、defect、site、polyhedra | vacancy 或 dopant 用按原子序数排序的第一种元素的零基索引。interstitial 用归一化模型坐标 [x,y,z]。标记与配位多面体二选一 |
+| [反应界面](../examples/showcase_v3/07_interface.yaml) | electrode_color、film_color、film_thickness、grains、grain_color、liquid_color、ion_radius、ion_color | 膜厚 0.06–0.30。三维用遮挡检测，矢量风格用剖面箭头 |
+
+通用字段有 `seed`、`style`、`title`、`azimuth`、`elevation`、`zoom`。角度以度为单位，长度采用相对场景单位，十六进制色值加引号。保持 seed 一致有助于比较修改。矢量风格简化了视角、颗粒数和微结构，精确观察几何请用三维风格。
+
+![核壳颗粒的五种风格](../examples/showcase_v3/styles_preview.jpg)
+
+使用 `--style flat` 或 `--style scientific_2.5d` 可得到可编辑矢量示意，默认的 `soft_3d` 适合白底，`realistic_3d` 强调表面，`cover` 增强明暗反差。完整再生成命令为 `.venv/Scripts/python.exe examples/showcase_v3/build_gallery.py --out build/gallery`。
+
+**科学边界**　参数模型和迁移箭头标为 `schematic`。LiF 晶格基于 COD 9008667，来源为 R. W. G. Wyckoff, *Crystal Structures*, 2nd ed., vol. 1 (1963), pp. 85–237。晶格标为 `data_derived`，示意箭头指向候选位点，原始结构没有删改原子（需要显式缺位可视化时可开启 `remove_vacancy_atom: true`）。更换 CIF 后请按实际结构检查元素、占位、配位和视角。
+
+## 4. 跨学科模型与期刊级多面板排版
+
+同一套短配置已扩展至 16 种模型，覆盖光电器件、生物递送、膜分离、传感阵列、原生二维机理面板与外部矢量数据图，可与三维素材在同一份 `flow.yaml` 中混排。
+
+| 模型 | 适用场景 | 常用可调参数 |
+| --- | --- | --- |
+| `layered_device` | 固态电池、钙钛矿光伏、薄膜器件 | `layers`（`id`/`thickness`/`color`/`material`/`microstructure`）、`scatter`、`zoom` |
+| `nanocarrier` | 脂质纳米粒 LNP、高分子微胶囊 | `core`、`shell`、`cutaway`、`cargo`（`rna_helix`/`drug_beads`）、`cargo_color`、`ligands`、`ligand_color`、`release` |
+| `cell_membrane` | 细胞膜内吞、跨膜转运 | `organic_style`、`endocytosis_pit`、`n_lipids`、`n_rows`、`head_color`、`tail_color` |
+| `separation_membrane` | 蜂窝纳米孔分离膜、离子/分子筛分 | `pore_rows`、`pore_cols`、`layers`、`liquid_color` |
+| `nanorod_array` | MEMS 传感阵列、光催化纳米棒 | `grid`、`shape`、`spacing`、`height` |
+| `band_diagram` | 器件能带对齐（原生矢量） | `layers`（`name`/`kind`/`ef`/`cb`/`vb`/`color`/`highlight`/`eg_label`）、`y_label` |
+| `energy_diagram` | 反应自由能台阶图（原生矢量） | `states`、`pathways`、`y_label` |
+| `catalytic_cycle` | 催化循环图（原生矢量） | `steps` |
+| `plot_svg` | 外部审计级矢量数据图 | `svg_file`、`plotting_tool`、`background` |
+
+### 期刊版式（`layout`）与风格（`journal_style`）
+
+- **版式 `layout`**：除单行 `row`、双行 `two_rows`、四宫格 `quad_grid` 外，内置 8 种期刊多面板版式：`hero_detail_plot`、`triptych_wide`、`hero_loupe_band`、`top_flow_bottom_plot`、`science_banner_split`、`asymmetric_right_hero`、`serpentine_2x2`、`dual_3d_wide_plot`。
+- **风格 `journal_style`**：`nature`、`science`（自动大写面板字母 `A/B/C`）、`advanced_materials`、`minimal`、`editorial_card`（配合顶层 `card_bg`/`card_border`）。
+- **高级面板能力**：
+  - `callouts`：在步骤中声明 `label`、`anchor: [x, y, z]` 与 `side: left|right`，自动投影 3D→2D 并执行引线避让与边界夹紧。
+  - `chrome: loupe` + `zoom_box: [u0, v0, u1, v1]`：为局部放大子图渲染圆形放大镜与外弧视锥连接线。
+
+![八学科期刊级多面板示例](../examples/disciplines_v3/disciplines_gallery_preview.jpg)
+
+```yaml
+title: Layered device and band alignment
+style: soft_3d
+layout: hero_loupe_band
+journal_style: advanced_materials
+steps:
+  - name: Device stack
+    callouts:
+      - {label: Active layer, anchor: [-1.2, -0.8, 0.45], side: left}
+    asset:
+      model: layered_device
+      layers:
+        - {id: substrate, thickness: 0.30, color: "#526D80"}
+        - {id: active_layer, thickness: 0.16, color: "#D28B3D"}
+  - name: Local motif
+    chrome: loupe
+    zoom_box: [0.46, 0.45, 0.58, 0.56]
+    asset: {model: porous_sphere, porosity: 0.25}
+  - name: Band alignment
+    asset:
+      model: band_diagram
+      layers:
+        - {name: Electrode, kind: metal, ef: -4.7, color: "#2B7A9E"}
+        - {name: Active, kind: semiconductor, cb: -3.8, vb: -5.5, color: "#B8381E", highlight: true}
+```
+
+运行以下命令即可一次性重建全部 8 个学科完整示例（每组含独立透明图、可编辑 SVG/PPTX、300 DPI PNG 与 PDF）：
+
+```powershell
+.venv/Scripts/python.exe examples/disciplines_v3/build_discipline_plots.py
+.venv/Scripts/python.exe examples/disciplines_v3/render_all_disciplines.py
+```

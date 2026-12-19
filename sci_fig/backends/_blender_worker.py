@@ -48,6 +48,15 @@ def _physical_material(mat, spec, seed=0):
         base.default_value = (*[v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb], 1.)
     for key, value in spec["bsdf"].items():
         bsdf.inputs[_SOCKETS[key]].default_value = value
+    if spec["preset"] in ("lab_glass", "quartz_tube", "liquid_film", "dispersion"):
+        # Thin optical walls read through on transparent slides, with a denser
+        # silhouette at grazing angles. Keep the refractive lobe and real IOR.
+        weight = new("ShaderNodeLayerWeight")
+        edge = new("ShaderNodeMapRange")
+        edge.inputs["To Min"].default_value = spec["bsdf"]["alpha"]
+        edge.inputs["To Max"].default_value = .68
+        link(weight.outputs["Facing"],edge.inputs["Value"])
+        link(edge.outputs["Result"],bsdf.inputs["Alpha"])
     if "emission_strength" in spec["bsdf"]:
         bsdf.inputs["Emission Color"].default_value = base.default_value[:]
     p = spec["procedural"]
@@ -506,6 +515,27 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
     ld = job.get("lookdev")
+    if any(slot.get("preset") in ("lab_glass","quartz_tube","dispersion","liquid_film","carbon_coat","polymer_coat")
+           for slot in (ld or {}).get("materials",{}).values()):
+        scene.cycles.film_transparent_glass = True
+        scene.cycles.film_transparent_roughness = .16
+        scene.cycles.transparent_max_bounces = 8 if max_bounces <= 4 else 16
+        scene.cycles.transmission_bounces = min(10, max_bounces + 2)
+        # Cycles denoises the premultiplied color but leaves the stochastic
+        # glass coverage untouched. Filter that pass before PNG unpremultiply.
+        scene.use_nodes = True
+        tree = scene.node_tree
+        tree.nodes.clear()
+        layers = tree.nodes.new("CompositorNodeRLayers")
+        alpha = tree.nodes.new("CompositorNodeDenoise")
+        alpha.use_hdr = False
+        composite = tree.nodes.new("CompositorNodeComposite")
+        combine = tree.nodes.new("CompositorNodeSetAlpha")
+        combine.mode = "REPLACE_ALPHA"
+        tree.links.new(layers.outputs["Alpha"],alpha.inputs["Image"])
+        tree.links.new(layers.outputs["Image"],combine.inputs["Image"])
+        tree.links.new(alpha.outputs["Image"],combine.inputs["Alpha"])
+        tree.links.new(combine.outputs["Image"],composite.inputs["Image"])
     try:
         scene.view_settings.view_transform = (ld.get("view_transform") if isinstance(ld, dict) else None) or "AgX"
         scene.view_settings.look = (ld.get("look") if isinstance(ld, dict) else None) or "AgX - Medium Contrast"

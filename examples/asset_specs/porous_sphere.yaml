@@ -1,0 +1,7 @@
+model: porous_sphere
+title: Connected porous material particle
+style: soft_3d
+radius: 0.88
+pore_radius: 0.16
+porosity: 0.34
+background: transparent

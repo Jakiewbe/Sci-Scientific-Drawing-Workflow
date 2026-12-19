@@ -1,0 +1,18 @@
+model: nanosheet
+title: Supported nanoparticles
+layers: 3
+width: 2.1
+depth: 1.8
+layer_gap: 0.35
+wrinkle_amplitude: 0.15
+wrinkle_freq: 4.5
+curl: 0.18
+loading: 60
+particle_radius: 0.052
+color: "#2B485F"
+metal_color: "#F9AC30"
+azimuth: 34
+elevation: 25
+style: soft_3d
+seed: 43
+background: transparent

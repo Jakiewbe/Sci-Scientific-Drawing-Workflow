@@ -137,6 +137,13 @@ def _build_node_parts(
 
     assert_generator_valid(gen, p)
 
+    if gen == "tube_furnace":
+        from sci_fig.backends.material_meshes import tube_furnace
+        return tube_furnace(p,seed,colors,_make_pbr_mesh)
+    if gen in ("core_shell_cutaway","hierarchical_porous") and "mesh_grid" in p:
+        from sci_fig.backends.material_meshes import particle_parts
+        return particle_parts(p,seed,colors,gen=="core_shell_cutaway",_make_pbr_mesh)
+
     if gen == "beaker_liquid":
         r_out = float(p.get("radius", 0.72))
         h = float(p.get("height", 1.65))
@@ -167,7 +174,16 @@ def _build_node_parts(
         lip_z = h + min(0.03, h * 0.05)
         lip_in = min(0.015, h * 0.03)
         inner_bottom_z = wall + min(0.03, max(0.004, (h - wall) * 0.15))
-        glass = _lathe([
+        # A profile that terminates on the axis forms two flat caps. The
+        # legacy ring mesh leaves an axial air channel visible in refraction.
+        def vessel(profile, segments):
+            if "vortex" not in p:
+                return _lathe(profile, segments)
+            profile[0] = (0.,profile[0][1])
+            profile[-1] = (0.,profile[-1][1])
+            return trimesh.creation.revolve(profile, sections=segments)
+
+        glass = vessel([
             (eps_g, 0.0),
             (max(eps_g, r_out - base_fillet), 0.0),
             (r_out, min(0.05, h * 0.1)),
@@ -180,12 +196,12 @@ def _build_node_parts(
             (max(eps_g, r_inner - min(0.03, r_inner * 0.2)), wall),
             (eps_g, wall),
         ], 72)
-        r_liq = max(1e-4, r_inner * 0.92)
+        r_liq = max(1e-4, r_inner * (.984 if "vortex" in p else .92))
         eps_l = min(0.004, max(1e-4, r_liq * 0.15))
         ticks = []
         tick_box = max(0.002, min(0.022, r_out * 0.06))
         tick_r = r_out + tick_box * 0.4
-        for k in range(4):
+        for k in range(0 if "vortex" in p else 4):
             zk = wall + (h - wall) * (0.24 + 0.15 * k)
             arc = 22.0 if k % 2 == 0 else 13.0
             for s_idx in range(8):
@@ -195,12 +211,12 @@ def _build_node_parts(
                 ticks.append(d)
         clusters = []
         z_lo = wall + min(0.22, (h - wall) * 0.30)
-        z_hi = liq_h - min(0.14, (h - wall) * 0.20)
+        z_hi = liq_h - min(0.14, (h - wall) * 0.20) - (liq_h-liq_base_z)*p.get("vortex",0)
         if has_liquid and r_liq >= 0.012 and z_hi > z_lo + 1e-9:
             rng = np.random.default_rng(seed)
             c_rad_hi = max(0.004, min(0.052, r_liq * 0.28))
-            for _ in range(9):
-                rr = rng.uniform(max(1e-4, r_liq * 0.15), max(r_liq * 0.16, r_liq * 0.65))
+            for _ in range(p.get("particles",9)):
+                rr = rng.uniform(max(1e-4, r_liq * 0.15), max(r_liq * 0.16, r_liq * (0.91 if "particles" in p else 0.65)))
                 aa = rng.uniform(0, 2 * math.pi)
                 zz = rng.uniform(z_lo, z_hi)
                 c = trimesh.creation.icosphere(subdivisions=2, radius=rng.uniform(max(1e-4, c_rad_hi * 0.55), c_rad_hi))
@@ -215,6 +231,9 @@ def _build_node_parts(
         bar_span = max(float(stir.extents[0]), float(stir.extents[1]), 1e-9)
         if bar_span > max_bar_x:
             stir.apply_scale(max_bar_x / bar_span)
+        if "vortex" in p:
+            stir.apply_scale(1.35)
+            stir.apply_translation([0,-.28*r_inner,0])
         stir_zmin = float(stir.bounds[0][2])
         gap_z = min(0.015, max(0.002, (h - wall) * 0.08))
         stir.apply_translation([0.0, 0.0, wall + gap_z - stir_zmin])
@@ -224,12 +243,36 @@ def _build_node_parts(
         if has_liquid:
             dome = min(0.065, max(0.002, 0.08 * (h - wall)), max(0.002, 0.5 * max(h - liq_h, 0.0)))
             meniscus = [(eps_l + (k / 11.0) * (r_liq - eps_l), liq_h + dome * ((k / 11.0) ** 4)) for k in range(12)]
-            liq = _lathe([(eps_l, liq_base_z), (r_liq, liq_base_z)] + list(reversed(meniscus)), 64)
+            if "vortex" in p:
+                meniscus = [(r,z-p["vortex"]*(liq_h-liq_base_z)*math.exp(-9*(r/r_liq)**2))
+                            for r,z in meniscus]
+            liq = vessel([(eps_l, liq_base_z), (r_liq, liq_base_z)] + list(reversed(meniscus)), 64)
             parts.append(("precursor_liquid", _make_pbr_mesh(liq, "precursor_liquid", liq_color, 0.0, 0.06, 0.72), True))
-        parts.append(("beaker_graduations", _make_pbr_mesh(trimesh.util.concatenate(ticks), "beaker_graduations", "#FFFFFF", 0.0, 0.35, 1.0), False))
+        if p.get("graduations",True):
+            if "vortex" in p:
+                ticks = []
+                for i in range(11):
+                    a = math.radians(-96)
+                    length = .24 if i%5==0 else .135 if i%2==0 else .088
+                    tick = trimesh.creation.box([r_out*length,.006,.012])
+                    tick.apply_transform(trimesh.transformations.rotation_matrix(a+math.pi/2,[0,0,1]))
+                    tick.apply_translation([(r_out+.005)*math.cos(a),(r_out+.005)*math.sin(a), h*(.22+.056*i)])
+                    ticks.append(tick)
+            parts.append(("beaker_graduations", _make_pbr_mesh(trimesh.util.concatenate(ticks), "beaker_graduations", "#FFFFFF", 0.0, 0.35, 1.0), False))
         if clusters:
             parts.append(("precursor_clusters", _make_pbr_mesh(trimesh.util.concatenate(clusters), "precursor_clusters", "#1D4E89", 0.1, 0.25, 0.9), True))
-        parts.append(("stir_bar", _make_pbr_mesh(stir, "stir_bar", "#F8FAFC", 0.0, 0.20, 1.0), False))
+        if p.get("stirrer",True):
+            parts.append(("stir_bar", _make_pbr_mesh(stir, "stir_bar", "#F8FAFC", 0.0, 0.20, 1.0), False))
+        if p.get("dropper"):
+            barrel = trimesh.creation.cylinder(radius=.052,height=.38,sections=36).apply_translation([0,0,h+.54])
+            tip = trimesh.creation.cone(radius=.052,height=.16,sections=36)
+            tip.apply_transform(trimesh.transformations.rotation_matrix(math.pi,[1,0,0]))
+            tip.apply_translation([0,0,h+.35])
+            drop = trimesh.creation.icosphere(subdivisions=3,radius=.047)
+            drop.vertices[:,2] *= 1.45
+            drop.apply_translation([0,0,h+.08])
+            parts += [("dropper",_make_pbr_mesh(trimesh.util.concatenate([barrel,tip]),"dropper","#537088",.25,.25),False),
+                      ("drop",_make_pbr_mesh(drop,"drop",liq_color),False)]
         return parts
 
     if gen == "core_shell_cutaway":
@@ -252,6 +295,107 @@ def _build_node_parts(
         if to > 1e-4:
             coat_in = rm + min(0.008, 0.25 * to)
             parts.append(("outer_coating", _make_pbr_mesh(_shell_cutaway(coat_in, ro, cut, 80, ext), "outer_coating", "#A7D3F5", 0.0, 0.08, 0.42), True))
+        return parts
+
+    if gen == "separation_membrane":
+        # Smooth cylindrical honeycomb-pore nanofiltration membrane via 3D SDF
+        # (replaces harsh grid-bar waffle look with realistic rounded nanopores).
+        from scipy import ndimage as _ndi
+        from skimage.measure import marching_cubes as _mc
+
+        w, d = float(p.get("width", 2.50)), float(p.get("depth", 1.65))
+        th_sup = float(p.get("layers", [{}])[0].get("thickness", 0.14)) if p.get("layers") else 0.14
+        th_act = float(p.get("layers", [{}, {}])[1].get("thickness", 0.17)) if len(p.get("layers", [])) > 1 else 0.17
+        col_sup = "#D4DFE6"
+        col_act = p.get("layers", [{}, {}])[1].get("color", "#67A9B8") if len(p.get("layers", [])) > 1 else "#67A9B8"
+        nx, ny = int(p.get("pore_cols", 6)), int(p.get("pore_rows", 4))
+        pr = float(p.get("pore_radius", 0.095))
+
+        # Generate hexagonal-staggered cylindrical pore centers inside the membrane
+        pore_centers = []
+        dx = (w - 0.42) / max(1, nx - 1)
+        dy = (d - 0.36) / max(1, ny - 1)
+        for iy in range(ny):
+            y0 = -0.5 * (d - 0.36) + iy * dy
+            row_off = 0.25 * dx if (iy % 2 == 1) else -0.25 * dx
+            for ix in range(nx):
+                x0 = -0.5 * (w - 0.42) + ix * dx + row_off
+                if abs(x0) <= w * 0.44 and abs(y0) <= d * 0.42:
+                    pore_centers.append((x0, y0))
+
+        # Build smooth beveled active membrane slab with cylindrical through-pores via SDF
+        pad = 0.08
+        gx = np.linspace(-w * 0.5 - pad, w * 0.5 + pad, 104, dtype=np.float32)
+        gy = np.linspace(-d * 0.5 - pad, d * 0.5 + pad, 72, dtype=np.float32)
+        gz = np.linspace(th_sup - pad, th_sup + th_act + pad, 34, dtype=np.float32)
+        X, Y, Z = np.meshgrid(gx, gy, gz, indexing="ij")
+        # Rounded box SDF for active polymer layer
+        bx, by, bz = w * 0.5 - 0.03, d * 0.5 - 0.03, th_act * 0.5 - 0.02
+        zc = th_sup + th_act * 0.5
+        qx = np.maximum(np.abs(X) - bx, 0.0)
+        qy = np.maximum(np.abs(Y) - by, 0.0)
+        qz = np.maximum(np.abs(Z - zc) - bz, 0.0)
+        sdf = np.sqrt(qx * qx + qy * qy + qz * qz) - 0.03
+        # Subtract smooth cylindrical pores with gently flared mouth rims
+        for px0, py0 in pore_centers:
+            r2d = np.sqrt((X - px0) ** 2 + (Y - py0) ** 2)
+            mouth_flare = 0.018 * np.exp(-((Z - (th_sup + th_act)) / 0.045) ** 2)
+            cyl = -(r2d - (pr + mouth_flare))
+            sdf = np.maximum(sdf, cyl)
+        sdf = _ndi.gaussian_filter(sdf, sigma=0.55)
+        sdf[0, :, :] = sdf[-1, :, :] = 0.1
+        sdf[:, 0, :] = sdf[:, -1, :] = 0.1
+        sdf[:, :, 0] = sdf[:, :, -1] = 0.1
+        verts, faces, _, _ = _mc(sdf, level=0.0, allow_degenerate=True)
+        sx = (gx[-1] - gx[0]) / (len(gx) - 1)
+        sy = (gy[-1] - gy[0]) / (len(gy) - 1)
+        sz = (gz[-1] - gz[0]) / (len(gz) - 1)
+        v_world = np.column_stack([gx[0] + verts[:, 0] * sx, gy[0] + verts[:, 1] * sy, gz[0] + verts[:, 2] * sz])
+        active_mesh = trimesh.Trimesh(v_world, faces, process=True)
+        if active_mesh.volume < 0:
+            active_mesh.invert()
+        if not active_mesh.is_watertight:
+            trimesh.repair.fill_holes(active_mesh)
+        trimesh.repair.fix_normals(active_mesh)
+
+        # Translucent bright porous support substrate underneath (lets pore bottoms read light, not pitch black)
+        support_mesh = trimesh.creation.box([w - 0.04, d - 0.04, th_sup]).apply_translation([0.0, 0.0, th_sup * 0.5])
+        parts = [
+            ("membrane_layer_0", _make_pbr_mesh(support_mesh, "membrane_layer_0", col_sup, 0.04, 0.45, 0.72), True),
+            ("membrane_layer_1", _make_pbr_mesh(active_mesh, "membrane_layer_1", col_act, 0.05, 0.36, 1.0), False),
+        ]
+
+        z_top = th_sup + th_act
+        rng = np.random.default_rng(seed)
+        # Place larger rejected solute spheres seated right over pores & hovering slightly above;
+        # pin the first solute deterministically for exact callout targeting.
+        contaminants = []
+        pinned_solute = np.array([-0.68, -0.36, z_top + 0.14])
+        solute_coords = [pinned_solute]
+        for idx_p in rng.permutation(len(pore_centers))[: max(1, int(p.get("contaminants", 9)) - 1)]:
+            px0, py0 = pore_centers[int(idx_p)]
+            cand = np.array([px0 + rng.uniform(-0.04, 0.04), py0 + rng.uniform(-0.04, 0.04), z_top + rng.uniform(0.11, 0.34)])
+            if all(np.linalg.norm(cand - prev) > 0.28 for prev in solute_coords):
+                solute_coords.append(cand)
+        for q in solute_coords:
+            contaminants.append(trimesh.creation.icosphere(subdivisions=3, radius=0.125).apply_translation(q))
+        if contaminants:
+            parts.append(("retained_contaminants", _make_pbr_mesh(trimesh.util.concatenate(contaminants), "retained_contaminants", "#C96A4B", 0.05, 0.34, 1.0), False))
+
+        # Place bright permeated water droplets emerging directly beneath the pores;
+        # pin the first droplet deterministically well below the support slab for exact callout targeting.
+        waters = []
+        pinned_water = np.array([-0.55, -0.35, -0.34])
+        water_coords = [pinned_water]
+        n_water = max(6, int(p.get("water_count", 22)))
+        for idx_w in range(n_water - 1):
+            px0, py0 = pore_centers[idx_w % len(pore_centers)]
+            cand = np.array([px0 + rng.uniform(-0.05, 0.05), py0 + rng.uniform(-0.05, 0.05), rng.uniform(-0.40, -0.10)])
+            water_coords.append(cand)
+        for q in water_coords:
+            waters.append(trimesh.creation.icosphere(subdivisions=2, radius=0.056).apply_translation(q))
+        if waters:
+            parts.append(("permeated_water", _make_pbr_mesh(trimesh.util.concatenate(waters), "permeated_water", "#2BA6D8", 0.02, 0.14, 0.90), True))
         return parts
 
     if gen == "porous_sphere":
@@ -355,10 +499,14 @@ def _build_node_parts(
         layout = compute_crystal_cif_layout(
             node, colors, evidence_map, entity_map, base_dir=base_dir
         )
+        vac_xyz = np.asarray(p["vacancy_xyz"], dtype=float) if p.get("vacancy_xyz") is not None else None
+        remove_vac = bool(p.get("remove_vacancy_atom", False)) and vac_xyz is not None
         parts: List[Tuple[str, trimesh.Trimesh, bool]] = []
         for grp in layout.atom_groups:
             atom_meshes = []
             for pos in grp.positions:
+                if remove_vac and float(np.linalg.norm(pos - vac_xyz)) < 0.05:
+                    continue
                 sp = trimesh.creation.icosphere(subdivisions=2, radius=grp.radius)
                 sp.apply_translation(pos)
                 atom_meshes.append(sp)
@@ -368,6 +516,8 @@ def _build_node_parts(
 
         bond_m: List[trimesh.Trimesh] = []
         for p0, p1 in layout.bonds:
+            if remove_vac and (float(np.linalg.norm(p0 - vac_xyz)) < 0.05 or float(np.linalg.norm(p1 - vac_xyz)) < 0.05):
+                continue
             vec = p1 - p0
             dist = float(np.linalg.norm(vec))
             if dist > 1e-4:
@@ -417,6 +567,15 @@ def _build_node_parts(
                 name = "coordination_edges"
                 edge_col = "#" + "".join(f"{round(int(col[i:i + 2], 16) * .55):02x}" for i in (1, 3, 5))
                 parts.append((name, _make_pbr_mesh(trimesh.util.concatenate(tubes), name, edge_col, 0., .54, 1.), False))
+        if p.get("vacancy_xyz") is not None:
+            # Independent translucent dual-ring halo at the proposed vacancy site.
+            c = np.asarray(p["vacancy_xyz"], dtype=float)
+            ring1 = trimesh.creation.torus(major_radius=.15, minor_radius=.024, major_sections=32, minor_sections=10)
+            ring2 = trimesh.creation.torus(major_radius=.15, minor_radius=.024, major_sections=32, minor_sections=10)
+            ring2.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [1, 0, 0]))
+            halo = trimesh.util.concatenate([ring1, ring2])
+            halo.apply_translation(c)
+            parts.append(("vacancy_indicator", _make_pbr_mesh(halo, "vacancy_indicator", "#EA580C", 0.0, .18, .92), True))
         return parts
 
     if gen == "nanosheet_wrinkled":
@@ -456,6 +615,7 @@ def _build_node_parts(
                 base_faces.extend([[a, b, ne + b], [a, ne + b, ne + a]] if rev else [[a, ne + b, b], [a, ne + a, ne + b]])
         faces_arr = np.asarray(base_faces, dtype=np.int64)
 
+        alt_col = colors.get(p["alt_color_key"], col) if p.get("alt_color_key") else col
         parts: List[Tuple[str, trimesh.Trimesh, bool]] = []
         z_start = -0.5 * (layers - 1) * gap
         for li in range(layers):
@@ -467,12 +627,35 @@ def _build_node_parts(
                 + amp * 0.30 * np.cos(freq * 1.45 * (UX - 0.7 * VY) + ph3)
                 + amp * 0.15 * np.sin(freq * 2.1 * (UX + 0.5 * VY) + ph1 * 0.5)
             )
+            if "curl" in p:
+                z_mid += p["curl"]*((2*UX/w)**6+(2*VY/d)**6)*.5
             top_v = np.stack([UX, VY, z_mid + th * 0.5], axis=-1).reshape(-1, 3)
             bot_v = np.stack([UX, VY, z_mid - th * 0.5], axis=-1).reshape(-1, 3)
             sheet = trimesh.Trimesh(vertices=np.vstack([top_v, bot_v]), faces=faces_arr, process=True)
             trimesh.repair.fix_normals(sheet)
             pname = f"nanosheet_layer_{li}"
-            parts.append((pname, _make_pbr_mesh(sheet, pname, col, 0.22, 0.36, alpha), is_trans))
+            layer_col = alt_col if (li % 2 == 1) else col
+            parts.append((pname, _make_pbr_mesh(sheet, pname, layer_col, 0.22, 0.36, alpha), is_trans))
+        if p.get("loading",0):
+            metal = []
+            rad = p["particle_radius"]
+            sites = []
+            for k in rng.permutation(gn*gn):
+                i,j=divmod(int(k),gn)
+                if not (2<=i<gn-2 and 2<=j<gn-2):
+                    continue
+                normal=np.cross(top_v[k+gn]-top_v[k-gn],top_v[k+1]-top_v[k-1])
+                xyz=top_v[k]+normal/np.linalg.norm(normal)*rad*.94
+                if any(np.linalg.norm(xyz-other)<2.45*rad for other in sites):
+                    continue
+                sites.append(xyz)
+                metal.append(trimesh.creation.icosphere(subdivisions=2,radius=rad).apply_translation(xyz))
+                if len(metal)==p["loading"]:
+                    break
+            if len(metal)!=p["loading"]:
+                raise ValueError("Requested loading exceeds available nanosheet area")
+            parts.append(("supported_metal",_make_pbr_mesh(trimesh.util.concatenate(metal),"supported_metal",
+                         colors[p["metal_color_key"]],.68,.24),False))
         return parts
 
     if gen == "hierarchical_porous":
@@ -586,12 +769,17 @@ def _build_node_parts(
         tail_len = max(0.0, z_head - head_r * 0.55)
         organic = bool(p.get("organic_style", False))
         undul = float(p.get("undulation", 0.12 if organic else 0.0)) if organic else 0.0
+        pit_depth = 0.26 if bool(p.get("endocytosis_pit", False)) else 0.0
         head_meshes = []
         tail_meshes = []
         for leaflet in (1.0, -1.0):
             for ix, xx in enumerate(xs):
                 for iy, yy in enumerate(ys):
                     z_wave = undul * math.sin(math.pi * float(xx) / max(0.25, 0.5 * width) + 0.55 * float(yy)) if organic else 0.0
+                    if pit_depth > 0.0:
+                        z_wave -= pit_depth * math.exp(-((float(xx) ** 2 + float(yy) ** 2) / 0.52))
+                    if p.get("endocytosis_pit"):
+                        z_wave -= .24 * math.exp(-((float(xx)/(.55*width))**2 + (float(yy)/(.55*depth))**2))
                     hc = trimesh.creation.icosphere(subdivisions=3 if organic else 2, radius=head_r)
                     hc.apply_translation([float(xx), float(yy), z_wave + leaflet * z_head])
                     head_meshes.append(hc)
@@ -626,7 +814,7 @@ def _build_node_parts(
                                 seg.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / d_s))
                                 seg.apply_translation(0.5 * (p0_s + p1_s))
                                 tail_meshes.append(seg)
-        return [
+        parts = [
             (
                 "membrane_heads",
                 _make_pbr_mesh(trimesh.util.concatenate(head_meshes), "membrane_heads", head_col, 0.05, 0.30 if organic else 0.35, 1.0),
@@ -638,6 +826,11 @@ def _build_node_parts(
                 False,
             ),
         ]
+        if p.get("endocytosis_pit"):
+            ves = trimesh.creation.icosphere(subdivisions=3, radius=.22)
+            ves.apply_translation([0, 0, .72])
+            parts.append(("uptake_vesicle", _make_pbr_mesh(ves, "uptake_vesicle", "#D79CCB", 0.0, .28, .58), True))
+        return parts
 
     if gen == "molecule_2d":
         graph = resolve_molecule_graph(p)

@@ -1,0 +1,8 @@
+model: nanosheet
+title: Wrinkled two dimensional nanosheet
+style: scientific_2.5d
+layers: 3
+layer_gap: 0.43
+wrinkle_amplitude: 0.18
+wrinkle_freq: 3.2
+background: transparent

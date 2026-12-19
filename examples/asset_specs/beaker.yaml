@@ -1,0 +1,7 @@
+model: beaker
+title: Transparent precursor beaker
+style: soft_3d
+radius: 0.72
+height: 1.65
+liquid_fill: 0.62
+background: transparent

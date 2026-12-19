@@ -1,0 +1,15 @@
+model: crystal
+title: LiF lattice
+cif: ../data/lif_rocksalt_cod9008667.cif
+source: COD 9008667
+supercell: [2, 2, 2]
+cation_color: "#355FC5"
+anion_color: "#0FB595"
+# Schematic candidate site on the intact lattice
+defect: vacancy
+site: 30
+azimuth: 25
+elevation: 18
+style: soft_3d
+seed: 43
+background: transparent

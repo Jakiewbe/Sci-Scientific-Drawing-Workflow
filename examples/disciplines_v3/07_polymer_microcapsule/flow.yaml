@@ -1,0 +1,22 @@
+title: Polymer microcapsule self-assembly
+style: soft_3d
+layout: serpentine_2x2
+journal_style: editorial_card
+card_bg: '#F6FAFC'
+card_border: '#D6E6EE'
+steps:
+  - name: Monomer addition
+    condition: Dropwise feed
+    arrow: solid
+    asset: {model: beaker, title: Functional monomer addition, zoom: 1.20, liquid_color: '#5CA7C2', dropper: true, particles: 24}
+  - name: Emulsion self-assembly
+    condition: Shear vortex
+    arrow: solid
+    asset: {model: beaker, title: Vortexed emulsion, zoom: 0.98, liquid_color: '#73B2C8', particles: 64, vortex: 0.42}
+  - name: Polymer microcapsule
+    condition: Crosslinked shell
+    arrow: dashed
+    asset: {model: core_shell_particle, title: Flexible polymer microcapsule, zoom: 1.00, core: {material: oxide, morphology: sphere, color: '#E07A5F', radius: 0.54, porosity: 0.18}, shell: {material: polymer, color: '#6FB4C9', thickness: 0.16, opacity: 0.54}}
+  - name: Controlled release
+    condition: Stimulus-triggered cargo diffusion
+    asset: {model: nanocarrier, title: Drug-loaded microcapsule, zoom: 1.04, cargo: drug_beads, cargo_color: '#D65A6A', release: true, ligands: 0, core: {material: oxide, color: '#DCE9EE', radius: 0.52}, shell: {material: polymer, color: '#78B9CE', thickness: 0.14, opacity: 0.48}}

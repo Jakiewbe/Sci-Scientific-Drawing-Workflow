@@ -1,0 +1,559 @@
+{
+  "19": [
+    {
+      "model": "beaker",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 12326,
+      "warm_render_ms": 4750,
+      "cached_ms": 1062,
+      "peak_rss_mb": 586.8,
+      "glb_faces": 7152,
+      "backend": "blender_cpu"
+    }
+  ],
+  "20": [
+    {
+      "model": "03_shell",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 7412,
+      "warm_render_ms": 2774,
+      "cached_ms": 652,
+      "peak_rss_mb": 649.6,
+      "glb_faces": 175850,
+      "backend": "blender_cpu"
+    }
+  ],
+  "21": [
+    {
+      "model": "01_dispersion",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 9373,
+      "warm_render_ms": 3944,
+      "cached_ms": 1050,
+      "peak_rss_mb": 595.7,
+      "glb_faces": 24276,
+      "backend": "blender_cpu"
+    }
+  ],
+  "22": [
+    {
+      "model": "01_dispersion",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 32607,
+      "warm_render_ms": 36696,
+      "cached_ms": 1768,
+      "peak_rss_mb": 1125.5,
+      "glb_faces": 24276,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "01_dispersion",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 5348,
+      "warm_render_ms": 2583,
+      "cached_ms": 625,
+      "peak_rss_mb": 595.3,
+      "glb_faces": 24276,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "02_furnace",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 46163,
+      "warm_render_ms": 25091,
+      "cached_ms": 2629,
+      "peak_rss_mb": 1209.6,
+      "glb_faces": 20864,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "02_furnace",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 20708,
+      "warm_render_ms": 13028,
+      "cached_ms": 2447,
+      "peak_rss_mb": 972.0,
+      "glb_faces": 20864,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "03_shell",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 25403,
+      "warm_render_ms": 18328,
+      "cached_ms": 1218,
+      "peak_rss_mb": 1255.7,
+      "glb_faces": 175850,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "03_shell",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 6147,
+      "warm_render_ms": 2527,
+      "cached_ms": 773,
+      "peak_rss_mb": 614.1,
+      "glb_faces": 76482,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "04_sheets",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 20563,
+      "warm_render_ms": 13647,
+      "cached_ms": 1442,
+      "peak_rss_mb": 1217.8,
+      "glb_faces": 54180,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "04_sheets",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 5250,
+      "warm_render_ms": 2084,
+      "cached_ms": 543,
+      "peak_rss_mb": 595.5,
+      "glb_faces": 31476,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "05_pores",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 31752,
+      "warm_render_ms": 19578,
+      "cached_ms": 1684,
+      "peak_rss_mb": 1283.0,
+      "glb_faces": 170368,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "05_pores",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 6280,
+      "warm_render_ms": 2119,
+      "cached_ms": 554,
+      "peak_rss_mb": 620.9,
+      "glb_faces": 73790,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "06_lattice",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 33727,
+      "warm_render_ms": 20927,
+      "cached_ms": 2599,
+      "peak_rss_mb": 1201.5,
+      "glb_faces": 26624,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "06_lattice",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 22254,
+      "warm_render_ms": 4207,
+      "cached_ms": 2240,
+      "peak_rss_mb": 953.5,
+      "glb_faces": 26624,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "07_interface",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 37358,
+      "warm_render_ms": 18368,
+      "cached_ms": 2469,
+      "peak_rss_mb": 1210.7,
+      "glb_faces": 12316,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "07_interface",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 20973,
+      "warm_render_ms": 5136,
+      "cached_ms": 2086,
+      "peak_rss_mb": 1001.8,
+      "glb_faces": 12316,
+      "backend": "blender_cpu"
+    }
+  ],
+  "23": [
+    {
+      "model": "01_dispersion",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 4265,
+      "warm_render_ms": 2161,
+      "cached_ms": 466,
+      "peak_rss_mb": 599.6,
+      "glb_faces": 24276,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "02_furnace",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 6218,
+      "warm_render_ms": 2943,
+      "cached_ms": 492,
+      "peak_rss_mb": 991.4,
+      "glb_faces": 20864,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "03_shell",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 5152,
+      "warm_render_ms": 1985,
+      "cached_ms": 442,
+      "peak_rss_mb": 627.2,
+      "glb_faces": 76482,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "04_sheets",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 3856,
+      "warm_render_ms": 1691,
+      "cached_ms": 455,
+      "peak_rss_mb": 598.6,
+      "glb_faces": 31476,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "05_pores",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 4474,
+      "warm_render_ms": 1996,
+      "cached_ms": 613,
+      "peak_rss_mb": 613.4,
+      "glb_faces": 73790,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "06_lattice",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 5044,
+      "warm_render_ms": 2626,
+      "cached_ms": 502,
+      "peak_rss_mb": 1021.8,
+      "glb_faces": 26624,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "07_interface",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 5116,
+      "warm_render_ms": 3048,
+      "cached_ms": 465,
+      "peak_rss_mb": 1018.6,
+      "glb_faces": 12316,
+      "backend": "blender_cpu"
+    }
+  ],
+  "23_label_fix": {
+    "model": "06_lattice",
+    "quality": "preview",
+    "pixels": 512,
+    "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+    "installed_memory_gib": 15.9,
+    "cold_start_ms": 5606,
+    "warm_render_ms": 2842,
+    "cached_ms": 570,
+    "peak_rss_mb": 1018.5,
+    "glb_faces": 26624,
+    "backend": "blender_cpu"
+  },
+  "23_flow": [
+    {
+      "changes": [
+        "3.shell.thickness=0.16"
+      ],
+      "elapsed_ms": 24493,
+      "changed_files": [
+        "step_03.png"
+      ],
+      "rendered": [
+        "s3_scene"
+      ],
+      "cached": [
+        "s1_scene",
+        "s2_scene",
+        "s4_scene"
+      ],
+      "svg": "1f5eae02efb40f83",
+      "pptx": "03fff2e805ea3045"
+    },
+    {
+      "changes": [
+        "3.shell.thickness=0.16",
+        "2.condition=Ar / H₂"
+      ],
+      "elapsed_ms": 3859,
+      "changed_files": [],
+      "rendered": [],
+      "cached": [
+        "s1_scene",
+        "s2_scene",
+        "s3_scene",
+        "s4_scene"
+      ],
+      "svg": "7eae3953874436c9",
+      "pptx": "53bdd1fbb7f28a3d"
+    }
+  ],
+  "24": [
+    {
+      "model": "01_dispersion",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 24477,
+      "warm_render_ms": 19510,
+      "cached_ms": 348,
+      "peak_rss_mb": 1212.2,
+      "glb_faces": 24276,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "02_furnace",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 14621,
+      "warm_render_ms": 11437,
+      "cached_ms": 264,
+      "peak_rss_mb": 1216.0,
+      "glb_faces": 20864,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "03_shell",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 16323,
+      "warm_render_ms": 12641,
+      "cached_ms": 389,
+      "peak_rss_mb": 1258.2,
+      "glb_faces": 175850,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "04_sheets",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 10240,
+      "warm_render_ms": 8733,
+      "cached_ms": 268,
+      "peak_rss_mb": 1227.3,
+      "glb_faces": 54180,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "05_pores",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 13798,
+      "warm_render_ms": 9765,
+      "cached_ms": 341,
+      "peak_rss_mb": 1285.5,
+      "glb_faces": 170368,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "06_lattice",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 9628,
+      "warm_render_ms": 7186,
+      "cached_ms": 357,
+      "peak_rss_mb": 1211.3,
+      "glb_faces": 26624,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "07_interface",
+      "quality": "final",
+      "pixels": 1024,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 14934,
+      "warm_render_ms": 12602,
+      "cached_ms": 336,
+      "peak_rss_mb": 1216.3,
+      "glb_faces": 12316,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "01_dispersion",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 3821,
+      "warm_render_ms": 2005,
+      "cached_ms": 241,
+      "peak_rss_mb": 598.5,
+      "glb_faces": 24276,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "02_furnace",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 5580,
+      "warm_render_ms": 2346,
+      "cached_ms": 178,
+      "peak_rss_mb": 1032.0,
+      "glb_faces": 20864,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "03_shell",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 4653,
+      "warm_render_ms": 1663,
+      "cached_ms": 214,
+      "peak_rss_mb": 621.7,
+      "glb_faces": 76482,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "04_sheets",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 3613,
+      "warm_render_ms": 1373,
+      "cached_ms": 179,
+      "peak_rss_mb": 597.7,
+      "glb_faces": 31476,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "05_pores",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 4200,
+      "warm_render_ms": 1492,
+      "cached_ms": 222,
+      "peak_rss_mb": 624.0,
+      "glb_faces": 73790,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "06_lattice",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 4854,
+      "warm_render_ms": 2315,
+      "cached_ms": 277,
+      "peak_rss_mb": 1022.9,
+      "glb_faces": 26624,
+      "backend": "blender_cpu"
+    },
+    {
+      "model": "07_interface",
+      "quality": "preview",
+      "pixels": 512,
+      "cpu": "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD",
+      "installed_memory_gib": 15.9,
+      "cold_start_ms": 4995,
+      "warm_render_ms": 2937,
+      "cached_ms": 245,
+      "peak_rss_mb": 1015.6,
+      "glb_faces": 12316,
+      "backend": "blender_cpu"
+    }
+  ]
+}

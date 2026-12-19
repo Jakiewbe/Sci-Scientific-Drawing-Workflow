@@ -405,6 +405,11 @@ def resolve_lookdev(
     group_lighting: Optional[Dict[str, Any]],
 ) -> Optional[Dict[str, Any]]:
     """Resolve deterministic Blender lookdev & lighting job payload, or None for legacy default."""
+    # A flow can contain two identically named mesh parts with different
+    # finishes. Keep their resolved material slots local to the render group.
+    if isinstance(group_lighting, dict) and "materials" in group_lighting:
+        visual_direction_lookdev = {**(visual_direction_lookdev or {}),
+                                    "materials": group_lighting["materials"]}
     if not is_active_lookdev(visual_direction_lookdev, group_lighting):
         return None
     ld = visual_direction_lookdev if isinstance(visual_direction_lookdev, dict) else {}

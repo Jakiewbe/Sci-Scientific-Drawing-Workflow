@@ -48,7 +48,7 @@ from sci_fig.ir.ssot import (
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema_v1.json"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_DERIVED_GENERATORS = frozenset({"crystal_cif", "external_svg"})
-PURE_VECTOR_2D_GENERATORS = frozenset({"band_alignment", "energy_profile", "catalytic_cycle", "external_svg"})
+PURE_VECTOR_2D_GENERATORS = frozenset({"interface_section", "band_alignment", "energy_profile", "catalytic_cycle", "external_svg"})
 
 
 def is_vector_group(
@@ -70,6 +70,8 @@ def is_vector_group(
 SUPPORTED_GENERATORS = frozenset(
     {
         *NATIVE_BLENDER_GENERATORS,
+        "interface_section",
+        "tube_furnace",
         "beaker_liquid",
         "core_shell_cutaway",
         "porous_sphere",
@@ -83,6 +85,7 @@ SUPPORTED_GENERATORS = frozenset(
         "ion_cluster",
         "crystal_cif",
         "membrane_bilayer",
+        "separation_membrane",
         "band_alignment",
         "energy_profile",
         "catalytic_cycle",
@@ -672,6 +675,11 @@ def validate_ir_v1(
                 if (cx * cx + cy * cy + cz * cz) ** 0.5 / vnorm < 1e-6:
                     errors.append(f"CAMERA_DEGENERATE scene_group '{gid}' camera view direction is parallel to camera.up")
         errors.extend(validate_lookdev_and_lighting(None, g.get("lighting"), f"scene_groups[{gid}].lighting"))
+        if "materials" in g.get("lighting", {}):
+            if ir_ver != "1.1.0":
+                errors.append("VERSION_FEATURE_GATE group materials require ir_version '1.1.0'")
+            errors.extend(validate_lookdev_and_lighting(
+                {"materials": g["lighting"]["materials"]}, None, f"scene_groups[{gid}].lighting"))
 
     # 5. Layout referential integrity (node ref_id, multi-member explicit entity_id, connector relation_id & nodes, anchor integrity)
     layout_nodes = ir.get("layout", {}).get("nodes", [])

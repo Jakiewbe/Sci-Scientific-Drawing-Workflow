@@ -44,6 +44,13 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase18a", "test_phase18a_external_svg.py", False, "external SVG evidence, safety, inline vector audit and high-DPI PowerPoint picture"),
     ("phase18b", "test_phase18b_scatter_polyhedra.py", False, "deterministic surface scatter, CIF coordination polyhedra, Cycles shaders and caching"),
     ("phase18c", "test_phase18c_perovskite_v2.py", False, "perovskite coordination and strict publication, Chrome export and PowerPoint edit roundtrip"),
+    ("phase19", "test_phase19_asset_specs.py", False, "lightweight AssetSpec parsing, model selection, style mapping and IR validation"),
+    ("phase20", "test_phase20_models.py", False, "materials, capped sections and site overlays"),
+    ("phase21", "test_phase21_styles.py", False, "five styles and native vector parity"),
+    ("phase22", "test_phase22_preview.py", False, "CPU draft geometry and pixel reuse"),
+    ("phase23", "test_phase23_flow.py", False, "multi-step FlowSpec edits, PNG, PDF and PowerPoint"),
+    ("phase24", "test_phase24_quickstart.py", False, "documented YAML recipes, CLI, editable output and site labels"),
+    ("phase25", "test_phase25_disciplines.py", False, "journal multi-panel layouts, cross-discipline 3D models and 3D/2D hybrid flows"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
 

@@ -32,8 +32,25 @@ examples/out_*/assets/
 examples/out_*/exports/
 examples/out_*/qa_powerpoint_*.png
 examples/out_*/qa_chrome_*.png
+examples/showcase_v3/0*/
+examples/showcase_v3/styles/
+examples/showcase_v3/gallery.png
+examples/showcase_v3/five_styles.png
+examples/disciplines_v3/*/assets/
+examples/disciplines_v3/*/assets_standalone/
+examples/disciplines_v3/*/data/
+examples/disciplines_v3/*/figure.pdf
+examples/disciplines_v3/*/figure.png
+examples/disciplines_v3/*/figure_300dpi.png
+examples/disciplines_v3/*/figure_editable.pptx
+examples/disciplines_v3/*/figure_editable.svg
+examples/disciplines_v3/*/figure_ir.json
+examples/disciplines_v3/*/flow_spec.json
+examples/disciplines_v3/*/export_manifest.json
+examples/disciplines_v3/_review/
 benchmarks/out/
 
 # OS / IDE clutter
 .DS_Store
 Thumbs.db
+docs/HANDOFF.md

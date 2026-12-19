@@ -1,0 +1,16 @@
+model: beaker
+title: Precursor dispersion
+radius: 0.74
+height: 1.68
+wall_thickness: 0.032
+liquid_fill: 0.64
+liquid_color: "#13A6C4"
+graduations: true
+particles: 65
+stirrer: true
+vortex: 0.20
+azimuth: 21
+elevation: 18
+style: soft_3d
+seed: 43
+background: transparent

@@ -1,4 +1,4 @@
-"""CLI entrypoint for sci-fig: probe | install-runtime | validate | plan | build | lock | unlock | edit | audit | analyze-ref | export | layout | ext | mcp."""
+"""CLI entrypoint for sci-fig and the lightweight AssetSpec workflow."""
 from __future__ import annotations
 
 import argparse
@@ -33,6 +33,7 @@ from sci_fig.mcp.sandbox import SandboxError
 from sci_fig.mcp.server import run_mcp_server
 from sci_fig.validation.critique import audit_figure_project
 from sci_fig.validation.publication_audit import JOURNAL_PRESETS
+from sci_fig.asset_specs import STYLE_PRESETS
 
 
 def _parse_json_scalar(raw: str) -> Any:
@@ -144,6 +145,16 @@ def main(argv=None) -> int:
     p_bld.add_argument("--modality", default=None, choices=["vector_2d", "2.5d", "hybrid_3d", "full_3d"])
     p_bld.add_argument("--allow-extensions", action="store_true", help="Explicitly permit running sandboxed Python Mesh extensions declared in IR")
 
+    for kind in ("asset", "flow"):
+        cmd = sub.add_parser(kind, help=f"Build a scientific {kind} from YAML or JSON")
+        build = cmd.add_subparsers(dest="action", required=True).add_parser("build")
+        build.add_argument("spec_file", type=Path)
+        build.add_argument("--out", type=Path, required=True)
+        build.add_argument("--quality", choices=["preview", "final"], default=None if kind=="asset" else "final")
+        build.add_argument("--style", choices=list(STYLE_PRESETS))
+        build.add_argument("--samples", type=int)
+        build.add_argument("--set", action="append", dest="changes", default=[], help="Dotted field=value, repeatable")
+
     p_lck = sub.add_parser("lock", help="Explicitly lock an object in figure_ir.json and out-of-band .locks.json")
     p_lck.add_argument("project_dir", type=Path)
     p_lck.add_argument("object_id", type=str)
@@ -222,6 +233,19 @@ def main(argv=None) -> int:
     if args.cmd == "probe":
         print(json.dumps(probe_capabilities(redact_paths=args.redact_paths), indent=2, ensure_ascii=False))
         return 0
+
+    if args.cmd in ("asset", "flow"):
+        try:
+            if args.cmd == "asset":
+                from sci_fig.modeling import build_asset as build_spec
+            else:
+                from sci_fig.flow_specs import build_flow as build_spec
+            result = build_spec(args.spec_file, args.out, args.quality, args.style, args.changes, args.samples)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
 
     if args.cmd == "install-runtime":
         try:

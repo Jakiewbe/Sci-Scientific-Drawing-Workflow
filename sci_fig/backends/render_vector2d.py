@@ -22,6 +22,7 @@ from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Mm, Pt
 
+from sci_fig.backends.material_vectors import diagram_shapes
 from sci_fig.backends.external_svg import (
     SVG_NS, load_external_svg, place_external_svg, rasterize_external_svg_to_png,
 )
@@ -858,6 +859,16 @@ def _render_svg_single_member(
     assert_generator_valid(gen, p0)
     cx, cy, s = x + w * 0.5, y + h * 0.52, min(w, h)
 
+    if (gen=="beaker_liquid" and "vortex" in p0) or gen in ("tube_furnace","interface_section") or (gen in ("core_shell_cutaway","hierarchical_porous") and "mesh_grid" in p0) or (gen=="nanosheet_wrinkled" and "loading" in p0):
+        for kind,coords,fill in diagram_shapes(node,colors,cx,cy,s,is_25d):
+            attrs = {"fill":fill}
+            if kind=="circle":
+                attrs.update(cx=str(coords[0]),cy=str(coords[1]),r=str(coords[2]))
+            else:
+                attrs["points"]=" ".join(f"{u:.3f},{v:.3f}" for u,v in coords)
+            g.append(_el(kind,attrs))
+        return
+
     if gen == "beaker_liquid":
         c_liq = colors.get(p0.get("liquid_color_key", "precursor_liquid"), "#4C9BE8")
         bl = _beaker_2d_layout(p0, x, y, w, h, is_25d)
@@ -1390,6 +1401,15 @@ def render_pptx_vector2d(
         mcx, mcy, ms = mx + mw * 0.5, my + mh * 0.52, min(mw, mh)
         gen = node["generator"]
         p0 = node.get("params", {})
+        if (gen=="beaker_liquid" and "vortex" in p0) or gen in ("tube_furnace","interface_section") or (gen in ("core_shell_cutaway","hierarchical_porous") and "mesh_grid" in p0) or (gen=="nanosheet_wrinkled" and "loading" in p0):
+            assert_generator_valid(gen,p0)
+            for i,(kind,coords,fill) in enumerate(diagram_shapes(node,colors,mcx,mcy,ms,is_25d)):
+                name = f"section_{node['object_id']}_{i}"
+                if kind=="circle":
+                    _oval(*coords,fill,name=name)
+                else:
+                    _poly(coords,fill,name=name)
+            return
         if isinstance(gen, str) and gen.startswith("ext:"):
             from sci_fig.backends.extension_runner import run_extension_script
 

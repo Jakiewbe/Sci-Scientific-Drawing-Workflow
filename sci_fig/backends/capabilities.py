@@ -24,10 +24,20 @@ def find_blender_bin() -> Optional[Path]:
             return mac_app
     portable_root = Path(r"D:\blender_portable")
     if portable_root.exists():
+        # Standard portable archives put blender.exe next to the versioned
+        # resources. Avoid walking thousands of resource files per camera edit.
+        if (portable_root / "blender.exe").is_file():
+            return portable_root / "blender.exe"
+        for exe in sorted(portable_root.glob("*/blender.exe")):
+            if exe.is_file():
+                return exe
         for exe in sorted(portable_root.rglob("blender.exe")):
             return exe
     for pf in (Path(r"C:\Program Files\Blender Foundation"),):
         if pf.exists():
+            for exe in sorted(pf.glob("*/blender.exe"), reverse=True):
+                if exe.is_file():
+                    return exe
             for exe in sorted(pf.rglob("blender.exe"), reverse=True):
                 return exe
     return None

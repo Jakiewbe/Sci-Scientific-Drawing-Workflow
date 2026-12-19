@@ -1,0 +1,11 @@
+title: Generic materials preparation and interface mechanism
+style: soft_3d
+steps:
+  - name: Precursor dispersion
+    asset: ../asset_specs/beaker.yaml
+    condition: mixing
+  - name: Porous product
+    asset: ../asset_specs/core_shell_particle.yaml
+    condition: coating
+  - name: Porous microsphere
+    asset: ../asset_specs/porous_sphere.yaml

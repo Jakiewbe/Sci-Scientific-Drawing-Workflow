@@ -1,0 +1,24 @@
+title: Targeted lipid nanoparticle delivery
+style: soft_3d
+layout: top_flow_bottom_plot
+journal_style: editorial_card
+card_bg: '#F8FAFC'
+card_border: '#E2E8F0'
+steps:
+  - name: Targeted LNP
+    subtitle: Lipid bilayer · mRNA helix · teal ligands
+    arrow: solid
+    callouts:
+      - {label: Ligand, anchor: [-0.64, -0.05, 0.48], side: left}
+      - {label: Lipid shell, anchor: [-0.52, -0.30, 0.08], side: left}
+      - {label: mRNA, anchor: [-0.08, -0.10, -0.10], side: left}
+    asset: {model: nanocarrier, title: LNP with mRNA, zoom: 0.94, cargo: rna_helix, cargo_color: '#C84B7A', ligand_color: '#2A9D8F', ligands: 28, core: {material: oxide, color: '#E8EEF2', radius: 0.54}, shell: {material: polymer, color: '#9FC2D4', thickness: 0.16, opacity: 0.64}}
+  - name: Membrane endocytosis
+    subtitle: Membrane invagination & LNP uptake
+    callouts:
+      - {label: LNP, anchor: [-0.14, 0.0, 0.72], side: left}
+      - {label: Bilayer, anchor: [1.10, -0.45, 0.05], side: right}
+    asset: {model: cell_membrane, title: Phospholipid membrane uptake, zoom: 1.24, organic_style: true, endocytosis_pit: true, n_lipids: 16, n_rows: 9, head_color: '#E6B386', tail_color: '#B57C52'}
+  - name: Intracellular expression kinetics
+    bg_color: '#FFFFFF'
+    asset: {model: plot_svg, title: Intracellular expression kinetics, svg_file: plot_lnp_kinetics.svg, plotting_tool: sci-fig-svg}

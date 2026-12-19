@@ -1,0 +1,15 @@
+model: interface
+title: Interfacial transport
+electrode_color: "#354863"
+film_color: "#18A69C"
+film_thickness: 0.13
+liquid_color: "#71D4EE"
+grain_color: "#E1A348"
+grains: 55
+ion_radius: 0.092
+ion_color: "#FF6933"
+azimuth: 27
+elevation: 24
+style: soft_3d
+seed: 43
+background: transparent

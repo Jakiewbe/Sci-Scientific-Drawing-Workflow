@@ -244,6 +244,33 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
         return external_svg_param_errors(params)
     errs: List[str] = []
 
+    for key, (lo, hi) in {
+        "beaker_liquid": {"particles":(0,300)}, "tube_furnace":{"coils":(3,30)},
+        "nanosheet_wrinkled":{"loading":(0,250)}, "core_shell_cutaway":{"mesh_grid":(56,144)},
+        "hierarchical_porous":{"mesh_grid":(56,144)}
+    }.get(gen,{}).items():
+        if key in params and not (_is_int(params[key]) and lo<=params[key]<=hi):
+            errs.append(f"{key} must be an integer between {lo} and {hi}")
+    ranges = {
+        "beaker_liquid": {"vortex":(0,.45)},
+        "nanosheet_wrinkled": {"curl":(0,.4),"particle_radius":(.012,.18)},
+    }.get(gen,{})
+    if gen in ("core_shell_cutaway","hierarchical_porous") and "mesh_grid" in params:
+        ranges = {"porosity":(0,.62), "pore_radius":(.001,100), "cut_degrees":(0,180)}
+        if gen == "core_shell_cutaway":
+            ranges["shell_opacity"] = (.05,1)
+        if params.get("morphology") not in ("sphere","irregular_sphere"):
+            errs.append("Expected sphere or irregular_sphere")
+        for name in ranges:
+            if name not in params:
+                errs.append(f"Missing {name}")
+    for key,(lo,hi) in ranges.items():
+        if key in params and not (_is_finite_number(params[key]) and lo<=params[key]<=hi):
+            errs.append(f"{key} must be in [{lo}, {hi}]")
+    if gen=="tube_furnace":
+        for name in ("body_color_key","sample_color_key","coils"):
+            if name not in params:
+                errs.append(f"Missing {name}")
     if gen == "beaker_liquid":
         for k in ("radius", "height", "wall_thickness"):
             if k in params and not _is_pos_num(params[k]):
@@ -425,8 +452,8 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
     elif gen == "membrane_bilayer":
         if "n_lipids" in params and not (_is_int(params["n_lipids"]) and 2 <= params["n_lipids"] <= 40):
             errs.append(f"params.n_lipids={params['n_lipids']!r} must be int in [2, 40]")
-        if "n_rows" in params and not (_is_int(params["n_rows"]) and 1 <= params["n_rows"] <= 8):
-            errs.append(f"params.n_rows={params['n_rows']!r} must be int in [1, 8]")
+        if "n_rows" in params and not (_is_int(params["n_rows"]) and 1 <= params["n_rows"] <= 12):
+            errs.append(f"params.n_rows={params['n_rows']!r} must be int in [1, 12]")
         for k in ("width", "depth", "thickness", "head_radius", "tail_radius"):
             if k in params and not _is_pos_num(params[k]):
                 errs.append(f"params.{k}={params[k]!r} must be > 0")
@@ -489,6 +516,14 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                     f"tails overlap neighbouring tails along {axis}; 5.1 * tail_radius must be <= step "
                     f"(effective tail_radius={eff['tail_radius']!r}, step={step!r})"
                 )
+
+    elif gen == "separation_membrane":
+        for k in ("width", "depth", "pore_radius"):
+            if k in params and not _is_pos_num(params[k]):
+                errs.append(f"params.{k} must be > 0")
+        for k in ("pore_rows", "pore_cols", "contaminants", "water_count"):
+            if k in params and not (_is_int(params[k]) and params[k] >= 0):
+                errs.append(f"params.{k} must be a non-negative integer")
 
     elif gen in ("substrate_slab", "electrolyte_slab"):
         if "size" in params:

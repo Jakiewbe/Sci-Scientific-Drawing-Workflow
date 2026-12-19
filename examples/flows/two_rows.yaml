@@ -1,0 +1,17 @@
+title: Dispersion, conversion and transport
+style: scientific_2.5d
+layout: two_rows
+steps:
+  - asset: {model: beaker, liquid_fill: 0.58}
+    name: Dispersion
+    condition: Stirring
+  - asset: ../showcase_v3/02_furnace.yaml
+    name: Conversion
+    condition: Ar / H₂
+    arrow: dashed
+  - asset: ../showcase_v3/04_sheets.yaml
+    name: Supported particles
+    condition: Surface sites
+  - asset: {model: interface, grains: 18}
+    name: Interface
+    condition: Li⁺ transfer

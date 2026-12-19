@@ -22,6 +22,7 @@ dependencies = [
   "lxml>=5.0",
   "jsonschema>=4.20",
   "psutil>=5.9",
+  "PyYAML>=6.0.2",
 ]
 
 [project.optional-dependencies]
@@ -50,5 +51,6 @@ packages = [
 "sci_fig._skills_data" = "skills"
 
 [tool.setuptools.package-data]
+"sci_fig" = ["lif.cif"]
 "sci_fig.ir" = ["schema_v1.json"]
 "sci_fig._skills_data" = ["*/SKILL.md"]

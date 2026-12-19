@@ -1271,7 +1271,9 @@ def compile_figure_v1(
         ]
 
     # Reject conflicting modality + backend combinations before doing any work
-    lookdev_has_presets = has_material_presets(eff["visual_direction"].get("lookdev"))
+    lookdev_has_presets = has_material_presets(eff["visual_direction"].get("lookdev")) or any(
+        has_material_presets(group.get("lighting")) for group in eff["scene_groups"]
+    )
     if lookdev_has_presets and (modality in VECTOR_MODALITIES or backend_tag in ("vector2d", "jolteon", "ospray")):
         raise ValueError("BACKEND_UNSUPPORTED_FEATURE lookdev material presets require Cycles 3D rendering")
     for grp in eff["scene_groups"]:
@@ -1766,9 +1768,18 @@ def compile_figure_v1(
                 bx_edge = bx0 if lcx < (bx0 + bx1) * 0.5 else bx1
                 t_top = _circle_tangent_point(bx_edge, by0, lcx, lcy, lr, upper=True)
                 t_bot = _circle_tangent_point(bx_edge, by1, lcx, lcy, lr, upper=False)
+                # Trace the outer circular arc between tangent points so the translucent
+                # frustum stays strictly outside the loupe circle (no split tint across the lens).
+                sweep = 0 if lcx >= (bx0 + bx1) * 0.5 else 1
+                frustum_d = (
+                    f"M {bx_edge:.2f} {by0:.2f} "
+                    f"L {t_top[0]:.2f} {t_top[1]:.2f} "
+                    f"A {lr:.2f} {lr:.2f} 0 0 {sweep} {t_bot[0]:.2f} {t_bot[1]:.2f} "
+                    f"L {bx_edge:.2f} {by1:.2f} Z"
+                )
                 ET.SubElement(
-                    g_conns, "polygon",
-                    {"id": f"{conn['connector_id']}_frustum", "points": f"{bx_edge:.2f},{by0:.2f} {t_top[0]:.2f},{t_top[1]:.2f} {t_bot[0]:.2f},{t_bot[1]:.2f} {bx_edge:.2f},{by1:.2f}", "fill": z_stroke, "fill-opacity": "0.08", "stroke": "none"},
+                    g_conns, "path",
+                    {"id": f"{conn['connector_id']}_frustum", "d": frustum_d, "fill": z_stroke, "fill-opacity": "0.08", "stroke": "none"},
                 )
                 ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray1", "x1": f"{bx_edge:.2f}", "y1": f"{by0:.2f}", "x2": f"{t_top[0]:.2f}", "y2": f"{t_top[1]:.2f}", "stroke": z_stroke, "stroke-width": "0.26", "stroke-dasharray": "1.3,1.0", "opacity": "0.68"})
                 ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray2", "x1": f"{bx_edge:.2f}", "y1": f"{by1:.2f}", "x2": f"{t_bot[0]:.2f}", "y2": f"{t_bot[1]:.2f}", "stroke": z_stroke, "stroke-width": "0.26", "stroke-dasharray": "1.3,1.0", "opacity": "0.68"})
@@ -1870,11 +1881,12 @@ def compile_figure_v1(
                 ET.SubElement(g_ann, "path", attrs)
             if ov.get("label") and ov.get("label_pos"):
                 lx, ly = ov["label_pos"]
-                append_svg_rich_text(
+                overlay_text = append_svg_rich_text(
                     g_ann, lx, ly, ov["label"], 7.0, font_sizes_seen,
                     fill=col, anchor="middle", weight="bold", font_family=fig_font,
                     halo_color=halo_c, halo_width=halo_w,
                 )
+                overlay_text.set("id", f"overlay_{oid}_lbl")
                 bb = estimate_text_bbox_mm(lx, ly, ov["label"], 7.0, anchor="middle", font_family=fig_font)
                 text_bboxes.append((f"overlay_{oid}_lbl", bb))
                 if outside_canvas(bb, eff["meta"]["canvas_mm"]["width"], eff["meta"]["canvas_mm"]["height"]):

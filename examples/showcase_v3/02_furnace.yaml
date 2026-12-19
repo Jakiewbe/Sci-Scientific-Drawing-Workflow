@@ -1,0 +1,15 @@
+model: tube_furnace
+title: Heat treatment
+# Gas travels along the quartz tube.
+direction: right
+# Housing and sample colors in sRGB
+body_color: "#2D8494"
+sample_color: "#C2542E"
+coils: 13
+# Camera angles in degrees
+azimuth: 19
+elevation: 18
+zoom: 1.02
+style: soft_3d
+seed: 43
+background: transparent

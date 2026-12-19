@@ -1,0 +1,65 @@
+{
+  "01_dispersion": {
+    "sha256": "224dd64d9c06d77b53f5dd73d5089491ef7856d852e6f4ab3d172dd8f90d4d3b",
+    "bbox": [
+      170,
+      95,
+      854,
+      962
+    ]
+  },
+  "02_furnace": {
+    "sha256": "3f5f8519fce0feb0f95d118af64ace5c490d37981d22a4bfea3765733ec969f4",
+    "bbox": [
+      55,
+      304,
+      981,
+      798
+    ]
+  },
+  "03_shell": {
+    "sha256": "e2c89fde55b50937e7eca3dcf98374bb798de9da42f28fb5bf92cb611bd37ced",
+    "bbox": [
+      100,
+      119,
+      950,
+      887
+    ]
+  },
+  "04_sheets": {
+    "sha256": "930648265b0081493452a793c790335fb95809aa6fdaf9da52d1c5e1f23fef99",
+    "bbox": [
+      69,
+      212,
+      944,
+      806
+    ]
+  },
+  "05_pores": {
+    "sha256": "648c716531c526a7aa8e424bef5c7eba4375780b9d62288c63108bdee5c0a302",
+    "bbox": [
+      91,
+      107,
+      953,
+      918
+    ]
+  },
+  "06_lattice": {
+    "sha256": "b442c3e86d1568371a6347a5bf3da6ef562dac363ca70cdd3e709ade491cdb49",
+    "bbox": [
+      96,
+      118,
+      914,
+      923
+    ]
+  },
+  "07_interface": {
+    "sha256": "9c191b8d831c86ad76a7fa0fe58a32817a941b02896f6e57ee415e7a7de294b6",
+    "bbox": [
+      70,
+      224,
+      943,
+      856
+    ]
+  }
+}

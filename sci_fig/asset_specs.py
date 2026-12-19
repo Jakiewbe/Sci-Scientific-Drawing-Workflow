@@ -1,0 +1,532 @@
+"""Small YAML / JSON descriptions lowered to Figure IR without example dependencies."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+from pathlib import Path
+
+import yaml
+
+STYLE_PRESETS = {
+    "flat": ("flat_clay", "vector_2d"),
+    "scientific_2.5d": ("nano_matte", "2.5d"),
+    "soft_3d": ("studio_soft", "hybrid_3d"),
+    "realistic_3d": ("calibrated_materials", "hybrid_3d"),
+    "cover": ("scientific_dramatic", "hybrid_3d"),
+}
+MODELS = {
+    "beaker": "beaker_liquid", "core_shell_particle": "core_shell_cutaway",
+    "nanosheet": "nanosheet_wrinkled", "porous_sphere": "hierarchical_porous",
+    "crystal": "crystal_cif", "tube_furnace":"tube_furnace", "interface":"blender_layered_stack",
+    "layered_device": "blender_layered_stack", "nanocarrier": "core_shell_cutaway",
+    "cell_membrane": "membrane_bilayer", "separation_membrane": "separation_membrane",
+    "nanorod_array": "particle_array", "band_diagram": "band_alignment",
+    "energy_diagram": "energy_profile", "catalytic_cycle": "catalytic_cycle",
+    "plot_svg": "external_svg",
+}
+
+
+class SpecLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        result = super().construct_mapping(node, deep)
+        if len(result) != len(node.value):
+            raise ValueError("Duplicate YAML key")
+        return result
+
+
+def load_spec_document(path):
+    data = yaml.load(path.read_text(encoding="utf-8-sig"), Loader=SpecLoader)
+    if not isinstance(data, dict):
+        raise ValueError("Expected a YAML or JSON mapping")
+    json.dumps(data, allow_nan=False)
+    return data
+
+
+def load_asset_spec(path):
+    spec = load_spec_document(path)
+    if not isinstance(spec.get("model"), str):
+        raise ValueError("AssetSpec requires model")
+    return spec
+
+
+def allowed(values, keys):
+    if not isinstance(values, dict):
+        raise ValueError("Expected parameter mapping")
+    extra = values.keys() - set(keys.split())
+    if extra:
+        raise ValueError(f"Unknown option(s): {extra}")
+
+
+def number(value, low, high, integer=False):
+    if type(value) not in ((int,) if integer else (float, int)) or not low <= value <= high:
+        raise ValueError(f"Expected {'integer' if integer else 'number'} in [{low}, {high}], got {value!r}")
+    return value
+
+
+def color(value):
+    if not isinstance(value, str) or not re.fullmatch("#[0-9a-fA-F]{6}", value):
+        raise ValueError("Use quoted '#RRGGBB' colors")
+    return value
+
+
+def camera(width, target, azimuth, elevation, size):
+    a, b = map(math.radians, [number(azimuth, -360, 360), number(elevation, -89, 89)])
+    r = width * 3.6
+    direction = (math.sin(a)*math.cos(b), -math.cos(a)*math.cos(b), math.sin(b))
+    return dict(eye=[x+r*d for x, d in zip(target, direction)], target=target,
+                fov_deg=math.degrees(2*math.atan(.5*width/r)), resolution=[size, size])
+
+
+def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
+    model = spec["model"]
+    gen = MODELS.get(model, model)
+    if gen not in MODELS.values():
+        raise ValueError(f"ASSET_MODEL_UNSUPPORTED {model}")
+    style = spec.get("style", "soft_3d")
+    if style not in STYLE_PRESETS:
+        raise ValueError(f"Unsupported style {style}")
+    preset, modality = STYLE_PRESETS[style]
+    quality = spec.get("quality", "preview")
+    if quality not in ("preview", "final") or spec.get("background", "transparent") != "transparent":
+        raise ValueError("Use preview/final and transparent background")
+    seed = number(spec.get("seed", 42), 0, 2**31-1, True)
+    title = spec.get("title", model.replace("_", " ").title())
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("Expected nonempty title")
+    colors = {}
+    def ink(key, value):
+        colors[prefix+key] = color(value)
+        return prefix+key
+
+    gid, oid, eid, ref = [prefix+s for s in ("scene", "object", "subject", "source")]
+    target, az, el = [0, 0, 0], 28, 23
+    tier = "schematic"
+    ev = dict(id=ref, tier=tier, source="Parameterized schematic. Dimensions and colors are illustrative.")
+    if gen == "tube_furnace":
+        keys = "coils body_color sample_color direction"
+        p = dict(coils=number(spec.get("coils",14),3,30,True),
+                 body_color_key=ink("housing",spec.get("body_color","#247E89")),
+                 sample_color_key=ink("powder",spec.get("sample_color","#BC572D")))
+        width, az, el = 4.54, 19, 17
+    elif gen == "blender_layered_stack":
+        keys = "electrode_color film_color film_thickness liquid_color ion_color grains grain_color ion_radius"
+        p = dict(width=2.45,depth=1.65,layers=[
+            dict(id="electrode",thickness=.31,color=color(spec.get("electrode_color","#344F63")),material_preset="brushed_metal"),
+            dict(id="film",thickness=number(spec.get("film_thickness",.13),.06,.3),
+                 color=color(spec.get("film_color","#23AAA2")),material_preset="matte_ceramic")])
+        extra_layers = spec.get("layers")
+        if extra_layers is not None:
+            if not isinstance(extra_layers, list) or not extra_layers:
+                raise ValueError("layers must be a non-empty list")
+            p["layers"] = [dict(id=str(x.get("id", f"layer{i}")), thickness=number(x.get("thickness", .12), .02, 1.2),
+                              color=color(x.get("color", "#6B8798")),
+                              material_preset=x.get("material_preset", x.get("material", "matte_ceramic")),
+                              **({"microstructure": "polycrystalline"} if x.get("microstructure") == "voronoi_grains" else ({"microstructure": x["microstructure"]} if x.get("microstructure") else {})))
+                         for i, x in enumerate(extra_layers)]
+        total_h = sum(float(layer["thickness"]) for layer in p["layers"])
+        width, target, az, el = (3.45, [0, 0, total_h * 0.48], 32, 26) if model == "layered_device" else (3.5, [0, 0, .62], 28, 24)
+    elif gen == "beaker_liquid":
+        keys = "radius height liquid_fill wall_thickness liquid_color vortex graduations particles stirrer dropper"
+        r, h = spec.get("radius", .72), spec.get("height", 1.65)
+        p = dict(radius=number(r,.2,3), height=number(h,.4,5), wall_thickness=spec.get("wall_thickness",.038),
+                 liquid_fill=spec.get("liquid_fill",.62), liquid_color_key=ink("liquid",spec.get("liquid_color","#129FC0")))
+        p.update(vessel_version=2,particles=number(spec.get("particles",45),0,300,True),vortex=number(spec.get("vortex",.16),0,.45))
+        for flag in ("graduations","stirrer","dropper"):
+            p[flag] = spec.get(flag,flag!="dropper")
+            if type(p[flag]) is not bool:
+                raise ValueError(f"Use true or false for {flag}")
+        full = h+(.74 if p["dropper"] else 0)
+        width, target, az, el = max(2.55*r, 1.18*full+.65*r), [0,0,.51*full], 23, 15
+    elif gen == "core_shell_cutaway":
+        keys = "core shell cutaway"
+        core, shell = spec.get("core",{}), spec.get("shell",{})
+        allowed(core,"material color radius morphology porosity")
+        allowed(shell,"material thickness opacity color")
+        rc = number(core.get("radius",.64), .15, 2)
+        ts = number(shell.get("thickness",.12), .02, 1)
+        p = dict(core_radius=rc, shell_thickness=ts, outer_coating=0,
+                 core_color_key=ink("oxide",core.get("color","#D77D4A")),
+                 shell_color_key=ink("shell",shell.get("color","#274459")),
+                 cut_octant=spec.get("cutaway","quarter")!="none")
+        if core.get("material","porous_oxide") not in ("porous_oxide","oxide","silicon","carbon"):
+            raise ValueError("Unknown core material")
+        if shell.get("material","translucent_carbon") not in ("translucent_carbon","polymer","carbon"):
+            raise ValueError("Unknown shell material")
+        p.update(core_material=core.get("material","porous_oxide"),shell_material=shell.get("material","translucent_carbon"),
+                 morphology=core.get("morphology","sphere" if model == "nanocarrier" else "irregular_sphere"),
+                 porosity=number(core.get("porosity",0.0 if model == "nanocarrier" else .24),0,.62),
+                 pore_radius=rc*.21, shell_opacity=number(shell.get("opacity",.86),.05,1))
+        if model == "nanocarrier":
+            p.update(cargo=spec.get("cargo", "rna_helix"), ligands=number(spec.get("ligands", 18), 0, 48, True),
+                     inner_shell_thickness=number(spec.get("inner_shell_thickness", .07), .02, .3),
+                     release=bool(spec.get("release", False)))
+            if spec.get("cargo_color"):
+                p["cargo_color_key"] = ink("cargo", spec["cargo_color"])
+            if spec.get("ligand_color"):
+                p["ligand_color_key"] = ink("ligand", spec["ligand_color"])
+        width, az, el = (rc+ts)*(2.95 if model == "nanocarrier" else 2.54), 18, 24
+    elif gen == "membrane_bilayer":
+        keys = "width depth thickness n_lipids n_rows head_radius tail_radius organic_style undulation"
+        p = dict(width=number(spec.get("width", 2.8), .5, 6), depth=number(spec.get("depth", 1.8), .4, 4),
+                 thickness=number(spec.get("thickness", .64), .2, 2), n_lipids=number(spec.get("n_lipids", 16), 2, 40, True),
+                 n_rows=number(spec.get("n_rows", 9), 1, 12, True), head_radius=number(spec.get("head_radius", .075), .03, .4),
+                 tail_radius=number(spec.get("tail_radius", .036), .002, .15), organic_style=bool(spec.get("organic_style", True)),
+                 undulation=number(spec.get("undulation", .12), 0, .35),
+                 endocytosis_pit=bool(spec.get("endocytosis_pit", False)),
+                 head_color_key=ink("head", spec.get("head_color", "#E6A8C8")), tail_color_key=ink("tail", spec.get("tail_color", "#B7798B")))
+        width, target, az, el = 3.1, [0, 0, 0], 20, 25
+    elif gen == "separation_membrane":
+        keys = "layers pore_radius pore_rows pore_cols contaminants water_count"
+        p = dict(width=2.55, depth=1.75, pore_radius=number(spec.get("pore_radius", .10), .04, .22),
+                 pore_rows=number(spec.get("pore_rows", 5), 2, 12, True), pore_cols=number(spec.get("pore_cols", 7), 2, 16, True),
+                 contaminants=number(spec.get("contaminants", 8), 0, 30, True), water_count=number(spec.get("water_count", 10), 0, 30, True),
+                 layers=spec.get("layers", [{"id":"support","thickness":.28,"color":"#617B87"},{"id":"active","thickness":.12,"color":"#55A7B5"}]))
+        width, target, az, el = 3.25, [0, 0, .2], 24, 24
+    elif gen == "particle_array":
+        keys = "grid shape radius spacing height jitter base_slab base_thickness color base_color"
+        p = dict(grid=spec.get("grid", [4, 4]), shape=spec.get("shape", "nanorod"), radius=number(spec.get("radius", .11), .03, .5),
+                 spacing=number(spec.get("spacing", .42), .08, 3), height=number(spec.get("height", .52), .02, 3),
+                 jitter=number(spec.get("jitter", .02), 0, .2), base_slab=bool(spec.get("base_slab", True)),
+                 base_thickness=number(spec.get("base_thickness", .14), .02, .5), color_key=ink("rods", spec.get("color", "#D97706")),
+                 base_color_key=ink("substrate", spec.get("base_color", "#475569")))
+        width, target, az, el = 2.8, [0, 0, .3], 22, 25
+    elif gen in ("band_alignment", "energy_profile", "catalytic_cycle"):
+        keys = "layers y_range y_min y_max y_step states pathways steps"
+        p = {k: spec[k] for k in keys.split() if k in spec}
+        if "y_label" in spec:
+            p["y_label"] = spec["y_label"]
+        if gen == "band_alignment":
+            p.setdefault("layers", [{"name": "ETL", "cb": 1.1, "vb": -1.7}, {"name": "Perovskite", "cb": .4, "vb": -1.2}, {"name": "HTL", "cb": -.1, "vb": -1.8}])
+        elif gen == "energy_profile":
+            p.setdefault("states", ["Reactant", "TS", "Product"]); p.setdefault("pathways", [{"label": "Pathway", "values": [0, 1.2, -.4]}])
+        else:
+            p.setdefault("steps", [{"label": "Adsorption", "adsorbate": "co"}, {"label": "Activation", "adsorbate": "cooh"}, {"label": "Desorption", "adsorbate": "bare"}])
+        width, target, az, el = 2.8, [0, 0, 0], 0, 0
+    elif gen == "hierarchical_porous":
+        keys = "radius pore_radius color porosity hollow morphology cutaway"
+        r = number(spec.get("radius", .85), .3, 2)
+        p = dict(radius=r, macro_radius=spec.get("pore_radius",.19), macro_pores=22,
+                 matrix_color_key=ink("matrix",spec.get("color","#307C84")))
+        p.update(pore_radius=number(p["macro_radius"],.05*r,.49*r),porosity=number(spec.get("porosity",.38),0,.62),
+                 morphology=spec.get("morphology","irregular_sphere"),hollow=spec.get("hollow",False))
+        if type(p["hollow"]) is not bool:
+            raise ValueError("Use true or false for hollow")
+        width = 2.52*r
+    elif gen == "nanosheet_wrinkled":
+        keys = "layers layer_gap wrinkle_amplitude wrinkle_freq color alt_color width depth"
+        p = dict(layers=3, layer_gap=.34, width=1.95, depth=1.65, thickness=.032,
+                 color_key=ink("support",spec.get("color","#34556B")))
+        if spec.get("alt_color"):
+            p["alt_color_key"] = ink("support_alt", spec["alt_color"])
+        p.update({k:spec[k] for k in keys.split() if k not in ("color", "alt_color") and k in spec})
+        keys+=" loading particle_radius metal_color curl"
+        p.update(grid_n=54,loading=number(spec.get("loading",55),0,250,True),
+                 particle_radius=number(spec.get("particle_radius",.046),.012,.18),
+                 metal_color_key=ink("metal",spec.get("metal_color","#F1AC45")),curl=number(spec.get("curl",.15),0,.4))
+        width = 1.19*max(math.hypot(p["width"],p["depth"]),p["layers"]*p["layer_gap"]+1)
+    elif gen == "external_svg":
+        keys = "svg_file plotting_tool background preserve_aspect allow_outlined_text"
+        svg_src = spec.get("svg_file")
+        if not isinstance(svg_src, str) or not svg_src.strip():
+            raise ValueError("plot_svg requires svg_file")
+        path = spec_path.parent / svg_src
+        if not path.is_file() or path.suffix.lower() != ".svg":
+            raise ValueError(f"plot_svg file not found: {path}")
+        raw = path.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        rel_svg = "data/" + digest + ".svg"
+        if data_dir is not None:
+            dest = data_dir / rel_svg
+            dest.parent.mkdir(exist_ok=True, parents=True)
+            if not dest.exists():
+                dest.write_bytes(raw)
+        else:
+            rel_svg = svg_src
+        p = dict(
+            svg_file=rel_svg,
+            svg_sha256=digest,
+            plotting_tool=str(spec.get("plotting_tool", "matplotlib")),
+            background=str(spec.get("background", "transparent")),
+            preserve_aspect=bool(spec.get("preserve_aspect", True)),
+            allow_outlined_text=bool(spec.get("allow_outlined_text", False)),
+        )
+        width, az, el = 3.0, 0, 0
+    else:
+        keys = "cif supercell cation_color anion_color source defect site polyhedra"
+        path = spec_path.parent / spec["cif"] if "cif" in spec else Path(__file__).with_name("lif.cif")
+        if path.suffix.lower() != ".cif":
+            raise ValueError("Expected CIF")
+        raw = path.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        relative = "data/"+digest+".cif"
+        if data_dir is not None:
+            dest = data_dir/relative
+            dest.parent.mkdir(exist_ok=True,parents=True)
+            if not dest.exists():
+                dest.write_bytes(raw)
+        else:
+            relative = str(path.resolve())
+        tier = "data_derived"
+        ev = dict(id=ref, tier=tier, source=spec.get("source",path.name if "cif" in spec else "COD 9008667"),
+                  data_file=relative, sha256=digest)
+        p = dict(supercell=spec.get("supercell",[2,2,2]),
+                 cation_color_key=ink("cation",spec.get("cation_color","#3B67BB")),
+                 anion_color_key=ink("anion",spec.get("anion_color","#19AC89")))
+        if "element_colors" in spec and isinstance(spec["element_colors"], dict):
+            p["element_color_keys"] = {str(k): color(v) for k, v in spec["element_colors"].items()}
+        if "polyhedra" in spec:
+            poly = spec["polyhedra"]
+            allowed(poly,"center ligand coordination max_bond_A color ligand_radius_scale")
+            if "defect" in spec or "site" in spec:
+                raise ValueError("Choose either polyhedra or a ball-and-stick site marker")
+            poly_cfg = dict(
+                center=poly["center"],ligand=poly["ligand"],coordination=poly["coordination"],
+                max_bond_A=poly["max_bond_A"],material_preset="translucent_crystal",
+                color_key=ink("faces",poly.get("color","#428697")))
+            if "ligand_radius_scale" in poly:
+                poly_cfg["ligand_radius_scale"] = number(poly["ligand_radius_scale"], .2, 1.5)
+            p.update(show_cell=False,show_bonds=False,polyhedra=poly_cfg)
+        elif "site" in spec and not spec.get("defect"):
+            raise ValueError("A site requires a defect marker")
+        width, az, el = (2.45 if "polyhedra" in spec and p.get("supercell") == [1, 1, 1] else 3.05), 24, 18
+    if gen in ("core_shell_cutaway","hierarchical_porous"):
+        if p["morphology"] not in ("sphere","irregular_sphere"):
+            raise ValueError("Choose sphere or irregular_sphere")
+        cut = spec.get("cutaway","quarter" if gen=="core_shell_cutaway" else "none")
+        degrees = {"quarter":90,"half":180,"wedge":60,"none":0}.get(cut,cut)
+        p.update(mesh_grid=96,cut_degrees=number(degrees,0,180),cut_octant=bool(degrees))
+    allowed(spec,"model title seed style quality background azimuth elevation zoom cif source defect site show_label remove_vacancy_atom polyhedra element_colors cargo cargo_color ligand_color release ligands inner_shell_thickness endocytosis_pit y_label y_min y_max y_step cutaway scatter svg_file plotting_tool preserve_aspect allow_outlined_text alt_color "+keys+
+            " layers electrode_color film_color film_thickness liquid_color ion_color grains grain_color ion_radius head_color tail_color base_color "+
+            "dropper vortex organic_style undulation radius depth thickness n_lipids n_rows head_radius tail_radius grid shape spacing height jitter base_slab base_thickness states pathways y_range steps")
+    cam = camera(width/number(spec.get("zoom",1),.4,1.5), target, spec.get("azimuth",az), spec.get("elevation",el),1024)
+    group = dict(group_id=gid,member_object_ids=[oid],render_granularity="asset",camera=cam)
+    layout_node = dict(kind="scene_group",node_id=prefix+"view",entity_id=eid,ref_id=gid,x_mm=0,y_mm=0,w_mm=84,h_mm=90,
+                       label=title,style=dict(numbering="none",label_position="bottom",evidence_display="none"))
+    ir = dict(ir_version="1.1.0", meta=dict(figure_id=prefix+model,title=title,canvas_mm=dict(width=84,height=90),
+                dpi=300,style_profile="advanced_materials"),
+                scientific_entities=[dict(id=eid,name=title,kind=gen,evidence_type=tier,evidence_ref=ref)],
+                scientific_relations=[],evidence=[ev],
+                visual_direction=dict(narrative_flow="single_asset",modality=modality,color_semantics=colors,
+                                      lookdev=dict(preset=preset),abstraction_level="detail"),
+                geometry_nodes=[dict(object_id=oid,entity_id=eid,generator=gen,params=p,seed=seed,evidence_type=tier)],
+                scene_groups=[group],anchors=[],layout=dict(nodes=[layout_node],connectors=[],annotations=[]),
+                constraints=dict(hard=dict(min_font_pt=7,forbid_text_overlap=True,require_evidence_tagging=True,
+                                           forbid_hypothetical_overclaim=True),soft={}),
+                provenance=dict(engine_version="0.1.0",seeds={"global":seed},journal_ai_policy_notice="Check disclosure policy."),
+                edit_state=dict(locked_objects=[],user_overrides={},render_cache={},revision_log=[]))
+
+    def path_overlay(name, points, tint, *, ray=False, **kwargs):
+        overlay = dict(overlay_id=prefix+name, group_id=gid, object_id=oid,
+                       evidence_type="schematic", points_3d=points, color=tint, halo=True,
+                       stroke_width_mm=.77, **kwargs)
+        if ray:
+            overlay.update(kind="occluded_path",occluded_style="dashed",occluded_opacity=.78)
+        else:
+            overlay.update(kind="schematic_overlay",overlay_mode="schematic_always_on_top")
+        ir["layout"].setdefault("projected_overlays",[]).append(overlay)
+
+    if gen=="tube_furnace":
+        direction = spec.get("direction","right")
+        if direction not in ("right","left"):
+            raise ValueError("Use left or right for gas direction")
+        for i,x in enumerate((-1.62,1.58)):
+            pts = [[x-.27,0,.09],[x+.27,0,.09]]
+            path_overlay(f"gas{i}",pts if direction=="right" else pts[::-1],"#007F95",arrow_end=True)
+    if gen=="blender_layered_stack":
+        group["render_granularity"]="scene_group"
+        top = .31+p["layers"][1]["thickness"]
+        if model == "layered_device" and len(p["layers"]) >= 3 and spec.get("cutaway", "stepped") != "none":
+            cut_layers = p["layers"][1:]
+            overrides = {}
+            n_cut = len(cut_layers)
+            for idx, lyr in enumerate(cut_layers[:-1]):
+                frac_x = round(0.18 + 0.56 * ((idx + 1) / max(1, n_cut)), 3)
+                frac_y = round(min(0.84, frac_x + 0.03), 3)
+                overrides[lyr["id"]] = dict(x_frac=frac_x, y_frac=frac_y)
+            ir["geometry_nodes"][0]["modifiers"] = [
+                dict(
+                    type="cutaway",
+                    mode="l_cut",
+                    x_frac=0.78,
+                    y_frac=0.81,
+                    z_from_layer=cut_layers[0]["id"],
+                    z_to_layer=cut_layers[-1]["id"],
+                    layer_overrides=overrides,
+                ),
+                dict(type="bevel", width=0.016, segments=3),
+            ]
+        def member(name, generator, params, **kwargs):
+            member_id = prefix+name
+            ir["geometry_nodes"].append(dict(object_id=member_id,entity_id=eid,generator=generator,
+                  params=params,seed=seed,evidence_type="schematic",**kwargs))
+            group["member_object_ids"].append(member_id)
+        if model == "layered_device" and isinstance(spec.get("scatter"), dict):
+            sc = spec["scatter"]
+            member(
+                "surface_scatter",
+                "blender_surface_scatter",
+                dict(
+                    surface=dict(stack_id=oid, layer_id=str(sc.get("layer", p["layers"][-1]["id"])), side="top"),
+                    shape=str(sc.get("shape", "faceted_qd")),
+                    count=number(sc.get("count", 45), 1, 150, True),
+                    radius_range=list(sc.get("radius_range", [0.032, 0.052])),
+                    min_spacing=number(sc.get("min_spacing", 0.12), 0.04, 0.8),
+                    color_key=ink("scatter", sc.get("color", "#4FA69A")),
+                ),
+                material_preset=str(sc.get("material", "active_particle")),
+            )
+        if model == "interface":
+            scatter_layer = p["layers"][1]["id"] if len(p.get("layers", [])) > 1 else p["layers"][0]["id"]
+            member("grains","blender_surface_scatter",dict(surface=dict(stack_id=oid,layer_id=scatter_layer,side="top"),
+                shape="faceted_qd",count=number(spec.get("grains",28),1,150,True),radius_range=[.037,.064],
+                min_spacing=.137,color_key=ink("sites",spec.get("grain_color","#DC9B43"))),material_preset="active_particle")
+            member("liquid","electrolyte_slab",dict(size=[2.44,1.64,.79],
+                color_key=ink("liquid_phase",spec.get("liquid_color","#6EC5DD"))),transform=dict(translate=[0,0,top+.001]))
+        coords = [[x,y,top+z] for x,y,z in [(-.79,.31,.61),(-.38,-.5,.4),(.13,.53,.35),
+                  (.62,-.31,.58),(.86,.39,.29),(-.84,-.31,.23),(.16,-.65,.67),(.94,-.62,.18)]]
+        if model == "interface":
+          member("ions","ion_cluster",dict(radius=number(spec.get("ion_radius",.083),.03,.13),
+               coords=coords,color_key=ink("migrating",spec.get("ion_color","#FF6933"))),material_preset="emissive_ion")
+        for i,(x,y,z) in enumerate([coords[0],coords[3]] if model == "interface" else []):
+            path_overlay(f"flux{i}", _smooth_path([[x,y,z+.25],[x+.12,y-.14,z-.08],[x-.08,y-.34,top+.19],
+                         [x+.03,y-.39,top-.09]]),"#BF401A",smooth=True,arrow_end=True,ray=True)
+    if gen=="crystal_cif" and "polyhedra" in p:
+        # Center the camera directly on the rendered polyhedra + atoms bounding box
+        # so circular loupe views stay perfectly centered with zero edge clipping.
+        from sci_fig.backends.crystal_layout import compute_crystal_cif_layout
+        import numpy as _np
+        c_layout = compute_crystal_cif_layout(ir["geometry_nodes"][0], colors, {ref: ev}, {eid: ir["scientific_entities"][0]}, base_dir=data_dir)
+        pts_all = [poly.vertices for poly in c_layout.polyhedra] + [g.positions for g in c_layout.atom_groups if len(g.positions)]
+        if pts_all:
+            arr = _np.vstack(pts_all)
+            lo_b, hi_b = arr.min(axis=0), arr.max(axis=0)
+            center_b = ((lo_b + hi_b) * 0.5).tolist()
+            span_b = float(_np.linalg.norm(hi_b - lo_b))
+            group["camera"] = camera(max(1.8, span_b * 1.18) / number(spec.get("zoom", 1), .4, 1.5),
+                                     center_b, spec.get("azimuth", az), spec.get("elevation", el), 1024)
+    if gen=="crystal_cif" and spec.get("defect"):
+        from sci_fig.backends.crystal_layout import compute_crystal_cif_layout
+        layout = compute_crystal_cif_layout(ir["geometry_nodes"][0],colors,{ref:ev},{eid:ir["scientific_entities"][0]},base_dir=data_dir)
+        mode=spec["defect"]
+        if mode not in ("vacancy","dopant","interstitial"):
+            raise ValueError("Unknown site marker")
+        if mode=="interstitial":
+            xyz=spec.get("site")
+            if not isinstance(xyz,list) or len(xyz)!=3:
+                raise ValueError("Specify a schematic [x,y,z] interstitial site")
+            xyz=[number(v,-1,1) for v in xyz]
+        else:
+            sites = layout.atom_groups[0].positions
+            xyz=sites[number(spec.get("site",0),0,len(sites)-1,True)].tolist()
+        if mode == "vacancy":
+            p["vacancy_xyz"] = xyz
+            if spec.get("remove_vacancy_atom", False):
+                p["remove_vacancy_atom"] = True
+        if spec.get("show_label", True):
+            marker = dict(arrow_end=True, label="Proposed "+mode, label_offset_mm=[0,-4.0])
+            path_overlay("site",[[.78,.16,1.04],[.74,.14,1.0],xyz],"#BB421C",**marker)
+            ir["layout"]["nodes"][0]["sublabel"]="* Schematic site marker on the intact lattice"
+    if gen == "membrane_bilayer" and spec.get("endocytosis_pit"):
+        # Curved uptake arrow stays cleanly ABOVE the vesicle (never impaling it).
+        path_overlay("uptake", _smooth_path([[0.48, -0.05, 1.38], [0.22, -0.02, 1.16], [0.06, 0.0, 0.96]]), "#C84B7A", arrow_end=True, ray=False)
+    if gen == "separation_membrane":
+        for j, x in enumerate((-.55, .1, .62)):
+            path_overlay(f"permeate{j}", _smooth_path([[x, 0.0, .48], [x+.08, .02, .18], [x-.04, -.02, -.3]]), "#2B9BC1", arrow_end=True, ray=False)
+    if modality!="hybrid_3d":
+        ir["layout"].pop("projected_overlays",None)
+        if gen=="tube_furnace":
+            p["direction"]=direction
+        if gen=="blender_layered_stack":
+            # Native ray casting is reserved for 3D. Use an explicitly schematic
+            # cross-section with independent vector paths for the two diagrams.
+            stack,grains,liquid,ions = ir["geometry_nodes"]
+            group.update(member_object_ids=[oid],render_granularity="asset")
+            stack.update(generator="interface_section",params=dict(
+                film_height=p["layers"][1]["thickness"]*.44,film=p["layers"][1]["color"],
+                substrate=p["layers"][0]["color"],grains=grains["params"]["count"],
+                grain_color_key=grains["params"]["color_key"],ion_radius=ions["params"]["radius"],
+                liquid_color_key=liquid["params"]["color_key"],ion_color_key=ions["params"]["color_key"]))
+            ir["geometry_nodes"]=[stack]
+        if gen=="crystal_cif" and spec.get("defect"):
+            from sci_fig.backends.render_vector2d import project_anchor_vector2d
+            anchor = dict(anchor_id=prefix+"site",group_id=gid,object_id=oid,local_3d=xyz)
+            ir["anchors"]=[anchor]
+            u,v=project_anchor_vector2d(anchor,group,{oid:ir["geometry_nodes"][0]},modality=modality,
+                   evidence_map={ref:ev},entity_map={eid:ir["scientific_entities"][0]},base_dir=data_dir)
+            ir["layout"]["annotations"]=[dict(annotation_id=prefix+"marker",anchor_id=prefix+"site",
+                    text="Proposed "+mode,offset_mm=[(.48-u)*76,(.08-v)*78],text_color="#AE3F16")]
+    if modality=="hybrid_3d":
+        ir["visual_direction"]["lookdev"] = model_lookdev(ir,style)
+    return ir
+
+
+def _smooth_path(points, samples_per_segment=5):
+    """Centripetal Catmull-Rom sampling for projected 3D overlays."""
+    pts = [tuple(float(v) for v in p) for p in points]
+    if len(pts) < 3:
+        return [list(p) for p in pts]
+    out = []
+    for i in range(len(pts)-1):
+        p0 = pts[max(0, i-1)]; p1 = pts[i]; p2 = pts[i+1]; p3 = pts[min(len(pts)-1, i+2)]
+        for j in range(samples_per_segment):
+            t = j / float(samples_per_segment)
+            t2, t3 = t*t, t*t*t
+            q = [0.5*((2*p1[k])+(-p0[k]+p2[k])*t+(2*p0[k]-5*p1[k]+4*p2[k]-p3[k])*t2+(-p0[k]+3*p1[k]-3*p2[k]+p3[k])*t3) for k in range(3)]
+            out.append(q)
+    out.append(list(pts[-1]))
+    return out
+
+
+def model_lookdev(ir, style):
+    gen = ir["geometry_nodes"][0]["generator"]
+    p = ir["geometry_nodes"][0]["params"]
+    realistic = style=="realistic_3d"
+    slots = {}
+    def slot(name,preset,**values):
+        slots[name]=dict(preset=preset,**values)
+    if gen=="beaker_liquid":
+        slot("beaker_glass","lab_glass",alpha=.19 if realistic else .055)
+        slot("precursor_liquid","dispersion",transmission=.43 if realistic else .23,alpha=.34)
+        slot("precursor_clusters","emissive_ion",emission_strength=.15)
+        slot("stir_bar","emissive_ion",emission_strength=.72)
+    if gen=="tube_furnace":
+        slot("quartz","quartz_tube",alpha=.073)
+        slot("powder","oxide_matrix")
+        slot("heater_glow","emissive_ion",emission_strength=.32,roughness=.34)
+    if gen=="blender_layered_stack":
+        slot("electrolyte_phase","liquid_film",alpha=.135)
+    if gen=="membrane_bilayer":
+        slot("membrane_head","satin_polymer",roughness=.38)
+    if gen=="separation_membrane":
+        slot("support_fabric","porous_carbon",roughness=.82)
+        slot("active_layer","matte_ceramic",roughness=.58)
+        slot("water","translucent_electrolyte")
+    if gen=="core_shell_cutaway" and "cargo" in p:
+        slot("lipid_shell","lipid_shell",alpha=p.get("shell_opacity", .58), roughness=.24)
+        slot("rna_cargo","rna_cargo",emission_strength=.08)
+        slot("ligand_tip","ligand_tip",roughness=.3)
+    if gen=="nanosheet_wrinkled":
+        for i in range(p["layers"]):
+            slot(f"nanosheet_layer_{i}","graphitic_sheet")
+    if gen in ("core_shell_cutaway","hierarchical_porous"):
+        if p.get("core_material")=="carbon":
+            slot("matrix","porous_carbon")
+        else:
+            slot("matrix","oxide_matrix",metallic=.39 if p.get("core_material")=="silicon" else .07,
+                 bump_strength=.4 if realistic else .16)
+        if gen=="core_shell_cutaway":
+            polymer=p["shell_material"]=="polymer"
+            slot("cladding","polymer_coat" if polymer else "carbon_coat",
+                 alpha=p["shell_opacity"],roughness=.23 if realistic else .44)
+    ld = dict(preset=STYLE_PRESETS[style][0],materials=slots)
+    if style=="soft_3d":
+        ld.update(exposure=-.48,world_strength=.34,rim_sheen=.12)
+    elif style=="cover":
+        ld.update(exposure=-.35,world_color="#25324D",world_strength=.22,rim_sheen=.42)
+        ir["scene_groups"][0]["lighting"]=dict(key_scale=1.62,fill_ratio=.09,rim_ratio=1.65)
+    else:
+        ld.update(exposure=-.28,world_strength=.27)
+    return ld
+

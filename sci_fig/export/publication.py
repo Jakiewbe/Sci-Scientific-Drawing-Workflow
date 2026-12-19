@@ -308,8 +308,6 @@ def export_figure_project(
         raise FileNotFoundError(f"EXPORT_MISSING_SVG {svg_path} does not exist; run `sci-fig build` first")
 
     chrome = find_chrome_bin()
-    if chrome is None:
-        raise RuntimeError("EXPORT_BACKEND_MISSING headless Chrome/Edge binary not found for SVG->PDF/raster export")
 
     target_dir = Path(out_dir) if out_dir is not None else (project_dir / "exports")
 

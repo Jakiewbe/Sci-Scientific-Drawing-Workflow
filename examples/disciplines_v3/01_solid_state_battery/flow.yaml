@@ -1,0 +1,21 @@
+title: Solid-state battery architecture
+style: soft_3d
+layout: hero_detail_plot
+steps:
+  - name: Layered solid-state cell
+    subtitle: Cu / Li / LiF SEI / Li_6PS_5Cl / NCM811 / Al
+    callouts:
+      - {label: Al foil, anchor: [-1.225, -0.825, 0.99], side: left}
+      - {label: NCM811, anchor: [-1.225, -0.825, 0.77], side: left}
+      - {label: Li_6PS_5Cl, anchor: [-1.225, -0.825, 0.48], side: left}
+      - {label: LiF SEI, anchor: [-1.225, -0.825, 0.295], side: left}
+      - {label: Li metal, anchor: [-1.225, -0.825, 0.175], side: left}
+      - {label: Cu foil, anchor: [-1.225, -0.825, 0.05], side: left}
+    asset: {model: layered_device, title: Solid-state cell, zoom: 1.08, layers: [{id: Cu, thickness: 0.10, color: '#B87545', material: brushed_metal}, {id: Li, thickness: 0.15, color: '#C6CDD3', material: brushed_metal}, {id: LiF, thickness: 0.09, color: '#39B8A3', material: matte_ceramic}, {id: LPSCl, thickness: 0.28, color: '#CFC8B8', material: polycrystalline_solid, microstructure: voronoi_grains}, {id: NCM811, thickness: 0.30, color: '#4B6B8A', material: active_particle, microstructure: particle_bed}, {id: Al, thickness: 0.14, color: '#D3D9DF', material: brushed_metal}]}
+  - name: Carbon-coated porous anode
+    callouts:
+      - {label: Carbon shell, anchor: [-0.72, -0.1, 0.25], side: left}
+      - {label: Porous core, anchor: [-0.15, -0.2, -0.10], side: left}
+    asset: {model: core_shell_particle, title: Porous oxide@C, core: {material: porous_oxide, color: '#D47B4C', porosity: 0.28}, shell: {material: translucent_carbon, color: '#2B485E', thickness: 0.12, opacity: 0.76}}
+  - name: Interfacial Li^+ barrier
+    asset: {model: energy_diagram, title: Interfacial Li^+ transfer, states: [Bulk SE, Interface TS, Li metal], pathways: [{label: LiF-passivated, values: [0.0, 0.28, 0.05], color: '#1F7A70'}, {label: Bare Li | SE, values: [0.0, 0.62, 0.05], color: '#64748B', dashed: true}], y_label: Eₐ (eV), y_min: -0.05, y_max: 1.08, y_step: 0.3}

@@ -1,0 +1,17 @@
+title: Porous oxide preparation and interfacial transport
+layout: row
+style: soft_3d
+steps:
+  - asset: 01_dispersion.yaml
+    name: Dispersion
+    condition: Precursor mixing
+  - asset: 02_furnace.yaml
+    name: Heat treatment
+    condition: Ar atmosphere
+  - asset: 03_shell.yaml
+    name: Porous oxide@C
+    condition: Carbon coating
+    arrow: dashed
+  - asset: 07_interface.yaml
+    name: Interface reaction
+    condition: Li⁺ transport

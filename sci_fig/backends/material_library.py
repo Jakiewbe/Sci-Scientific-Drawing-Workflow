@@ -27,6 +27,22 @@ MATERIAL_PRESETS = {
     "translucent_crystal": dict(roughness=.39, specular=.14, transmission=.24, ior=1.16, alpha=.43),
 }
 
+# Model-specific optical slots, kept separate from the native stack material palette.
+ASSET_MATERIALS = {
+    "lab_glass": dict(roughness=.044, transmission=.94, ior=1.47, coat=.38, alpha=.19),
+    "quartz_tube": dict(roughness=.055, transmission=.8, ior=1.46, coat=.26, alpha=.12),
+    "dispersion": dict(roughness=.105, transmission=.38, ior=1.333, coat=.28, alpha=.56),
+    "liquid_film": dict(roughness=.13, transmission=.24, ior=1.37, coat=.18, alpha=.23),
+    "oxide_matrix": dict(roughness=.62, metallic=.07, bump_strength=.18, bump_scale=82.),
+    "graphitic_sheet": dict(roughness=.44, metallic=.28, sheen=.12, bump_strength=.09, bump_scale=110.),
+    "carbon_coat": dict(roughness=.42, metallic=.36, coat=.09, transmission=.07, alpha=.85, bump_strength=.13, bump_scale=82.),
+    "polymer_coat": dict(roughness=.29, metallic=.01, coat=.24, transmission=.32, alpha=.8),
+    "lipid_shell": dict(roughness=.24, metallic=.0, coat=.18, transmission=.46, ior=1.43, alpha=.62, sheen=.24),
+    "rna_cargo": dict(roughness=.34, metallic=.0, transmission=.08, alpha=.92, emission_strength=.08),
+    "ligand_tip": dict(roughness=.28, metallic=.02, coat=.18, alpha=.98),
+}
+_ALL_PRESETS = {**MATERIAL_PRESETS, **ASSET_MATERIALS}
+
 _RANGES = {
     "ior": (1., 2.6), "brush_ratio": (1., 64.), "transmission": (0., .98),
     "absorption_density": (0., 20.), "emission_strength": (0., 3.),
@@ -40,13 +56,13 @@ _BSDF = frozenset(("roughness", "metallic", "specular", "anisotropy", "transmiss
 def validate_material_preset(preset_name: str, overrides: Optional[dict] = None,
                              context: str = "") -> List[str]:
     prefix = f"MATERIAL_PRESET_INVALID {context}"
-    if not isinstance(preset_name, str) or preset_name not in MATERIAL_PRESETS:
+    if not isinstance(preset_name, str) or preset_name not in _ALL_PRESETS:
         return [f"{prefix} unknown material_preset {preset_name!r}"]
     if overrides is not None and not isinstance(overrides, dict):
         return [f"{prefix} material_overrides must be an object"]
     errors = []
     for key, value in (overrides or {}).items():
-        if key not in MATERIAL_PRESETS[preset_name]:
+        if key not in _ALL_PRESETS[preset_name]:
             errors.append(f"{prefix} unsupported override {key!r} for {preset_name}")
         elif key == "brush_axis":
             if value not in ("X", "Y", "Z", "x", "y", "z"):
@@ -63,12 +79,12 @@ def resolve_slot_material(preset_name: str, overrides: Optional[dict] = None) ->
     errors = validate_material_preset(preset_name, overrides)
     if errors:
         raise ValueError("; ".join(errors))
-    values = {"metallic": 0., **MATERIAL_PRESETS[preset_name], **(overrides or {})}
+    values = {"metallic": 0., **_ALL_PRESETS[preset_name], **(overrides or {})}
     if "brush_axis" in values:
         values["brush_axis"] = values["brush_axis"].upper()
     transparent = values.get("transmission", 0.) > 0 or values.get("alpha", 1.) < 1.
     return {
-        "material_library_version": MATERIAL_LIBRARY_VERSION,
+        "material_library_version": MATERIAL_LIBRARY_VERSION + ("-optical2" if preset_name in ASSET_MATERIALS else ""),
         "preset": preset_name,
         "bsdf": {k: v for k, v in values.items() if k in _BSDF},
         "procedural": {k: v for k, v in values.items() if k not in _BSDF},

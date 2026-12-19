@@ -1,28 +1,66 @@
 ---
 name: sci-fig-workflow
-description: Cross-agent entry skill for sci-fig — orchestrate the deterministic Figure IR v1 loop (probe -> analyze-ref -> validate -> build -> audit -> lock -> edit) via MCP (sci-fig-mcp) or CLI (sci-fig) alongside the 9 modular Design Skills.
+description: Build and revise transparent scientific assets, materials preparation diagrams and mechanism figures from a short brief with sci-fig. Use Figure IR and sci-fig-mcp for advanced editing.
 ---
 
-# `sci-fig` Cross-Agent Workflow Skill
+# Materials and chemistry figures
 
-## Tool Parity (MCP `sci-fig-mcp` ↔ CLI `sci-fig`)
-Use MCP tools when connected to `sci-fig-mcp`, or the identical `sci-fig <command>` CLI subcommands in shell workflows:
-1. `probe`: Discover available local backends (`blender_cpu`, `bpy_module`, `ospray_cpu`, `jolteon_cpu`, `vector2d`, `rdkit`, QA viewers). MCP redacts host binary paths.
-2. `analyze-ref`: Extract quantitative design grammar (`reference_style_brief.json`) from a reference figure without copying pixels or science.
-3. `validate`: Verify `Figure IR v1` schema (`sci-fig://schema/v1`), 3-tier evidence monotonicity, `data_file` SHA-256, and zero hypothetical overclaims.
-4. `build`: Compile `Figure IR v1` deterministically into `figure_editable.svg`, `figure_editable.pptx`, and `figure.project/` (`--backend auto|vector2d|blender|ospray|jolteon`, `--modality vector_2d|2.5d|hybrid_3d|full_3d`, `--quality publication|draft`).
-5. `audit`: Run L1–L5 scientific, CVD color, WCAG 2.2 AA contrast, pixel framing, residual-noise/edge-sharpness render QA, and journal compliance checks (`nature_*`, `science_*`, `acs_*`, `ieee_*`, `custom`).
-6. `lock` / `unlock`: Protect verified objects in out-of-band `.locks.json` and `edit_state.locked_objects`.
-7. `edit`: Apply atomic, lock-preserving incremental edits (`set_param`, `set_color`, `set_camera`, `move_node`, `set_text`, `replace_geometry`, `set_modality`) with `dry_run` preview and automatic rollback on error.
-8. `export`: Deterministically export compiled `figure.project/` to vector `figure.pdf` and exact-DPI `300/600 DPI` `PNG`/`TIFF` (`exports/export_manifest.json`).
-9. CLI-only helpers: `sci-fig install-runtime bpy|ospray` (explicit isolated `bpy==4.5.18` / fail-closed SHA-256-verified `ospray` installer), `sci-fig layout --preset flow_row|grid_2x2|hero_left_zoom|vertical_multiscale|horizontal_mechanism|hero_loupe_band|cycle_plus_profile|science_infographic`, and `sci-fig ext check|approve` for controlled Python Mesh Extension Mode (`ir_version: "1.1.0"`).
+1. Identify the object, visible transformation, view, color constraints and output. Default to a transparent soft_3d schematic. Preserve provided chemical identities. Omit missing temperatures, times, barriers and measured values.
+2. For one asset write a short YAML or JSON file. For a sequence write a flow with ordered steps, each containing an asset path relative to the flow or an inline mapping. Use one style for the flow. Keep seeds stable during edits.
+3. Run the CLI commands below from the workspace. Inspect the PNG on white and light gray, including clipping, glass edges, section faces, arrow direction and subscripts. Read actual errors. Never claim visual acceptance from an exit code.
+4. Change just the requested field with --set. Keep the same output path and quality to reuse pixels. Reapply earlier overrides or use the saved asset_spec.json or flow_spec.json as input in a fresh directory. Check rendered_groups and cached_groups. Preserve edited or locked projects.
+5. Deliver the final PNG and source spec. For flows also return assets_standalone/, editable SVG and PPTX, PDF and figure_300dpi.png. Distinguish movable 3D pictures from native text and arrows.
 
-## Authoring Rules
-- For an interface close-up, use `examples/foil_interface.figure.json` and `comparison_detail`. For an irregular coated particle use `examples/aggregate_carbon.figure.json` and `section_series`. Check the final SVG and PowerPoint, including effective crop resolution and label placement. Run `python tests/run_regression.py --only phase15,phase16` for the reference cases.
-- For a materials comparison or coating cutaway, start from `examples/lif_contact.figure.json` or `examples/magnetite_carbon.figure.json` in the source checkout. Apply the relation and view checks in `visual-narrative-composition`. Use CLI `sci-fig plan <source.json> --out <new-sibling.json>` before building a fresh draft. Keep manually edited projects on the existing edit path. Direct builds and MCP retain explicit coordinates.
-- Read `sci-fig://schema/v1` (or `sci_fig/ir/schema_v1.json`) and load the relevant modular Design Skills (`scientific-semantics`, `visual-narrative-composition`, `semantic-color-lookdev`, `reference-analysis`, `typography-chem-notation`, `publication-compliance`, `figure-critique-compliance`, `optoelectronic-device-figures`, `biomedical-delivery-figures`) before drafting IR.
-- In MCP mode, keep all IRs, `data_file` inputs (`.cif`, `.pdb`, etc.), `out_dir`, and `project_dir` paths strictly inside the configured `--workspace` directory.
-- Lock typography to `Arial` (default) or `Times New Roman` via `meta.font_family` / `node.style.font_family`; use `layout.modality_overrides` and `sci-fig layout --preset ... --modality ...` so 2D/2.5D and 3D each get aspect-matched compositions instead of reusing a single 3D layout verbatim.
-- Match the visual register to the scientific story rather than defaulting to a 3-column template or heavy photorealism: use `style_profile: "nature"` for restrained editorial figures, `style_profile: "science"` (`science_infographic`) for sharp high-contrast multi-panel mechanistic infographics, `style_profile: "advanced_materials"` (panel-letter only, `evidence_display: "none"`, zero auto-title banner, `chrome: "loupe"` + exact tangent `zoom_inset`) with `lookdev.preset: "calibrated_materials"` for tactile 3D devices/crystals, `"molecular_satin"` for sculpted 3D ball-and-stick molecular/catalytic models, `"stylized_matte"` or clean `vector_2d` (`catalytic_cycle`, `band_alignment`, `energy_profile`) for conceptual clarity, and `preferred_geometry_backend: "sculta"` (or `.sculta` extensions) for fast razor-sharp CAD boolean cutaways.
-- Keep figure text terse (species, layer names, units, key numbers only); omit explanatory prose sentences inside the figure canvas (they belong in the manuscript caption).
-- Never claim completion from `build` success alone; always run `audit` and visually inspect rendered SVG/PPTX outputs.
+```yaml
+model: core_shell_particle
+title: Oxide core with carbon coating
+style: soft_3d
+core:
+  material: porous_oxide
+  morphology: irregular_sphere
+  porosity: 0.25
+  radius: 0.66
+shell:
+  material: translucent_carbon
+  thickness: 0.10
+  opacity: 0.80
+cutaway: quarter
+azimuth: 18
+elevation: 25
+seed: 43
+background: transparent
+```
+
+```sh
+sci-fig asset build particle.yaml --out build/particle --quality preview
+sci-fig asset build particle.yaml --out build/particle --set shell.thickness=0.15 --quality final
+sci-fig flow build flow.yaml --out build/process --quality preview
+sci-fig flow build flow.yaml --out build/process --set 2.condition="Ar / H₂" --quality final
+```
+
+## Quick reference
+
+For specialist layouts, the 9 modular Design Skills include optoelectronic-device-figures and biomedical-delivery-figures. Read the relevant one when adapting a device or delivery system.
+
+| model | Useful fields |
+| --- | --- |
+| beaker | liquid_fill, liquid_color, particles, vortex, stirrer, graduations, dropper |
+| tube_furnace | coils, direction (left or right), body_color, sample_color |
+| core_shell_particle | core.porosity, shell.thickness, shell.opacity, cutaway |
+| porous_sphere | radius, porosity, pore_radius, hollow, morphology |
+| nanosheet | layers, layer_gap, wrinkle_amplitude, curl, loading, particle_radius |
+| crystal | cif, source, supercell, defect, site or polyhedra |
+| interface | film_thickness, grains, ion_radius, ion_color, electrode_color |
+| layered_device | layers, film_thickness, grain_color |
+| nanocarrier | core, shell, cutaway |
+| cell_membrane | organic_style, undulation, n_lipids |
+| separation_membrane | layers, liquid_color |
+| nanorod_array | grid, shape, spacing, height |
+| band_diagram | layers |
+| energy_diagram | states, pathways |
+| catalytic_cycle | steps |
+| plot_svg | svg_file, plotting_tool, background |
+
+Styles are flat, scientific_2.5d, soft_3d, realistic_3d and cover. Choose row, two_rows, quad_grid, or one of the 8 journal layouts (hero_detail_plot, triptych_wide, hero_loupe_band, top_flow_bottom_plot, science_banner_split, asymmetric_right_hero, serpentine_2x2, dual_3d_wide_plot) with journal_style (nature, science, advanced_materials, minimal, editorial_card). Each step accepts name, subtitle, condition, arrow (solid, dashed, none), chrome (none, frame, card, underline, loupe), zoom_box, callouts, and a set mapping of dotted parameters. Step numbers start at 1. Use quoted hex colors. Use schematic for generated shapes and data_derived for the CIF lattice. A proposed defect marks a site on an intact lattice unless remove_vacancy_atom is explicitly enabled. Avoid attributing that defect to the CIF.
+
+See examples/showcase_v3/flow.yaml and docs/quick_modeling_guide.md in a source checkout. The short commands are CLI-only. For explicit Figure IR, use sci-fig-mcp within its configured workspace or use sci-fig validate, build, audit, lock, edit and export. Use the full IR for custom geometry, journal profiles, external_svg panels and manual placements. Keep original source files intact.

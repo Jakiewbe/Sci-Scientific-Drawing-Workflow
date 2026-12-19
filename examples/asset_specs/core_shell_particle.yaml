@@ -1,0 +1,12 @@
+model: core_shell_particle
+title: Porous oxide carbon shell
+style: soft_3d
+core:
+  material: porous_oxide
+  porosity: 0.25
+shell:
+  material: translucent_carbon
+  thickness: 0.08
+  opacity: 0.65
+cutaway: quarter
+background: transparent

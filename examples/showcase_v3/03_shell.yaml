@@ -1,0 +1,19 @@
+model: core_shell_particle
+title: Porous oxide with carbon shell
+core:
+  material: porous_oxide
+  morphology: irregular_sphere
+  radius: 0.66
+  porosity: 0.26
+  color: "#DE8142"
+shell:
+  material: translucent_carbon
+  thickness: 0.11
+  opacity: 0.83
+  color: "#224662"
+cutaway: quarter
+azimuth: 18
+elevation: 25
+style: soft_3d
+seed: 43
+background: transparent

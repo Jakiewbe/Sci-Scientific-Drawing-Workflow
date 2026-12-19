@@ -1,0 +1,18 @@
+title: MEMS nanorod gas sensor
+style: realistic_3d
+layout: dual_3d_wide_plot
+journal_style: nature
+steps:
+  - name: High-density nanorod array
+    subtitle: Vertically aligned sensing rods on Si substrate
+    callouts:
+      - {label: Sensing nanorods, anchor: [-0.74, -0.58, 0.46], side: left}
+      - {label: Si substrate, anchor: [-0.84, -0.72, 0.06], side: left}
+    asset: {model: nanorod_array, title: High-density nanorod sensor, zoom: 1.16, grid: [6, 5], shape: nanorod, radius: 0.072, spacing: 0.31, height: 0.58, color: '#D38B35', base_color: '#465D70'}
+  - name: Nanocube control architecture
+    subtitle: Reference cubic sensing elements
+    callouts:
+      - {label: Nanocubes, anchor: [0.60, -0.60, 0.24], side: right}
+    asset: {model: nanorod_array, title: Cubic sensing array, zoom: 1.24, grid: [4, 4], shape: cube, radius: 0.115, spacing: 0.40, height: 0.26, color: '#9AC0D4', base_color: '#3F5466'}
+  - name: Dynamic gas response-recovery transient
+    asset: {model: plot_svg, title: Dynamic gas sensing response, svg_file: plot_sensor_response.svg, plotting_tool: sci-fig-svg}

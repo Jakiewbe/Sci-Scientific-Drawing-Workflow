@@ -1,0 +1,22 @@
+title: Perovskite optoelectronic device
+style: soft_3d
+layout: hero_loupe_band
+journal_style: advanced_materials
+steps:
+  - name: n–i–p perovskite solar cell
+    subtitle: ITO / SnO_2 / γ-CsPbI_3 / Spiro-OMeTAD / Au
+    callouts:
+      - {label: Au, anchor: [-1.225, -0.825, 0.86], side: left}
+      - {label: Spiro-OMeTAD, anchor: [-1.225, -0.825, 0.70], side: left}
+      - {label: γ-CsPbI_3, anchor: [-1.225, -0.825, 0.46], side: left}
+      - {label: SnO_2, anchor: [-1.225, -0.825, 0.23], side: left}
+      - {label: ITO, anchor: [-1.225, -0.825, 0.08], side: left}
+    asset: {model: layered_device, title: Five-layer solar cell, zoom: 1.06, scatter: {layer: CsPbI3, shape: faceted_qd, count: 28, radius_range: [0.022, 0.038], min_spacing: 0.085, color: '#4FA69A'}, layers: [{id: ITO, thickness: 0.16, color: '#8BB2C4', material: brushed_metal}, {id: SnO2, thickness: 0.14, color: '#D8D4C5', material: matte_ceramic}, {id: CsPbI3, thickness: 0.32, color: '#4B5E71', material: polycrystalline_solid, microstructure: voronoi_grains}, {id: Spiro, thickness: 0.16, color: '#CFA0A8', material: satin_polymer}, {id: Au, thickness: 0.16, color: '#C6A34B', material: brushed_metal}]}
+  - name: γ-CsPbI_3 lattice
+    subtitle: PbI_6 octahedra · Cs^+ core
+    chrome: loupe
+    zoom_box: [0.48, 0.46, 0.58, 0.55]
+    asset: {model: crystal, cif: ../../data/cspbi3_gamma_cod4127359.cif, zoom: 0.92, supercell: [1, 1, 1], element_colors: {Cs: '#A1682F', Pb: '#272A2F', I: '#5D486E'}, polyhedra: {center: Pb, ligand: I, coordination: 6, max_bond_A: 3.4, color: '#648A9E', ligand_radius_scale: 0.7}}
+  - name: Band alignment
+    subtitle: Illustrative carrier cascade
+    asset: {model: band_diagram, title: Band alignment, layers: [{name: ITO, kind: metal, ef: -4.7, color: '#2B7A9E'}, {name: SnO_2, kind: semiconductor, cb: -4.2, vb: -7.8, color: '#2B7A9E'}, {name: CsPbI_3, kind: semiconductor, cb: -3.78, vb: -5.50, color: '#B8381E', highlight: true, eg_label: 1.72 eV}, {name: Spiro, kind: semiconductor, cb: -2.2, vb: -5.2, color: '#3D4B6E'}, {name: Au, kind: metal, ef: -5.1, color: '#B7831B'}], y_label: Energy (eV)}

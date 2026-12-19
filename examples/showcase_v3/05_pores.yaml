@@ -1,0 +1,15 @@
+model: porous_sphere
+title: Hierarchical porous microsphere
+morphology: irregular_sphere
+radius: 0.88
+# Illustrative void fraction before connectivity filtering
+porosity: 0.37
+pore_radius: 0.19
+color: "#268893"
+hollow: false
+cutaway: none
+azimuth: 25
+elevation: 27
+style: soft_3d
+seed: 43
+background: transparent

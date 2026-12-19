@@ -1,0 +1,332 @@
+"""Compile independent short models into one editable Figure IR project."""
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+from sci_fig.asset_specs import allowed, asset_to_ir, load_asset_spec, load_spec_document
+from sci_fig.compositor.atomic import atomic_commit_files
+from sci_fig.export.publication import export_figure_project
+from sci_fig.modeling import compile_spec, parse_change, set_fields, panel_image, png
+
+
+JOURNAL_LAYOUTS = (
+    "row",
+    "two_rows",
+    "hero_detail_plot",
+    "quad_grid",
+    "triptych_wide",
+    "hero_loupe_band",
+    "top_flow_bottom_plot",
+    "science_banner_split",
+    "asymmetric_right_hero",
+    "serpentine_2x2",
+    "dual_3d_wide_plot",
+)
+JOURNAL_STYLES = ("advanced_materials", "nature", "science", "minimal", "editorial_card")
+
+
+def load_flow_spec(path: Path) -> dict:
+    flow = load_spec_document(path)
+    allowed(flow, "title style layout journal_style card_bg card_border steps")
+    if flow.get("layout", "row") not in JOURNAL_LAYOUTS:
+        raise ValueError(f"Unsupported layout; choose from {', '.join(JOURNAL_LAYOUTS)}")
+    if flow.get("journal_style", "advanced_materials") not in JOURNAL_STYLES:
+        raise ValueError(f"Unsupported journal_style; choose from {', '.join(JOURNAL_STYLES)}")
+    if not isinstance(flow.get("steps"), list) or not flow["steps"]:
+        raise ValueError("FLOW_SPEC_INVALID requires a non-empty steps list")
+    for step in flow["steps"]:
+        allowed(step, "asset name condition arrow set callouts subtitle chrome zoom_box bg_color border_color")
+        if not isinstance(step.get("asset"), (str, dict)):
+            raise ValueError("Each step requires an asset path or inline mapping")
+        if step.get("arrow", "solid") not in ("solid", "dashed", "none"):
+            raise ValueError("Use solid, dashed or none for outgoing arrows")
+        if "chrome" in step and step["chrome"] not in ("none", "frame", "card", "underline", "loupe"):
+            raise ValueError("chrome must be none, frame, card, underline or loupe")
+        if "zoom_box" in step:
+            zb = step["zoom_box"]
+            if not isinstance(zb, list) or len(zb) != 4 or any(type(v) not in (int, float) for v in zb):
+                raise ValueError("zoom_box must be [u0, v0, u1, v1]")
+        if not isinstance(step.get("set", {}), dict):
+            raise ValueError("Expected a mapping of dotted parameters")
+        for key in ("name", "condition"):
+            if key in step and not isinstance(step[key], str):
+                raise ValueError(f"Expected text for {key}")
+        if "callouts" in step:
+            if not isinstance(step["callouts"], list):
+                raise ValueError("callouts must be a list")
+            for callout in step["callouts"]:
+                if not isinstance(callout, dict) or not isinstance(callout.get("label"), str):
+                    raise ValueError("Each callout requires a label")
+                point = callout.get("anchor", [0, 0, 0])
+                if not isinstance(point, list) or len(point) != 3 or any(type(v) not in (int, float) for v in point):
+                    raise ValueError("callout anchor must be [x, y, z]")
+                if callout.get("side", "left") not in ("left", "right"):
+                    raise ValueError("callout side must be left or right")
+    return flow
+
+
+def _asset(step, flow_path, style, i, data_dir):
+    asset = step["asset"]
+    if isinstance(asset, str):
+        path = flow_path.parent / asset
+        spec = load_asset_spec(path)
+    else:
+        path, spec = flow_path, copy.deepcopy(asset)
+    if not isinstance(spec.get("model"), str):
+        raise ValueError(f"Missing model for step {i}")
+    set_fields(spec, step.get("set", {}).items())
+    spec["style"] = style
+    ir = asset_to_ir(spec, path, prefix=f"s{i}_", data_dir=data_dir)
+    if "data_file" in ir["evidence"][0]:
+        spec.update(cif=ir["evidence"][0]["data_file"], source=ir["evidence"][0]["source"])
+    return ir, spec
+
+
+def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
+    steps = flow["steps"]
+    layout_mode = flow.get("layout", "row")
+    journal_style = flow.get("journal_style", "advanced_materials")
+    two = layout_mode in ("two_rows", "quad_grid", "serpentine_2x2") and len(steps) > 1
+    cols = 2 if layout_mode in ("quad_grid", "serpentine_2x2") else ((len(steps)+1)//2 if two else len(steps))
+    width, height, gap = 39, 47, 7
+
+    _FIXED_LAYOUTS = {
+        "hero_detail_plot": (dict(width=188, height=106), [(26, 5, 86, 96), (116, 5, 68, 45), (116, 56, 68, 45)]),
+        "triptych_wide": (dict(width=204, height=84), [(4, 5, 56, 74), (68, 5, 58, 74), (134, 5, 58, 74)]),
+        "hero_loupe_band": (dict(width=196, height=98), [(24, 5, 68, 88), (96, 18, 38, 50), (137, 8, 56, 82)]),
+        "top_flow_bottom_plot": (dict(width=188, height=115), [(6, 5, 84, 56), (98, 5, 84, 56), (6, 66, 176, 44)]),
+        "science_banner_split": (dict(width=186, height=114), [(4, 5, 178, 55), (4, 64, 86, 46), (96, 64, 86, 46)]),
+        "asymmetric_right_hero": (dict(width=188, height=106), [(4, 5, 68, 45), (4, 56, 68, 45), (76, 5, 84, 96)]),
+        "serpentine_2x2": (dict(width=172, height=122), [(6, 5, 76, 50), (90, 5, 76, 50), (90, 67, 76, 50), (6, 67, 76, 50)]),
+        "dual_3d_wide_plot": (dict(width=188, height=115), [(22, 5, 74, 54), (104, 5, 74, 54), (10, 64, 168, 46)]),
+    }
+    if layout_mode in _FIXED_LAYOUTS:
+        canvas, fixed_positions = _FIXED_LAYOUTS[layout_mode]
+    elif layout_mode == "quad_grid":
+        width, height, gap = 84, 48, 6
+        canvas = dict(width=180, height=108)
+        fixed_positions = None
+    else:
+        canvas = dict(width=cols*(width+gap)-gap+6, height=height+6+(height+10 if two else 0))
+        fixed_positions = None
+
+    style = flow.get("style", "soft_3d")
+    ir_profile = "advanced_materials" if journal_style == "editorial_card" else journal_style
+    for index, step in enumerate(steps):
+        i = index + 1
+        src, spec = _asset(step, flow_path, style, i, data_dir)
+        if resolved_steps is not None:
+            resolved_steps.append({**step, "asset": spec})
+            resolved_steps[-1].pop("set", None)
+        if index == 0:
+            ir = copy.deepcopy(src)
+            ir["meta"].update(figure_id="materials_flow", canvas_mm=canvas,
+                              title=flow.get("title", "Materials workflow"),
+                              style_profile=ir_profile)
+            ir["layout"] = dict(nodes=[], connectors=[], annotations=[])
+            for key in ("geometry_nodes", "scene_groups", "evidence", "anchors", "scientific_entities"):
+                ir[key] = []
+            vd = ir["visual_direction"]
+            vd["narrative_flow"] = "two_rows" if two else "left_to_right"
+            vd["lookdev"].pop("materials", None)
+        group = src["scene_groups"][0]
+        slots = src["visual_direction"]["lookdev"].get("materials")
+        if slots:
+            group.setdefault("lighting", {})["materials"] = slots
+        vd["color_semantics"].update(src["visual_direction"]["color_semantics"])
+        for key in ("geometry_nodes", "scene_groups", "evidence", "anchors", "scientific_entities"):
+            ir[key].extend(src[key])
+        layout = ir["layout"]
+        for key in ("annotations", "projected_overlays"):
+            for overlay in src["layout"].get(key, []):
+                # Overlay sizes in the single-asset IR are in millimetres on
+                # an 84 mm panel. Preserve the relative weight on smaller panels.
+                scale = (width-1.6)/82.4
+                if "stroke_width_mm" in overlay:
+                    overlay["stroke_width_mm"] *= scale
+                for field in ("offset_mm", "label_offset_mm"):
+                    if field in overlay:
+                        overlay[field] = [v*scale for v in overlay[field]]
+                layout.setdefault(key, []).append(overlay)
+        row, col = divmod(index, cols)
+        if row and layout_mode == "two_rows":
+            col = cols-1-col
+        node = src["layout"]["nodes"][0]
+        if fixed_positions is not None:
+            if index >= len(fixed_positions):
+                raise ValueError(f"{layout_mode} supports at most {len(fixed_positions)} steps")
+            px, py, pw, ph = fixed_positions[index]
+            node.update(x_mm=px, y_mm=py, w_mm=pw, h_mm=ph)
+        elif layout_mode == "quad_grid":
+            node.update(x_mm=3+col*(width+gap), y_mm=3+row*(height+gap), w_mm=width, h_mm=height)
+        else:
+            node.update(x_mm=3+col*(width+gap), y_mm=3+row*(height+10), w_mm=width, h_mm=height)
+        node["label"] = step.get("name", spec.get("title", node["label"]))
+        src_gen = src["geometry_nodes"][0]["generator"]
+        node["style"]["asset_fit"] = "fill" if src_gen in ("band_alignment", "energy_profile", "catalytic_cycle", "external_svg") else "square"
+        if layout_mode not in ("row", "two_rows"):
+            letter = chr(65 + index) if journal_style == "science" else chr(97 + index)
+            node["style"].update(numbering="panel_letter", panel_letter=letter, evidence_display="none")
+            if journal_style == "science":
+                node["style"].update(chrome="frame", label_position="top", border_color=flow.get("card_border", "#CBD5E1"))
+            elif journal_style == "minimal":
+                node["style"].update(chrome="underline", label_position="bottom", border_color=flow.get("card_border", "#94A3B8"))
+            elif journal_style == "editorial_card":
+                node["style"].update(
+                    chrome="card",
+                    label_position="bottom",
+                    bg_color=step.get("bg_color", flow.get("card_bg", "#F8FAFC")),
+                    border_color=step.get("border_color", flow.get("card_border", "#E2E8F0")),
+                )
+            else:
+                node["style"].update(chrome="none", label_position="bottom")
+        if layout_mode == "hero_loupe_band" and index == 1:
+            node["style"].update(chrome="loupe", label_position="bottom")
+        if "chrome" in step:
+            node["style"]["chrome"] = step["chrome"]
+        if "bg_color" in step:
+            node["style"]["bg_color"] = step["bg_color"]
+        if "border_color" in step:
+            node["style"]["border_color"] = step["border_color"]
+        node.pop("sublabel", None)
+        if step.get("condition"):
+            node["sublabel"] = step["condition"]
+        if step.get("subtitle"):
+            node["sublabel"] = step["subtitle"]
+        layout["nodes"].append(node)
+        callouts = list(step.get("callouts", []))
+        if callouts:
+            from sci_fig.compositor.compiler import _build_node_chrome_map, _project_world_point_uv
+            from sci_fig.compositor.layout_guard import estimate_text_bbox_mm
+            ch_map = _build_node_chrome_map(
+                ir,
+                {g["group_id"]: g for g in ir["scene_groups"]},
+                {n["object_id"]: n for n in ir["geometry_nodes"]},
+                {e["id"]: e for e in ir["scientific_entities"]},
+            )
+            ix, iy, iw, ih = ch_map[node["node_id"]]["img_rect"]
+            cam = group["camera"]
+            side_buckets = {"left": [], "right": []}
+            for ci, callout in enumerate(callouts):
+                local_3d = list(callout.get("anchor", [0, 0, 0]))
+                u, v = _project_world_point_uv(local_3d, cam)
+                ax_mm = ix + u * iw
+                ay_mm = iy + v * ih
+                side = "right" if callout.get("side") == "right" else "left"
+                side_buckets[side].append((ay_mm, ci, callout, local_3d, ax_mm))
+            for side, entries in side_buckets.items():
+                if not entries:
+                    continue
+                entries.sort(key=lambda item: item[0])
+                placed_y = []
+                min_y = max(9.0, node["y_mm"] + 7.5)
+                max_y = min(canvas["height"] - 11.0, node["y_mm"] + node["h_mm"] - 9.0)
+                min_gap = 6.5
+                for ay_mm, ci, callout, local_3d, ax_mm in entries:
+                    ty = max(min_y, min(max_y, ay_mm))
+                    if placed_y and ty < placed_y[-1] + min_gap:
+                        ty = placed_y[-1] + min_gap
+                    placed_y.append(ty)
+                if placed_y and placed_y[-1] > max_y:
+                    shift = placed_y[-1] - max_y
+                    placed_y = [max(min_y, y - shift) for y in placed_y]
+                    for idx_p in range(len(placed_y) - 2, -1, -1):
+                        if placed_y[idx_p] > placed_y[idx_p + 1] - min_gap:
+                            placed_y[idx_p] = max(min_y, placed_y[idx_p + 1] - min_gap)
+                for (ay_mm, ci, callout, local_3d, ax_mm), ty in zip(entries, placed_y):
+                    aid = f"s{i}_callout_{ci}"
+                    ir["anchors"].append(dict(anchor_id=aid, group_id=group["group_id"],
+                        object_id=src["geometry_nodes"][0]["object_id"], local_3d=local_3d))
+                    label = callout["label"]
+                    bb = estimate_text_bbox_mm(0.0, 0.0, label, 7.0, anchor="end" if side == "left" else "start")
+                    text_w = bb[2] - bb[0]
+                    boxed = node["style"].get("chrome") in ("card", "frame")
+                    min_left = (node["x_mm"] + 2.6) if boxed else 1.8
+                    max_right = (node["x_mm"] + node["w_mm"] - 2.6) if boxed else (canvas["width"] - 1.8)
+                    if side == "left":
+                        target_x = min(ix - 2.4, ax_mm - 5.0) if not boxed else min(ix + 1.5, ax_mm - 4.0)
+                        tx = max(min_left + text_w + 0.8, target_x)
+                        ox = min(-2.5, tx - ax_mm)
+                        if ax_mm + ox - 0.6 - text_w < min_left:
+                            ox = (min_left + text_w + 0.6) - ax_mm
+                    else:
+                        target_x = max(ix + iw + 2.4, ax_mm + 5.0) if not boxed else max(ix + iw - 1.5, ax_mm + 4.0)
+                        tx = min(max_right - text_w - 0.8, target_x)
+                        ox = max(2.5, tx - ax_mm)
+                        if ax_mm + ox + 0.6 + text_w > max_right:
+                            ox = (max_right - text_w - 0.6) - ax_mm
+                    layout["annotations"].append(dict(annotation_id=f"ann_{aid}", anchor_id=aid,
+                        text=label, offset_mm=[round(ox, 2), round(ty - ay_mm, 2)]))
+        if index:
+            prev = layout["nodes"][-2]
+            if layout_mode == "hero_loupe_band" and index == 1:
+                rid = "zoom_detail_1"
+                ir["scientific_relations"].append(dict(id=rid, source_id=prev["entity_id"],
+                    target_id=node["entity_id"], relation_type="structural_detail", evidence_type="schematic"))
+                layout["connectors"].append(dict(connector_id="conn_loupe_zoom", relation_id=rid,
+                    from_node_id=prev["node_id"], to_node_id=node["node_id"], from_port="right", to_port="left",
+                    style="zoom_inset", zoom_box_uv=list(step.get("zoom_box", [0.48, 0.36, 0.58, 0.46]))))
+            elif layout_mode in ("triptych_wide", "top_flow_bottom_plot", "serpentine_2x2") and steps[index-1].get("arrow", "solid") != "none":
+                if layout_mode == "top_flow_bottom_plot" and index > 1:
+                    ports = None
+                elif layout_mode == "serpentine_2x2":
+                    ports = [("right", "left"), ("bottom", "top"), ("left", "right")][index - 1]
+                else:
+                    ports = ("right", "left")
+                if ports is not None:
+                    rid = f"sequence_{index}"
+                    ir["scientific_relations"].append(dict(id=rid, source_id=prev["entity_id"],
+                        target_id=node["entity_id"], relation_type="process_sequence", evidence_type="schematic"))
+                    layout["connectors"].append(dict(connector_id=f"arrow_{index}", relation_id=rid,
+                        from_node_id=prev["node_id"], to_node_id=node["node_id"], from_port=ports[0], to_port=ports[1],
+                        style=steps[index-1].get("arrow", "solid")+"_arrow"))
+            elif layout_mode in ("row", "two_rows") and steps[index-1].get("arrow") != "none":
+                ports = ("bottom","top") if index == cols else (("left","right") if row else ("right","left"))
+                rid = f"sequence_{index}"
+                ir["scientific_relations"].append(dict(id=rid, source_id=prev["entity_id"],
+                    target_id=node["entity_id"], relation_type="process_sequence", evidence_type="schematic"))
+                layout["connectors"].append(dict(connector_id=f"arrow_{index}", relation_id=rid,
+                    from_node_id=prev["node_id"], to_node_id=node["node_id"], from_port=ports[0], to_port=ports[1],
+                    style=steps[index-1].get("arrow","solid")+"_arrow"))
+    return ir
+
+
+def build_flow(path: Path, out: Path, quality="final", style=None, changes=(), samples=None):
+    flow = load_flow_spec(path)
+    if style:
+        flow["style"] = style
+    for edit in changes:
+        step_id, sep, change = edit.partition(".")
+        if not sep or not step_id.isdigit() or not 1 <= int(step_id) <= len(flow["steps"]):
+            raise ValueError("Use --set 1.condition=... or --set 2.shell.thickness=0.1")
+        step = flow["steps"][int(step_id)-1]
+        field, _, value = change.partition("=")
+        if field in ("name", "condition", "arrow"):
+            if not value:
+                raise ValueError("Missing step value")
+            if field == "arrow" and value not in ("solid", "dashed", "none"):
+                raise ValueError("Use solid, dashed or none for outgoing arrows")
+            step[field] = value
+        else:
+            key, parsed = parse_change(change)
+            step.setdefault("set", {})[key] = parsed
+    resolved = []
+    ir = flow_to_ir(flow, path, data_dir=out, resolved_steps=resolved)
+    result = compile_spec(ir, out, quality, samples)
+    # Create the publication raster before extracting standalone panels. This
+    # also gives restricted Windows sessions a deterministic fallback when a
+    # headless browser cannot create a temporary profile.
+    export_figure_project(out, formats=("png","pdf"), dpi=300, out_dir=out, allow_draft=quality=="preview")
+    standalone = out/"assets_standalone"
+    staged = {}
+    for i, group in enumerate(ir["scene_groups"], 1):
+        image = panel_image(ir, out, group, 512 if quality=="preview" else 1024)
+        staged[standalone/f"step_{i:02}.png"] = png(image)
+    saved = out/"flow_spec.json"
+    if path.resolve() != saved.resolve():
+        staged[saved] = json.dumps({**flow, "steps": resolved}, ensure_ascii=False, indent=2).encode()
+    staged[out/"figure.png"] = (out/"figure_300dpi.png").read_bytes()
+    atomic_commit_files(staged, lock_dir=out)
+    return {**result, "assets_standalone": str(standalone), "png": str(out/"figure.png"), "pdf": str(out/"figure.pdf")}
