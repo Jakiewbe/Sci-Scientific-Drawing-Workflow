@@ -354,6 +354,18 @@ class PaperConsistency(unittest.TestCase):
         self.assertEqual(flow_saved["steps"][0]["condition"], "Ar #2")
         self.assertEqual(flow_saved["steps"][0]["arrow"], "dashed")
         self.assertEqual(flow_saved["steps"][1]["asset"]["shell"]["thickness"], 0.19)
+
+        # Round-3 review: verify the compiled IR carries the overridden node text
+        # and the outgoing connector style, rather than only the saved flow spec.
+        flow_ir = read_json(hash_out / "fig_flow_set/figure_ir.json")
+        flow_nodes = flow_ir["layout"]["nodes"]
+        mix_node = next(node for node in flow_nodes if "Mix #1" in node.get("label", ""))
+        self.assertIn("Ar #2", mix_node.get("sublabel", ""))
+        mix_connector = next(
+            connector for connector in flow_ir["layout"]["connectors"]
+            if connector["from_node_id"] == mix_node["node_id"]
+        )
+        self.assertEqual(mix_connector["style"], "dashed_arrow")
         m_bad_arrow = proj / "bad_arrow.yaml"
         m_bad_arrow.write_text(json.dumps({
             "schema_version": "1.0",

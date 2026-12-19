@@ -15,6 +15,7 @@ import json
 import os
 import sys
 import tempfile
+from unittest.mock import patch
 import zipfile
 from pathlib import Path
 
@@ -136,15 +137,16 @@ def test_p142_conservative_routing_and_path_quotes() -> None:
         qdir = Path(td) / "osp_quoted"
         qdir.mkdir()
         (qdir / lib_name).write_bytes(b"stub")
-        os.environ.pop("OSPRAY_BIN", None)
-        os.environ["PATH"] = f'"{qdir}"' + os.pathsep + old_path
-        try:
-            found = find_ospray_lib()
-            assert found is not None and found.resolve() == (qdir / lib_name).resolve(), found
-        finally:
-            os.environ["PATH"] = old_path
-            if old_osp is not None:
-                os.environ["OSPRAY_BIN"] = old_osp
+        with patch.object(Path, "home", return_value=Path(td)):
+            os.environ.pop("OSPRAY_BIN", None)
+            os.environ["PATH"] = f'"{qdir}"' + os.pathsep + old_path
+            try:
+                found = find_ospray_lib()
+                assert found is not None and found.resolve() == (qdir / lib_name).resolve(), found
+            finally:
+                os.environ["PATH"] = old_path
+                if old_osp is not None:
+                    os.environ["OSPRAY_BIN"] = old_osp
 
     # Analytic sphere count estimator
     ir = json.loads((EXAMPLES / "fe3o4_lif_multiscale.figure.json").read_text(encoding="utf-8"))

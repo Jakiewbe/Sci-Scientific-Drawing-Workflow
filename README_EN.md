@@ -86,7 +86,7 @@ py -3.12 -m venv .venv
 
 # 2. Check available local runtimes (or install isolated bpy if Blender is not installed)
 .venv/Scripts/scidrawing.exe probe
-# .venv/Scripts/scidrawing.exe install-runtime --runtime bpy
+# .venv/Scripts/scidrawing.exe install-runtime bpy
 ```
 
 > Backwards-compatible CLI aliases `sci-fig` and `sci-fig-mcp` remain available, and the Python package import name stays `sci_fig`.
@@ -409,7 +409,7 @@ Measured serially on a Windows laptop (15.9 GiB RAM, Blender `4.3.2` Cycles **CP
 
 | Capability | Requirement | Verification | Practical Boundaries |
 | :--- | :--- | :---: | :--- |
-| **3D Cycles (`soft_3d` / `realistic_3d` / `cover`)** | Blender `4.3+` or `scidrawing install-runtime --runtime bpy` | Live-verified | Runs on CPU-only laptops. Missing Blender errors cleanly without silent 2D downgrade. |
+| **3D Cycles (`soft_3d` / `realistic_3d` / `cover`)** | Blender `4.3+` or `scidrawing install-runtime bpy` | Live-verified | Runs on CPU-only laptops. Missing Blender errors cleanly without silent 2D downgrade. |
 | **2D / 2.5D Vector (`flat` / `scientific_2.5d`)** | Python dependencies only (no Blender) | Live-verified | SVG and PPTX share identical control points as native shapes. Switch to 3D for exact microstructure detail. |
 | **PDF / 300–600 DPI PNG & External SVG** | Chrome or Edge (`SCI_FIG_CHROME_BIN` supported) | Live-verified | Missing browser fails closed with `EXPORT_BACKEND_MISSING`. |
 | **PPTX Export & Editing** | Export needs only `python-pptx`; COM roundtrip tests need Windows PowerPoint | 8 disciplines + flagships PASS | 3D views are movable transparent pictures; labels, leaders, arrows, and 2D plots are native shapes. Edit individual 3D parts in YAML. |

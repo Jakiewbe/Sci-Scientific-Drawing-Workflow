@@ -86,7 +86,7 @@ py -3.12 -m venv .venv
 
 # 2. 检查本机 Blender / bpy / Chrome / PowerPoint 是否就位（没装 Blender 可以用下面这行单独装 bpy）
 .venv/Scripts/scidrawing.exe probe
-# .venv/Scripts/scidrawing.exe install-runtime --runtime bpy
+# .venv/Scripts/scidrawing.exe install-runtime bpy
 ```
 
 > CLI 同时保留 `sci-fig` 与 `sci-fig-mcp` 兼容别名，Python 内部包名保持 `sci_fig`。
@@ -412,7 +412,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 | 环节 | 需要什么 | 实机验证 | 边界和限制 |
 | :--- | :--- | :---: | :--- |
-| **3D Cycles 渲染** | Blender `4.3+` 或 `scidrawing install-runtime --runtime bpy`。 | 实机全量跑通 | 纯 CPU 就能跑。没装 Blender 会明确报错，不偷偷降级成假 2D。 |
+| **3D Cycles 渲染** | Blender `4.3+` 或 `scidrawing install-runtime bpy`。 | 实机全量跑通 | 纯 CPU 就能跑。没装 Blender 会明确报错，不偷偷降级成假 2D。 |
 | **2D / 2.5D 矢量图** | 只要 Python 依赖，不用装 Blender。 | 实机全量跑通 | SVG 和 PPTX 共用控制点，全是原生矢量。要看精确微结构请切 3D。 |
 | **PDF / 300 DPI PNG 与外部 SVG** | 本机 Chrome 或 Edge（可设 `SCI_FIG_CHROME_BIN`）。 | 实机全量跑通 | 找不到浏览器直接报 `EXPORT_BACKEND_MISSING`，不拿低清图顶替。 |
 | **PPTX 导出与编辑** | 导出只要 `python-pptx`。COM 自动验证需 Windows PowerPoint。 | 8 学科 + 旗舰全过 | 3D 视口在 PPT 里是独立透明图。改单个零件回 YAML 调，文字箭头在 PPT 里直接改。 |
