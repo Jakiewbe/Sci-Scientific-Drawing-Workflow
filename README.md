@@ -12,6 +12,10 @@
 </p>
 
 <p align="center">
+  <strong>简体中文</strong> &nbsp;|&nbsp; <a href="README_EN.md">English</a>
+</p>
+
+<p align="center">
   <a href="#why"><strong>为什么做这个</strong></a> &nbsp;·&nbsp;
   <a href="#quickstart"><strong>快速上手</strong></a> &nbsp;·&nbsp;
   <a href="#capabilities"><strong>能干什么</strong></a> &nbsp;·&nbsp;
@@ -399,7 +403,7 @@ steps:
 
 ```text
 Sci Scientific Drawing Workflow/
-├── README.md
+├── README.md / README_EN.md
 ├── REVIEW.md                           # 审查和验收清单
 ├── pyproject.toml / requirements-lock.txt
 ├── assets/
