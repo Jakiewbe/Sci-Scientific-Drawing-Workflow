@@ -94,7 +94,15 @@ def _apply_dict_overrides(kind: str, source: dict, overrides: dict) -> dict:
         step_id, sep, field = key.partition(".")
         if not sep or not step_id.isdigit() or not 1 <= int(step_id) <= len(steps):
             raise ValueError(f"Invalid flow set key {key!r}; use 1.condition=... or a top-level flow key")
-        steps[int(step_id) - 1].setdefault("set", {})[field] = copy.deepcopy(value)
+        step = steps[int(step_id) - 1]
+        if field in ("name", "condition", "arrow"):
+            if not isinstance(value, str) or not value:
+                raise ValueError(f"Expected non-empty text for step {step_id}.{field}")
+            if field == "arrow" and value not in ("solid", "dashed", "none"):
+                raise ValueError("Use solid, dashed or none for outgoing arrows")
+            step[field] = value
+        else:
+            step.setdefault("set", {})[field] = copy.deepcopy(value)
     return updated
 
 

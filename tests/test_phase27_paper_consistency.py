@@ -331,15 +331,36 @@ class PaperConsistency(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "callout side"):
             build_paper(m_typo, self.root / "must_not_exist_typo")
 
-        # Blocker 4: dict-form set must preserve '#' literally without YAML comment truncation.
+        # Blocker 4: dict-form set must preserve '#' literally without YAML comment truncation,
+        # and route flow step fields (name/condition/arrow) onto the step itself.
         m_hash = proj / "hash_m.yaml"
         m_hash.write_text(json.dumps({
             "schema_version": "1.0",
-            "figures": [{"id": "fig_hash", "kind": "asset", "spec": "a.json", "set": {"title": "Sample #2"}}],
+            "figures": [
+                {"id": "fig_hash", "kind": "asset", "spec": "a.json", "set": {"title": "Sample #2"}},
+                {"id": "fig_flow_set", "kind": "flow", "spec": "simple_flow.json",
+                 "set": {"1.name": "Mix #1", "1.condition": "Ar #2", "1.arrow": "dashed", "2.shell.thickness": 0.19}},
+            ],
+        }), encoding="utf8")
+        (proj / "simple_flow.json").write_text(json.dumps({
+            "style": "flat",
+            "steps": [{"asset": {"model": "beaker"}}, {"asset": {"model": "core_shell_particle"}}],
         }), encoding="utf8")
         hash_out = self.root / "hash_out"
         build_paper(m_hash, hash_out, quality="preview")
         self.assertEqual(read_json(hash_out / "fig_hash/asset_spec.json")["title"], "Sample #2")
+        flow_saved = read_json(hash_out / "fig_flow_set/flow_spec.json")
+        self.assertEqual(flow_saved["steps"][0]["name"], "Mix #1")
+        self.assertEqual(flow_saved["steps"][0]["condition"], "Ar #2")
+        self.assertEqual(flow_saved["steps"][0]["arrow"], "dashed")
+        self.assertEqual(flow_saved["steps"][1]["asset"]["shell"]["thickness"], 0.19)
+        m_bad_arrow = proj / "bad_arrow.yaml"
+        m_bad_arrow.write_text(json.dumps({
+            "schema_version": "1.0",
+            "figures": [{"id": "f1", "kind": "flow", "spec": "simple_flow.json", "set": {"1.arrow": "curved"}}],
+        }), encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "arrows"):
+            build_paper(m_bad_arrow, self.root / "bad_arrow_out", quality="preview")
 
     def test_paper_build_real_cycles_worker_reuse_and_cli(self):
         proj = self.root / "paper"
