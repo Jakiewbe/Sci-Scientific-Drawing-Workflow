@@ -30,6 +30,8 @@ chemistry = ["rdkit>=2023.9"]
 dev = ["pytest>=8.0"]
 
 [project.scripts]
+scidrawing = "sci_fig.cli:main"
+scidrawing-mcp = "sci_fig.mcp.server:main"
 sci-fig = "sci_fig.cli:main"
 sci-fig-mcp = "sci_fig.mcp.server:main"
 
