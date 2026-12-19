@@ -149,6 +149,16 @@ def main(argv=None) -> int:
     p_bld.add_argument("--modality", default=None, choices=["vector_2d", "2.5d", "hybrid_3d", "full_3d"])
     p_bld.add_argument("--allow-extensions", action="store_true", help="Explicitly permit running sandboxed Python Mesh extensions declared in IR")
 
+    p_paper = sub.add_parser("paper", help="Build a declarative whole-paper manuscript")
+    paper_sub = p_paper.add_subparsers(dest="paper_action", required=True)
+    p_paper_build = paper_sub.add_parser("build")
+    p_paper_build.add_argument("paper_yaml", type=Path)
+    p_paper_build.add_argument("--out", type=Path, required=True)
+    p_paper_build.add_argument("--paper-style")
+    p_paper_build.add_argument("--quality", choices=["preview", "final"])
+    p_paper_build.add_argument("--only")
+    p_paper_build.add_argument("--samples", type=int)
+
     from sci_fig.explore import ASSET_AXES, FLOW_AXES
     sub.add_parser("styles", help="List reusable paper styles").add_argument("action", choices=["list"])
     for kind in ("asset", "flow"):
@@ -266,6 +276,17 @@ def main(argv=None) -> int:
         print(json.dumps(dict(paper_styles=BUILTIN_PAPER_STYLES, styles=STYLE_PRESETS,
                               finishes=FINISH_PRESETS, lighting=LIGHTING_MOODS), indent=2))
         return 0
+
+    if args.cmd == "paper":
+        try:
+            from sci_fig.paper_set import build_paper
+            result = build_paper(args.paper_yaml, args.out, quality=args.quality,
+                                 paper_style=args.paper_style, only=args.only, samples=args.samples)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
 
     if args.cmd in ("asset", "flow"):
         from sci_fig.explore import explore_asset, explore_flow, pick_variant

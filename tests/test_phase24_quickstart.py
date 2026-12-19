@@ -15,6 +15,7 @@ from pptx import Presentation
 
 from sci_fig.asset_specs import MODELS, STYLE_PRESETS, asset_to_ir, load_asset_spec
 from sci_fig.flow_specs import flow_to_ir, load_flow_spec
+from sci_fig.paper_set import load_paper_manifest
 from sci_fig.ir.validator import validate_ir_v1
 from sci_fig.modeling import build_asset
 from sci_fig.skills_catalog import read_skill
@@ -39,6 +40,9 @@ class QuickStart(unittest.TestCase):
                 fname = "particle.yaml" if (idx == 0 and not is_flow) else f"doc_block_{idx}.yaml"
                 path = root / fname
                 path.write_text(block, encoding="utf8")
+                if "figures:" in block:
+                    load_paper_manifest(path)
+                    continue
                 if is_flow:
                     ir = flow_to_ir(load_flow_spec(path), path)
                 else:

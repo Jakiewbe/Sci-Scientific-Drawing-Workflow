@@ -242,7 +242,13 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
         width, target, az, el = 2.8, [0, 0, .3], 22, 25
     elif gen in ("band_alignment", "energy_profile", "catalytic_cycle"):
         keys = "layers y_range y_min y_max y_step states pathways steps"
+        if gen == "catalytic_cycle":
+            keys += " metal_color nitrogen_color carbon_color oxygen_color hydrogen_color arc_color accent_color"
         p = {k: spec[k] for k in keys.split() if k in spec}
+        if gen == "catalytic_cycle":
+            for key in ("metal_color", "nitrogen_color", "carbon_color", "oxygen_color", "hydrogen_color", "arc_color", "accent_color"):
+                if key in p:
+                    p[key] = color(p[key])
         if "y_label" in spec:
             p["y_label"] = spec["y_label"]
         if gen == "band_alignment":

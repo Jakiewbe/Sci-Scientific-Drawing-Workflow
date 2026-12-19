@@ -52,6 +52,7 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase24", "test_phase24_quickstart.py", False, "documented YAML recipes, CLI, editable output and site labels"),
     ("phase25", "test_phase25_disciplines.py", False, "journal multi-panel layouts, cross-discipline 3D models and 3D/2D hybrid flows"),
     ("phase26", "test_phase26_taste_workflow.py", False, "paper styles, contact sheets, pick, cache reuse and revision history"),
+    ("phase27", "test_phase27_paper_consistency.py", False, "whole-paper style coverage, flow finish/lighting, paper build, and PowerPoint roundtrip"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
 

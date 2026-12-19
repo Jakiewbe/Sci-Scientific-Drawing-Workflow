@@ -133,7 +133,10 @@ COLOR_FIELDS = {
     "nanocarrier": {"shell.color": "primary", "cargo_color": "secondary", "ligand_color": "accent"},
     "cell_membrane": {"head_color": "secondary", "tail_color": "neutral"},
     "separation_membrane": {"liquid_color": "medium"},
-    "nanorod_array": {"color": "primary"},
+    "nanorod_array": {"color": "primary", "base_color": "neutral"},
+    "catalytic_cycle": {"metal_color": "accent", "accent_color": "accent",
+                        "nitrogen_color": "primary", "carbon_color": "neutral",
+                        "arc_color": "neutral"},
 }
 
 
@@ -145,8 +148,12 @@ def _defaults(obj, ps, keys):
 
 def apply_paper_style_to_asset(spec, ps):
     spec = copy.deepcopy(spec)
+    if spec.get("model") == "plot_svg":
+        return spec
     _defaults(spec, ps, ("style", "finish", "lighting"))
     palette = ps.get("palette", {})
+    if not palette:
+        return spec
     model = spec["model"]
     if (model == "crystal" and "element_colors" in spec) or (model == "nanosheet" and "alt_color" in spec):
         return spec
@@ -157,6 +164,37 @@ def apply_paper_style_to_asset(spec, ps):
             if not isinstance(target, dict):
                 raise ValueError(f"Expected a mapping for {parent}")
             target.setdefault(field if sep else key, palette[role])
+    if model == "separation_membrane":
+        layers = spec.setdefault("layers", [{"id": "support", "thickness": .28}, {"id": "active", "thickness": .12}])
+        if not isinstance(layers, list) or not all(isinstance(layer, dict) for layer in layers):
+            raise ValueError("Expected a list of layer mappings")
+        roles = ("neutral", "primary") if len(layers) == 2 else ("neutral", "primary", "secondary", "accent")
+        for index, layer in enumerate(layers):
+            role = roles[index % len(roles)]
+            if "color" not in layer and role in palette:
+                layer["color"] = palette[role]
+    if model == "band_diagram":
+        layers = spec.setdefault("layers", [{"name": "ETL", "cb": 1.1, "vb": -1.7},
+                                             {"name": "Perovskite", "cb": .4, "vb": -1.2},
+                                             {"name": "HTL", "cb": -.1, "vb": -1.8}])
+        if not isinstance(layers, list) or not all(isinstance(layer, dict) for layer in layers):
+            raise ValueError("Expected a list of layer mappings")
+        roles = ("primary", "secondary", "neutral")
+        for index, layer in enumerate(layers):
+            if "color" not in layer:
+                role = "accent" if layer.get("highlight") else roles[index % len(roles)]
+                if role in palette:
+                    layer["color"] = palette[role]
+    if model == "energy_diagram":
+        pathways = spec.setdefault("pathways", [{"label": "Pathway", "values": [0, 1.2, -.4]}])
+        if not isinstance(pathways, list) or not all(isinstance(pathway, dict) for pathway in pathways):
+            raise ValueError("Expected a list of pathway mappings")
+        roles = ("primary", "neutral", "accent", "secondary")
+        for index, pathway in enumerate(pathways):
+            if "color" not in pathway and roles[index % len(roles)] in palette:
+                pathway["color"] = palette[roles[index % len(roles)]]
+    if model == "crystal" and isinstance(spec.get("polyhedra"), dict) and "element_colors" not in spec and "medium" in palette:
+        spec["polyhedra"].setdefault("color", palette["medium"])
     if model == "layered_device":
         if "layers" not in spec:
             for key, role in (("electrode_color", "primary"), ("film_color", "accent")):

@@ -23,7 +23,7 @@ from sci_fig.paper_style import (COLOR_FIELDS, FINISH_PRESETS, JOURNAL_STYLES, L
 PALETTES = ("nature_cool", "science_crisp", "am_vibrant", "bio_pastel")
 VIEWS = {"left": (-22, -4), "original": (0, 0), "right": (24, 5), "oblique": (50, 10)}
 ASSET_AXES = ("style", "palette", "finish", "lighting", "view")
-FLOW_AXES = ("palette", "style", "layout", "journal_style")
+FLOW_AXES = ("palette", "style", "finish", "lighting", "layout", "journal_style")
 
 
 def _view_offset(value):

@@ -192,3 +192,30 @@ steps:
 .venv/Scripts/python.exe examples/disciplines_v3/build_discipline_plots.py
 .venv/Scripts/python.exe examples/disciplines_v3/render_all_disciplines.py
 ```
+
+<a id="paper-build"></a>
+
+## 整篇论文风格统一与批量构建
+
+一套 `paper_style.yaml` 现在覆盖全部 15 个参数化 3D/2D 模型（含 `nanorod_array.base_color`、`separation_membrane.layers`、`band_diagram.layers`、`energy_diagram.pathways`、`crystal.polyhedra` 以及 `catalytic_cycle` 元素/弧线配色；`plot_svg` 外部矢量图保持原样，手写字段始终优先）。流程图同样支持 `--vary finish` 与 `--vary lighting` 对比材质和打光。
+
+```powershell
+scidrawing flow explore examples/showcase_v3/flow.yaml --out build/flow_finish --vary finish
+scidrawing flow explore examples/showcase_v3/flow.yaml --out build/flow_lighting --vary lighting
+```
+
+用一份 `paper.yaml` 声明整篇论文的图件清单，单次 `paper build` 会复用同一个常驻 Cycles worker 依次构建，并生成 `paper_board.jpg` 拼板与 `manifest.json`：
+
+```yaml
+schema_version: "1.0"
+title: Example paper
+paper_style: nature_cool
+figures:
+  - {id: fig1_particle, kind: asset, spec: assets/particle.yaml}
+  - {id: fig2_flow, kind: flow, spec: flows/process.yaml, quality: preview}
+```
+
+```powershell
+scidrawing paper build paper.yaml --out build/paper --quality preview --samples 2
+scidrawing paper build paper.yaml --out build/paper --only fig1_particle
+```
