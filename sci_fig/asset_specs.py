@@ -225,10 +225,19 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
         width, target, az, el = 3.1, [0, 0, 0], 20, 25
     elif gen == "separation_membrane":
         keys = "layers pore_radius pore_rows pore_cols contaminants water_count"
+        raw_layers = spec.get("layers")
+        custom_layers = raw_layers is not None
+        layers = raw_layers if custom_layers else [{"id":"support","thickness":.28,"color":"#617B87"},{"id":"active","thickness":.12,"color":"#55A7B5"}]
+        if custom_layers:
+            if not isinstance(layers, list) or not layers or not all(isinstance(x, dict) for x in layers):
+                raise ValueError("Expected a non-empty list of membrane layer mappings")
+            layers = [dict(x, color=color(x["color"])) if "color" in x else dict(x) for x in layers]
         p = dict(width=2.55, depth=1.75, pore_radius=number(spec.get("pore_radius", .10), .04, .22),
                  pore_rows=number(spec.get("pore_rows", 5), 2, 12, True), pore_cols=number(spec.get("pore_cols", 7), 2, 16, True),
                  contaminants=number(spec.get("contaminants", 8), 0, 30, True), water_count=number(spec.get("water_count", 10), 0, 30, True),
-                 layers=spec.get("layers", [{"id":"support","thickness":.28,"color":"#617B87"},{"id":"active","thickness":.12,"color":"#55A7B5"}]))
+                 layers=layers)
+        if custom_layers:
+            p["use_layer_colors"] = True
         if "liquid_color" in spec:
             p["liquid_color_key"] = ink("permeate", spec["liquid_color"])
         width, target, az, el = 3.25, [0, 0, .2], 24, 24

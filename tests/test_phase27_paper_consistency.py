@@ -144,6 +144,35 @@ class PaperConsistency(unittest.TestCase):
         plain = {"model": "beaker", "title": "same"}
         self.assertEqual(apply_paper_style_to_asset(plain, {"palette": {}}), plain)
 
+        # Blocker 6: null layers / pathways must remain valid and fall back to defaults.
+        for null_spec in ({"model": "band_diagram", "layers": None, "paper_style": "nature_cool"},
+                          {"model": "energy_diagram", "pathways": None, "paper_style": "nature_cool"},
+                          {"model": "separation_membrane", "layers": None, "paper_style": "nature_cool"}):
+            with self.subTest(null_spec=null_spec["model"]):
+                ir_null = asset_to_ir(null_spec, self.source, data_dir=self.root)
+                self.assertEqual(validate_ir_v1(ir_null, self.root), [])
+
+        # Blocker 5: 3-layer separation_membrane preserves all layer colors in BOTH 3D and 2D vector output.
+        from sci_fig.backends.geometry_python import _build_node_parts
+        from sci_fig.backends.material_vectors import diagram_shapes
+        mem3_ir = asset_to_ir({
+            "model": "separation_membrane", "paper_style": "nature_cool",
+            "layers": [{"id": "bot", "thickness": 0.16, "color": "#112233"},
+                       {"id": "mid", "thickness": 0.10, "color": "#445566"},
+                       {"id": "top", "thickness": 0.14, "color": "#778899"}],
+        }, self.source, data_dir=self.root)
+        node = mem3_ir["geometry_nodes"][0]
+        parts = _build_node_parts(node, {}, {}, {}, mem3_ir["visual_direction"]["color_semantics"])
+        part_hex = {
+            name: "#{:02X}{:02X}{:02X}".format(*mesh.visual.material.baseColorFactor[:3])
+            for name, mesh, _tr in parts if name.startswith("membrane_layer_")
+        }
+        self.assertEqual(part_hex, {"membrane_layer_0": "#112233", "membrane_layer_1": "#445566", "membrane_layer_2": "#778899"})
+        shapes = list(diagram_shapes(node, mem3_ir["visual_direction"]["color_semantics"], 0.0, 0.0, 100.0, False))
+        shape_fills = {s[2].upper() for s in shapes if len(s) >= 3 and isinstance(s[2], str)}
+        for expected_hex in ("#112233", "#445566", "#778899"):
+            self.assertIn(expected_hex, shape_fills)
+
     def test_phase25_ir_and_cache_baseline(self):
         ir = asset_to_ir(load_asset_spec(SHELL), SHELL)
         self.assertEqual(hashlib.sha256(json.dumps(ir, sort_keys=True).encode()).hexdigest(),
@@ -251,6 +280,66 @@ class PaperConsistency(unittest.TestCase):
             build_paper(m_ok, self.root / "bad_only", only="nope")
         with restrict_data_file_root(proj), self.assertRaisesRegex(ValueError, "SPEC_PATH_OUTSIDE_ROOT"):
             build_paper(m_ok, self.root / "restricted_out", paper_style=outside_style)
+
+        # Blocker 1: reject manifest.json living inside --out before modifying anything.
+        inplace = self.root / "inplace"
+        inplace.mkdir()
+        inplace_manifest = inplace / "manifest.json"
+        original_manifest = json.dumps({"schema_version": "1.0", "figures": [{"id": "f1", "kind": "asset", "spec": "a.json"}]})
+        inplace_manifest.write_text(original_manifest, encoding="utf8")
+        (inplace / "a.json").write_text(json.dumps({"model": "beaker", "style": "flat"}), encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "overwrite"):
+            build_paper(inplace_manifest, inplace)
+        self.assertEqual(inplace_manifest.read_text(encoding="utf8"), original_manifest)
+
+        # Blocker 2: reject redirected existing output subdirectory (data junction).
+        out_redir = self.root / "redir_out"
+        (out_redir / "fig1").mkdir(parents=True)
+        ext_data = self.root / "ext_data"
+        ext_data.mkdir()
+        data_link = out_redir / "fig1" / "data"
+        if os.name == "nt":
+            subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/j", str(data_link), str(ext_data)],
+                           check=True, timeout=10, capture_output=True)
+            self.addCleanup(data_link.rmdir)
+        else:
+            data_link.symlink_to(ext_data, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "Redirected"):
+            build_paper(m_ok, out_redir)
+
+        # Blocker 3: reject nested FlowSpec escapes and invalid FlowSpec fields before creating out/.
+        nested_bad = proj / "nested_escape.json"
+        nested_bad.write_text(json.dumps({"style": "flat", "steps": [{"asset": "../outside.json"}]}), encoding="utf8")
+        m_nested = proj / "nested_m.yaml"
+        m_nested.write_text(json.dumps({
+            "schema_version": "1.0",
+            "figures": [{"id": "ok_fig", "kind": "asset", "spec": "a.json"},
+                        {"id": "bad_flow", "kind": "flow", "spec": "nested_escape.json"}],
+        }), encoding="utf8")
+        no_out = self.root / "must_not_exist_nested"
+        with self.assertRaisesRegex(ValueError, "SPEC_PATH_OUTSIDE_ROOT"):
+            build_paper(m_nested, no_out)
+        self.assertFalse(no_out.exists())
+
+        typo_flow = proj / "typo_flow.json"
+        typo_flow.write_text(json.dumps({
+            "style": "flat",
+            "steps": [{"asset": {"model": "beaker"}, "callouts": [{"label": "X", "anchor": [0, 0, 0], "side": "rigth"}]}],
+        }), encoding="utf8")
+        m_typo = proj / "typo_m.yaml"
+        m_typo.write_text(json.dumps({"schema_version": "1.0", "figures": [{"id": "f1", "kind": "flow", "spec": "typo_flow.json"}]}), encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "callout side"):
+            build_paper(m_typo, self.root / "must_not_exist_typo")
+
+        # Blocker 4: dict-form set must preserve '#' literally without YAML comment truncation.
+        m_hash = proj / "hash_m.yaml"
+        m_hash.write_text(json.dumps({
+            "schema_version": "1.0",
+            "figures": [{"id": "fig_hash", "kind": "asset", "spec": "a.json", "set": {"title": "Sample #2"}}],
+        }), encoding="utf8")
+        hash_out = self.root / "hash_out"
+        build_paper(m_hash, hash_out, quality="preview")
+        self.assertEqual(read_json(hash_out / "fig_hash/asset_spec.json")["title"], "Sample #2")
 
     def test_paper_build_real_cycles_worker_reuse_and_cli(self):
         proj = self.root / "paper"

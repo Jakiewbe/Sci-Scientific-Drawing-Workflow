@@ -304,10 +304,18 @@ def _build_node_parts(
         from skimage.measure import marching_cubes as _mc
 
         w, d = float(p.get("width", 2.50)), float(p.get("depth", 1.65))
-        th_sup = float(p.get("layers", [{}])[0].get("thickness", 0.14)) if p.get("layers") else 0.14
-        th_act = float(p.get("layers", [{}, {}])[1].get("thickness", 0.17)) if len(p.get("layers", [])) > 1 else 0.17
-        col_sup = "#D4DFE6"
-        col_act = p.get("layers", [{}, {}])[1].get("color", "#67A9B8") if len(p.get("layers", [])) > 1 else "#67A9B8"
+        mem_layers = p.get("layers") or [{"thickness": 0.14}, {"thickness": 0.17}]
+        if len(mem_layers) >= 2:
+            support_layers = mem_layers[:-1]
+            active_layer = mem_layers[-1]
+        else:
+            support_layers = mem_layers
+            active_layer = {}
+        support_thicknesses = [float(lyr.get("thickness", 0.14)) for lyr in support_layers]
+        th_sup = sum(support_thicknesses)
+        th_act = float(active_layer.get("thickness", 0.17))
+        use_layer_colors = bool(p.get("use_layer_colors"))
+        col_act = active_layer.get("color", "#67A9B8")
         nx, ny = int(p.get("pore_cols", 6)), int(p.get("pore_rows", 4))
         pr = float(p.get("pore_radius", 0.095))
 
@@ -359,11 +367,15 @@ def _build_node_parts(
         trimesh.repair.fix_normals(active_mesh)
 
         # Translucent bright porous support substrate underneath (lets pore bottoms read light, not pitch black)
-        support_mesh = trimesh.creation.box([w - 0.04, d - 0.04, th_sup]).apply_translation([0.0, 0.0, th_sup * 0.5])
-        parts = [
-            ("membrane_layer_0", _make_pbr_mesh(support_mesh, "membrane_layer_0", col_sup, 0.04, 0.45, 0.72), True),
-            ("membrane_layer_1", _make_pbr_mesh(active_mesh, "membrane_layer_1", col_act, 0.05, 0.36, 1.0), False),
-        ]
+        parts = []
+        z_cur = 0.0
+        for idx_l, (lyr, th_l) in enumerate(zip(support_layers, support_thicknesses)):
+            col_l = lyr.get("color", "#D4DFE6") if use_layer_colors else "#D4DFE6"
+            slab = trimesh.creation.box([w - 0.04, d - 0.04, th_l]).apply_translation([0.0, 0.0, z_cur + th_l * 0.5])
+            parts.append((f"membrane_layer_{idx_l}", _make_pbr_mesh(slab, f"membrane_layer_{idx_l}", col_l, 0.04, 0.45, 0.72), True))
+            z_cur += th_l
+        act_name = f"membrane_layer_{len(support_layers)}"
+        parts.append((act_name, _make_pbr_mesh(active_mesh, act_name, col_act, 0.05, 0.36, 1.0), False))
 
         z_top = th_sup + th_act
         rng = np.random.default_rng(seed)

@@ -165,7 +165,9 @@ def apply_paper_style_to_asset(spec, ps):
                 raise ValueError(f"Expected a mapping for {parent}")
             target.setdefault(field if sep else key, palette[role])
     if model == "separation_membrane":
-        layers = spec.setdefault("layers", [{"id": "support", "thickness": .28}, {"id": "active", "thickness": .12}])
+        if spec.get("layers") is None:
+            spec["layers"] = [{"id": "support", "thickness": .28}, {"id": "active", "thickness": .12}]
+        layers = spec["layers"]
         if not isinstance(layers, list) or not all(isinstance(layer, dict) for layer in layers):
             raise ValueError("Expected a list of layer mappings")
         roles = ("neutral", "primary") if len(layers) == 2 else ("neutral", "primary", "secondary", "accent")
@@ -174,9 +176,11 @@ def apply_paper_style_to_asset(spec, ps):
             if "color" not in layer and role in palette:
                 layer["color"] = palette[role]
     if model == "band_diagram":
-        layers = spec.setdefault("layers", [{"name": "ETL", "cb": 1.1, "vb": -1.7},
-                                             {"name": "Perovskite", "cb": .4, "vb": -1.2},
-                                             {"name": "HTL", "cb": -.1, "vb": -1.8}])
+        if spec.get("layers") is None:
+            spec["layers"] = [{"name": "ETL", "cb": 1.1, "vb": -1.7},
+                              {"name": "Perovskite", "cb": .4, "vb": -1.2},
+                              {"name": "HTL", "cb": -.1, "vb": -1.8}]
+        layers = spec["layers"]
         if not isinstance(layers, list) or not all(isinstance(layer, dict) for layer in layers):
             raise ValueError("Expected a list of layer mappings")
         roles = ("primary", "secondary", "neutral")
@@ -186,7 +190,9 @@ def apply_paper_style_to_asset(spec, ps):
                 if role in palette:
                     layer["color"] = palette[role]
     if model == "energy_diagram":
-        pathways = spec.setdefault("pathways", [{"label": "Pathway", "values": [0, 1.2, -.4]}])
+        if spec.get("pathways") is None:
+            spec["pathways"] = [{"label": "Pathway", "values": [0, 1.2, -.4]}]
+        pathways = spec["pathways"]
         if not isinstance(pathways, list) or not all(isinstance(pathway, dict) for pathway in pathways):
             raise ValueError("Expected a list of pathway mappings")
         roles = ("primary", "neutral", "accent", "secondary")

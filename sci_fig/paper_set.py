@@ -1,25 +1,29 @@
 """Declarative whole-paper builds with one shared render/cache session."""
 from __future__ import annotations
 
+import copy
 import io
 import json
+import os
 import re
 import time
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from sci_fig.asset_specs import load_spec_document, resolve_spec_path
+from sci_fig.asset_specs import load_asset_spec, load_spec_document, resolve_spec_path
 from sci_fig.backends.render_engines import shutdown_persistent_workers
 from sci_fig.compositor.atomic import atomic_commit_files, project_exclusive_lock
-from sci_fig.flow_specs import build_flow
+from sci_fig.flow_specs import build_flow, load_flow_spec
 from sci_fig.history import label_font, white_preview
-from sci_fig.modeling import build_asset
-from sci_fig.paper_style import load_paper_style
+from sci_fig.modeling import build_asset, set_fields
+from sci_fig.paper_style import BUILTIN_PAPER_STYLES, load_paper_style
 
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _RESERVED_IDS = {".", "..", "con", "prn", "aux", "nul",
                  *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+_FLOW_TOP_KEYS = frozenset(("finish", "lighting", "journal_style", "style", "layout", "card_bg", "card_border", "title"))
+_KNOWN_OUTPUT_SUBDIRS = ("data", "assets", "assets_standalone", ".history")
 
 
 def _validate_id(value: object) -> str:
@@ -28,14 +32,70 @@ def _validate_id(value: object) -> str:
     return value
 
 
-def _set_values(value: object) -> list[str]:
+def _split_set(value: object) -> tuple[list[str], dict]:
     if value is None:
-        return []
+        return [], {}
     if isinstance(value, dict):
-        value = [f"{key}={raw}" for key, raw in value.items()]
+        if not all(isinstance(key, str) and key.strip() for key in value):
+            raise ValueError("figure set mapping keys must be non-empty strings")
+        return [], copy.deepcopy(value)
     if not isinstance(value, list) or not all(isinstance(item, str) and "=" in item for item in value):
         raise ValueError("figure set must be a list of field=value strings or a mapping")
-    return list(value)
+    return list(value), {}
+
+
+def _assert_output_tree_contained(target: Path, out: Path) -> None:
+    """Reject symlinks/junctions inside an existing figure output dir before writing."""
+    expected_root = out / target.name
+    if target.resolve() != expected_root:
+        raise ValueError(f"Redirected figure output path: {target}")
+    if not target.exists():
+        return
+    if not target.is_dir():
+        raise ValueError(f"Figure output path is not a directory: {target}")
+    for sub in _KNOWN_OUTPUT_SUBDIRS:
+        sub_path = target / sub
+        if sub_path.exists() or sub_path.is_symlink():
+            if sub_path.resolve() != expected_root / sub:
+                raise ValueError(f"Redirected figure output subdirectory: {sub_path}")
+    stack = [target]
+    while stack:
+        current = stack.pop()
+        with os.scandir(current) as entries:
+            for entry in entries:
+                entry_path = Path(entry.path)
+                rel = entry_path.relative_to(target)
+                if entry_path.resolve() != expected_root / rel:
+                    raise ValueError(f"Redirected figure output entry: {entry_path}")
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append(entry_path)
+
+
+def _validate_asset_refs(spec: dict, spec_path: Path, *, check_style: bool = True) -> None:
+    for key, suffixes in (("cif", (".cif",)), ("svg_file", (".svg",))):
+        if key in spec and isinstance(spec[key], str):
+            resolve_spec_path(spec[key], spec_path, allowed_suffixes=suffixes, kind=key)
+    if check_style and isinstance(spec.get("paper_style"), str) and spec["paper_style"] not in BUILTIN_PAPER_STYLES:
+        resolve_spec_path(spec["paper_style"], spec_path, allowed_suffixes=(".yaml", ".yml", ".json"), kind="paper_style")
+
+
+def _apply_dict_overrides(kind: str, source: dict, overrides: dict) -> dict:
+    if not overrides:
+        return source
+    updated = copy.deepcopy(source)
+    if kind == "asset":
+        set_fields(updated, overrides.items())
+        return updated
+    steps = updated["steps"]
+    for key, value in overrides.items():
+        if key in _FLOW_TOP_KEYS:
+            updated[key] = copy.deepcopy(value)
+            continue
+        step_id, sep, field = key.partition(".")
+        if not sep or not step_id.isdigit() or not 1 <= int(step_id) <= len(steps):
+            raise ValueError(f"Invalid flow set key {key!r}; use 1.condition=... or a top-level flow key")
+        steps[int(step_id) - 1].setdefault("set", {})[field] = copy.deepcopy(value)
+    return updated
 
 
 def load_paper_manifest(path: Path) -> dict:
@@ -68,7 +128,8 @@ def load_paper_manifest(path: Path) -> dict:
             raise ValueError(f"Invalid quality for figure {fid}")
         if "title" in item and (not isinstance(item["title"], str) or not item["title"].strip()):
             raise ValueError(f"Invalid title for figure {fid}")
-        normalized.append({**item, "id": fid, "set": _set_values(item.get("set"))})
+        changes, overrides = _split_set(item.get("set"))
+        normalized.append({**item, "id": fid, "set": changes, "set_overrides": overrides})
     result = dict(data)
     result["figures"] = normalized
     return result
@@ -97,6 +158,8 @@ def build_paper(manifest_path: Path, out: Path, *, quality=None, paper_style=Non
     manifest_path = Path(manifest_path).resolve()
     manifest = load_paper_manifest(manifest_path)
     out = Path(out).resolve()
+    if manifest_path in {(out / "manifest.json").resolve(), (out / "paper_board.jpg").resolve()}:
+        raise ValueError("Output directory would overwrite the input paper manifest; choose a different --out or manifest name")
     requested = None if only is None else [x.strip() for x in str(only).split(",") if x.strip()]
     if requested is not None and not requested:
         raise ValueError("--only requires at least one figure id")
@@ -115,26 +178,42 @@ def build_paper(manifest_path: Path, out: Path, *, quality=None, paper_style=Non
     cli_style = load_paper_style(paper_style) if paper_style is not None else None
     planned = []
     for figure in figures:
-        target = (out / figure["id"]).resolve()
-        if target != out / figure["id"]:
-            raise ValueError("Redirected figure output path")
+        target = out / figure["id"]
+        _assert_output_tree_contained(target, out)
         spec_path = resolve_spec_path(figure["spec"], manifest_path, allowed_suffixes=(".yaml", ".yml", ".json"), kind="figure spec")
-        source = load_spec_document(spec_path)
-        fig_quality = quality or figure.get("quality") or source.get("quality") or "preview"
+        if figure["kind"] == "asset":
+            source = load_asset_spec(spec_path)
+            _validate_asset_refs(source, spec_path, check_style=cli_style is None)
+        else:
+            source = load_flow_spec(spec_path)
+            if cli_style is None and isinstance(source.get("paper_style"), str) and source["paper_style"] not in BUILTIN_PAPER_STYLES:
+                resolve_spec_path(source["paper_style"], spec_path, allowed_suffixes=(".yaml", ".yml", ".json"), kind="paper_style")
+            for step in source["steps"]:
+                asset = step["asset"]
+                if isinstance(asset, str):
+                    asset_path = resolve_spec_path(asset, spec_path, allowed_suffixes=(".yaml", ".yml", ".json"), kind="asset")
+                    asset_spec = load_asset_spec(asset_path)
+                    _validate_asset_refs(asset_spec, asset_path, check_style=True)
+                else:
+                    _validate_asset_refs(asset, spec_path, check_style=True)
+        effective_source = _apply_dict_overrides(figure["kind"], source, figure["set_overrides"])
+        if "title" in figure:
+            effective_source = {**effective_source, "title": figure["title"]}
+        fig_quality = quality or figure.get("quality") or effective_source.get("quality") or "preview"
         if fig_quality not in ("preview", "final"):
             raise ValueError(f"Invalid quality for figure {figure['id']}")
-        planned.append((figure, target, spec_path, source, fig_quality))
+        planned.append((figure, target, spec_path, effective_source, fig_quality))
     out.mkdir(parents=True, exist_ok=True)
     built = []
     board_images = []
     with project_exclusive_lock(out):
         try:
-            for figure, target, spec_path, source, fig_quality in planned:
+            for figure, target, spec_path, effective_source, fig_quality in planned:
+                _assert_output_tree_contained(target, out)
                 selected_style = cli_style
-                if selected_style is None and "paper_style" not in source:
+                if selected_style is None and "paper_style" not in effective_source:
                     selected_style = manifest_style
                 start = time.perf_counter()
-                effective_source = {**source, "title": figure["title"]} if "title" in figure else source
                 if figure["kind"] == "asset":
                     result = build_asset(spec_path, target, quality=fig_quality, paper_style=selected_style,
                                          changes=figure["set"], samples=samples, _spec=effective_source)

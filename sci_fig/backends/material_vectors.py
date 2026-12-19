@@ -184,7 +184,7 @@ def diagram_shapes(node,colors,cx,cy,side,relief):
         rows, cols = p.get("pore_rows", 4), p.get("pore_cols", 6)
         layers = p.get("layers") or [{}, {}]
         support = layers[0]
-        active = layers[1] if len(layers) > 1 else {}
+        active = layers[-1] if len(layers) > 1 else {}
         skin = active.get("color", "#67A9B8")
         base = support.get("color", "#617B87")
         thickness = active.get("thickness", .17)
@@ -195,8 +195,18 @@ def diagram_shapes(node,colors,cx,cy,side,relief):
         back_width = surface(.84, -.16)[0]
         yield rect(-back_width/2, -.39, back_width, .23, "#DAF0F6")
         yield rect(-.42, .19, .84, .19, "#EAF7FC")
-        yield rect(-.42, .04, .84, band, _shade(skin, .82))
-        yield rect(-.42, .04+band, .84, .15-band, base)
+        if len(layers) <= 2:
+            yield rect(-.42, .04, .84, band, _shade(skin, .82))
+            yield rect(-.42, .04+band, .84, .15-band, base)
+        else:
+            total_t = sum(max(1e-4, float(lyr.get("thickness", .14))) for lyr in layers)
+            y_cur = .04
+            for idx_l in range(len(layers) - 1, -1, -1):
+                lyr = layers[idx_l]
+                h_l = .15 * max(1e-4, float(lyr.get("thickness", .14))) / total_t
+                fill_l = _shade(skin, .82) if idx_l == len(layers) - 1 else lyr.get("color", "#617B87")
+                yield rect(-.42, y_cur, .84, h_l, fill_l)
+                y_cur += h_l
 
         # Stagger the pore mouths by half a pitch. The nearest row feeds the section.
         yield polygon([surface(x,y) for x,y in [(-.42,-.16),(.42,-.16),(.42,.04),(-.42,.04)]], skin)
