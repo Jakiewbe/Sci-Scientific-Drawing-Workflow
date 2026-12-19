@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import math
+import json
 import struct
 import zlib
 from decimal import Decimal, InvalidOperation
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from sci_fig.backends.molecule_adapter import resolve_anchor_local_3d
 from sci_fig.projection import project_anchor_to_uv
@@ -23,6 +24,166 @@ from sci_fig.validation.color_audit import srgb_to_linear
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_TEXT_CHUNKS = {b"tEXt", b"iTXt", b"zTXt"}
 _UV_TOL = Decimal("0.002")
+
+
+def _inspection_foreground(rgba: np.ndarray) -> np.ndarray:
+    """Return a conservative foreground mask for transparent or flattened figures."""
+    rgb = rgba[:, :, :3].astype(np.int16)
+    alpha = rgba[:, :, 3]
+    # Alpha is authoritative for transparent deliverables. For flattened PNGs,
+    # retain pixels that differ materially from a white/near-white page.
+    if np.all(alpha >= 248):
+        h, w = rgb.shape[:2]
+        corners = np.concatenate((rgb[: max(1, h // 20), : max(1, w // 20)].reshape(-1, 3),
+                                  rgb[: max(1, h // 20), -max(1, w // 20):].reshape(-1, 3),
+                                  rgb[-max(1, h // 20):, : max(1, w // 20)].reshape(-1, 3),
+                                  rgb[-max(1, h // 20):, -max(1, w // 20):].reshape(-1, 3)))
+        background = np.median(corners, axis=0)
+    else:
+        background = np.array([255, 255, 255], dtype=np.int16)
+    nonwhite = np.max(np.abs(rgb - background), axis=2) > 10
+    nongray = np.max(rgb, axis=2) - np.min(rgb, axis=2) > 8
+    return (alpha > 8) & ((alpha < 248) | nonwhite | nongray)
+
+
+def inspect_render_image(image_path: Path, output_dir: Path) -> Dict[str, Any]:
+    """Create a white/gray dual-background inspection board and pixel diagnostics.
+
+    This is intentionally independent from the publication audit. It is a small
+    final-artwork check that can be called by an agent after every build.
+    """
+    image_path = Path(image_path).resolve()
+    output_dir = Path(output_dir).resolve()
+    with Image.open(image_path) as source:
+        source.load()
+        raw_dpi = source.info.get("dpi")
+        if isinstance(raw_dpi, (tuple, list)) and len(raw_dpi) >= 2:
+            dpi_value = [round(float(raw_dpi[0]), 2), round(float(raw_dpi[1]), 2)]
+        else:
+            dpi_value = None
+        image = source.convert("RGBA")
+        rgba = np.asarray(image, dtype=np.uint8)
+    h, w = rgba.shape[:2]
+    mask = _inspection_foreground(rgba)
+    count = int(mask.sum())
+    ys, xs = np.where(mask) if count else (np.array([], dtype=int), np.array([], dtype=int))
+    bbox = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1] if count else None
+    if count:
+        bbox_area = max(0, bbox[2] - bbox[0]) * max(0, bbox[3] - bbox[1])
+        occupancy = bbox_area / float(w * h)
+        edge_margin = min(bbox[0], bbox[1], w - bbox[2], h - bbox[3])
+        edge_hit_fraction = float(
+            np.count_nonzero(mask[0, :]) + np.count_nonzero(mask[-1, :])
+            + np.count_nonzero(mask[:, 0]) + np.count_nonzero(mask[:, -1])
+        ) / float(max(1, 2 * w + 2 * h))
+    else:
+        occupancy, edge_margin, edge_hit_fraction = 0.0, min(w, h), 0.0
+
+    issues: List[Dict[str, Any]] = []
+    edge_clipped = bool(count and (edge_margin <= 1 or edge_hit_fraction > 0.001))
+    if edge_clipped:
+        issues.append({
+            "code": "EDGE_CLIPPED",
+            "severity": "error",
+            "message_zh": "主体像素贴近画布边缘，可能发生裁切。",
+            "message_en": "Foreground pixels touch the canvas edge and may be clipped.",
+            "suggested_patch": "增大边距或缩小主体 / increase margin or reduce subject scale",
+        })
+    if count == 0:
+        issues.append({
+            "code": "NO_FOREGROUND",
+            "severity": "error",
+            "message_zh": "未检测到主体像素。",
+            "message_en": "No foreground pixels were detected.",
+            "suggested_patch": "检查透明度和导出文件 / check transparency and exported file",
+        })
+    elif occupancy < 0.06:
+        issues.append({
+            "code": "EXCESSIVE_WHITESPACE",
+            "severity": "warning",
+            "message_zh": f"主体占据画布约 {occupancy:.1%}，留白可能过多。",
+            "message_en": f"Foreground occupies only {occupancy:.1%} of the canvas.",
+            "suggested_patch": "适当放大主体或收紧画布 / enlarge the subject or tighten the canvas",
+        })
+    elif occupancy > 0.90:
+        issues.append({
+            "code": "OVERFULL_FRAME",
+            "severity": "warning",
+            "message_zh": f"主体占据画布约 {occupancy:.1%}，边距可能不足。",
+            "message_en": f"Foreground occupies {occupancy:.1%} of the canvas and leaves little margin.",
+            "suggested_patch": "缩小主体或增加画布边距 / reduce subject scale or add margin",
+        })
+
+    alpha = rgba[:, :, 3]
+    transparent = bool(np.any(alpha < 248))
+    if transparent and count:
+        fg_rgb = rgba[mask, :3].astype(np.float32) / 255.0
+        fg_a = (rgba[mask, 3:4].astype(np.float32) / 255.0)
+        # Composite onto white (#FFFFFF) and light gray (#E5E7EB) before measuring
+        # luminance contrast so faint low-alpha edges are scored honestly.
+        white_bg = np.array([1.0, 1.0, 1.0], dtype=np.float32)
+        gray_bg = np.array([229.0 / 255.0, 231.0 / 255.0, 235.0 / 255.0], dtype=np.float32)
+        comp_w = fg_rgb * fg_a + white_bg * (1.0 - fg_a)
+        comp_g = fg_rgb * fg_a + gray_bg * (1.0 - fg_a)
+        lum_w = 0.2126 * comp_w[:, 0] + 0.7152 * comp_w[:, 1] + 0.0722 * comp_w[:, 2]
+        lum_g = 0.2126 * comp_g[:, 0] + 0.7152 * comp_g[:, 1] + 0.0722 * comp_g[:, 2]
+        bg_lum_g = float(0.2126 * gray_bg[0] + 0.7152 * gray_bg[1] + 0.0722 * gray_bg[2])
+        white_contrast = float(np.mean(np.abs(1.0 - lum_w)))
+        gray_contrast = float(np.mean(np.abs(bg_lum_g - lum_g)))
+        if white_contrast < 0.035 or gray_contrast < 0.025:
+            issues.append({
+                "code": "TRANSPARENCY_CONTRAST",
+                "severity": "warning",
+                "message_zh": "透明素材在白底或浅灰底上对比度偏低。",
+                "message_en": "Transparent artwork has low contrast on the white/gray inspection backgrounds.",
+                "suggested_patch": "加深描边或调整颜色 / strengthen outlines or adjust colors",
+            })
+    else:
+        white_contrast = gray_contrast = None
+
+    # The board is deliberately simple and symmetric for a multimodal agent to read.
+    target_w = 640
+    scale = min(1.0, target_w / max(1, w))
+    shown = image.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.Resampling.LANCZOS)
+    margin, gap, pad, header = 16, 16, 16, 34
+    card_w = shown.width + pad * 2
+    card_h = header + shown.height + pad
+    board = Image.new("RGB", (margin * 2 + card_w * 2 + gap, margin * 2 + card_h), "#E2E8F0")
+    draw = ImageDraw.Draw(board)
+    for idx, (label, bg) in enumerate((("White background", "#FFFFFF"), ("Light gray background", "#E5E7EB"))):
+        x = margin + idx * (card_w + gap)
+        y = margin
+        draw.rectangle((x, y, x + card_w - 1, y + card_h - 1), fill=bg)
+        draw.text((x + pad, y + 10), label, fill="#1F2937")
+        board.paste(shown, (x + pad, y + header), shown)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    board_path = output_dir / "inspect_render.jpg"
+    board.save(board_path, format="JPEG", quality=92, subsampling=0, optimize=True)
+    metrics = {
+        "source": image_path.name,
+        "resolution": [w, h],
+        "dpi": dpi_value,
+        "foreground_pixels": count,
+        "foreground_bbox": bbox,
+        "occupancy_ratio": round(float(occupancy), 5),
+        "whitespace_ratio": round(float(max(0.0, 1.0 - occupancy)), 5),
+        "edge_margin_px": int(edge_margin),
+        "edge_hit_fraction": round(float(edge_hit_fraction), 6),
+        "edge_clipped": edge_clipped,
+        "transparent": transparent,
+        "white_contrast": None if white_contrast is None else round(white_contrast, 5),
+        "gray_contrast": None if gray_contrast is None else round(gray_contrast, 5),
+        "background_contrast_warning": any(i["code"] == "TRANSPARENCY_CONTRAST" for i in issues),
+        "issues": issues,
+        "inspection_image": board_path.name,
+    }
+    report_path = output_dir / "inspect_render.json"
+    report_path.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
+    return metrics
+
+
+# Public short name used by the MCP tool and by direct Python callers.
+inspect_render = inspect_render_image
 
 
 def _comp_white_f32(rgba: np.ndarray) -> np.ndarray:

@@ -27,6 +27,7 @@ from sci_fig.mcp.sandbox import SandboxError, WorkspaceSandbox
 from sci_fig.skills_catalog import list_skills, read_schema_v1, read_skill
 from sci_fig.validation.critique import audit_figure_project
 from sci_fig.validation.publication_audit import JOURNAL_PRESETS
+from sci_fig.validation.render_audit import inspect_render_image
 
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
@@ -101,6 +102,12 @@ def _classify_error_code(exc: Exception) -> str:
         "EXPORT_DRAFT_FORBIDDEN",
         "INVALID_RENDER_QUALITY",
         "INVALID_RENDER_SAMPLES",
+        "SPEC_PATH_OUTSIDE_ROOT",
+        "SPEC_PATH_INVALID_SUFFIX",
+        "SPEC_PATH_NOT_FOUND",
+        "SPEC_PATH_INVALID",
+        "FLOW_SPEC_INVALID",
+        "PAPER_MANIFEST_INVALID",
     )
     for pref in prefixes:
         if msg.startswith(pref) or pref in msg:
@@ -111,7 +118,7 @@ def _classify_error_code(exc: Exception) -> str:
 
 
 def _build_tool_specs() -> List[Dict[str, Any]]:
-    return [
+    specs = [
         {
             "name": "probe",
             "description": "Probe available local geometry/render backends and QA viewers with host absolute paths redacted.",
@@ -254,6 +261,64 @@ def _build_tool_specs() -> List[Dict[str, Any]]:
             },
         },
     ]
+    return specs + _build_high_level_tool_specs()
+
+
+def _path_schema() -> Dict[str, Any]:
+    return {"type": "string", "minLength": 1}
+
+
+def _build_high_level_tool_specs() -> List[Dict[str, Any]]:
+    """Schemas for the safe, short-form agent workflow tools."""
+    common_build = {
+        "spec_file": _path_schema(), "out_dir": _path_schema(),
+        "quality": {"type": "string", "enum": ["preview", "final"]},
+        "style": {"type": "string"}, "paper_style": {"type": "string"},
+        "changes": {"type": "array", "items": {"type": "string"}, "maxItems": 64},
+        "samples": {"type": "integer", "minimum": 1, "maximum": 256},
+    }
+    out: List[Dict[str, Any]] = []
+    for kind in ("asset", "flow"):
+        out.append({"name": f"{kind}_build", "description": f"Build a short-form {kind} spec inside the MCP workspace.",
+                    "inputSchema": {"type": "object", "properties": common_build,
+                                    "required": ["spec_file", "out_dir"], "additionalProperties": False}})
+        explore_props = {"spec_file": _path_schema(), "out_dir": _path_schema(),
+                         "vary": {"type": "string"}, "variants": {"oneOf": [
+                             {"type": "string"}, {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 6}]},
+                         "paper_style": {"type": "string"}, "changes": common_build["changes"],
+                         "samples": common_build["samples"]}
+        out.append({"name": f"{kind}_explore", "description": f"Render up to six {kind} candidates and a contact sheet.",
+                    "inputSchema": {"type": "object", "properties": explore_props,
+                                    "required": ["spec_file", "out_dir"], "additionalProperties": False}})
+        pick_props = {"explore_dir": _path_schema(), "choice": {"type": "string", "minLength": 1},
+                      "out_dir": _path_schema(), "quality": {"type": "string", "enum": ["preview", "final"]},
+                      "style": {"type": "string"}, "paper_style": {"type": "string"},
+                      "changes": common_build["changes"], "samples": common_build["samples"],
+                      "save_style": _path_schema()}
+        out.append({"name": f"{kind}_pick", "description": f"Build one selected {kind} candidate.",
+                    "inputSchema": {"type": "object", "properties": pick_props,
+                                    "required": ["explore_dir", "choice", "out_dir"], "additionalProperties": False}})
+        out.append({"name": f"{kind}_history", "description": f"List local revisions for a {kind} project.",
+                    "inputSchema": {"type": "object", "properties": {"out_dir": _path_schema()},
+                                    "required": ["out_dir"], "additionalProperties": False}})
+        out.append({"name": f"{kind}_revert", "description": f"Rebuild a {kind} project from a local revision.",
+                    "inputSchema": {"type": "object", "properties": {"out_dir": _path_schema(), "rev": _path_schema(),
+                                                                            "quality": {"type": "string", "enum": ["preview", "final"]},
+                                                                            "samples": common_build["samples"]},
+                                    "required": ["out_dir", "rev"], "additionalProperties": False}})
+    out.append({"name": "paper_build", "description": "Build a declarative paper manifest with one shared style and sandbox.",
+                "inputSchema": {"type": "object", "properties": {
+                    "paper_yaml": _path_schema(), "out_dir": _path_schema(), "paper_style": _path_schema(),
+                    "quality": {"type": "string", "enum": ["preview", "final"]}, "only": {"type": "string"},
+                    "samples": {"type": "integer", "minimum": 1, "maximum": 256}},
+                    "required": ["paper_yaml", "out_dir"], "additionalProperties": False}})
+    out.append({"name": "list_models", "description": "Return the machine-readable SciDrawing model/style/layout catalogue.",
+                "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}})
+    out.append({"name": "inspect_render", "description": "Create a white/gray render inspection board and pixel diagnostics.",
+                "inputSchema": {"type": "object", "properties": {"out_dir": _path_schema(),
+                                                                        "image": _path_schema()},
+                                "required": ["out_dir"], "additionalProperties": False}})
+    return out
 
 
 class McpServer:
@@ -661,6 +726,175 @@ class McpServer:
             "outputs": res["outputs"],
         }
 
+    def _resolve_spec_file(self, raw: str) -> Path:
+        return self.sandbox.resolve_path(raw, must_exist=True, expect_dir=False)
+
+    def _resolve_output_dir(self, raw: str) -> Path:
+        return self.sandbox.resolve_path(raw, must_exist=False, expect_dir=True, allow_write=True, forbid_root=True)
+
+    def _resolve_paper_style_arg(self, value: Any) -> Any:
+        if value is None:
+            return None
+        from sci_fig.paper_style import BUILTIN_PAPER_STYLES
+        if isinstance(value, str) and value in BUILTIN_PAPER_STYLES:
+            return value
+        if isinstance(value, str):
+            return self.sandbox.resolve_path(value, must_exist=True, expect_dir=False)
+        raise SandboxError("INVALID_ARGUMENTS", "paper_style must be a built-in name or workspace-relative YAML/JSON file")
+
+    def _relativize_value(self, obj: Any) -> Any:
+        if isinstance(obj, Path):
+            return self.sandbox.to_rel_posix(obj)
+        if isinstance(obj, str) and obj:
+            cand = Path(obj)
+            if cand.is_absolute():
+                try:
+                    res = cand.resolve(strict=False)
+                except OSError:
+                    res = None
+                if res is not None and (res == self.sandbox.root or res.is_relative_to(self.sandbox.root)):
+                    return self.sandbox.to_rel_posix(res)
+            return self.sandbox.sanitize_text(obj)
+        if isinstance(obj, list):
+            return [self._relativize_value(item) for item in obj]
+        if isinstance(obj, tuple):
+            return [self._relativize_value(item) for item in obj]
+        if isinstance(obj, dict):
+            return {self.sandbox.sanitize_text(str(k)): self._relativize_value(v) for k, v in obj.items()}
+        return obj
+
+    def _high_level_result(self, result: Dict[str, Any], out_dir: Path) -> Dict[str, Any]:
+        """Keep high-level responses workspace-relative and free of host paths."""
+        payload = self._relativize_value(result)
+        if not isinstance(payload, dict):
+            payload = {"result": payload}
+        payload["ok"] = True
+        payload["out_dir"] = self.sandbox.to_rel_posix(out_dir)
+        return payload
+
+    def _tool_short_build(self, kind: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        spec_path = self._resolve_spec_file(args["spec_file"])
+        out_dir = self._resolve_output_dir(args["out_dir"])
+        changes = tuple(args.get("changes", ()))
+        with restrict_data_file_root(self.sandbox.root):
+            if kind == "asset":
+                from sci_fig.modeling import build_asset
+                result = build_asset(spec_path, out_dir, quality=args.get("quality"), style=args.get("style"),
+                                     changes=changes, samples=args.get("samples"),
+                                     paper_style=self._resolve_paper_style_arg(args.get("paper_style")))
+            else:
+                from sci_fig.flow_specs import build_flow
+                result = build_flow(spec_path, out_dir, quality=args.get("quality", "final"), style=args.get("style"),
+                                    changes=changes, samples=args.get("samples"),
+                                    paper_style=self._resolve_paper_style_arg(args.get("paper_style")))
+        return self._high_level_result(result, out_dir)
+
+    def _tool_short_explore(self, kind: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        spec_path = self._resolve_spec_file(args["spec_file"])
+        out_dir = self._resolve_output_dir(args["out_dir"])
+        with restrict_data_file_root(self.sandbox.root):
+            from sci_fig.explore import explore_asset, explore_flow
+            fn = explore_asset if kind == "asset" else explore_flow
+            result = fn(spec_path, out_dir, vary=args.get("vary", "style" if kind == "asset" else "palette"),
+                        variants=args.get("variants"), paper_style=self._resolve_paper_style_arg(args.get("paper_style")),
+                        changes=tuple(args.get("changes", ())), samples=args.get("samples"))
+        return self._high_level_result(result, out_dir)
+
+    def _tool_short_pick(self, kind: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        explore_dir = self.sandbox.resolve_path(args["explore_dir"], must_exist=True, expect_dir=True)
+        out_dir = self._resolve_output_dir(args["out_dir"])
+        save_style = None
+        if "save_style" in args:
+            save_style = self.sandbox.resolve_path(args["save_style"], must_exist=False, expect_dir=False,
+                                                   allow_write=True, forbid_root=True)
+        with restrict_data_file_root(self.sandbox.root):
+            from sci_fig.explore import pick_variant
+            result = pick_variant(explore_dir, args["choice"], out_dir, quality=args.get("quality", "final"),
+                                  style=args.get("style"), paper_style=self._resolve_paper_style_arg(args.get("paper_style")),
+                                  changes=tuple(args.get("changes", ())), samples=args.get("samples"),
+                                  save_style=save_style, kind=kind)
+        return self._high_level_result(result, out_dir)
+
+    def _tool_short_history(self, kind: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        out_dir = self.sandbox.resolve_path(args["out_dir"], must_exist=True, expect_dir=True)
+        from sci_fig.history import list_history
+        records = [r for r in list_history(out_dir) if r.get("kind") == kind]
+        return {"ok": True, "out_dir": self.sandbox.to_rel_posix(out_dir), "revisions": self.sandbox.sanitize_value(records)}
+
+    def _tool_short_revert(self, kind: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        out_dir = self.sandbox.resolve_path(args["out_dir"], must_exist=True, expect_dir=True, allow_write=True,
+                                            forbid_root=True)
+        with restrict_data_file_root(self.sandbox.root):
+            from sci_fig.history import revert_project
+            result = revert_project(out_dir, args["rev"], kind=kind, quality=args.get("quality"), samples=args.get("samples"))
+        return self._high_level_result(result, out_dir)
+
+    def _tool_paper_build(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        manifest = self._resolve_spec_file(args["paper_yaml"])
+        out_dir = self._resolve_output_dir(args["out_dir"])
+        paper_style = self._resolve_paper_style_arg(args.get("paper_style"))
+        with restrict_data_file_root(self.sandbox.root):
+            from sci_fig.paper_set import build_paper
+            result = build_paper(manifest, out_dir, quality=args.get("quality"), paper_style=paper_style,
+                                 only=args.get("only"), samples=args.get("samples"))
+        return self._high_level_result(result, out_dir)
+
+    def _tool_list_models(self, _args: Dict[str, Any]) -> Dict[str, Any]:
+        from sci_fig.asset_specs import MODELS, STYLE_PRESETS
+        from sci_fig.flow_specs import JOURNAL_LAYOUTS
+        from sci_fig.paper_style import BUILTIN_PAPER_STYLES, FINISH_PRESETS, JOURNAL_STYLES, LIGHTING_MOODS
+        parameters = {
+            "beaker": ["liquid_fill", "liquid_color", "particles", "vortex", "stirrer", "graduations", "dropper"],
+            "tube_furnace": ["coils", "direction", "body_color", "sample_color"],
+            "core_shell_particle": ["core", "shell", "cutaway"],
+            "porous_sphere": ["radius", "porosity", "pore_radius", "hollow", "morphology", "color", "cutaway"],
+            "nanosheet": ["layers", "layer_gap", "wrinkle_amplitude", "curl", "loading", "particle_radius", "color", "metal_color"],
+            "crystal": ["cif", "source", "supercell", "defect", "site", "polyhedra", "element_colors"],
+            "interface": ["film_thickness", "grains", "ion_radius", "ion_color", "electrode_color", "film_color", "liquid_color"],
+            "layered_device": ["layers", "scatter", "cutaway", "zoom"],
+            "nanocarrier": ["core", "shell", "cutaway", "cargo", "cargo_color", "ligands", "ligand_color", "release"],
+            "cell_membrane": ["organic_style", "undulation", "endocytosis_pit", "n_lipids", "head_color", "tail_color"],
+            "separation_membrane": ["layers", "pore_rows", "pore_cols", "pore_radius", "contaminants", "water_count", "liquid_color"],
+            "nanorod_array": ["grid", "shape", "spacing", "height", "color", "base_color"],
+            "band_diagram": ["layers", "y_label", "y_min", "y_max", "y_step"],
+            "energy_diagram": ["states", "pathways", "y_label", "y_range"],
+            "catalytic_cycle": ["steps", "metal_color", "nitrogen_color", "carbon_color", "oxygen_color", "hydrogen_color", "arc_color", "accent_color"],
+            "plot_svg": ["svg_file", "plotting_tool", "background", "preserve_aspect"],
+        }
+        return {"ok": True, "models": sorted(MODELS.keys()), "generators": dict(MODELS),
+                "styles": dict(STYLE_PRESETS), "flow_layouts": list(JOURNAL_LAYOUTS),
+                "journal_styles": list(JOURNAL_STYLES), "paper_styles": list(BUILTIN_PAPER_STYLES),
+                "finish_presets": list(FINISH_PRESETS), "lighting_moods": list(LIGHTING_MOODS),
+                "parameters": parameters, "modalities": ["vector_2d", "2.5d", "hybrid_3d", "full_3d"],
+                "limits": {"explore_variants_max": 6, "history_revisions_max": 10}}
+
+    def _tool_inspect_render(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        out_dir = self.sandbox.resolve_path(args["out_dir"], must_exist=True, expect_dir=True, allow_write=True,
+                                            forbid_root=True)
+        if "image" in args:
+            raw_img = args["image"]
+            try:
+                image = self.sandbox.resolve_path(raw_img, must_exist=True, expect_dir=False)
+            except SandboxError as exc:
+                if exc.code == "FILE_NOT_FOUND" and not Path(raw_img).is_absolute():
+                    rel_out = self.sandbox.to_rel_posix(out_dir)
+                    image = self.sandbox.resolve_path(f"{rel_out}/{raw_img}", must_exist=True, expect_dir=False)
+                else:
+                    raise
+            if not (image == out_dir or image.is_relative_to(out_dir)):
+                raise SandboxError("PATH_OUTSIDE_WORKSPACE", "inspect_render image must be inside out_dir")
+        else:
+            candidates = ("figure_300dpi.png", "asset.png", "figure.png", "asset_preview.png", "figure_preview.png")
+            image = next((out_dir / name for name in candidates if (out_dir / name).is_file()), None)
+            if image is None:
+                raise FileNotFoundError("No figure_300dpi.png, asset.png, or figure.png found in out_dir")
+        report = inspect_render_image(image, out_dir)
+        report["out_dir"] = self.sandbox.to_rel_posix(out_dir)
+        report["source_path"] = self.sandbox.to_rel_posix(image)
+        report["inspection_image"] = self.sandbox.to_rel_posix(out_dir / "inspect_render.jpg")
+        report["report_path"] = self.sandbox.to_rel_posix(out_dir / "inspect_render.json")
+        return self.sandbox.sanitize_value({"ok": True, **report})
+
     def _call_tool_payload(self, name: str, args: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
         validator = self._tool_validators[name]
         errs = sorted(validator.iter_errors(args), key=lambda e: list(e.path))
@@ -684,6 +918,19 @@ class McpServer:
             "audit": self._tool_audit,
             "analyze-ref": self._tool_analyze_ref,
             "export": self._tool_export,
+            "asset_build": lambda a: self._tool_short_build("asset", a),
+            "asset_explore": lambda a: self._tool_short_explore("asset", a),
+            "asset_pick": lambda a: self._tool_short_pick("asset", a),
+            "asset_history": lambda a: self._tool_short_history("asset", a),
+            "asset_revert": lambda a: self._tool_short_revert("asset", a),
+            "flow_build": lambda a: self._tool_short_build("flow", a),
+            "flow_explore": lambda a: self._tool_short_explore("flow", a),
+            "flow_pick": lambda a: self._tool_short_pick("flow", a),
+            "flow_history": lambda a: self._tool_short_history("flow", a),
+            "flow_revert": lambda a: self._tool_short_revert("flow", a),
+            "paper_build": self._tool_paper_build,
+            "list_models": self._tool_list_models,
+            "inspect_render": self._tool_inspect_render,
         }
         try:
             with contextlib.redirect_stdout(io.StringIO()):

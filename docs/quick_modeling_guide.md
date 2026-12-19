@@ -15,6 +15,8 @@ py -3.12 -m venv .venv
 
 SciDrawing 的主命令是 `scidrawing`，`sci-fig` 为兼容别名，已有脚本可继续使用。以下命令从仓库根目录执行。激活虚拟环境后可省略 `.venv/Scripts/` 和 `.exe`。
 
+面对尚未整理的科研想法，先让 Agent 读取 `sci-fig://skills/figure-grill-interview`，按 Figure Brief 访谈协议确认核心论点、证据等级、期刊尺寸和读者视线路径。确认后遵循 `explore`、`inspect_render`、`pick`、`--set`、`paper_style.yaml` 的闭环，再进入终稿构建。
+
 ## 2. 做一颗可剖切的包覆颗粒
 
 例如对助手说「画一颗多孔氧化物微球，碳壳剖开四分之一。内核橙色，外壳蓝灰色，白底幻灯片上要看清孔道。先给透明预览。」

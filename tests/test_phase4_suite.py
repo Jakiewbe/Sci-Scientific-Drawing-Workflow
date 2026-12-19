@@ -37,6 +37,9 @@ _EXPECTED_TOOLS = {
     "audit",
     "analyze-ref",
     "export",
+    "asset_build", "asset_explore", "asset_pick", "asset_history", "asset_revert",
+    "flow_build", "flow_explore", "flow_pick", "flow_history", "flow_revert",
+    "paper_build", "list_models", "inspect_render",
 }
 
 _EXPECTED_SKILLS = {
@@ -50,6 +53,7 @@ _EXPECTED_SKILLS = {
     "figure-critique-compliance",
     "optoelectronic-device-figures",
     "biomedical-delivery-figures",
+    "figure-grill-interview",
 }
 
 _LEAK_PATTERNS = [
