@@ -110,7 +110,9 @@ def _parse_cli_edit_ops(args: argparse.Namespace) -> List[Dict[str, Any]]:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="sci-fig", description="Agent-native Scientific Illustration Infrastructure CLI")
+    command = Path(sys.argv[0]).stem.lower()
+    prog = command if command in ("scidrawing", "sci-fig") else "sci-fig"
+    parser = argparse.ArgumentParser(prog=prog, description="Agent-native Scientific Illustration Infrastructure CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_prb = sub.add_parser("probe", help="Inspect available local geometry/render backends and QA viewers")

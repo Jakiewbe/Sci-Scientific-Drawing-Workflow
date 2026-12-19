@@ -10,10 +10,10 @@
 py -3.12 -m venv .venv
 .venv/Scripts/python.exe -m pip install -r requirements-lock.txt
 .venv/Scripts/python.exe -m pip install -e . --no-deps
-.venv/Scripts/sci-fig.exe probe
+.venv/Scripts/scidrawing.exe probe
 ```
 
-以下命令均从仓库根目录执行。激活虚拟环境后可以把 `.venv/Scripts/sci-fig.exe` 简写成 `sci-fig`。
+SciDrawing 的主命令是 `scidrawing`，`sci-fig` 为兼容别名，已有脚本可继续使用。以下命令从仓库根目录执行。激活虚拟环境后可省略 `.venv/Scripts/` 和 `.exe`。
 
 ## 2. 做一颗可剖切的包覆颗粒
 
@@ -43,9 +43,9 @@ background: transparent
 ```
 
 ```powershell
-.venv/Scripts/sci-fig.exe asset build particle.yaml --out build/particle
-.venv/Scripts/sci-fig.exe asset build particle.yaml --out build/particle --set shell.thickness=0.16 --set azimuth=33
-.venv/Scripts/sci-fig.exe asset build particle.yaml --out build/particle --set shell.thickness=0.16 --set azimuth=33 --quality final
+.venv/Scripts/scidrawing.exe asset build particle.yaml --out build/particle
+.venv/Scripts/scidrawing.exe asset build particle.yaml --out build/particle --set shell.thickness=0.16 --set azimuth=33
+.venv/Scripts/scidrawing.exe asset build particle.yaml --out build/particle --set shell.thickness=0.16 --set azimuth=33 --quality final
 ```
 
 打开 `build/particle/asset.png`。默认预览为 512 × 512，正式图为 1024 × 1024。正式构建同时保存一张缩到 512 的 `asset_preview.png`。每次运行都从输入文件读取参数，`--set` 只对本次生效。满意后将修改写回自己的 YAML，或复制自动保存的 `asset_spec.json` 作为下一版输入。CIF 工程需要一起保留相邻的 `data/`。
@@ -53,10 +53,10 @@ background: transparent
 ## 3. 拼成制备和机理图
 
 ```powershell
-.venv/Scripts/sci-fig.exe flow build examples/showcase_v3/flow.yaml --out build/process --quality preview
-.venv/Scripts/sci-fig.exe flow build examples/showcase_v3/flow.yaml --out build/process --quality final
-.venv/Scripts/sci-fig.exe flow build examples/showcase_v3/flow.yaml --out build/process --set 3.shell.thickness=0.16
-.venv/Scripts/sci-fig.exe flow build examples/showcase_v3/flow.yaml --out build/process --set 3.shell.thickness=0.16 --set "2.condition=Ar / H₂"
+.venv/Scripts/scidrawing.exe flow build examples/showcase_v3/flow.yaml --out build/process --quality preview
+.venv/Scripts/scidrawing.exe flow build examples/showcase_v3/flow.yaml --out build/process --quality final
+.venv/Scripts/scidrawing.exe flow build examples/showcase_v3/flow.yaml --out build/process --set 3.shell.thickness=0.16
+.venv/Scripts/scidrawing.exe flow build examples/showcase_v3/flow.yaml --out build/process --set 3.shell.thickness=0.16 --set "2.condition=Ar / H₂"
 ```
 
 步骤从 1 开始。最后一条命令延续第三步新壳厚，只改第二步文字。查看输出中的 `rendered_groups` 和 `cached_groups`。两次使用相同目录、风格、质量及采样设置，文字修改应产生零次三维渲染。排版和文件导出仍需时间。直接重新启动 CLI 会重启工作进程，同一 Python 进程反复调用 `build_asset` 或 `build_flow` 可复用 Cycles worker。
@@ -119,12 +119,16 @@ steps:
 | `layered_device` | 固态电池、钙钛矿光伏、薄膜器件 | `layers`（`id`/`thickness`/`color`/`material`/`microstructure`）、`scatter`、`zoom` |
 | `nanocarrier` | 脂质纳米粒 LNP、高分子微胶囊 | `core`、`shell`、`cutaway`、`cargo`（`rna_helix`/`drug_beads`）、`cargo_color`、`ligands`、`ligand_color`、`release` |
 | `cell_membrane` | 细胞膜内吞、跨膜转运 | `organic_style`、`endocytosis_pit`、`n_lipids`、`n_rows`、`head_color`、`tail_color` |
-| `separation_membrane` | 蜂窝纳米孔分离膜、离子/分子筛分 | `pore_rows`、`pore_cols`、`layers`、`liquid_color` |
+| `separation_membrane` | 蜂窝纳米孔分离膜、离子/分子筛分 | `pore_rows`、`pore_cols`、`pore_radius`、`layers`、`contaminants`、`water_count` |
 | `nanorod_array` | MEMS 传感阵列、光催化纳米棒 | `grid`、`shape`、`spacing`、`height` |
 | `band_diagram` | 器件能带对齐（原生矢量） | `layers`（`name`/`kind`/`ef`/`cb`/`vb`/`color`/`highlight`/`eg_label`）、`y_label` |
 | `energy_diagram` | 反应自由能台阶图（原生矢量） | `states`、`pathways`、`y_label` |
 | `catalytic_cycle` | 催化循环图（原生矢量） | `steps` |
 | `plot_svg` | 外部审计级矢量数据图 | `svg_file`、`plotting_tool`、`background` |
+
+前五种模型选择 `flat` 或 `scientific_2.5d` 时，SVG 和 PPTX 使用可编辑的矢量图元。分离膜上方的大粒子表示截留物，下方的小粒子表示透过液中的水分子。孔径和粒子大小仅作示意。纳米载体用 `ligands: 0` 隐藏表面配体，用 `cutaway: none` 隐藏内核。
+
+`layered_device` 的 `layers` 从底层向上排列，允许单层。配置 `scatter` 时，`scatter.layer` 必须对应已有层的 `id`，省略该字段则使用最上层。
 
 ### 期刊版式（`layout`）与风格（`journal_style`）
 

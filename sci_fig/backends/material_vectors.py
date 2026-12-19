@@ -7,11 +7,49 @@ def _shade(hex_color, factor):
     return "#"+"".join(f"{min(255,round(int(hex_color[i:i+2],16)*factor)):02X}" for i in (1,3,5))
 
 
+def uses_diagram_shapes(gen, params):
+    return (
+        gen in ("tube_furnace", "interface_section", "separation_membrane")
+        or (gen == "beaker_liquid" and "vortex" in params)
+        or (gen in ("core_shell_cutaway", "hierarchical_porous") and "mesh_grid" in params)
+        or (gen == "nanosheet_wrinkled" and "loading" in params)
+    )
+
+
+def _carrier_cargo(p, colors, cx, cy, radius, relief):
+    tint = colors.get(p.get("cargo_color_key"), "#C84B7A")
+    if p["cargo"] == "drug_beads":
+        for row in range(-2, 3):
+            count = 5 - abs(row)
+            for i in range(count):
+                x = cx + (i - (count-1)/2)*radius*.38
+                y = cy + row*radius*.33
+                yield "circle", (x, y, radius*.155), tint
+                if relief:
+                    yield "circle", (x-radius*.045, y-radius*.05, radius*.065), _shade(tint, 1.32)
+    elif p["cargo"] == "rna_helix":
+        # Two continuous ribbons with cross-links. Keep each strand editable as one shape.
+        def strand(t, sign):
+            return cx + sign*radius*.4*math.cos(4*math.pi*t), cy + radius*1.58*(t-.5)
+
+        for i in range(1, 16, 2):
+            x, y = strand(i/16, 1)
+            u, _ = strand(i/16, -1)
+            dy = radius*.021
+            yield "polygon", [(x,y-dy), (u,y-dy), (u,y+dy), (x,y+dy)], _shade(tint, .75)
+        for sign in (-1, 1):
+            points = [strand(i/64, sign) for i in range(65)]
+            dx = radius*.061
+            ribbon = [(x-dx,y) for x,y in points] + [(x+dx,y) for x,y in reversed(points)]
+            yield "polygon", ribbon, tint if sign == 1 else _shade(tint, .82)
+
+
 def section_shapes(node, colors, cx, cy, side, relief):
     """Concentric section bands with a schematic population of open pores."""
     p = node["params"]
     rng = random.Random(node["seed"])
-    outer = .396*side
+    carrier = "cargo" in p
+    outer = (.35 if carrier else .396)*side
     coated = "shell_thickness" in p
     core = colors[p["core_color_key" if coated else "matrix_color_key"]]
     shell = colors[p["shell_color_key"]] if coated else core
@@ -31,6 +69,21 @@ def section_shapes(node, colors, cx, cy, side, relief):
         for i in range(1,7):
             curve = [(x-outer*i*.031,y-outer*i*.039) for x,y in arc(1-i*.055)]
             yield "polygon",curve,_shade(shell,1+.082*i)
+    if carrier:
+        ligand = colors.get(p.get("ligand_color_key"), "#2A9D8F")
+        for i in range(p["ligands"]):
+            a = math.tau*i/p["ligands"]
+            x, y = point(a, 1)
+            u, v = x + .06*side*math.cos(a), y + .06*side*math.sin(a)
+            dx, dy = .006*side*math.sin(a), -.006*side*math.cos(a)
+            yield "polygon", [(x-dx,y-dy), (x+dx,y+dy), (u+dx,v+dy), (u-dx,v-dy)], ligand
+            yield "circle", (u, v, .014*side), ligand
+        if p["cut_degrees"]:
+            yield "polygon", arc(frac), core
+            radius = outer*frac*.84
+            yield "circle", (cx, cy, radius), "#F0F7FA"
+            yield from _carrier_cargo(p, colors, cx, cy, radius, relief)
+        return
     if coated and not p["cut_degrees"]:
         return
     half = math.radians(p["cut_degrees"]/2) if coated else math.pi
@@ -127,6 +180,58 @@ def diagram_shapes(node,colors,cx,cy,side,relief):
             yield polygon([(x+.064*d,0),(x+.017*d,-.033),(x+.017*d,.033)],"#007C89")
         if relief:
             yield rect(-.32,-.22,.64,.028,_shade(housing,1.28))
+    elif gen == "separation_membrane":
+        rows, cols = p.get("pore_rows", 4), p.get("pore_cols", 6)
+        layers = p.get("layers") or [{}, {}]
+        support = layers[0]
+        active = layers[1] if len(layers) > 1 else {}
+        skin = active.get("color", "#67A9B8")
+        base = support.get("color", "#617B87")
+        thickness = active.get("thickness", .17)
+        band = .15*thickness/(thickness + support.get("thickness", .14))
+        def surface(x, y):
+            return (x*(1 + .85*(y-.04)) if relief else x, y)
+
+        back_width = surface(.84, -.16)[0]
+        yield rect(-back_width/2, -.39, back_width, .23, "#DAF0F6")
+        yield rect(-.42, .19, .84, .19, "#EAF7FC")
+        yield rect(-.42, .04, .84, band, _shade(skin, .82))
+        yield rect(-.42, .04+band, .84, .15-band, base)
+
+        # Stagger the pore mouths by half a pitch. The nearest row feeds the section.
+        yield polygon([surface(x,y) for x,y in [(-.42,-.16),(.42,-.16),(.42,.04),(-.42,.04)]], skin)
+        dx, dy = .84/(cols+.5), .2/max(rows, 1)
+        rx = min(.35*dx, p.get("pore_radius", .095)*.84/p.get("width", 2.5))
+        ry = min(.37*dy, rx*.54)
+        water = p.get("water_count", 22)
+        for row in range(rows):
+            y = .04-(row+.5)*dy
+            for col in range(cols):
+                x = -.42 + (col+.5+.5*(row%2))*dx
+                ring = [surface(x+rx*math.cos(i*math.tau/20), y+ry*math.sin(i*math.tau/20))
+                        for i in range(20)]
+                yield polygon(ring, _shade(skin, .43))
+                if row == 0:
+                    u, _ = surface(x, y)
+                    yield rect(u-rx, .04, 2*rx, .15, "#B2DFEC")
+                    if water and col in (cols//4, cols//2, 3*cols//4):
+                        yield rect(u-.003, y, .006, .205-y, "#176889")
+                        yield polygon([(u-.014,.2),(u+.014,.2),(u,.226)], "#176889")
+
+        # Larger retained solutes remain above the membrane. Water exits below it.
+        for count, width, top, depth, radius, tint in (
+            (p.get("contaminants", 9), back_width, -.39, .23, .028, "#C96A4B"),
+            (water, .84, .23, .15, .014, "#2BA6D8"),
+        ):
+            nrows = math.ceil(count/10)
+            for row in range(nrows):
+                n = (count + nrows-1-row)//nrows
+                for i in range(n):
+                    x = width*((i+.5)/n - .5)
+                    y = top + depth*(row+.5+.12*math.sin(i*4+row))/nrows
+                    yield dot(x, y, radius, tint)
+                    if relief:
+                        yield dot(x-.28*radius, y-.32*radius, .35*radius, _shade(tint, 1.34))
     elif gen=="interface_section":
         if "layers" in p:
             layers = p["layers"]
@@ -146,9 +251,10 @@ def diagram_shapes(node,colors,cx,cy,side,relief):
                 y_cursor = y_top
             if p.get("scatter_count") and p.get("scatter_color_key"):
                 n_dots = min(int(p["scatter_count"]), 24)
-                sy = scatter_y if scatter_y is not None else y_cursor
+                if scatter_y is None:
+                    raise ValueError(f"Unknown scatter.layer {scatter_layer!r}")
                 for i in range(n_dots):
-                    yield dot(-.36 + .72 * i / max(1, n_dots - 1), sy - .014, .013, colors[p["scatter_color_key"]])
+                    yield dot(-.36 + .72 * i / max(1, n_dots - 1), scatter_y - .014, .013, colors[p["scatter_color_key"]])
         else:
             yield rect(-.41,-.29,.82,.43,_shade(colors[p["liquid_color_key"]],1.2))
             yield rect(-.41,.14,.82,p["film_height"],p["film"])

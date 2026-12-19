@@ -22,7 +22,7 @@ from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Mm, Pt
 
-from sci_fig.backends.material_vectors import diagram_shapes
+from sci_fig.backends.material_vectors import diagram_shapes, uses_diagram_shapes
 from sci_fig.backends.external_svg import (
     SVG_NS, load_external_svg, place_external_svg, rasterize_external_svg_to_png,
 )
@@ -859,7 +859,7 @@ def _render_svg_single_member(
     assert_generator_valid(gen, p0)
     cx, cy, s = x + w * 0.5, y + h * 0.52, min(w, h)
 
-    if (gen=="beaker_liquid" and "vortex" in p0) or gen in ("tube_furnace","interface_section") or (gen in ("core_shell_cutaway","hierarchical_porous") and "mesh_grid" in p0) or (gen=="nanosheet_wrinkled" and "loading" in p0):
+    if uses_diagram_shapes(gen, p0):
         for kind,coords,fill in diagram_shapes(node,colors,cx,cy,s,is_25d):
             attrs = {"fill":fill}
             if kind=="circle":
@@ -1401,7 +1401,7 @@ def render_pptx_vector2d(
         mcx, mcy, ms = mx + mw * 0.5, my + mh * 0.52, min(mw, mh)
         gen = node["generator"]
         p0 = node.get("params", {})
-        if (gen=="beaker_liquid" and "vortex" in p0) or gen in ("tube_furnace","interface_section") or (gen in ("core_shell_cutaway","hierarchical_porous") and "mesh_grid" in p0) or (gen=="nanosheet_wrinkled" and "loading" in p0):
+        if uses_diagram_shapes(gen, p0):
             assert_generator_valid(gen,p0)
             for i,(kind,coords,fill) in enumerate(diagram_shapes(node,colors,mcx,mcy,ms,is_25d)):
                 name = f"section_{node['object_id']}_{i}"

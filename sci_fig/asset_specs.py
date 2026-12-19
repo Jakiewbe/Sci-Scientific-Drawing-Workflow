@@ -86,7 +86,7 @@ def resolve_spec_path(
         raise ValueError(f"SPEC_PATH_INVALID: {kind} path must be a non-empty string")
     win = PureWindowsPath(raw_path)
     p = Path(raw_path)
-    if (win.drive and not win.is_absolute()) or raw_path.startswith("\\\\"):
+    if (win.drive and not win.is_absolute()) or raw_path.replace("/", "\\").startswith("\\\\"):
         raise ValueError(f"SPEC_PATH_OUTSIDE_ROOT: invalid {kind} path {raw_path!r}")
     spec_dir = spec_path.parent.resolve()
     restricted = _RESTRICTED_DATA_ROOT.get()
@@ -383,7 +383,6 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
             path_overlay(f"gas{i}",pts if direction=="right" else pts[::-1],"#007F95",arrow_end=True)
     if gen=="blender_layered_stack":
         group["render_granularity"]="scene_group"
-        top = .31+p["layers"][1]["thickness"]
         if model == "layered_device" and len(p["layers"]) >= 3 and spec.get("cutaway", "stepped") != "none":
             cut_layers = p["layers"][1:]
             overrides = {}
@@ -411,11 +410,15 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
             group["member_object_ids"].append(member_id)
         if model == "layered_device" and isinstance(spec.get("scatter"), dict):
             sc = spec["scatter"]
+            layer_ids = [layer["id"] for layer in p["layers"]]
+            layer_id = sc.get("layer", layer_ids[-1])
+            if layer_id not in layer_ids:
+                raise ValueError(f"scatter.layer {layer_id!r} must match a layer id in {layer_ids!r}")
             member(
                 "surface_scatter",
                 "blender_surface_scatter",
                 dict(
-                    surface=dict(stack_id=oid, layer_id=str(sc.get("layer", p["layers"][-1]["id"])), side="top"),
+                    surface=dict(stack_id=oid, layer_id=layer_id, side="top"),
                     shape=str(sc.get("shape", "faceted_qd")),
                     count=number(sc.get("count", 45), 1, 150, True),
                     radius_range=list(sc.get("radius_range", [0.032, 0.052])),
@@ -425,20 +428,20 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                 material_preset=str(sc.get("material", "active_particle")),
             )
         if model == "interface":
+            top = total_h
             scatter_layer = p["layers"][1]["id"] if len(p.get("layers", [])) > 1 else p["layers"][0]["id"]
             member("grains","blender_surface_scatter",dict(surface=dict(stack_id=oid,layer_id=scatter_layer,side="top"),
                 shape="faceted_qd",count=number(spec.get("grains",28),1,150,True),radius_range=[.037,.064],
                 min_spacing=.137,color_key=ink("sites",spec.get("grain_color","#DC9B43"))),material_preset="active_particle")
             member("liquid","electrolyte_slab",dict(size=[2.44,1.64,.79],
                 color_key=ink("liquid_phase",spec.get("liquid_color","#6EC5DD"))),transform=dict(translate=[0,0,top+.001]))
-        coords = [[x,y,top+z] for x,y,z in [(-.79,.31,.61),(-.38,-.5,.4),(.13,.53,.35),
-                  (.62,-.31,.58),(.86,.39,.29),(-.84,-.31,.23),(.16,-.65,.67),(.94,-.62,.18)]]
-        if model == "interface":
-          member("ions","ion_cluster",dict(radius=number(spec.get("ion_radius",.083),.03,.13),
-               coords=coords,color_key=ink("migrating",spec.get("ion_color","#FF6933"))),material_preset="emissive_ion")
-        for i,(x,y,z) in enumerate([coords[0],coords[3]] if model == "interface" else []):
-            path_overlay(f"flux{i}", _smooth_path([[x,y,z+.25],[x+.12,y-.14,z-.08],[x-.08,y-.34,top+.19],
-                         [x+.03,y-.39,top-.09]]),"#BF401A",smooth=True,arrow_end=True,ray=True)
+            coords = [[x,y,top+z] for x,y,z in [(-.79,.31,.61),(-.38,-.5,.4),(.13,.53,.35),
+                      (.62,-.31,.58),(.86,.39,.29),(-.84,-.31,.23),(.16,-.65,.67),(.94,-.62,.18)]]
+            member("ions","ion_cluster",dict(radius=number(spec.get("ion_radius",.083),.03,.13),
+                   coords=coords,color_key=ink("migrating",spec.get("ion_color","#FF6933"))),material_preset="emissive_ion")
+            for i,(x,y,z) in enumerate([coords[0],coords[3]]):
+                path_overlay(f"flux{i}", _smooth_path([[x,y,z+.25],[x+.12,y-.14,z-.08],[x-.08,y-.34,top+.19],
+                             [x+.03,y-.39,top-.09]]),"#BF401A",smooth=True,arrow_end=True,ray=True)
     if gen=="crystal_cif" and "polyhedra" in p:
         # Center the camera directly on the rendered polyhedra + atoms bounding box
         # so circular loupe views stay perfectly centered with zero edge clipping.

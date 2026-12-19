@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,9 +7,10 @@ name = "sci-fig"
 version = "0.1.0"
 description = "Agent-native, scientific-semantics-driven, reproducible and editable scientific illustration infrastructure"
 readme = "README.md"
-# Core package (sci_fig) communicates with external Blender strictly via isolated CLI+JSON subprocesses.
-# Note: sci_fig/backends/_blender_worker.py imports `bpy` and is subject to GPL-3.0 compatibility when distributed with Blender.
-license = { text = "MIT (core) / GPL-3.0-or-later (optional _blender_worker.py subprocess script)" }
+# MIT core (LICENSE). GPL-3.0-or-later applies to the optional Blender subprocess
+# sci_fig/backends/_blender_worker.py, which imports bpy behind a CLI/JSON boundary.
+license = "MIT AND GPL-3.0-or-later"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
   "numpy>=1.26",

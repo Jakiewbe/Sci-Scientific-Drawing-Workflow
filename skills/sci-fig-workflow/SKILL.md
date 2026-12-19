@@ -1,9 +1,11 @@
 ---
 name: sci-fig-workflow
-description: Build and revise transparent scientific assets, materials preparation diagrams and mechanism figures from a short brief with sci-fig. Use Figure IR and sci-fig-mcp for advanced editing.
+description: Build and revise transparent scientific assets, materials preparation diagrams and mechanism figures from a short brief with SciDrawing. Use Figure IR and sci-fig-mcp for advanced editing.
 ---
 
 # Materials and chemistry figures
+
+Use `scidrawing` as the primary CLI. The compatibility alias `sci-fig` accepts the same arguments.
 
 1. Identify the object, visible transformation, view, color constraints and output. Default to a transparent soft_3d schematic. Preserve provided chemical identities. Omit missing temperatures, times, barriers and measured values.
 2. For one asset write a short YAML or JSON file. For a sequence write a flow with ordered steps, each containing an asset path relative to the flow or an inline mapping. Use one style for the flow. Keep seeds stable during edits.
@@ -32,10 +34,10 @@ background: transparent
 ```
 
 ```sh
-sci-fig asset build particle.yaml --out build/particle --quality preview
-sci-fig asset build particle.yaml --out build/particle --set shell.thickness=0.15 --quality final
-sci-fig flow build flow.yaml --out build/process --quality preview
-sci-fig flow build flow.yaml --out build/process --set 2.condition="Ar / H₂" --quality final
+scidrawing asset build particle.yaml --out build/particle --quality preview
+scidrawing asset build particle.yaml --out build/particle --set shell.thickness=0.15 --quality final
+scidrawing flow build flow.yaml --out build/process --quality preview
+scidrawing flow build flow.yaml --out build/process --set 2.condition="Ar / H₂" --quality final
 ```
 
 ## Quick reference
@@ -51,10 +53,10 @@ For specialist layouts, the 9 modular Design Skills include optoelectronic-devic
 | nanosheet | layers, layer_gap, wrinkle_amplitude, curl, loading, particle_radius |
 | crystal | cif, source, supercell, defect, site or polyhedra |
 | interface | film_thickness, grains, ion_radius, ion_color, electrode_color |
-| layered_device | layers, film_thickness, grain_color |
-| nanocarrier | core, shell, cutaway |
+| layered_device | layers (one or more), scatter.layer (existing layer id, defaults to top) |
+| nanocarrier | core, shell, cutaway, ligands, ligand_color, cargo (rna_helix or drug_beads), cargo_color |
 | cell_membrane | organic_style, undulation, n_lipids |
-| separation_membrane | layers, liquid_color |
+| separation_membrane | layers, pore_rows, pore_cols, pore_radius, contaminants, water_count |
 | nanorod_array | grid, shape, spacing, height |
 | band_diagram | layers |
 | energy_diagram | states, pathways |
@@ -63,4 +65,4 @@ For specialist layouts, the 9 modular Design Skills include optoelectronic-devic
 
 Styles are flat, scientific_2.5d, soft_3d, realistic_3d and cover. Choose row, two_rows, quad_grid, or one of the 8 journal layouts (hero_detail_plot, triptych_wide, hero_loupe_band, top_flow_bottom_plot, science_banner_split, asymmetric_right_hero, serpentine_2x2, dual_3d_wide_plot) with journal_style (nature, science, advanced_materials, minimal, editorial_card). Each step accepts name, subtitle, condition, arrow (solid, dashed, none), chrome (none, frame, card, underline, loupe), zoom_box, callouts, and a set mapping of dotted parameters. Step numbers start at 1. Use quoted hex colors. Use schematic for generated shapes and data_derived for the CIF lattice. A proposed defect marks a site on an intact lattice unless remove_vacancy_atom is explicitly enabled. Avoid attributing that defect to the CIF.
 
-See examples/showcase_v3/flow.yaml and docs/quick_modeling_guide.md in a source checkout. The short commands are CLI-only. For explicit Figure IR, use sci-fig-mcp within its configured workspace or use sci-fig validate, build, audit, lock, edit and export. Use the full IR for custom geometry, journal profiles, external_svg panels and manual placements. Keep original source files intact.
+See examples/showcase_v3/flow.yaml and docs/quick_modeling_guide.md in a source checkout. The short commands are CLI-only. For explicit Figure IR, use sci-fig-mcp within its configured workspace or use scidrawing validate, build, audit, lock, edit and export. Use the full IR for custom geometry, journal profiles, external_svg panels and manual placements. Keep original source files intact.

@@ -665,7 +665,13 @@ def test_cli_mcp_parity_and_packaging() -> None:
 
     pyproj = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert 'sci-fig-mcp = "sci_fig.mcp.server:main"' in pyproj
-    assert 'sci-fig = "sci_fig.cli:main"' in pyproj
+    scripts = pyproj.split("[project.scripts]", 1)[1].split("[", 1)[0].splitlines()
+    for name in ("scidrawing", "sci-fig"):
+        assert f'{name} = "sci_fig.cli:main"' in scripts
+        exe = venv_scripts / (name + ".exe" if os.name == "nt" else name)
+        if exe.is_file():
+            help_text = subprocess.check_output([str(exe), "--help"], text=True)
+            assert help_text.startswith(f"usage: {name} "), help_text
     print("PASS test_cli_mcp_parity_and_packaging")
 
 
