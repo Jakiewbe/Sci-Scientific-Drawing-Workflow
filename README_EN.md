@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/models-16%203D%2F2D%20%C2%B7%205%20Styles-334155?style=flat-square" alt="16 3D/2D Models · 5 Styles" />
   <img src="https://img.shields.io/badge/layouts-8%20Journal%20%C2%B7%205%20Profiles-0369A1?style=flat-square" alt="8 Journal Layouts · 5 Profiles" />
   <img src="https://img.shields.io/badge/MCP-9%20Tools%20%C2%B7%2010%20Skills-4338CA?style=flat-square" alt="9 MCP Tools · 10 Skills" />
-  <img src="https://img.shields.io/badge/regression-30%2F30%20Suites%20PASS-047857?style=flat-square" alt="30/30 Regression Suites PASS" />
+  <img src="https://img.shields.io/badge/regression-31%20Suites-047857?style=flat-square" alt="31 Regression Suites" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -165,6 +165,29 @@ steps:
         - {name: ITO, kind: metal, ef: -4.7, color: "#2B7A9E"}
         - {name: CsPbI_3, kind: semiconductor, cb: -3.78, vb: -5.50, color: "#B8381E", highlight: true, eg_label: 1.72 eV}
 ```
+
+---
+
+<a id="paper-style"></a>
+
+## Pick a look and reuse it across a paper
+
+Which view shows the pore openings most clearly? Activate the virtual environment and run the first command. Open `build/views/contact_sheet.jpg` to compare four views with the same geometry and seed.
+
+```powershell
+scidrawing asset explore examples/showcase_v3/03_shell.yaml --vary view --out build/views
+scidrawing asset pick build/views C --quality preview --out build/shell
+scidrawing asset pick build/views C --quality preview --set shell.thickness=0.18 --out build/shell
+scidrawing asset history build/shell
+scidrawing asset revert build/shell r001
+scidrawing asset pick build/views C --quality final --out build/final --save-style build/paper_style.yaml
+```
+
+This example picks C, changes the shell thickness to 0.18 and compares both versions in `build/shell/compare_latest.jpg`. The revert restores the first version. The last command renders the original C at final quality and saves its style.
+
+Pass `--paper-style build/paper_style.yaml` to the next build. Explicit colors in the source take priority. To try four palettes, remove the relevant color fields from a working copy and use `--vary palette`. Compare layouts with `flow explore --vary layout`.
+
+For an existing reference, run `scidrawing analyze-ref ref.png --paper-style-out build/paper_style.yaml`. Check the color vision warning before reusing the palette. See the [modeling guide](docs/quick_modeling_guide.md#paper-style) for more options.
 
 ---
 
@@ -451,7 +474,7 @@ Once a main figure is close to final, lock critical objects in out-of-band `.loc
 ```
 
 - **MCP stdio server (`scidrawing-mcp` / `scidrawing mcp`)**: Exposes 9 path-sandboxed tools (`probe`, `validate`, `build`, `edit`, `lock`, `unlock`, `audit`, `analyze-ref`, `export`), plus `Figure IR v1` Schema and all 10 [Design Skills](skills/) as standard MCP Resources (`sci-fig-mcp` stays supported as an alias).
-- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 30 stages across Phase 1–25 (30/30 PASS).
+- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 31 stages across Phases 1–26.
 
 ---
 

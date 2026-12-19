@@ -395,7 +395,8 @@ def _build_node_parts(
         for q in water_coords:
             waters.append(trimesh.creation.icosphere(subdivisions=2, radius=0.056).apply_translation(q))
         if waters:
-            parts.append(("permeated_water", _make_pbr_mesh(trimesh.util.concatenate(waters), "permeated_water", "#2BA6D8", 0.02, 0.14, 0.90), True))
+            water_color = colors.get(p.get("liquid_color_key"), "#2BA6D8")
+            parts.append(("permeated_water", _make_pbr_mesh(trimesh.util.concatenate(waters), "permeated_water", water_color, 0.02, 0.14, 0.90), True))
         return parts
 
     if gen == "porous_sphere":

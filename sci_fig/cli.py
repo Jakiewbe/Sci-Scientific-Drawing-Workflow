@@ -34,6 +34,8 @@ from sci_fig.mcp.server import run_mcp_server
 from sci_fig.validation.critique import audit_figure_project
 from sci_fig.validation.publication_audit import JOURNAL_PRESETS
 from sci_fig.asset_specs import STYLE_PRESETS
+from sci_fig.paper_style import (BUILTIN_PAPER_STYLES, FINISH_PRESETS, JOURNAL_STYLES, LIGHTING_MOODS,
+                                 reference_brief_to_paper_style, save_paper_style)
 
 
 def _parse_json_scalar(raw: str) -> Any:
@@ -147,15 +149,36 @@ def main(argv=None) -> int:
     p_bld.add_argument("--modality", default=None, choices=["vector_2d", "2.5d", "hybrid_3d", "full_3d"])
     p_bld.add_argument("--allow-extensions", action="store_true", help="Explicitly permit running sandboxed Python Mesh extensions declared in IR")
 
+    from sci_fig.explore import ASSET_AXES, FLOW_AXES
+    sub.add_parser("styles", help="List reusable paper styles").add_argument("action", choices=["list"])
     for kind in ("asset", "flow"):
-        cmd = sub.add_parser(kind, help=f"Build a scientific {kind} from YAML or JSON")
-        build = cmd.add_subparsers(dest="action", required=True).add_parser("build")
-        build.add_argument("spec_file", type=Path)
-        build.add_argument("--out", type=Path, required=True)
-        build.add_argument("--quality", choices=["preview", "final"], default=None if kind=="asset" else "final")
-        build.add_argument("--style", choices=list(STYLE_PRESETS))
-        build.add_argument("--samples", type=int)
-        build.add_argument("--set", action="append", dest="changes", default=[], help="Dotted field=value, repeatable")
+        cmd = sub.add_parser(kind, help=f"Build or revise a scientific {kind} from YAML or JSON")
+        actions = cmd.add_subparsers(dest="action", required=True)
+        build = actions.add_parser("build")
+        explore = actions.add_parser("explore", help="Compare up to six previews")
+        pick = actions.add_parser("pick", help="Build a selected preview")
+        history = actions.add_parser("history")
+        revert = actions.add_parser("revert")
+        for action in (build, explore, pick):
+            action.add_argument("spec_file", type=Path, metavar="explore_dir" if action is pick else "spec")
+            action.add_argument("--out", type=Path, required=True)
+            action.add_argument("--paper-style", help="Built-in name or local YAML/JSON")
+            action.add_argument("--set", action="append", dest="changes", default=[], help="Dotted field=value, repeatable")
+        for action in (build, pick):
+            action.add_argument("--style", choices=list(STYLE_PRESETS))
+        for action in (build, explore, pick, revert):
+            action.add_argument("--samples", type=int)
+        for action in (build, pick, revert):
+            action.add_argument("--quality", choices=["preview", "final"],
+                                default=None if action is revert or (kind=="asset" and action is build) else "final")
+        axes = ASSET_AXES if kind == "asset" else FLOW_AXES
+        explore.add_argument("--vary", choices=axes, default=axes[0])
+        explore.add_argument("--variants", help="Comma-separated choices, view uses azimuth:elevation offsets")
+        pick.add_argument("choice")
+        pick.add_argument("--save-style", type=Path)
+        history.add_argument("out_dir", type=Path)
+        revert.add_argument("out_dir", type=Path)
+        revert.add_argument("rev")
 
     p_lck = sub.add_parser("lock", help="Explicitly lock an object in figure_ir.json and out-of-band .locks.json")
     p_lck.add_argument("project_dir", type=Path)
@@ -197,6 +220,9 @@ def main(argv=None) -> int:
     p_ref.add_argument("image_path", type=Path)
     p_ref.add_argument("--max-colors", type=int, default=5)
     p_ref.add_argument("--out", type=Path, default=None, help="Optional path to save reference_style_brief.json")
+    p_ref.add_argument("--paper-style-out", type=Path)
+    p_ref.add_argument("--style", choices=list(STYLE_PRESETS))
+    p_ref.add_argument("--journal-style", choices=JOURNAL_STYLES)
 
     p_exp = sub.add_parser("export", help="Export compiled figure.project/ to vector PDF and 300/600 DPI PNG/TIFF")
     p_exp.add_argument("project_dir", type=Path)
@@ -236,13 +262,31 @@ def main(argv=None) -> int:
         print(json.dumps(probe_capabilities(redact_paths=args.redact_paths), indent=2, ensure_ascii=False))
         return 0
 
+    if args.cmd == "styles":
+        print(json.dumps(dict(paper_styles=BUILTIN_PAPER_STYLES, styles=STYLE_PRESETS,
+                              finishes=FINISH_PRESETS, lighting=LIGHTING_MOODS), indent=2))
+        return 0
+
     if args.cmd in ("asset", "flow"):
+        from sci_fig.explore import explore_asset, explore_flow, pick_variant
+        from sci_fig.flow_specs import build_flow
+        from sci_fig.modeling import build_asset, list_history, revert_project
         try:
-            if args.cmd == "asset":
-                from sci_fig.modeling import build_asset as build_spec
+            if args.action == "history":
+                result = list_history(args.out_dir)
+            elif args.action == "revert":
+                result = revert_project(args.out_dir, args.rev, kind=args.cmd, quality=args.quality, samples=args.samples)
             else:
-                from sci_fig.flow_specs import build_flow as build_spec
-            result = build_spec(args.spec_file, args.out, args.quality, args.style, args.changes, args.samples)
+                opts = dict(out=args.out, paper_style=args.paper_style, changes=args.changes, samples=args.samples)
+                if args.action == "explore":
+                    explore_spec = explore_asset if args.cmd == "asset" else explore_flow
+                    result = explore_spec(args.spec_file, vary=args.vary, variants=args.variants, **opts)
+                elif args.action == "pick":
+                    result = pick_variant(args.spec_file, args.choice, kind=args.cmd, quality=args.quality,
+                                          style=args.style, save_style=args.save_style, **opts)
+                else:
+                    build_spec = build_asset if args.cmd == "asset" else build_flow
+                    result = build_spec(args.spec_file, quality=args.quality, style=args.style, **opts)
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0
         except Exception as exc:
@@ -492,6 +536,9 @@ def main(argv=None) -> int:
         return 0
 
     if args.cmd == "analyze-ref":
+        if args.paper_style_out and (args.paper_style_out.resolve() == args.image_path.resolve()
+                                    or (args.out and args.paper_style_out.resolve() == args.out.resolve())):
+            parser.error("Use separate paths for the image, brief and paper style")
         if args.out is not None and args.out.resolve() == args.image_path.resolve():
             print(
                 f"ERROR: --out '{args.out}' cannot overwrite input reference image '{args.image_path}'",
@@ -500,6 +547,9 @@ def main(argv=None) -> int:
             return 2
         brief = analyze_reference_image(args.image_path, max_colors=args.max_colors)
         payload = json.dumps(brief, indent=2, ensure_ascii=False)
+        if args.paper_style_out:
+            ps = reference_brief_to_paper_style(brief, style=args.style, journal_style=args.journal_style)
+            save_paper_style(args.paper_style_out, ps)
         if args.out is not None:
             atomic_write_text(args.out, payload)
         print(payload)

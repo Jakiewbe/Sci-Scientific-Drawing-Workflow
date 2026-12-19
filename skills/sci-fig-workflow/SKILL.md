@@ -9,9 +9,9 @@ Use `scidrawing` as the primary CLI. The compatibility alias `sci-fig` accepts t
 
 1. Identify the object, visible transformation, view, color constraints and output. Default to a transparent soft_3d schematic. Preserve provided chemical identities. Omit missing temperatures, times, barriers and measured values.
 2. For one asset write a short YAML or JSON file. For a sequence write a flow with ordered steps, each containing an asset path relative to the flow or an inline mapping. Use one style for the flow. Keep seeds stable during edits.
-3. Run the CLI commands below from the workspace. Inspect the PNG on white and light gray, including clipping, glass edges, section faces, arrow direction and subscripts. Read actual errors. Never claim visual acceptance from an exit code.
-4. Change just the requested field with --set. Keep the same output path and quality to reuse pixels. Reapply earlier overrides or use the saved asset_spec.json or flow_spec.json as input in a fresh directory. Check rendered_groups and cached_groups. Preserve edited or locked projects.
-5. Deliver the final PNG and source spec. For flows also return assets_standalone/, editable SVG and PPTX, PDF and figure_300dpi.png. Distinguish movable 3D pictures from native text and arrows.
+3. Lock the scientific structure and seed first. When the look is open, use `scidrawing asset explore particle.yaml --vary view --out build/views` or `scidrawing flow explore flow.yaml --vary layout --out build/layouts`. Show the contact_sheet.jpg and let the author choose. For a reference, use `scidrawing analyze-ref ref.png --paper-style-out paper_style.yaml` and inspect source_ref for color vision warnings.
+4. Run `scidrawing asset pick build/views B --quality preview --out build/particle`. Inspect the PNG on white and light gray for clipping, glass edges, section faces and arrow direction. Repeat with --set, review compare_latest.jpg and use `scidrawing asset history build/particle` or `scidrawing asset revert build/particle r001`. The same commands work for flow. Reapply earlier overrides when starting from the same variant. Preserve locked or manually edited work.
+5. Pick the approved version with --quality final and --save-style paper_style.yaml. Reuse with --paper-style paper_style.yaml. Explicit colors stay fixed. Deliver the final PNG and source spec with data/. For flows include assets_standalone/, editable SVG and PPTX, PDF and figure_300dpi.png. Distinguish movable 3D pictures from native text and arrows.
 
 ```yaml
 model: core_shell_particle

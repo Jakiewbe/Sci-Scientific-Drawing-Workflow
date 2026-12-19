@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/models-16%203D%2F2D%20%C2%B7%205%20Styles-334155?style=flat-square" alt="16 3D/2D Models · 5 Styles" />
   <img src="https://img.shields.io/badge/layouts-8%20Journal%20%C2%B7%205%20Profiles-0369A1?style=flat-square" alt="8 Journal Layouts · 5 Profiles" />
   <img src="https://img.shields.io/badge/MCP-9%20Tools%20%C2%B7%2010%20Skills-4338CA?style=flat-square" alt="9 MCP Tools · 10 Skills" />
-  <img src="https://img.shields.io/badge/regression-30%2F30%20Suites%20PASS-047857?style=flat-square" alt="30/30 Regression Suites PASS" />
+  <img src="https://img.shields.io/badge/regression-31%20Suites-047857?style=flat-square" alt="31 Regression Suites" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -165,6 +165,29 @@ steps:
         - {name: ITO, kind: metal, ef: -4.7, color: "#2B7A9E"}
         - {name: CsPbI_3, kind: semiconductor, cb: -3.78, vb: -5.50, color: "#B8381E", highlight: true, eg_label: 1.72 eV}
 ```
+
+---
+
+<a id="paper-style"></a>
+
+## 按偏好挑选风格与整篇论文复用品味
+
+同一颗核壳粒子，从哪个角度最容易看清孔道？激活虚拟环境，跑下面第一行，打开 `build/views/contact_sheet.jpg`。四张小样共用一份结构和随机种子，只有视角不同。
+
+```powershell
+scidrawing asset explore examples/showcase_v3/03_shell.yaml --vary view --out build/views
+scidrawing asset pick build/views C --quality preview --out build/shell
+scidrawing asset pick build/views C --quality preview --set shell.thickness=0.18 --out build/shell
+scidrawing asset history build/shell
+scidrawing asset revert build/shell r001
+scidrawing asset pick build/views C --quality final --out build/final --save-style build/paper_style.yaml
+```
+
+这里选了 C，又把壳厚改到 0.18。打开 `build/shell/compare_latest.jpg` 看前后差别。觉得原来的好，就用 `revert` 回到第一版。上面最后一行按原版 C 出正式图，同时保存配色和风格。
+
+下一张图加上 `--paper-style build/paper_style.yaml` 就能沿用这套设置。手写的颜色会保留。想看四套配色，先在配置副本里删掉打算交给色板的颜色字段，再用 `--vary palette`。流程图可以用 `flow explore --vary layout` 比版式。
+
+手头已有参考图时，运行 `scidrawing analyze-ref ref.png --paper-style-out build/paper_style.yaml`。先看文件里的色觉辨识提示，再决定要不要调整。更多用法见[建模指南](docs/quick_modeling_guide.md#paper-style)。
 
 ---
 
@@ -454,7 +477,7 @@ Sci Scientific Drawing Workflow/
 ```
 
 - **MCP 服务（`scidrawing-mcp` / `scidrawing mcp`）**：通过 stdio 提供 9 个带路径沙箱的工具，包括 `probe`、`validate`、`build`、`edit`、`lock`、`unlock`、`audit`、`analyze-ref` 和 `export`。同时把 `Figure IR v1` Schema 和 10 个 [Design Skills](skills/) 作为标准 MCP Resources 暴露出来（兼容旧别名 `sci-fig-mcp`）。
-- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa`。可以一次跑完 Phase 1–25 共 30 个测试阶段，当前 30/30 全部通过。
+- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa`。覆盖 Phase 1–26 共 31 个阶段。
 
 ---
 

@@ -5,10 +5,13 @@ import copy
 import json
 from pathlib import Path
 
+from PIL import Image
+
 from sci_fig.asset_specs import allowed, asset_to_ir, load_asset_spec, load_spec_document, resolve_spec_path
-from sci_fig.compositor.atomic import atomic_commit_files
 from sci_fig.export.publication import export_figure_project
+from sci_fig.history import commit_build, list_history, revert_project
 from sci_fig.modeling import compile_spec, parse_change, set_fields, panel_image, png
+from sci_fig.paper_style import JOURNAL_STYLES, apply_paper_style_to_flow, embed_paper_style, validate_controls
 
 
 JOURNAL_LAYOUTS = (
@@ -24,12 +27,11 @@ JOURNAL_LAYOUTS = (
     "serpentine_2x2",
     "dual_3d_wide_plot",
 )
-JOURNAL_STYLES = ("advanced_materials", "nature", "science", "minimal", "editorial_card")
 
 
 def load_flow_spec(path: Path) -> dict:
     flow = load_spec_document(path)
-    allowed(flow, "title style layout journal_style card_bg card_border steps")
+    allowed(flow, "title style layout journal_style card_bg card_border steps paper_style finish lighting")
     if flow.get("layout", "row") not in JOURNAL_LAYOUTS:
         raise ValueError(f"Unsupported layout; choose from {', '.join(JOURNAL_LAYOUTS)}")
     if flow.get("journal_style", "advanced_materials") not in JOURNAL_STYLES:
@@ -67,7 +69,7 @@ def load_flow_spec(path: Path) -> dict:
     return flow
 
 
-def _asset(step, flow_path, style, i, data_dir):
+def _asset(step, flow_path, flow, i, data_dir):
     asset = step["asset"]
     if isinstance(asset, str):
         path = resolve_spec_path(asset, flow_path, allowed_suffixes=(".yaml", ".yml", ".json"), kind="asset")
@@ -77,8 +79,18 @@ def _asset(step, flow_path, style, i, data_dir):
     if not isinstance(spec.get("model"), str):
         raise ValueError(f"Missing model for step {i}")
     set_fields(spec, step.get("set", {}).items())
-    spec["style"] = style
-    ir = asset_to_ir(spec, path, prefix=f"s{i}_", data_dir=data_dir)
+    embed_paper_style(spec, path)
+    # A flow uses one modality. Keep inherited defaults out of the saved step
+    # so another paper palette can be selected without overwriting hand edits.
+    effective = dict(spec, style=flow.get("style", "soft_3d"))
+    if "paper_style" not in flow:
+        spec["style"] = effective["style"]
+    if "paper_style" not in effective and "paper_style" in flow:
+        effective["paper_style"] = flow["paper_style"]
+    for key in ("finish", "lighting"):
+        if key in flow and key not in spec.get("paper_style", {}):
+            effective.setdefault(key, flow[key])
+    ir = asset_to_ir(effective, path, prefix=f"s{i}_", data_dir=data_dir)
     if "data_file" in ir["evidence"][0]:
         spec.update(cif=ir["evidence"][0]["data_file"], source=ir["evidence"][0]["source"])
     if ir["geometry_nodes"] and ir["geometry_nodes"][0].get("generator") == "external_svg":
@@ -88,6 +100,11 @@ def _asset(step, flow_path, style, i, data_dir):
 
 def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
     steps = flow["steps"]
+    if "paper_style" in flow:
+        flow = dict(flow)
+        embed_paper_style(flow, flow_path)
+        flow = apply_paper_style_to_flow(flow, flow["paper_style"], inline=False)
+    validate_controls(flow)
     layout_mode = flow.get("layout", "row")
     journal_style = flow.get("journal_style", "advanced_materials")
     two = layout_mode in ("two_rows", "quad_grid", "serpentine_2x2") and len(steps) > 1
@@ -114,11 +131,10 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
         canvas = dict(width=cols*(width+gap)-gap+6, height=height+6+(height+10 if two else 0))
         fixed_positions = None
 
-    style = flow.get("style", "soft_3d")
     ir_profile = "advanced_materials" if journal_style == "editorial_card" else journal_style
     for index, step in enumerate(steps):
         i = index + 1
-        src, spec = _asset(step, flow_path, style, i, data_dir)
+        src, spec = _asset(step, flow_path, flow, i, data_dir)
         if resolved_steps is not None:
             resolved_steps.append({**step, "asset": spec})
             resolved_steps[-1].pop("set", None)
@@ -295,11 +311,16 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
     return ir
 
 
-def build_flow(path: Path, out: Path, quality="final", style=None, changes=(), samples=None):
-    flow = load_flow_spec(path)
+def compile_flow_spec(flow, path, out, quality, style, changes, samples, paper_style):
+    """Compile the same IR for contact-sheet previews and full publication builds."""
+    embed_paper_style(flow, path, paper_style)
     if style:
         flow["style"] = style
     for edit in changes:
+        if edit.partition("=")[0] in ("finish", "lighting", "journal_style", "style", "layout", "card_bg", "card_border"):
+            key, value = parse_change(edit)
+            flow[key] = value
+            continue
         step_id, sep, change = edit.partition(".")
         if not sep or not step_id.isdigit() or not 1 <= int(step_id) <= len(flow["steps"]):
             raise ValueError("Use --set 1.condition=... or --set 2.shell.thickness=0.1")
@@ -315,11 +336,18 @@ def build_flow(path: Path, out: Path, quality="final", style=None, changes=(), s
             key, parsed = parse_change(change)
             step.setdefault("set", {})[key] = parsed
     resolved = []
+    if flow.get("layout", "row") not in JOURNAL_LAYOUTS or flow.get("journal_style", "advanced_materials") not in JOURNAL_STYLES:
+        raise ValueError("Invalid flow layout or journal_style")
     ir = flow_to_ir(flow, path, data_dir=out, resolved_steps=resolved)
     result = compile_spec(ir, out, quality, samples)
-    # Create the publication raster before extracting standalone panels. This
-    # also gives restricted Windows sessions a deterministic fallback when a
-    # headless browser cannot create a temporary profile.
+    return ir, result, {**flow, "steps": resolved}
+
+
+def build_flow(path: Path, out: Path, quality="final", style=None, changes=(), samples=None,
+               paper_style=None, *, _spec=None, _reverted_from=None):
+    flow = load_flow_spec(path) if _spec is None else _spec
+    changes = tuple(changes)
+    ir, result, snapshot = compile_flow_spec(flow, path, out, quality, style, changes, samples, paper_style)
     export_figure_project(out, formats=("png","pdf"), dpi=300, out_dir=out, allow_draft=quality=="preview")
     standalone = out/"assets_standalone"
     staged = {}
@@ -327,8 +355,10 @@ def build_flow(path: Path, out: Path, quality="final", style=None, changes=(), s
         image = panel_image(ir, out, group, 512 if quality=="preview" else 1024)
         staged[standalone/f"step_{i:02}.png"] = png(image)
     saved = out/"flow_spec.json"
-    if path.resolve() != saved.resolve():
-        staged[saved] = json.dumps({**flow, "steps": resolved}, ensure_ascii=False, indent=2).encode()
+    if _reverted_from or path.resolve() != saved.resolve() or (out/".history/index.json").is_file():
+        staged[saved] = json.dumps(snapshot, ensure_ascii=False, indent=2).encode()
     staged[out/"figure.png"] = (out/"figure_300dpi.png").read_bytes()
-    atomic_commit_files(staged, lock_dir=out)
+    with Image.open(out/"figure_300dpi.png") as image:
+        result["rev"] = commit_build(out, staged, snapshot, result, image, kind="flow", quality=quality,
+                                     changes=changes, samples=samples, reverted_from=_reverted_from)
     return {**result, "assets_standalone": str(standalone), "png": str(out/"figure.png"), "pdf": str(out/"figure.pdf")}

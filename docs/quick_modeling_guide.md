@@ -90,6 +90,26 @@ steps:
 | 成片 | `figure.pdf`、`figure_300dpi.png` 与同内容的 `figure.png`。预览工程的场景分辨率较低，交付前使用 final |
 | 再建模 | `flow_spec.json`、`figure_ir.json`、`assets/` 和可能存在的 `data/`。已锁定或经编辑器修改的工程另存目录 |
 
+<a id="paper-style"></a>
+
+## 按偏好挑选风格与整篇论文复用品味
+
+先核对材料、层序和反应条件，固定随机种子。下面用同一颗粒比较四个视角。激活虚拟环境后运行。
+
+```powershell
+scidrawing asset explore examples/showcase_v3/03_shell.yaml --vary view --out build/views
+scidrawing asset pick build/views C --quality preview --out build/shell
+scidrawing asset pick build/views C --quality preview --set shell.thickness=0.18 --out build/shell
+scidrawing asset history build/shell
+scidrawing asset revert build/shell r001
+scidrawing asset pick build/views C --quality final --out build/final --save-style build/paper_style.yaml
+```
+
+- 看 `contact_sheet.jpg` 选字母或标签。单图可比较 `style`、`palette`、`finish`、`lighting`、`view`，流程可比较 `palette`、`style`、`layout`、`journal_style`。用 `--variants flat,soft_3d` 指定风格子集，最多 6 个。视角偏移可写成 `--variants=-22:-4,0:0,24:5`。
+- 选中后用同一个输出目录改参数，打开 `compare_latest.jpg`。每次从原小样重新选取时，要把还想保留的 `--set` 一起写上。历史保存在 `.history/`，最多保留 10 版，预算 500 KB。回退会追加一版。搬运项目请一起复制 `data/` 和 `assets/`，保留后者才能复用已有的渲染缓存。
+- 输入 `scidrawing styles list` 查看 6 套预设。可在配置内写 `paper_style: nature_cool` 或引用同目录的 `paper_style.yaml`。显式字段优先于预设，命令行 `--style`、`--set` 优先于配置。做配色对比时，在副本中去掉希望随色板变化的颜色字段。质感和打光用于三维风格。
+- 从参考图取色可运行 `scidrawing analyze-ref ref.png --out build/brief.json --paper-style-out build/paper_style.yaml`。检查 `source_ref` 中的色觉辨识结果，必要时调色。下一张图用 `scidrawing asset build particle.yaml --paper-style build/paper_style.yaml --out build/next`。
+
 ## 参数速查
 
 | 模型 | 可调参数 | 说明 |

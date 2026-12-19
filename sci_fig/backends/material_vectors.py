@@ -221,7 +221,7 @@ def diagram_shapes(node,colors,cx,cy,side,relief):
         # Larger retained solutes remain above the membrane. Water exits below it.
         for count, width, top, depth, radius, tint in (
             (p.get("contaminants", 9), back_width, -.39, .23, .028, "#C96A4B"),
-            (water, .84, .23, .15, .014, "#2BA6D8"),
+            (water, .84, .23, .15, .014, colors.get(p.get("liquid_color_key"), "#2BA6D8")),
         ):
             nrows = math.ceil(count/10)
             for row in range(nrows):

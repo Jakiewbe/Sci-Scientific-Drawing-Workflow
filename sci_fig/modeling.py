@@ -12,6 +12,8 @@ from sci_fig.asset_specs import asset_to_ir, load_asset_spec
 from sci_fig.compositor.atomic import atomic_commit_files
 from sci_fig.compositor.compiler import compile_figure_v1
 from sci_fig.export.publication import _run_chrome_raster, find_chrome_bin
+from sci_fig.history import commit_build, list_history, revert_project
+from sci_fig.paper_style import embed_paper_style
 
 
 def parse_change(item):
@@ -116,9 +118,12 @@ def compile_spec(ir, out, quality, samples=None):
                              render_params=rp,base_dir=out,expected_ir_sha256=expected)
 
 
-def build_asset(path: Path, out: Path, quality=None, style=None, changes=(), samples=None):
-    spec = load_asset_spec(path)
+def build_asset(path: Path, out: Path, quality=None, style=None, changes=(), samples=None,
+                paper_style=None, *, _spec=None, _reverted_from=None):
+    spec = load_asset_spec(path) if _spec is None else _spec
+    changes = tuple(changes)
     override(spec,changes)
+    embed_paper_style(spec, path, paper_style)
     quality = quality or spec.get("quality", "preview")
     if "quality" in spec:
         spec["quality"] = quality
@@ -135,8 +140,9 @@ def build_asset(path: Path, out: Path, quality=None, style=None, changes=(), sam
         spec["source"] = ir["evidence"][0]["source"]
     if ir["geometry_nodes"] and ir["geometry_nodes"][0].get("generator") == "external_svg":
         spec["svg_file"] = ir["geometry_nodes"][0]["params"]["svg_file"]
-    if path.resolve() != (out/"asset_spec.json").resolve():
+    if _reverted_from or path.resolve() != (out/"asset_spec.json").resolve() or (out/".history/index.json").is_file():
         staged[out/"asset_spec.json"] = json.dumps(spec,ensure_ascii=False,indent=2).encode()
-    atomic_commit_files(staged,lock_dir=out)
+    result["rev"] = commit_build(out, staged, spec, result, preview, kind="asset", quality=quality,
+                                 changes=changes, samples=samples, reverted_from=_reverted_from)
     return {**result,"asset_png":str(out/"asset.png"),"pixels":size}
 

@@ -121,6 +121,11 @@ def camera(width, target, azimuth, elevation, size):
 
 
 def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
+    from sci_fig.paper_style import apply_paper_style_to_asset, load_paper_style, validate_controls
+
+    if "paper_style" in spec:
+        spec = apply_paper_style_to_asset(spec, load_paper_style(spec["paper_style"], spec_path))
+    validate_controls(spec)
     model = spec["model"]
     gen = MODELS.get(model, model)
     if gen not in MODELS.values():
@@ -224,6 +229,8 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                  pore_rows=number(spec.get("pore_rows", 5), 2, 12, True), pore_cols=number(spec.get("pore_cols", 7), 2, 16, True),
                  contaminants=number(spec.get("contaminants", 8), 0, 30, True), water_count=number(spec.get("water_count", 10), 0, 30, True),
                  layers=spec.get("layers", [{"id":"support","thickness":.28,"color":"#617B87"},{"id":"active","thickness":.12,"color":"#55A7B5"}]))
+        if "liquid_color" in spec:
+            p["liquid_color_key"] = ink("permeate", spec["liquid_color"])
         width, target, az, el = 3.25, [0, 0, .2], 24, 24
     elif gen == "particle_array":
         keys = "grid shape radius spacing height jitter base_slab base_thickness color base_color"
@@ -344,7 +351,7 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
         cut = spec.get("cutaway","quarter" if gen=="core_shell_cutaway" else "none")
         degrees = {"quarter":90,"half":180,"wedge":60,"none":0}.get(cut,cut)
         p.update(mesh_grid=96,cut_degrees=number(degrees,0,180),cut_octant=bool(degrees))
-    allowed(spec,"model title seed style quality background azimuth elevation zoom cif source defect site show_label remove_vacancy_atom polyhedra element_colors cargo cargo_color ligand_color release ligands inner_shell_thickness endocytosis_pit y_label y_min y_max y_step cutaway scatter svg_file plotting_tool preserve_aspect allow_outlined_text alt_color "+keys+
+    allowed(spec,"model title seed style paper_style finish lighting quality background azimuth elevation zoom cif source defect site show_label remove_vacancy_atom polyhedra element_colors cargo cargo_color ligand_color release ligands inner_shell_thickness endocytosis_pit y_label y_min y_max y_step cutaway scatter svg_file plotting_tool preserve_aspect allow_outlined_text alt_color "+keys+
             " layers electrode_color film_color film_thickness liquid_color ion_color grains grain_color ion_radius head_color tail_color base_color "+
             "dropper vortex organic_style undulation radius depth thickness n_lipids n_rows head_radius tail_radius grid shape spacing height jitter base_slab base_thickness states pathways y_range steps")
     cam = camera(width/number(spec.get("zoom",1),.4,1.5), target, spec.get("azimuth",az), spec.get("elevation",el),1024)
@@ -523,7 +530,8 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
             ir["layout"]["annotations"]=[dict(annotation_id=prefix+"marker",anchor_id=prefix+"site",
                     text="Proposed "+mode,offset_mm=[(.48-u)*76,(.08-v)*78],text_color="#AE3F16")]
     if modality=="hybrid_3d":
-        ir["visual_direction"]["lookdev"] = model_lookdev(ir,style)
+        ir["visual_direction"]["lookdev"] = model_lookdev(
+            ir, style, finish=spec.get("finish"), lighting=spec.get("lighting"))
     return ir
 
 
@@ -544,7 +552,9 @@ def _smooth_path(points, samples_per_segment=5):
     return out
 
 
-def model_lookdev(ir, style):
+def model_lookdev(ir, style, *, finish=None, lighting=None):
+    from sci_fig.backends.material_library import resolve_slot_material
+    from sci_fig.paper_style import FINISH_PRESETS, LIGHTING_MOODS
     gen = ir["geometry_nodes"][0]["generator"]
     p = ir["geometry_nodes"][0]["params"]
     realistic = style=="realistic_3d"
@@ -593,5 +603,24 @@ def model_lookdev(ir, style):
         ir["scene_groups"][0]["lighting"]=dict(key_scale=1.62,fill_ratio=.09,rim_ratio=1.65)
     else:
         ld.update(exposure=-.28,world_strength=.27)
+    if finish is not None:
+        if finish not in FINISH_PRESETS:
+            raise ValueError(f"Invalid finish: {finish}")
+        settings = FINISH_PRESETS[finish]
+        ld.update({k: settings[k] for k in ("preset", "rim_sheen", "subsurface_weight")})
+        # The resolver reads bias and coat from preset defaults. Named BSDF
+        # slots override them, so apply the same finish to those slots too.
+        for material in slots.values():
+            base = resolve_slot_material(material["preset"])["bsdf"]
+            rough = material.get("roughness", base["roughness"])
+            material["roughness"] = round(min(.98, max(.02, rough + settings["roughness_bias"])), 4)
+            if "coat" in base:
+                material["coat"] = settings["coat_weight"]
+    if lighting is not None:
+        if lighting not in LIGHTING_MOODS:
+            raise ValueError(f"Invalid lighting: {lighting}")
+        mood = LIGHTING_MOODS[lighting]
+        ld.update({k: mood[k] for k in ("exposure", "world_strength", "world_color")})
+        ir["scene_groups"][0]["lighting"] = dict(mood)
     return ld
 
