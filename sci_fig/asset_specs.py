@@ -5,7 +5,7 @@ import hashlib
 import json
 import math
 import re
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import yaml
 
@@ -69,6 +69,47 @@ def color(value):
     if not isinstance(value, str) or not re.fullmatch("#[0-9a-fA-F]{6}", value):
         raise ValueError("Use quoted '#RRGGBB' colors")
     return value
+
+
+def resolve_spec_path(
+    raw_path: str,
+    spec_path: Path,
+    *,
+    allowed_suffixes: tuple[str, ...],
+    kind: str,
+    allow_bundled_cif: bool = False,
+) -> Path:
+    """Resolve a spec-referenced resource inside the spec's allowed containment root."""
+    from sci_fig.ir.validator import REPO_ROOT, _RESTRICTED_DATA_ROOT
+
+    if not isinstance(raw_path, str) or not raw_path.strip() or "\x00" in raw_path:
+        raise ValueError(f"SPEC_PATH_INVALID: {kind} path must be a non-empty string")
+    win = PureWindowsPath(raw_path)
+    p = Path(raw_path)
+    if (win.drive and not win.is_absolute()) or raw_path.startswith("\\\\"):
+        raise ValueError(f"SPEC_PATH_OUTSIDE_ROOT: invalid {kind} path {raw_path!r}")
+    spec_dir = spec_path.parent.resolve()
+    restricted = _RESTRICTED_DATA_ROOT.get()
+    if restricted is not None:
+        rr = restricted.resolve()
+        cand = (p if p.is_absolute() else (spec_dir / p)).resolve()
+        if not (cand == rr or cand.is_relative_to(rr)):
+            raise ValueError(f"SPEC_PATH_OUTSIDE_ROOT: {kind} path escapes sandbox root: {raw_path!r}")
+    else:
+        allowed_roots = [spec_dir]
+        examples_root = (REPO_ROOT / "examples").resolve()
+        if spec_dir == examples_root or spec_dir.is_relative_to(examples_root):
+            allowed_roots.append(examples_root)
+        cand = (p if p.is_absolute() else (spec_dir / p)).resolve()
+        bundled_cif = Path(__file__).with_name("lif.cif").resolve()
+        in_allowed = any(cand == root or cand.is_relative_to(root) for root in allowed_roots)
+        if not in_allowed and not (allow_bundled_cif and cand == bundled_cif):
+            raise ValueError(f"SPEC_PATH_OUTSIDE_ROOT: {kind} path escapes allowed directory: {raw_path!r}")
+    if cand.suffix.lower() not in allowed_suffixes:
+        raise ValueError(f"SPEC_PATH_INVALID_SUFFIX: {kind} must have suffix in {allowed_suffixes}, got {cand.name!r}")
+    if not cand.is_file():
+        raise ValueError(f"SPEC_PATH_NOT_FOUND: {kind} file not found: {raw_path!r}")
+    return cand
 
 
 def camera(width, target, azimuth, elevation, size):
@@ -227,13 +268,16 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                  metal_color_key=ink("metal",spec.get("metal_color","#F1AC45")),curl=number(spec.get("curl",.15),0,.4))
         width = 1.19*max(math.hypot(p["width"],p["depth"]),p["layers"]*p["layer_gap"]+1)
     elif gen == "external_svg":
+        from sci_fig.backends.external_svg import resolve_external_svg_file
+
         keys = "svg_file plotting_tool background preserve_aspect allow_outlined_text"
         svg_src = spec.get("svg_file")
         if not isinstance(svg_src, str) or not svg_src.strip():
             raise ValueError("plot_svg requires svg_file")
-        path = spec_path.parent / svg_src
-        if not path.is_file() or path.suffix.lower() != ".svg":
-            raise ValueError(f"plot_svg file not found: {path}")
+        resolved_svg = resolve_external_svg_file(svg_src, base_dir=spec_path.parent)
+        if resolved_svg is None:
+            raise ValueError(f"EXTERNAL_SVG_INVALID_PATH: svg_file must resolve inside allowed root: {svg_src!r}")
+        path = resolve_spec_path(svg_src, spec_path, allowed_suffixes=(".svg",), kind="plot_svg")
         raw = path.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
         rel_svg = "data/" + digest + ".svg"
@@ -255,9 +299,12 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
         width, az, el = 3.0, 0, 0
     else:
         keys = "cif supercell cation_color anion_color source defect site polyhedra"
-        path = spec_path.parent / spec["cif"] if "cif" in spec else Path(__file__).with_name("lif.cif")
-        if path.suffix.lower() != ".cif":
-            raise ValueError("Expected CIF")
+        if "cif" in spec:
+            path = resolve_spec_path(
+                spec["cif"], spec_path, allowed_suffixes=(".cif",), kind="cif", allow_bundled_cif=True
+            )
+        else:
+            path = Path(__file__).with_name("lif.cif")
         raw = path.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
         relative = "data/"+digest+".cif"
@@ -440,14 +487,29 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
             p["direction"]=direction
         if gen=="blender_layered_stack":
             # Native ray casting is reserved for 3D. Use an explicitly schematic
-            # cross-section with independent vector paths for the two diagrams.
-            stack,grains,liquid,ions = ir["geometry_nodes"]
+            # cross-section with independent vector paths for 2D / 2.5D styles.
             group.update(member_object_ids=[oid],render_granularity="asset")
-            stack.update(generator="interface_section",params=dict(
-                film_height=p["layers"][1]["thickness"]*.44,film=p["layers"][1]["color"],
-                substrate=p["layers"][0]["color"],grains=grains["params"]["count"],
-                grain_color_key=grains["params"]["color_key"],ion_radius=ions["params"]["radius"],
-                liquid_color_key=liquid["params"]["color_key"],ion_color_key=ions["params"]["color_key"]))
+            if model == "interface" and len(ir["geometry_nodes"]) == 4:
+                stack,grains,liquid,ions = ir["geometry_nodes"]
+                stack.update(generator="interface_section",params=dict(
+                    film_height=p["layers"][1]["thickness"]*.44,film=p["layers"][1]["color"],
+                    substrate=p["layers"][0]["color"],grains=grains["params"]["count"],
+                    grain_color_key=grains["params"]["color_key"],ion_radius=ions["params"]["radius"],
+                    liquid_color_key=liquid["params"]["color_key"],ion_color_key=ions["params"]["color_key"]))
+            else:
+                stack = ir["geometry_nodes"][0]
+                stack.pop("modifiers", None)
+                sec_params = dict(
+                    layers=[dict(id=l["id"], thickness=float(l["thickness"]), color=l["color"]) for l in p["layers"]]
+                )
+                if len(ir["geometry_nodes"]) > 1 and ir["geometry_nodes"][1].get("generator") == "blender_surface_scatter":
+                    sc_node = ir["geometry_nodes"][1]["params"]
+                    sec_params.update(
+                        scatter_count=sc_node["count"],
+                        scatter_color_key=sc_node["color_key"],
+                        scatter_layer=sc_node["surface"]["layer_id"],
+                    )
+                stack.update(generator="interface_section", params=sec_params)
             ir["geometry_nodes"]=[stack]
         if gen=="crystal_cif" and spec.get("defect"):
             from sci_fig.backends.render_vector2d import project_anchor_vector2d

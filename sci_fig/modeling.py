@@ -133,6 +133,8 @@ def build_asset(path: Path, out: Path, quality=None, style=None, changes=(), sam
     if "cif" in spec or spec["model"] in ("crystal","crystal_cif"):
         spec["cif"] = ir["evidence"][0]["data_file"]
         spec["source"] = ir["evidence"][0]["source"]
+    if ir["geometry_nodes"] and ir["geometry_nodes"][0].get("generator") == "external_svg":
+        spec["svg_file"] = ir["geometry_nodes"][0]["params"]["svg_file"]
     if path.resolve() != (out/"asset_spec.json").resolve():
         staged[out/"asset_spec.json"] = json.dumps(spec,ensure_ascii=False,indent=2).encode()
     atomic_commit_files(staged,lock_dir=out)

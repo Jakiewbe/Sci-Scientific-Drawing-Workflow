@@ -5,7 +5,7 @@ import copy
 import json
 from pathlib import Path
 
-from sci_fig.asset_specs import allowed, asset_to_ir, load_asset_spec, load_spec_document
+from sci_fig.asset_specs import allowed, asset_to_ir, load_asset_spec, load_spec_document, resolve_spec_path
 from sci_fig.compositor.atomic import atomic_commit_files
 from sci_fig.export.publication import export_figure_project
 from sci_fig.modeling import compile_spec, parse_change, set_fields, panel_image, png
@@ -70,7 +70,7 @@ def load_flow_spec(path: Path) -> dict:
 def _asset(step, flow_path, style, i, data_dir):
     asset = step["asset"]
     if isinstance(asset, str):
-        path = flow_path.parent / asset
+        path = resolve_spec_path(asset, flow_path, allowed_suffixes=(".yaml", ".yml", ".json"), kind="asset")
         spec = load_asset_spec(path)
     else:
         path, spec = flow_path, copy.deepcopy(asset)
@@ -81,6 +81,8 @@ def _asset(step, flow_path, style, i, data_dir):
     ir = asset_to_ir(spec, path, prefix=f"s{i}_", data_dir=data_dir)
     if "data_file" in ir["evidence"][0]:
         spec.update(cif=ir["evidence"][0]["data_file"], source=ir["evidence"][0]["source"])
+    if ir["geometry_nodes"] and ir["geometry_nodes"][0].get("generator") == "external_svg":
+        spec["svg_file"] = ir["geometry_nodes"][0]["params"]["svg_file"]
     return ir, spec
 
 

@@ -128,18 +128,40 @@ def diagram_shapes(node,colors,cx,cy,side,relief):
         if relief:
             yield rect(-.32,-.22,.64,.028,_shade(housing,1.28))
     elif gen=="interface_section":
-        yield rect(-.41,-.29,.82,.43,_shade(colors[p["liquid_color_key"]],1.2))
-        yield rect(-.41,.14,.82,p["film_height"],p["film"])
-        yield rect(-.41,.14+p["film_height"],.82,.13,p["substrate"])
-        if relief:
-            yield polygon([(-.41,-.29),(.41,-.29),(.35,-.36),(-.35,-.36)],"#D4F1F6")
-        for i in range(min(p["grains"],24)):
-            yield dot(-.376+.752*i/max(1,min(p["grains"],24)-1),.124,.014,colors[p["grain_color_key"]])
-        for i,(x,y) in enumerate([(-.31,-.17),(-.24,.009),(-.08,-.11),(.08,-.2),(.15,-.04),(.31,-.19)]):
-            yield dot(x,y,p["ion_radius"]*.31,colors[p["ion_color_key"]])
-        for x in (-.18,.23):
-            yield rect(x,-.2,.012,.34,"#913F2B")
-            yield polygon([(x+.006,.191),(x-.025,.12),(x+.037,.12)],"#913F2B")
+        if "layers" in p:
+            layers = p["layers"]
+            total_t = sum(max(0.01, float(l["thickness"])) for l in layers) or 1.0
+            span_h = 0.62
+            y_cursor = 0.34
+            scatter_y = None
+            scatter_layer = p.get("scatter_layer")
+            for idx, layer in enumerate(layers):
+                lh = span_h * (max(0.01, float(layer["thickness"])) / total_t)
+                y_top = y_cursor - lh
+                yield rect(-.41, y_top, .82, lh, layer["color"])
+                if relief and idx == len(layers) - 1:
+                    yield polygon([(-.41, y_top), (.41, y_top), (.35, y_top - .065), (-.35, y_top - .065)], _shade(layer["color"], 1.18))
+                if scatter_layer and layer.get("id") == scatter_layer:
+                    scatter_y = y_top
+                y_cursor = y_top
+            if p.get("scatter_count") and p.get("scatter_color_key"):
+                n_dots = min(int(p["scatter_count"]), 24)
+                sy = scatter_y if scatter_y is not None else y_cursor
+                for i in range(n_dots):
+                    yield dot(-.36 + .72 * i / max(1, n_dots - 1), sy - .014, .013, colors[p["scatter_color_key"]])
+        else:
+            yield rect(-.41,-.29,.82,.43,_shade(colors[p["liquid_color_key"]],1.2))
+            yield rect(-.41,.14,.82,p["film_height"],p["film"])
+            yield rect(-.41,.14+p["film_height"],.82,.13,p["substrate"])
+            if relief:
+                yield polygon([(-.41,-.29),(.41,-.29),(.35,-.36),(-.35,-.36)],"#D4F1F6")
+            for i in range(min(p["grains"],24)):
+                yield dot(-.376+.752*i/max(1,min(p["grains"],24)-1),.124,.014,colors[p["grain_color_key"]])
+            for i,(x,y) in enumerate([(-.31,-.17),(-.24,.009),(-.08,-.11),(.08,-.2),(.15,-.04),(.31,-.19)]):
+                yield dot(x,y,p["ion_radius"]*.31,colors[p["ion_color_key"]])
+            for x in (-.18,.23):
+                yield rect(x,-.2,.012,.34,"#913F2B")
+                yield polygon([(x+.006,.191),(x-.025,.12),(x+.037,.12)],"#913F2B")
     elif gen=="nanosheet_wrinkled":
         for layer in range(p["layers"]):
             def y(t):

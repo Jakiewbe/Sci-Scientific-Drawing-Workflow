@@ -1,12 +1,19 @@
-"""Pure-Python checks for cross-disciplinary geometry and journal layouts."""
+"""Pure-Python checks for cross-disciplinary geometry, journal layouts and spec safety."""
 from pathlib import Path
+import shutil
+import tempfile
 import unittest
+from unittest.mock import patch
+
+from pptx import Presentation
 
 from sci_fig.asset_specs import MODELS, asset_to_ir
 from sci_fig.backends.geometry_python import _build_node_parts
 from sci_fig.backends.material_library import validate_material_preset
-from sci_fig.flow_specs import flow_to_ir, load_flow_spec
+from sci_fig.export.publication import export_figure_project
+from sci_fig.flow_specs import build_flow, flow_to_ir, load_flow_spec
 from sci_fig.ir.validator import validate_ir_v1
+from sci_fig.modeling import build_asset, compile_spec
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -60,6 +67,94 @@ class DisciplineWorkflowTests(unittest.TestCase):
         source = (ROOT / "sci_fig" / "export" / "publication.py").read_text(encoding="utf-8")
         self.assertNotIn("_fallback_project_raster", source)
         self.assertNotIn("fallback_im", source)
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            (proj / "figure_editable.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"/>', encoding="utf-8")
+            with patch("sci_fig.export.publication.find_chrome_bin", return_value=None):
+                with self.assertRaisesRegex(RuntimeError, "EXPORT_BACKEND_MISSING"):
+                    export_figure_project(proj, formats=("pdf",), dpi=300)
+
+    def test_spec_path_containment_blocks_escape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outside_svg = root / "outside.svg"
+            outside_svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><text>x</text></svg>', encoding="utf-8")
+            outside_cif = root / "outside.cif"
+            outside_cif.write_bytes((ROOT / "sci_fig" / "lif.cif").read_bytes())
+            outside_yaml = root / "outside.yaml"
+            outside_yaml.write_text("model: beaker\n", encoding="utf-8")
+            sub = root / "project"
+            sub.mkdir()
+            spec_path = sub / "spec.yaml"
+            out = sub / "out"
+            with self.assertRaisesRegex(ValueError, "EXTERNAL_SVG_INVALID_PATH|SPEC_PATH_OUTSIDE_ROOT"):
+                asset_to_ir({"model": "plot_svg", "svg_file": "../outside.svg"}, spec_path, data_dir=out)
+            with self.assertRaisesRegex(ValueError, "SPEC_PATH_OUTSIDE_ROOT"):
+                asset_to_ir({"model": "crystal", "cif": "../outside.cif"}, spec_path, data_dir=out)
+            with self.assertRaisesRegex(ValueError, "SPEC_PATH_OUTSIDE_ROOT"):
+                flow_to_ir({"steps": [{"asset": "../outside.yaml"}]}, spec_path, data_dir=out)
+            self.assertFalse((out / "data").exists())
+
+    def test_layered_device_2d_and_25d_builds_cleanly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spec = {
+                "model": "layered_device",
+                "layers": [
+                    {"id": "ITO", "thickness": 0.16, "color": "#8BB2C4"},
+                    {"id": "CsPbI3", "thickness": 0.32, "color": "#4B5E71"},
+                    {"id": "Au", "thickness": 0.16, "color": "#C6A34B"},
+                ],
+                "scatter": {"layer": "CsPbI3", "count": 12, "color": "#4FA69A"},
+            }
+            for style in ("flat", "scientific_2.5d"):
+                dest = root / style
+                ir = asset_to_ir({**spec, "style": style}, root / "device.yaml", data_dir=dest)
+                self.assertEqual(validate_ir_v1(ir, dest), [], style)
+                res = compile_spec(ir, dest, "preview")
+                self.assertEqual(res["rendered_groups"], [])
+                shapes = Presentation(res["pptx_path"]).slides[0].shapes
+                self.assertFalse(any(s.shape_type == 13 for s in shapes))
+                self.assertGreaterEqual(len(shapes), 4)
+
+    def test_saved_plot_svg_specs_rebuild_without_original_source(self):
+        svg_src = ROOT / "examples" / "disciplines_v3" / "04_biomedical_lnp_delivery" / "plot_lnp_kinetics.svg"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src_dir = root / "src"
+            src_dir.mkdir()
+            shutil.copy2(svg_src, src_dir / "local_plot.svg")
+            asset_yaml = src_dir / "plot.yaml"
+            asset_yaml.write_text(
+                "model: plot_svg\nstyle: flat\nsvg_file: local_plot.svg\nplotting_tool: sci-fig-svg\n",
+                encoding="utf-8",
+            )
+            out_asset = root / "out_asset"
+            build_asset(asset_yaml, out_asset, quality="preview")
+            saved_asset = (out_asset / "asset_spec.json").read_text(encoding="utf-8")
+            self.assertIn("data/", saved_asset)
+            self.assertNotIn("local_plot.svg", saved_asset)
+
+            flow_yaml = src_dir / "flow.yaml"
+            flow_yaml.write_text(
+                "title: Vector plot flow\nstyle: flat\nlayout: row\nsteps:\n"
+                "  - name: Kinetics\n    asset: {model: plot_svg, svg_file: local_plot.svg, plotting_tool: sci-fig-svg}\n",
+                encoding="utf-8",
+            )
+            out_flow = root / "out_flow"
+            build_flow(flow_yaml, out_flow, quality="preview")
+            saved_flow = (out_flow / "flow_spec.json").read_text(encoding="utf-8")
+            self.assertIn("data/", saved_flow)
+            self.assertNotIn("local_plot.svg", saved_flow)
+
+            # Delete original source dir completely; saved specs must rebuild cleanly into fresh dirs.
+            shutil.rmtree(src_dir)
+            rebuild_asset = root / "rebuild_asset"
+            build_asset(out_asset / "asset_spec.json", rebuild_asset, quality="preview")
+            self.assertTrue((rebuild_asset / "asset.png").is_file())
+            rebuild_flow = root / "rebuild_flow"
+            build_flow(out_flow / "flow_spec.json", rebuild_flow, quality="preview")
+            self.assertTrue((rebuild_flow / "figure.pdf").is_file())
 
 
 if __name__ == "__main__":
