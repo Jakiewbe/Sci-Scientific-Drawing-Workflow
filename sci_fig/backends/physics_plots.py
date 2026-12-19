@@ -200,10 +200,12 @@ def render_svg_band_alignment(
             cb_y_lbl = y_cb - (2.8 if (idx == 1 and show_transport) else 1.25)
             vb_y_lbl = y_vb - 1.1 if (py1 - y_vb < 4.5) else (y_vb + (3.8 if (idx == n - 2 and show_transport) else 2.7))
             cb_x_lbl = cx + (1.8 if lyr.get("highlight") else 0.0)
-            vb_transport_nudge = 2.0 if (lyr.get("highlight") and show_transport and idx < n - 1) else 0.0
+            vb_transport_nudge = (
+                2.0 if (lyr.get("highlight") and show_transport and idx < n - 1
+                        and slot >= 8.0 and cx - 3.4 >= px0 + 2.8)
+                else 0.0
+            )
             vb_x_lbl = cx - (1.4 if lyr.get("highlight") else 0.0) - vb_transport_nudge
-            if vb_transport_nudge:
-                vb_x_lbl = max(px0 + 2.8, vb_x_lbl)
             append_svg_rich_text(parent, cb_x_lbl, cb_y_lbl, f"−{abs(cb):.1f}" if cb < 0 else f"{cb:.1f}", 5.8, fs_seen, fill=c_edge, weight="bold" if lyr.get("highlight") else "normal", anchor="middle", font_family=ff)
             append_svg_rich_text(parent, vb_x_lbl, vb_y_lbl, f"−{abs(vb):.1f}" if vb < 0 else f"{vb:.1f}", 5.8, fs_seen, fill=c_edge, weight="bold" if lyr.get("highlight") else "normal", anchor="middle", font_family=ff)
 
@@ -364,11 +366,12 @@ def render_pptx_band_alignment(
             cb_y_off = 5.2 if (idx == 1 and show_transport) else 3.8
             vb_y_off = 1.6 if (idx == n - 2 and show_transport) else 0.5
             _tb(cx - 5.5, y_cb - cb_y_off, 11.0, 3.2, f"−{abs(cb):.1f}" if cb < 0 else f"{cb:.1f}", 5.8, col=c_edge, bold=bool(lyr.get("highlight")))
-            vb_transport_nudge = 2.0 if (lyr.get("highlight") and show_transport and idx < n - 1) else 0.0
-            vb_box_left = cx - 5.5 - vb_transport_nudge
-            if vb_transport_nudge:
-                vb_box_left = max(px0 + 2.8 - 5.5, vb_box_left)
-            _tb(vb_box_left, y_vb + vb_y_off if py1 - y_vb >= 4.5 else y_vb - 3.4, 11.0, 3.2, f"−{abs(vb):.1f}" if vb < 0 else f"{vb:.1f}", 5.8, col=c_edge, bold=bool(lyr.get("highlight")))
+            vb_transport_nudge = (
+                2.0 if (lyr.get("highlight") and show_transport and idx < n - 1
+                        and slot >= 8.0 and cx - 3.4 >= px0 + 2.8)
+                else 0.0
+            )
+            _tb(cx - 5.5 - vb_transport_nudge, y_vb + vb_y_off if py1 - y_vb >= 4.5 else y_vb - 3.4, 11.0, 3.2, f"−{abs(vb):.1f}" if vb < 0 else f"{vb:.1f}", 5.8, col=c_edge, bold=bool(lyr.get("highlight")))
             if lyr.get("highlight") and show_transport:
                 _line(cx - 2.0, y_vb - 0.8, cx - 2.0, y_cb + 1.0, c_edge, pt_w=1.2, arrow=True)
                 _tb(cx - 0.5, (y_cb + y_vb) * 0.5 - 2.4, 8.0, 3.0, "hν", 6.0, col=c_edge, bold=True)

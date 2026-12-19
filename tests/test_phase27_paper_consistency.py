@@ -367,22 +367,37 @@ class PaperConsistency(unittest.TestCase):
         )
         self.assertEqual(mix_connector["style"], "dashed_arrow")
 
-        # Verify narrow 3-layer band_alignment keeps highlighted first-layer VB label clear of the y-axis.
+        # Verify narrow 3-layer band_alignment stays at baseline (zero y-axis/badge/neighbor regression),
+        # while the 56mm 5-layer CsPbI3 panel applies the 2.0mm left nudge clear of h+.
         import xml.etree.ElementTree as ET
         from sci_fig.backends.physics_plots import render_svg_band_alignment
-        band_parent = ET.Element("g")
-        render_svg_band_alignment(
-            band_parent,
-            {"layers": [
+        for width_mm, layers, expected_x in (
+            (35.2, [
                 {"name": "A", "kind": "semiconductor", "cb": -3.8, "vb": -5.5, "highlight": True},
                 {"name": "B", "kind": "semiconductor", "cb": -4.0, "vb": -6.0},
                 {"name": "C", "kind": "semiconductor", "cb": -4.2, "vb": -6.5},
-            ], "show_transport": True},
-            {}, 0.0, 0.0, 35.2, 42.0,
-        )
-        y_axis_x = min(float(el.get("x1")) for el in band_parent.iter("line") if el.get("x1") == el.get("x2"))
-        vb_text = next(el for el in band_parent.iter("text") if "".join(el.itertext()).strip() == "−5.5")
-        self.assertGreaterEqual(float(vb_text.get("x")), y_axis_x + 2.8)
+            ], 11.2 + 0.5 * ((35.2 - 11.2 - 2.4) / 3) - 1.4),
+            (25.6, [
+                {"name": "A", "kind": "semiconductor", "cb": -3.8, "vb": -8.2, "highlight": True},
+                {"name": "B", "kind": "semiconductor", "cb": -4.0, "vb": -8.2, "highlight": True},
+                {"name": "C", "kind": "semiconductor", "cb": -4.2, "vb": -6.5},
+            ], 11.2 + 0.5 * ((25.6 - 11.2 - 2.4) / 3) - 1.4),
+            (56.0, [
+                {"name": "ITO", "kind": "metal", "ef": -4.7},
+                {"name": "SnO_2", "kind": "semiconductor", "cb": -4.2, "vb": -7.8},
+                {"name": "CsPbI_3", "kind": "semiconductor", "cb": -3.78, "vb": -5.5, "highlight": True},
+                {"name": "Spiro", "kind": "semiconductor", "cb": -2.2, "vb": -5.2},
+                {"name": "Au", "kind": "metal", "ef": -5.1},
+            ], 11.2 + 2.5 * ((56.0 - 11.2 - 2.4) / 5) - 3.4),
+        ):
+            band_parent = ET.Element("g")
+            render_svg_band_alignment(band_parent, {"layers": layers, "show_transport": True}, {}, 0.0, 0.0, width_mm, 42.0)
+            target_lbl = "−8.2" if width_mm == 25.6 else "−5.5"
+            xs = sorted(float(el.get("x")) for el in band_parent.iter("text") if "".join(el.itertext()).strip() == target_lbl)
+            self.assertAlmostEqual(xs[0], expected_x, delta=0.05, msg=f"width={width_mm}")
+            if width_mm == 25.6:
+                self.assertEqual(len(xs), 2)
+                self.assertAlmostEqual(xs[1] - xs[0], 4.0, delta=0.05)
         m_bad_arrow = proj / "bad_arrow.yaml"
         m_bad_arrow.write_text(json.dumps({
             "schema_version": "1.0",
