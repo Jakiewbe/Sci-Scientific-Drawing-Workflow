@@ -12,8 +12,17 @@ from sci_fig.asset_specs import STYLE_PRESETS, allowed, choice_hint, color, load
 from sci_fig.compositor.atomic import atomic_write_text
 from sci_fig.validation.color_audit import relative_luminance
 
-JOURNAL_STYLES = ("advanced_materials", "nature", "science", "minimal", "editorial_card")
 ROLES = ("primary", "secondary", "accent", "medium", "neutral")
+JOURNAL_2D_PALETTES = {
+    name: dict(zip(ROLES, colors.split(), strict=True))
+    for name, colors in {
+        "nature": "#286578 #537C96 #B86A41 #93CBD4 #405063",
+        "jacs": "#385983 #6B8C7C #AE6840 #A8C6DB #414B62",
+        "joule": "#226F73 #45608C #C07939 #8ECAC4 #3D4D62",
+        "advanced_materials": "#3E629B #568B83 #B8654C #A3C6DE #4A526B",
+    }.items()
+}
+JOURNAL_STYLES = ("advanced_materials", "nature", "science", "minimal", "editorial_card", "jacs", "joule")
 FINISH_PRESETS = {
     "matte_editorial": dict(preset="nano_matte", roughness_bias=.12, coat_weight=.04, rim_sheen=.10, subsurface_weight=0),
     "satin_balanced": dict(preset="molecular_satin", roughness_bias=.02, coat_weight=.18, rim_sheen=.20, subsurface_weight=.03),
@@ -157,10 +166,11 @@ def apply_paper_style_to_asset(spec, ps):
     if spec.get("model") == "plot_svg":
         return spec
     _defaults(spec, ps, ("style", "finish", "lighting"))
-    palette = ps.get("palette", {})
-    if not palette:
-        return spec
     model = spec["model"]
+    palette = ps.get("palette", {})
+    journal_palette = JOURNAL_2D_PALETTES.get(ps.get("journal_style"), {}) if model == "schematic_scene" else {}
+    if not (palette or journal_palette):
+        return spec
     if (model == "crystal" and "element_colors" in spec) or (model == "nanosheet" and "alt_color" in spec):
         return spec
     for key, role in COLOR_FIELDS.get(model, {}).items():
@@ -239,16 +249,30 @@ def apply_paper_style_to_asset(spec, ps):
             "nanoparticle_2d": "primary", "energy_level_mini": "accent",
             "text_callout": "neutral", "reaction_profile_mini": "accent", "transfer_arc": "secondary",
         }
+        composite_roles = {
+            "tube_furnace_2d": ("neutral", "primary"),
+            "electrochemical_cell_2d": ("primary", "secondary"),
+            "layered_device_2d": ("primary", "secondary"),
+            "porous_membrane_2d": ("secondary", "primary"),
+            "core_shell_cutaway_2d": ("primary", "secondary"),
+            "microfluidic_chip_2d": ("primary", "secondary"),
+        }
         items = spec.get("items", [])
         for item in items if isinstance(items, list) else ():
             if isinstance(item, dict):
                 kind = item.get("kind")
                 if isinstance(kind, str):
-                    role = item_roles.get(kind, "neutral")
-                    if role in palette:
-                        item.setdefault("color", palette[role])
-                    if kind == "vessel_2d" and "medium" in palette:
-                        item.setdefault("liquid_color", palette["medium"])
+                    role, end_role = composite_roles.get(kind, (item_roles.get(kind, "neutral"), None))
+                    inks = {**journal_palette, **palette} if end_role else palette
+                    if role in inks:
+                        item.setdefault("color", inks[role])
+                    if end_role:
+                        if end_role in inks:
+                            item.setdefault("end_color", inks[end_role])
+                        if "accent" in inks:
+                            item.setdefault("accent_color", inks["accent"])
+                    if kind in ("vessel_2d", "electrochemical_cell_2d") and "medium" in inks:
+                        item.setdefault("liquid_color", inks["medium"])
     return spec
 
 

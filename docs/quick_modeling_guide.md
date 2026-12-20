@@ -276,3 +276,52 @@ scidrawing flow build mechanism.yaml --out build/mechanism --quality preview
 在 MCP 工作区中调用 `critique_figure`，参数可写为 `{"out_dir":"build/mechanism","journal":"nature_double"}`。可用 `image` 选取输出目录内的其他成图。查看 `inspect_render.jpg` 的白底和灰底效果，根据 `recommended_actions` 修改 YAML。重建到另一个输出目录，再体检一次并打开可编辑 PPTX 检查文字和弧线。
 
 Phase 32 的 `schematic_scene` 还支持 `text_callout`、`reaction_profile_mini` 和 `transfer_arc`。这些元件与 `molecule_inline`、`vessel_2d`、`nanoparticle_2d`、`energy_level_mini` 一样同时生成原生 SVG 与可编辑 PPTX。
+
+### Phase 33 连续工艺图
+
+`continuous_process` 按输入顺序排列无边框的工艺阶段。各阶段保留独立的设备、名称和条件文字，下方的导向带以相同色标接续。用 `stage_color` 标记阶段颜色，用 `arrow: none` 在该阶段之后断开导向带。分叉、回流和假说路径仍用 `mechanism_canvas` 表达。
+
+```yaml
+title: 热处理与电化学测试
+style: flat
+layout: continuous_process
+journal_style: joule
+canvas: [150, 50]
+steps:
+  - name: 热处理
+    condition: Ar
+    asset:
+      model: schematic_scene
+      items:
+        - kind: tube_furnace_2d
+          coils: 8
+  - name: 制备电极
+    asset:
+      model: schematic_scene
+      items:
+        - kind: layered_device_2d
+          layers: 4
+  - name: 电化学测试
+    asset:
+      model: schematic_scene
+      items:
+        - kind: electrochemical_cell_2d
+          liquid_fill: 0.62
+```
+
+```powershell
+scidrawing flow build process.yaml --out build/process_2d --quality preview
+```
+
+在流程中选用 `journal_style: nature`、`jacs`、`joule` 或 `advanced_materials`。单资产可写 `paper_style: {journal_style: joule}`。六种元件共用归一化的 `x`、`y`、`w`、`h`（默认 `0.05, 0.05, 0.9, 0.9`）和可选 `label`。用 `color` 与 `end_color` 定义渐变两端的基色，用 `accent_color` 指定样品、触点等细节的强调色。显式颜色优先于期刊色板。`shading: flat` 使用纯色填充。
+
+| `items[].kind` | 可辨读的结构 | 可调参数 |
+| --- | --- | --- |
+| `tube_furnace_2d` | 石英管、加热区、进出口与载样舟 | `coils` 3–16 |
+| `electrochemical_cell_2d` | 两个电极、引线、玻璃壁和电解液弯月面 | `liquid_fill` 0–1、`liquid_color`，出现析气时可用 `bubbles: true` |
+| `layered_device_2d` | 层叠截面、顶面走线和触点 | `layers` 2–6 |
+| `porous_membrane_2d` | 选择层、支撑层、表面孔口和剖面通道 | `pore_rows` 1–4、`pore_cols` 3–12 |
+| `core_shell_cutaway_2d` | 核、壳与楔形剖口 | `shell_fraction` 0.10–0.55 |
+| `microfluidic_chip_2d` | 双入口、汇合区、蛇形混合通道和出口 | `mixing_turns` 2–6 |
+
+打开 `figure_editable.svg` 可改路径和渐变。打开 PPTX 后可在选择窗格展开元件组，选中独立部件修改形状或渐变色标。设备截面、孔道和液面均为示意。报告实际尺寸、流量或结构时，按原始数据单独标注。

@@ -43,3 +43,9 @@ Figure Brief → explore（最多四至六个候选） → inspect_render（白�
 | 反应物与中间体 | `model: molecule`、`smiles`、`display: skeletal` |
 | 场景标注 | `model: schematic_scene`、`items[].kind` |
 | 期刊色板 | `paper_style: nature_cool` 或 `editorial_vector` |
+
+## Phase 33 工艺阶段和器件剖面
+
+- 确认哪些步骤属于同一条物理流程。顺序明确时使用 `continuous_process`，每个阶段用一个 `schematic_scene`，用 `name` 和 `condition` 表达操作与工况。分叉、回流和假说交给 `mechanism_canvas`。
+- 从 MCP `list_models` 读取 `schematic_item_parameters`。炉管、双电极电化学池、层叠器件、多孔膜、核壳剖面和微流控芯片可直接组成阶段。让用户确认对应的进出口、层序和界面后再落图。
+- 用 `journal_style` 选择 `nature`、`jacs`、`joule` 或 `advanced_materials`，用 `color` 和 `end_color` 指定两端基色。预览时检查物理结构能否在投稿尺寸下读清，再核查 PPTX 中的曲线、渐变色标、文字和连续导向带能否单独编辑。

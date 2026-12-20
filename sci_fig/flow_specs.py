@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 from pathlib import Path
 
 from PIL import Image
@@ -13,7 +14,9 @@ from sci_fig.asset_specs import (
 from sci_fig.export.publication import export_figure_project
 from sci_fig.history import commit_build, list_history, revert_project
 from sci_fig.modeling import compile_spec, parse_change, set_fields, panel_image, png
-from sci_fig.paper_style import JOURNAL_STYLES, apply_paper_style_to_flow, embed_paper_style, validate_controls
+from sci_fig.paper_style import (
+    JOURNAL_2D_PALETTES, JOURNAL_STYLES, apply_paper_style_to_flow, embed_paper_style, validate_controls,
+)
 
 
 JOURNAL_LAYOUTS = (
@@ -28,6 +31,7 @@ JOURNAL_LAYOUTS = (
     "asymmetric_right_hero",
     "serpentine_2x2",
     "dual_3d_wide_plot",
+    "continuous_process",
 )
 
 FLOW_LAYOUTS = (*JOURNAL_LAYOUTS, "free_grid", "mechanism_canvas")
@@ -55,7 +59,7 @@ def load_flow_spec(path: Path) -> dict:
     if not isinstance(flow.get("steps"), list) or not flow["steps"]:
         raise ValueError("FLOW_SPEC_INVALID requires a non-empty steps list")
     for step in flow["steps"]:
-        allowed(step, "id asset name condition arrow set callouts subtitle chrome zoom_box bg_color border_color row col x y w h numbering panel_letter")
+        allowed(step, "id asset name condition arrow set callouts subtitle chrome zoom_box bg_color border_color row col x y w h numbering panel_letter stage_color")
         if not isinstance(step.get("asset"), (str, dict)):
             raise ValueError("Each step requires an asset path or inline mapping")
         if step.get("arrow", "solid") not in ("solid", "dashed", "none"):
@@ -67,7 +71,7 @@ def load_flow_spec(path: Path) -> dict:
                              + choice_hint("numbering", step["numbering"], _NUMBERING))
         if "panel_letter" in step and (not isinstance(step["panel_letter"], str) or not 1 <= len(step["panel_letter"]) <= 4):
             raise ValueError("panel_letter must be text of 1–4 characters")
-        for key in ("bg_color", "border_color"):
+        for key in ("bg_color", "border_color", "stage_color"):
             if key in step:
                 color(step[key])
         if "zoom_box" in step:
@@ -136,6 +140,8 @@ def _asset(step, flow_path, flow, i, data_dir):
     if not isinstance(spec.get("model"), str):
         raise ValueError(f"Missing model for step {i} Hint: YAML 写法：asset: {{model: molecule, smiles: CCO}}")
     set_fields(spec, step.get("set", {}).items())
+    if flow.get("layout") == "continuous_process" and spec["model"] != "schematic_scene":
+        raise ValueError(f"continuous_process step {i} requires model: schematic_scene")
     embed_paper_style(spec, path)
     # A flow uses one modality. Keep inherited defaults out of the saved step
     # so another paper palette can be selected without overwriting hand edits.
@@ -144,6 +150,9 @@ def _asset(step, flow_path, flow, i, data_dir):
         spec["style"] = effective["style"]
     if "paper_style" not in effective and "paper_style" in flow:
         effective["paper_style"] = flow["paper_style"]
+    if effective.get("model") == "schematic_scene" and flow.get("journal_style") in JOURNAL_2D_PALETTES:
+        # A local paper style can provide alternate colors for this stage.
+        effective["paper_style"] = {"journal_style": flow["journal_style"], **effective.get("paper_style", {})}
     for key in ("finish", "lighting"):
         if key in flow and key not in spec.get("paper_style", {}):
             effective.setdefault(key, flow[key])
@@ -155,6 +164,50 @@ def _asset(step, flow_path, flow, i, data_dir):
     return ir, spec
 
 
+def _mix_color(left, right, fraction):
+    return "#" + "".join(f"{round(int(left[i:i+2], 16) * (1 - fraction) + int(right[i:i+2], 16) * fraction):02X}"
+                         for i in (1, 3, 5))
+
+
+def _continuous_process(flow, journal_style):
+    steps = flow["steps"]
+    canvas = flow.get("canvas", [max(84, 44 * len(steps) + 8), 52])
+    if (not isinstance(canvas, list) or len(canvas) != 2
+            or any(type(v) not in (int, float) or not math.isfinite(v) for v in canvas)
+            or canvas[0] < 8 + 8 * len(steps) or canvas[1] < 24):
+        raise ValueError("continuous_process canvas must fit all stages and their labels")
+    if "connections" in flow:
+        raise ValueError("continuous_process uses step order; use mechanism_canvas for explicit connections")
+    palette = {**JOURNAL_2D_PALETTES.get(journal_style, JOURNAL_2D_PALETTES["nature"]),
+               **flow.get("paper_style", {}).get("palette", {})}
+    paints = [color(step["stage_color"]) if "stage_color" in step else
+              _mix_color(palette["primary"], palette["secondary"], i / max(1, len(steps) - 1))
+              for i, step in enumerate(steps)]
+    for step in steps:
+        if step.get("arrow", "solid") not in ("solid", "none"):
+            raise ValueError("continuous_process supports solid stages or arrow: none; use mechanism_canvas for dashed paths")
+        if step.get("chrome", "none") != "none" or any(key in step for key in ("x", "y", "w", "h", "row", "col", "zoom_box")):
+            raise ValueError("continuous_process places frameless stages automatically")
+    return {"width": canvas[0], "height": canvas[1]}, paints
+
+
+def _add_stage_track(node, params, ir_profile, steps, paints, index):
+    from sci_fig.compositor.chrome import resolve_node_chrome
+
+    x, y, w, h = resolve_node_chrome(node, ir_profile, index + 1, "schematic", is_vector=True)["img_rect"]
+    first = index == 0 or steps[index - 1].get("arrow") == "none"
+    last = index == len(steps) - 1 or steps[index].get("arrow") == "none"
+    left = node["x_mm"] + (.9 if first else 0.)
+    right = node["x_mm"] + node["w_mm"] - (.9 if last else 0.)
+    top = node["y_mm"] + node["h_mm"] - 12.
+    center = paints[index]
+    start = center if first else _mix_color(paints[index - 1], center, .5)
+    end = center if last else _mix_color(center, paints[index + 1], .5)
+    params["stage_track"] = dict(track=[(left - x) / w, (top - y) / h, (right - left) / w, 2.2 / h],
+                                 colors=[start, center, end], first=first, last=last,
+                                 arrow=steps[index].get("arrow") != "none")
+
+
 def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
     steps = flow["steps"]
     if "paper_style" in flow:
@@ -164,6 +217,8 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
     validate_controls(flow)
     layout_mode = flow.get("layout", "row")
     journal_style = flow.get("journal_style", "advanced_materials")
+    if layout_mode != "continuous_process" and any("stage_color" in step for step in steps):
+        raise ValueError("stage_color requires layout: continuous_process")
     two = layout_mode in ("two_rows", "quad_grid", "serpentine_2x2") and len(steps) > 1
     cols = 2 if layout_mode in ("quad_grid", "serpentine_2x2") else ((len(steps)+1)//2 if two else len(steps))
     width, height, gap = 39, 47, 7
@@ -178,7 +233,14 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
         "serpentine_2x2": (dict(width=172, height=122), [(6, 5, 76, 50), (90, 5, 76, 50), (90, 67, 76, 50), (6, 67, 76, 50)]),
         "dual_3d_wide_plot": (dict(width=188, height=115), [(22, 5, 74, 54), (104, 5, 74, 54), (10, 64, 168, 46)]),
     }
-    if layout_mode in _FIXED_LAYOUTS:
+    if layout_mode == "continuous_process":
+        canvas, stage_paints = _continuous_process(flow, journal_style)
+        flow = dict(flow)
+        flow.setdefault("style", "flat")
+        flow.setdefault("journal_style", journal_style)
+        stage_width = (canvas["width"] - 8.) / len(steps)
+        fixed_positions = [(4. + i * stage_width, 3., stage_width, canvas["height"] - 6.) for i in range(len(steps))]
+    elif layout_mode in _FIXED_LAYOUTS:
         canvas, fixed_positions = _FIXED_LAYOUTS[layout_mode]
     elif layout_mode in ("free_grid", "mechanism_canvas"):
         raw_canvas = flow.get("canvas", [180, 110])
@@ -194,7 +256,8 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
         canvas = dict(width=cols*(width+gap)-gap+6, height=height+6+(height+10 if two else 0))
         fixed_positions = None
 
-    ir_profile = "advanced_materials" if journal_style == "editorial_card" else journal_style
+    ir_profile = {"editorial_card": "advanced_materials", "jacs": "nature",
+                  "joule": "advanced_materials"}.get(journal_style, journal_style)
     for index, step in enumerate(steps):
         i = index + 1
         src, spec = _asset(step, flow_path, flow, i, data_dir)
@@ -210,7 +273,7 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
             for key in ("geometry_nodes", "scene_groups", "evidence", "anchors", "scientific_entities"):
                 ir[key] = []
             vd = ir["visual_direction"]
-            vd["narrative_flow"] = "two_rows" if two else "left_to_right"
+            vd["narrative_flow"] = "continuous_process" if layout_mode == "continuous_process" else ("two_rows" if two else "left_to_right")
             vd["lookdev"].pop("materials", None)
         group = src["scene_groups"][0]
         slots = src["visual_direction"]["lookdev"].get("materials")
@@ -270,7 +333,9 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
         node["label"] = step.get("name", spec.get("title", node["label"]))
         src_gen = src["geometry_nodes"][0]["generator"]
         node["style"]["asset_fit"] = "fill" if src_gen in ("band_alignment", "energy_profile", "catalytic_cycle", "external_svg", "schematic_scene", "molecule_2d") else "square"
-        if layout_mode not in ("row", "two_rows"):
+        if layout_mode == "continuous_process":
+            node["style"].update(chrome="none", label_position="bottom")
+        elif layout_mode not in ("row", "two_rows"):
             letter = chr(65 + index) if journal_style == "science" else chr(97 + index)
             node["style"].update(evidence_display="none")
             if layout_mode != "mechanism_canvas":
@@ -309,6 +374,8 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
             node["sublabel"] = step["condition"]
         if step.get("subtitle"):
             node["sublabel"] = step["subtitle"]
+        if layout_mode == "continuous_process":
+            _add_stage_track(node, src["geometry_nodes"][0]["params"], ir_profile, steps, stage_paints, index)
         layout["nodes"].append(node)
         callouts = list(step.get("callouts", []))
         if callouts:
@@ -396,14 +463,15 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
                     layout["connectors"].append(dict(connector_id=f"arrow_{index}", relation_id=rid,
                         from_node_id=prev["node_id"], to_node_id=node["node_id"], from_port=ports[0], to_port=ports[1],
                         style=steps[index-1].get("arrow", "solid")+"_arrow"))
-            elif layout_mode in ("row", "two_rows") and steps[index-1].get("arrow") != "none":
+            elif layout_mode in ("row", "two_rows", "continuous_process") and steps[index-1].get("arrow") != "none":
                 ports = ("bottom","top") if index == cols else (("left","right") if row else ("right","left"))
                 rid = f"sequence_{index}"
                 ir["scientific_relations"].append(dict(id=rid, source_id=prev["entity_id"],
                     target_id=node["entity_id"], relation_type="process_sequence", evidence_type="schematic"))
-                layout["connectors"].append(dict(connector_id=f"arrow_{index}", relation_id=rid,
-                    from_node_id=prev["node_id"], to_node_id=node["node_id"], from_port=ports[0], to_port=ports[1],
-                    style=steps[index-1].get("arrow","solid")+"_arrow"))
+                if layout_mode != "continuous_process":
+                    layout["connectors"].append(dict(connector_id=f"arrow_{index}", relation_id=rid,
+                        from_node_id=prev["node_id"], to_node_id=node["node_id"], from_port=ports[0], to_port=ports[1],
+                        style=steps[index-1].get("arrow","solid")+"_arrow"))
     if flow.get("connections") is not None:
         step_node = {step.get("id", str(i + 1)): ir["layout"]["nodes"][i] for i, step in enumerate(steps)}
         ir["layout"]["connectors"] = []

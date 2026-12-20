@@ -868,9 +868,11 @@ class McpServer:
         return self._high_level_result(result, out_dir)
 
     def _tool_list_models(self, _args: Dict[str, Any]) -> Dict[str, Any]:
-        from sci_fig.asset_specs import MODELS, SCHEMATIC_ITEM_KINDS, STYLE_PRESETS
+        from sci_fig.asset_specs import (COMPOSITE_ITEM_COMMON, COMPOSITE_ITEM_PARAMETERS, MODELS,
+                                         SCHEMATIC_ITEM_KINDS, STYLE_PRESETS)
         from sci_fig.flow_specs import FLOW_LAYOUTS
-        from sci_fig.paper_style import BUILTIN_PAPER_STYLES, FINISH_PRESETS, JOURNAL_STYLES, LIGHTING_MOODS
+        from sci_fig.paper_style import (BUILTIN_PAPER_STYLES, FINISH_PRESETS, JOURNAL_2D_PALETTES,
+                                         JOURNAL_STYLES, LIGHTING_MOODS)
         parameters = {
             "beaker": ["liquid_fill", "liquid_color", "particles", "vortex", "stirrer", "graduations", "dropper"],
             "tube_furnace": ["coils", "direction", "body_color", "sample_color"],
@@ -893,14 +895,19 @@ class McpServer:
         }
         return {"ok": True, "models": sorted(MODELS.keys()), "generators": dict(MODELS),
                 "styles": dict(STYLE_PRESETS), "flow_layouts": list(FLOW_LAYOUTS),
+                "flow_layout_parameters": {"continuous_process": {"asset_model": "schematic_scene",
+                                                                   "step_parameters": ["stage_color", "arrow"]}},
                 "connection_parameters": {"curved_arrow": {"bend_mm": {"default": -5.5, "minimum": -40, "maximum": 40}}},
                 "schematic_item_kinds": list(SCHEMATIC_ITEM_KINDS),
                 "schematic_item_parameters": {"vessel_2d": ["liquid_fill", "liquid_color"],
                                               "photon_wave": ["label"], "nanoparticle_2d": ["label"],
                                               "energy_level_mini": [], "text_callout": ["text", "align", "font_pt", "bold", "bg_color", "border_color"],
                                               "reaction_profile_mini": ["levels", "heights", "level_heights", "barrier_heights", "y_label", "font_pt"],
-                                              "transfer_arc": ["x1", "y1", "x2", "y2", "bend", "bend_mm", "dashed", "label", "font_pt"]},
+                                               "transfer_arc": ["x1", "y1", "x2", "y2", "bend", "bend_mm", "dashed", "label", "font_pt"],
+                                               **{kind: [*COMPOSITE_ITEM_COMMON, *fields]
+                                                  for kind, fields in COMPOSITE_ITEM_PARAMETERS.items()}},
                 "journal_styles": list(JOURNAL_STYLES), "paper_styles": list(BUILTIN_PAPER_STYLES),
+                "journal_2d_palettes": JOURNAL_2D_PALETTES,
                 "finish_presets": list(FINISH_PRESETS), "lighting_moods": list(LIGHTING_MOODS),
                 "parameters": parameters, "modalities": ["vector_2d", "2.5d", "hybrid_3d", "full_3d"],
                 "limits": {"explore_variants_max": 6, "history_revisions_max": 10}}

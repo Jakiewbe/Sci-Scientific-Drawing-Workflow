@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import math
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from xml.etree import ElementTree as ET
@@ -23,8 +24,10 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.opc.package import Part
 from pptx.opc.packuri import PackURI
+from pptx.oxml.ns import qn
 from pptx.util import Mm, Pt
 
+from sci_fig.asset_specs import COMPOSITE_ITEM_PARAMETERS
 from sci_fig.backends.material_vectors import diagram_shapes, uses_diagram_shapes
 from sci_fig.backends.external_svg import (
     SVG_NS, load_external_svg, place_external_svg, rasterize_external_svg_to_png,
@@ -899,6 +902,7 @@ def _render_svg_single_member(
     trust_mode: str = "cli",
     approval_registry_path: Optional[Path] = None,
     font_family: str = DEFAULT_FONT_FAMILY,
+    placement_id: Optional[str] = None,
 ) -> None:
     ff = normalize_font_family(font_family)
     gen = node["generator"]
@@ -973,7 +977,8 @@ def _render_svg_single_member(
     cx, cy, s = x + w * 0.5, y + h * 0.52, min(w, h)
 
     if gen == "schematic_scene":
-        _render_svg_schematic_scene(g, p0, x, y, w, h, is_25d=is_25d, font_family=ff)
+        uid = repr((placement_id, node["object_id"])).encode().hex()
+        _render_svg_schematic_scene(g, p0, x, y, w, h, font_family=ff, uid=uid)
         return
 
     if uses_diagram_shapes(gen, p0):
@@ -1238,8 +1243,391 @@ def _render_svg_single_member(
 
 def _schematic_item_box(item: Dict[str, Any], x: float, y: float, w: float, h: float):
     ix = float(item.get("x", 0.05)); iy = float(item.get("y", 0.05))
-    iw = float(item.get("w", 0.9)); ih = float(item.get("h", 0.18))
+    iw = float(item.get("w", 0.9))
+    ih = float(item.get("h", 0.9 if item["kind"] in COMPOSITE_ITEM_PARAMETERS else 0.18))
     return (x + ix * w, y + iy * h, iw * w, ih * h)
+
+
+@dataclass(frozen=True)
+class _LinearGradient:
+    stops: tuple[tuple[float, str], ...]
+    vertical: bool = False
+
+
+@dataclass(frozen=True)
+class _VectorPart:
+    name: str
+    geometry: tuple[tuple[float, ...], ...]
+    fill: str | _LinearGradient | None
+    stroke: str | None
+    width: float  # mm, also the SVG user unit
+    alpha: float
+    closed: bool = False
+    ellipse: bool = False
+
+
+class _CompositeArtwork:
+    """Store physical geometry once for the two native vector writers."""
+
+    def __init__(self, box, shading="gradient"):
+        self.x, self.y, self.w, self.h = box
+        self.shading = shading
+        self.parts = []
+
+    def paint(self, color, end=None, *, vertical=False):
+        if self.shading == "flat":
+            return color
+        end = end or color
+        return _LinearGradient((
+            (0, _darken_hex(color, .80)), (.17, _lighten_hex(color, .36)),
+            (.48, color), (.79, _lighten_hex(end, .22)), (1, _darken_hex(end, .84)),
+        ), vertical)
+
+    def _map(self, command):
+        return tuple((self.x + v * self.w) if i % 2 == 0 else (self.y + v * self.h)
+                     for i, v in enumerate(command))
+
+    def path(self, name, *commands, fill=None, stroke=None, width=.24, alpha=1., closed=False):
+        self.parts.append(_VectorPart(name, tuple(map(self._map, commands)), fill, stroke, width, alpha, closed))
+
+    def polygon(self, name, *points, **style):
+        self.path(name, *points, closed=True, **style)
+
+    def rect(self, name, left, top, right, bottom, **style):
+        self.polygon(name, (left, top), (right, top), (right, bottom), (left, bottom), **style)
+
+    def oval(self, name, cx, cy, rx, ry, fill, stroke=None, *, width=.22, alpha=1.):
+        self.parts.append(_VectorPart(name, (self._map((cx, cy)), (rx * self.w, ry * self.h)),
+                                      fill, stroke, width, alpha, ellipse=True))
+
+
+def _furnace_parts(art, item, color, end, accent):
+    edge = _darken_hex(color, .60)
+    glass = _lighten_hex(end, .76)
+    art.rect("foot_left", .24, .73, .36, .84, fill=edge)
+    art.rect("foot_right", .64, .73, .76, .84, fill=edge)
+    art.path("housing", (.26, .17), (.74, .17), (.82, .17, .85, .22, .85, .30),
+             (.85, .67), (.85, .75, .81, .79, .74, .79), (.26, .79),
+             (.19, .79, .15, .75, .15, .67), (.15, .30), (.15, .22, .19, .17, .26, .17),
+             fill=art.paint(color, end), stroke=edge, closed=True)
+    art.rect("cutaway_seat", .27, .28, .73, .66, fill=edge)
+    art.rect("quartz_tube", .065, .38, .935, .60, fill=art.paint(glass, _lighten_hex(glass, .65), vertical=True),
+             stroke=_darken_hex(glass, .75))
+    coils = item.get("coils", 7)
+    for i in range(coils):
+        px = .32 + .36 * (i + .5) / coils
+        art.path(f"heating_coil_{i}", (px - .01, .32), (px + .022, .37, px + .022, .60, px - .01, .64),
+                 stroke=accent, width=.42)
+    art.polygon("sample_boat", (.40, .52), (.59, .52), (.55, .575), (.44, .575),
+                fill=_lighten_hex(accent, .48), stroke=_darken_hex(accent, .64), width=.19)
+    for i in range(6):
+        art.oval(f"sample_grain_{i}", .435 + i * .024, .512 - (i % 2) * .02, .012, .018,
+                 art.paint(accent), width=.16)
+    for side, px in (("inlet", .065), ("outlet", .935)):
+        art.oval(side + "_flange", px, .49, .032, .146, art.paint(color, vertical=True), edge)
+        art.oval(side + "_bore", px, .49, .016, .092, glass, edge, width=.16)
+    art.path("tube_highlight", (.11, .404), (.89, .404), stroke="#FFFFFF", width=.26, alpha=.72)
+    art.path("housing_highlight", (.25, .22), (.75, .22), stroke="#FFFFFF", width=.24, alpha=.50)
+
+
+def _cell_parts(art, item, color, end, accent):
+    edge = _darken_hex(color, .65)
+    liquid = item.get("liquid_color", "#85BDCF")
+    glass = _lighten_hex(liquid, .78)
+    art.path("glass_wall", (.14, .25), (.21, .83), (.22, .89, .29, .91, .36, .91),
+             (.64, .91), (.71, .91, .78, .89, .79, .83), (.86, .25),
+             fill=art.paint(glass, _lighten_hex(end, .83)), stroke=edge, alpha=.66, closed=True)
+    fraction = item.get("liquid_fill", .62)
+    if fraction > 0:
+        surface = .876 - .576 * fraction
+        left = .31 - .135 * fraction
+        curve = min(.042, (.88 - surface) * .48)
+        art.path("electrolyte", (left, surface), (.32, surface + curve, .68, surface + curve, 1 - left, surface),
+                 (.70, .879), (.68, .885, .66, .888, .63, .888), (.37, .888),
+                 (.34, .888, .32, .885, .30, .879),
+                 fill=art.paint(liquid, _lighten_hex(liquid, .26), vertical=True), alpha=.84, closed=True)
+        art.path("meniscus", (left, surface),
+                 (.32, surface + curve, .68, surface + curve, 1 - left, surface),
+                 stroke=_darken_hex(liquid, .77), width=.28)
+    for side, px, tint, direction in (("left", .34, color, -1), ("right", .66, end, 1)):
+        art.path(side + "_lead", (px + direction * .15, .09), (px + direction * .045, .09),
+                 (px, .09, px, .13, px, .19), (px, .36), stroke=edge, width=.42)
+        art.oval(side + "_terminal", px + direction * .15, .09, .019, .024, art.paint(accent), edge)
+        art.rect(side + "_electrode", px - .052, .34, px + .052, .76, fill=art.paint(tint), stroke=edge)
+        art.path(side + "_electrode_highlight", (px - .025, .38), (px - .025, .71),
+                 stroke="#FFFFFF", width=.22, alpha=.62)
+    if item.get("bubbles") and fraction >= .34:
+        for i, (px, depth, r) in enumerate(((.43, .42, .015), (.46, .64, .013), (.59, .50, .017), (.56, .76, .011))):
+            py = surface + (.84 - surface) * depth
+            art.oval(f"gas_bubble_{i}", px, py, r, r * 1.13, art.paint("#EDF8FA", liquid),
+                     _darken_hex(liquid, .78), width=.17)
+    art.path("glass_rim", (.14, .25), (.24, .20, .76, .20, .86, .25),
+             (.76, .29, .24, .29, .14, .25), stroke=edge, width=.29)
+    art.path("glass_highlight", (.19, .31), (.24, .71), stroke="#FFFFFF", width=.40, alpha=.79)
+
+
+def _device_parts(art, item, color, end, accent):
+    edge = _darken_hex(color, .61)
+    layers = item.get("layers", 4)
+    thickness = .53 / layers
+    for index in reversed(range(layers)):
+        y = .29 + thickness * index
+        tint = (color, end, _lighten_hex(color, .23), _lighten_hex(end, .36))[index % 4]
+        art.polygon(f"layer_{index}_front", (.13, y), (.69, y + .09), (.69, y + .09 + thickness),
+                    (.13, y + thickness), fill=art.paint(tint, vertical=True), stroke=edge, width=.17)
+        art.polygon(f"layer_{index}_side", (.69, y + .09), (.9, y - .075),
+                    (.9, y - .075 + thickness), (.69, y + .09 + thickness),
+                    fill=art.paint(_darken_hex(tint, .79), vertical=True), stroke=edge, width=.17)
+    art.polygon("device_top", (.13, .29), (.34, .125), (.90, .215), (.69, .38),
+                fill=art.paint(_lighten_hex(color, .48), _lighten_hex(end, .48)), stroke=edge)
+    for i in range(4):
+        offset = i * .10
+        art.path(f"contact_trace_{i}", (.32 + offset, .20 + i * .016), (.41 + offset, .215 + i * .016),
+                 (.36 + offset, .26 + i * .016), stroke=_darken_hex(accent, .77), width=.28)
+        art.oval(f"contact_pad_{i}", .36 + offset, .26 + i * .016, .023, .017,
+                 art.paint(accent), _darken_hex(accent, .72), width=.16)
+    art.path("device_top_edge", (.17, .284), (.68, .366), stroke="#FFFFFF", width=.22, alpha=.72)
+
+
+def _membrane_parts(art, item, color, end, accent):
+    edge = _darken_hex(color, .60)
+    front = .59
+    art.polygon("support_front", (.09, front), (.73, front), (.73, .82), (.09, .82),
+                fill=art.paint(color, end, vertical=True), stroke=edge)
+    art.polygon("support_side", (.73, front), (.92, .30), (.92, .53), (.73, .82),
+                fill=art.paint(_darken_hex(color, .79), _darken_hex(end, .81)), stroke=edge)
+    art.polygon("selective_face", (.09, front), (.28, .30), (.92, .30), (.73, front),
+                fill=art.paint(_lighten_hex(color, .29), _lighten_hex(end, .27)), stroke=edge)
+    nr, nc = item.get("pore_rows", 3), item.get("pore_cols", 7)
+    rx = .18 / nc
+    ry = min(.038, .082 / nr)
+    for row in range(nr):
+        depth = (row + .6) / (nr + .2)
+        for col in range(nc):
+            px = .09 + .19 * depth + .64 * (col + .5) / nc
+            py = front - .29 * depth
+            art.oval(f"pore_mouth_{row}_{col}", px, py, rx, ry,
+                     art.paint(edge, _darken_hex(end, .58), vertical=True), edge, width=.14)
+            art.path(f"pore_lip_{row}_{col}", (px - rx * .62, py + ry * .50),
+                     (px, py + ry * .91, px + rx * .45, py + ry * .65, px + rx * .62, py + ry * .50),
+                     stroke="#FFFFFF", width=.13, alpha=.67)
+    for col in range(nc):
+        px = .09 + .64 * (col + .5) / nc
+        art.path(f"open_channel_{col}", (px, .62), (px + rx, .68, px - rx, .73, px + rx * .55, .80),
+                 stroke=_lighten_hex(end if col % 2 else accent, .67), width=.35, alpha=.93)
+    art.path("selective_edge", (.09, front), (.73, front), (.92, .30),
+             stroke=_lighten_hex(color, .64), width=.32)
+
+
+def _particle_parts(art, item, color, end, accent):
+    # A three-quarter section leaves a genuine transparent quadrant.
+    cx, cy = .49, .50
+    r = .385
+    inner = r * (1 - item.get("shell_fraction", .28))
+
+    def section(name, radius, fill, stroke, dx=0., dy=0.):
+        gx, gy = cx + dx, cy + dy
+        k = .55228475 * radius
+        art.path(name, (gx + radius, gy),
+                 (gx + radius, gy - k, gx + k, gy - radius, gx, gy - radius),
+                 (gx - k, gy - radius, gx - radius, gy - k, gx - radius, gy),
+                 (gx - radius, gy + k, gx - k, gy + radius, gx, gy + radius),
+                 (gx, gy), fill=fill, stroke=stroke, closed=True)
+
+    edge = _darken_hex(color, .62)
+    section("shell_depth", r, _darken_hex(end, .70), edge, .052, .046)
+    section("shell_section", r, art.paint(color, end), edge)
+    section("core_section", inner, art.paint(_lighten_hex(accent, .53), accent), _darken_hex(accent, .72))
+    for i in range(10):
+        angle = math.radians(-24 - i * 25)
+        distance = inner + (r - inner) * (.52 + .13 * (i % 2))
+        art.oval(f"shell_domain_{i}", cx + distance * math.cos(angle), cy + distance * math.sin(angle),
+                 .013, .013, _lighten_hex(color, .75), alpha=.73)
+    art.path("core_highlight", (cx - inner * .68, cy - inner * .27),
+             (cx - inner * .52, cy - inner * .61, cx - inner * .22, cy - inner * .76, cx + inner * .17, cy - inner * .68),
+             stroke="#FFFFFF", width=.32, alpha=.73)
+
+
+def _chip_parts(art, item, color, end, accent):
+    edge = _darken_hex(color, .61)
+    art.polygon("chip_edge", (.075, .19), (.925, .19), (.925, .83), (.88, .90), (.12, .90), (.075, .83),
+                fill=art.paint(color, end, vertical=True), stroke=edge)
+    art.polygon("chip_face", (.12, .12), (.88, .12), (.925, .19), (.925, .75), (.88, .82), (.12, .82), (.075, .75), (.075, .19),
+                fill=art.paint(_lighten_hex(color, .81), _lighten_hex(end, .84)), stroke=edge)
+    left, right = .37, .79
+    turns = item.get("mixing_turns", 3)
+    commands = [(.29, .45), (left, .45)]
+    step = (right - left) / (2 * turns)
+    for j in range(turns):
+        x0 = left + 2 * j * step
+        commands.extend(((x0 + step * .42, .45, x0 + step * .42, .26, x0 + step, .26),
+                         (x0 + step * 1.58, .26, x0 + step * 1.58, .64, x0 + step * 2, .45)))
+    commands.append((.85, .45))
+    channel = min(.97, art.w * step * .25, art.h * .065)
+    art.path("mixing_channel_wall", *commands, stroke=edge, width=channel * 1.65)
+    art.path("mixing_channel", *commands, stroke=_lighten_hex(end, .25), width=channel)
+    for side, py, tint in (("upper", .29, color), ("lower", .62, accent)):
+        art.path(side + "_feed", (.15, py), (.25, py, .232, .45, .29, .45),
+                 stroke=tint, width=channel)
+        art.oval(side + "_inlet", .15, py, .030, .050, art.paint(tint, vertical=True), edge)
+    art.oval("outlet", .85, .45, .027, .047, art.paint(end, vertical=True), edge)
+    for index, px in enumerate((.15, .85)):
+        art.oval(f"alignment_fiducial_{index}", px, .73, .017, .026, None, edge, width=.19)
+    art.path("chip_highlight", (.145, .152), (.85, .152), stroke="#FFFFFF", width=.27, alpha=.80)
+
+
+_COMPOSITE_GEOMETRY = {
+    "tube_furnace_2d": (2.35, _furnace_parts),
+    "electrochemical_cell_2d": (1.17, _cell_parts),
+    "layered_device_2d": (1.57, _device_parts),
+    "porous_membrane_2d": (1.85, _membrane_parts),
+    "core_shell_cutaway_2d": (1.0, _particle_parts),
+    "microfluidic_chip_2d": (1.85, _chip_parts),
+}
+
+
+def _composite_parts(item, box):
+    x, y, w, h = box
+    ratio, build = _COMPOSITE_GEOMETRY[item["kind"]]
+    art_h = h - min(4.2, h * .23) if item.get("label") else h
+    fit_w = min(w, art_h * ratio)
+    fit_h = fit_w / ratio
+    art = _CompositeArtwork((x + (w - fit_w) / 2, y + (art_h - fit_h) / 2, fit_w, fit_h),
+                            item.get("shading", "gradient"))
+    color = item.get("color", "#376D86")
+    build(art, item, color, item.get("end_color", color), item.get("accent_color", "#BA704A"))
+    return art.parts
+
+
+def _stage_track(stage, x, y, w, h):
+    u, v, width, height = stage["track"]
+    art = _CompositeArtwork((x + u * w, y + v * h, width * w, height * h))
+    start, center, end = stage["colors"]
+    cap = min(.13, art.h / art.w * .75)
+    left = cap if stage["first"] else 0.
+    right = 1. - cap if stage["last"] else 1.
+    # Adjacent fills overlap by a small physical amount to avoid antialiasing seams.
+    join = 0.08 / art.w if not stage["last"] else 0.
+    stops = ((0., start), (.5, center), (right / (1 + join), end))
+    if join or right < 1.:
+        stops += ((1., end),)
+    body = [(left, 0.), (right, 0.)]
+    if not stage["last"]:
+        body.extend(((1. + join, 0.), (1. + join, 1.)))
+    elif stage["arrow"]:
+        body.extend(((1., .5), (right, 1.)))
+    else:
+        body.append((1., 0., 1., 1., right, 1.))
+    body.append((left, 1.))
+    if stage["first"]:
+        body.append((0., 1., 0., 0., left, 0.))
+    art.polygon("conduit", *body, fill=_LinearGradient(stops))
+    art.path("conduit_highlight", (left, .26), (right + join, .26),
+             stroke="#FFFFFF", width=min(.32, art.h * .16), alpha=.46)
+    return art.parts, v
+
+
+def _svg_vector_parts(parent, parts, kind, uid):
+    group = ET.SubElement(parent, "g", {"data-kind": kind})
+    defs = ET.SubElement(group, "defs") if any(isinstance(part.fill, _LinearGradient) for part in parts) else None
+    for index, part in enumerate(parts):
+        fill = part.fill
+        if isinstance(fill, _LinearGradient):
+            gid = f"ink_{uid}_{index}"
+            gradient = ET.SubElement(defs, "linearGradient", {
+                "id": gid, "x1": "0%", "y1": "0%", "x2": "0%" if fill.vertical else "100%",
+                "y2": "100%" if fill.vertical else "0%",
+            })
+            for offset, tint in fill.stops:
+                ET.SubElement(gradient, "stop", {"offset": f"{offset:.6f}", "stop-color": tint})
+            fill = f"url(#{gid})"
+        attrs = {
+            "data-part": part.name, "fill": fill or "none", "stroke": part.stroke or "none",
+            "fill-opacity": str(part.alpha), "stroke-opacity": str(part.alpha if not fill else 1.),
+            "stroke-width": f"{part.width:.4f}", "stroke-linecap": "round", "stroke-linejoin": "round",
+        }
+        if part.ellipse:
+            attrs.update({key: f"{value:.4f}" for key, value in zip(
+                ("cx", "cy", "rx", "ry"), (*part.geometry[0], *part.geometry[1]), strict=True)})
+            ET.SubElement(group, "ellipse", attrs)
+        else:
+            commands = ["M" if i == 0 else "L" if len(cmd) == 2 else "C"
+                        for i, cmd in enumerate(part.geometry)]
+            d = " ".join(op + " " + " ".join(f"{v:.4f}" for v in cmd)
+                         for op, cmd in zip(commands, part.geometry, strict=True))
+            ET.SubElement(group, "path", dict(attrs, d=d + (" Z" if part.closed else "")))
+
+
+def _pptx_vector_path(shapes, part):
+    # Use a real DrawingML custom path, including cubic control points.
+    points = [(Mm(cmd[i]), Mm(cmd[i + 1])) for cmd in part.geometry for i in range(0, len(cmd), 2)]
+    left = min(x for x, _ in points)
+    top = min(y for _, y in points)
+    width = max(1, max(x for x, _ in points) - left)
+    height = max(1, max(y for _, y in points) - top)
+    shape = shapes.add_shape(MSO_SHAPE.RECTANGLE, left, top, width, height)
+    sp_pr = shape._element.spPr
+    geom = lxml_et.Element(qn("a:custGeom"))
+    sp_pr.replace(sp_pr.find(qn("a:prstGeom")), geom)
+    lxml_et.SubElement(geom, qn("a:avLst"))
+    lxml_et.SubElement(geom, qn("a:rect"), l="0", t="0", r="r", b="b")
+    path_list = lxml_et.SubElement(geom, qn("a:pathLst"))
+    path = lxml_et.SubElement(path_list, qn("a:path"), w=str(width), h=str(height), extrusionOk="0")
+    for index, command in enumerate(part.geometry):
+        tag = "moveTo" if index == 0 else "lnTo" if len(command) == 2 else "cubicBezTo"
+        element = lxml_et.SubElement(path, qn(f"a:{tag}"))
+        for i in range(0, len(command), 2):
+            lxml_et.SubElement(element, qn("a:pt"), x=str(Mm(command[i]) - left), y=str(Mm(command[i + 1]) - top))
+    if part.closed:
+        lxml_et.SubElement(path, qn("a:close"))
+    return shape
+
+
+def _pptx_vector_fill(shape, fill, alpha):
+    if isinstance(fill, _LinearGradient):
+        shape.fill.gradient()
+        shape.fill.gradient_angle = 270 if fill.vertical else 0
+        grad = shape._element.spPr.find(qn("a:gradFill"))
+        stop_list = grad.find(qn("a:gsLst"))
+        for child in list(stop_list):
+            stop_list.remove(child)
+        for offset, tint in fill.stops:
+            stop = lxml_et.SubElement(stop_list, qn("a:gs"), pos=str(round(offset * 100000)))
+            rgb = lxml_et.SubElement(stop, qn("a:srgbClr"), val=tint[1:].upper())
+            if alpha < 1.:
+                lxml_et.SubElement(rgb, qn("a:alpha"), val=str(round(alpha * 100000)))
+    elif fill:
+        shape.fill.solid()
+        shape.fill.fore_color.rgb = RGBColor(*_hex_rgb(fill))
+        if alpha < 1.:
+            _set_alpha(shape, alpha)
+    else:
+        shape.fill.background()
+
+
+def _pptx_vector_parts(slide, parts, name):
+    group = slide.shapes.add_group_shape()
+    group.name = name
+    for part in parts:
+        if part.ellipse:
+            (cx, cy), (rx, ry) = part.geometry
+            shape = group.shapes.add_shape(MSO_SHAPE.OVAL, Mm(cx - rx), Mm(cy - ry), Mm(2 * rx), Mm(2 * ry))
+        else:
+            shape = _pptx_vector_path(group.shapes, part)
+        shape.name = part.name
+        strip_pptx_shadow(shape)
+        _pptx_vector_fill(shape, part.fill, part.alpha)
+        if part.stroke:
+            shape.line.color.rgb = RGBColor(*_hex_rgb(part.stroke))
+            shape.line.width = Pt(part.width * 72 / 25.4)
+            line = shape.line._get_or_add_ln()
+            line.set("cap", "rnd")
+            lxml_et.SubElement(line, qn("a:round"))
+            if not part.fill and part.alpha < 1.:
+                rgb = line.find(f"{qn('a:solidFill')}/{qn('a:srgbClr')}")
+                lxml_et.SubElement(rgb, qn("a:alpha"), val=str(round(part.alpha * 100000)))
+        else:
+            shape.line.fill.background()
 
 
 def _photon_geometry(x, y, w, h, labeled):
@@ -1313,7 +1701,7 @@ def _transfer_arc_geometry(x, y, w, h, item):
     return x1, y1, cxp, cyp, x2, y2, lbl_x, lbl_y
 
 
-def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: float, w: float, h: float, *, is_25d: bool, font_family: str) -> None:
+def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: float, w: float, h: float, *, font_family: str, uid: str) -> None:
     marker_id = "sci_arrow"
     font_tracker: List[float] = []
     def add_text(tx, ty, text, color="#334155", size=7.0, anchor="middle"):
@@ -1321,10 +1709,17 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
         append_svg_rich_text(g, tx, ty, str(text), size, font_tracker, fill=color, anchor=anchor, weight="600", font_family=font_family)
     def color_of(it, default="#334155"):
         return it.get("color", default)
-    for item in p.get("items", []):
+    if "stage_track" in p:
+        parts, track_top = _stage_track(p["stage_track"], x, y, w, h)
+        _svg_vector_parts(g, parts, "continuous_stage", f"{uid}_track")
+        h *= track_top - .045
+    for index, item in enumerate(p.get("items", [])):
         kind = item["kind"]; ix, iy, iw, ih = _schematic_item_box(item, x, y, w, h)
         c = color_of(item, "#334155"); stroke = item.get("stroke", c)
-        if kind == "photon_wave":
+        if kind in COMPOSITE_ITEM_PARAMETERS:
+            _svg_vector_parts(g, _composite_parts(item, (ix, iy, iw, ih)), kind, f"{uid}_{index}")
+            add_text(ix + iw / 2, iy + ih - min(.6, ih * .04), item.get("label"))
+        elif kind == "photon_wave":
             label = item.get("label")
             pts, (ex, ey) = _photon_geometry(ix, iy, iw, ih, bool(label))
             g.append(_el("polyline", {"points": " ".join(f"{a:.2f},{b:.2f}" for a, b in pts), "fill": "none", "stroke": c, "stroke-width": "0.45", "stroke-linecap": "round", "stroke-linejoin": "round"}))
@@ -1428,6 +1823,13 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
                 append_svg_rich_text(g, px, py + font * .12, label, font, font_tracker, fill=ink, anchor="middle", weight="bold", font_family=font_family)
 
 
+def _has_material_parts(node):
+    if node["generator"] != "schematic_scene":
+        return False
+    params = node.get("params", {})
+    return "stage_track" in params or any(item["kind"] in COMPOSITE_ITEM_PARAMETERS for item in params.get("items", []))
+
+
 def render_svg_vector2d(
     group: Dict[str, Any],
     obj_map: Dict[str, Dict[str, Any]],
@@ -1460,7 +1862,8 @@ def render_svg_vector2d(
     skip_generic_shadow = (
         not coupled
         and len(member_gens) == 1
-        and (member_gens[0] in ("molecule_2d", "membrane_bilayer", "band_alignment", "energy_profile", "catalytic_cycle", "external_svg") or member_gens[0].startswith("ext:"))
+        and (member_gens[0] in ("molecule_2d", "membrane_bilayer", "band_alignment", "energy_profile", "catalytic_cycle", "external_svg")
+             or member_gens[0].startswith("ext:") or _has_material_parts(obj_map[group["member_object_ids"][0]]))
     )
     if is_25d and not skip_generic_shadow:
         g.append(
@@ -1517,7 +1920,7 @@ def render_svg_vector2d(
                     member_g, m, group["camera"], colors,
                     zone_x, zone_y, zone_s, zone_s,
                     is_25d=is_25d, evidence_map=evidence_map, entity_map=entity_map, base_dir=base_dir,
-                    font_family=ff,
+                    font_family=ff, placement_id=placement_id or vector_id,
                 )
             g.append(member_g)
         # 4. Mobile ions on top
@@ -1568,7 +1971,7 @@ def render_svg_vector2d(
             allow_extensions=allow_extensions,
             trust_mode=trust_mode,
             approval_registry_path=approval_registry_path,
-            font_family=ff,
+            font_family=ff, placement_id=placement_id or vector_id,
         )
         g.append(member_g)
     return g
@@ -1692,7 +2095,8 @@ def render_pptx_vector2d(
     skip_generic_shadow_pptx = (
         not coupled_pptx
         and len(member_gens_pptx) == 1
-        and (member_gens_pptx[0] in ("molecule_2d", "membrane_bilayer", "band_alignment", "energy_profile", "catalytic_cycle") or member_gens_pptx[0].startswith("ext:"))
+        and (member_gens_pptx[0] in ("molecule_2d", "membrane_bilayer", "band_alignment", "energy_profile", "catalytic_cycle")
+             or member_gens_pptx[0].startswith("ext:") or _has_material_parts(obj_map[group["member_object_ids"][0]]))
     )
     if is_25d and not skip_generic_shadow_pptx:
         _ellipse(cx, y + h * 0.87, s * 0.32, min(h * 0.038, s * 0.052), "#94A3B8", None, alpha=0.22)
@@ -1708,9 +2112,24 @@ def render_pptx_vector2d(
                 tb.text_frame.margin_left=tb.text_frame.margin_right=Mm(0.2)
                 tb.text_frame.margin_top=tb.text_frame.margin_bottom=0
                 add_pptx_rich_text(tb.text_frame, str(text), float(size), [], color_hex=col, bold=True, align=PP_ALIGN.CENTER, font_family=ff)
-            for item in p0.get("items", []):
+            if "stage_track" in p0:
+                parts, track_top = _stage_track(p0["stage_track"], mx, my, mw, mh)
+                _pptx_vector_parts(slide, parts, f"continuous_stage_{node['object_id']}")
+                mh *= track_top - .045
+            for index, item in enumerate(p0.get("items", [])):
                 kind=item["kind"]; ix,iy,iw,ih=_schematic_item_box(item, mx, my, mw, mh); c=item.get("color", "#334155"); rgb=RGBColor(*_hex_rgb(c))
-                if kind in ("electrode_plate","substrate_block","membrane_strip","callout_pill"):
+                if kind in COMPOSITE_ITEM_PARAMETERS:
+                    name = f"schematic_{node['object_id']}_{kind}_{index}"
+                    _pptx_vector_parts(slide, _composite_parts(item, (ix, iy, iw, ih)), name)
+                    if item.get("label"):
+                        baseline = iy + ih - min(.6, ih * .04)
+                        tb = slide.shapes.add_textbox(Mm(ix), Mm(baseline - 2.1), Mm(iw), Mm(3.4))
+                        tb.name = f"{name}_label"
+                        tf = tb.text_frame
+                        tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+                        add_pptx_rich_text(tf, item["label"], 7., [], color_hex="#334155", bold=True,
+                                          align=PP_ALIGN.CENTER, font_family=ff)
+                elif kind in ("electrode_plate","substrate_block","membrane_strip","callout_pill"):
                     sh=slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE if kind=="callout_pill" else MSO_SHAPE.RECTANGLE, Mm(ix), Mm(iy), Mm(iw), Mm(ih)); sh.name=f"schematic_{node['object_id']}_{kind}"; strip_pptx_shadow(sh); sh.fill.solid(); sh.fill.fore_color.rgb=rgb; _set_alpha(sh, 0.22 if kind=="membrane_strip" else (0.12 if kind=="callout_pill" else 0.82)); sh.line.color.rgb=rgb; sh.line.width=Pt(0.55)
                     if kind=="membrane_strip":
                         pr = min(iw, ih) * 0.12

@@ -58,6 +58,7 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase30", "test_phase30_native_publication.py", False, "native SVG/PPTX embedding, scientific symbols, font metrics and collision guards"),
     ("phase31", "test_phase31_publication_polish.py", False, "fallback molecular topology, native mechanism art and graduate MCP critique"),
     ("phase32", "test_phase32_end_to_end_polish.py", False, "inline molecule reuse, schematic primitives, composition critique and grill-me protocol"),
+    ("phase33", "test_phase33_journal_2d_aesthetics.py", False, "native dual-end gradients, continuous process tracks and scientific composite primitives"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
 

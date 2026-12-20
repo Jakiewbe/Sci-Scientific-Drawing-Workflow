@@ -28,11 +28,21 @@ MODELS = {
     "plot_svg": "external_svg", "molecule": "molecule_2d", "schematic_scene": "schematic_scene",
 }
 
+COMPOSITE_ITEM_PARAMETERS = {
+    "tube_furnace_2d": ("coils",),
+    "electrochemical_cell_2d": ("liquid_fill", "liquid_color", "bubbles"),
+    "layered_device_2d": ("layers",),
+    "porous_membrane_2d": ("pore_rows", "pore_cols"),
+    "core_shell_cutaway_2d": ("shell_fraction",),
+    "microfluidic_chip_2d": ("mixing_turns",),
+}
+COMPOSITE_ITEM_COMMON = ("x", "y", "w", "h", "label", "color", "end_color", "accent_color", "shading")
 SCHEMATIC_ITEM_KINDS = (
     "photon_wave", "electron_arrow", "ion_badge", "thermal_waves",
     "electric_field", "curved_flow", "electrode_plate", "substrate_block",
     "membrane_strip", "vessel_2d", "bracket", "callout_pill", "molecule_inline",
     "nanoparticle_2d", "energy_level_mini", "text_callout", "reaction_profile_mini", "transfer_arc",
+    *COMPOSITE_ITEM_PARAMETERS,
 )
 
 
@@ -84,6 +94,35 @@ def color(value):
     if not isinstance(value, str) or not re.fullmatch("#[0-9a-fA-F]{6}", value):
         raise ValueError("Use quoted '#RRGGBB' colors Hint: YAML 写法：color: '#334155'")
     return value
+
+
+def _validate_composite_item(item, index):
+    kind = item["kind"]
+    try:
+        allowed(item, " ".join(("kind", *COMPOSITE_ITEM_COMMON, *COMPOSITE_ITEM_PARAMETERS[kind])))
+        for pos, size in (("x", "w"), ("y", "h")):
+            start = number(item.get(pos, .05), 0, 1)
+            extent = number(item.get(size, .9), 0, 1)
+            if extent <= 0 or start + extent > 1 + 1e-9:
+                raise ValueError(f"{pos} and {size} must fit within the scene")
+        for key in ("end_color", "accent_color"):
+            if key in item:
+                color(item[key])
+        if "label" in item and not isinstance(item["label"], str):
+            raise ValueError("label must be text")
+        if item.get("shading", "gradient") not in ("gradient", "flat"):
+            raise ValueError("shading must be gradient or flat")
+        if "bubbles" in item and type(item["bubbles"]) is not bool:
+            raise ValueError("bubbles must be true or false")
+        for key, low, high in (
+            ("coils", 3, 16), ("liquid_fill", 0, 1), ("layers", 2, 6),
+            ("pore_rows", 1, 4), ("pore_cols", 3, 12),
+            ("shell_fraction", .10, .55), ("mixing_turns", 2, 6),
+        ):
+            if key in item:
+                number(item[key], low, high, integer=key not in ("liquid_fill", "shell_fraction"))
+    except ValueError as exc:
+        raise ValueError(f"schematic_scene item[{index}] {kind}: {exc}") from exc
 
 
 def resolve_spec_path(
@@ -298,7 +337,9 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
             for key in ("color", "liquid_color"):
                 if key in q:
                     q[key] = color(q[key])
-            if q["kind"] == "vessel_2d":
+            if q["kind"] in COMPOSITE_ITEM_PARAMETERS:
+                _validate_composite_item(q, idx)
+            elif q["kind"] == "vessel_2d":
                 if "liquid_fill" in q:
                     q["liquid_fill"] = number(q["liquid_fill"], 0, 1)
                 if "stroke" in q and q["stroke"] != "none":

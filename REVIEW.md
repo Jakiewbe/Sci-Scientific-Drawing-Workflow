@@ -1,9 +1,9 @@
-# SciDrawing review baseline · Phases 19–31
+# SciDrawing review baseline · Phases 19–33
 
 ## Verify
 
 - From the repository root run `.venv/Scripts/python.exe -m pip install -e . --no-deps`. Check both `scidrawing probe` and the compatibility alias `sci-fig probe`.
-- Run `.venv/Scripts/python.exe tests/run_regression.py --only phase4,phase19,phase20,phase21,phase22,phase23,phase24,phase25,phase26,phase27,phase28,phase29,phase30,phase31`.
+- Run `.venv/Scripts/python.exe tests/run_regression.py --only phase4,phase19,phase20,phase21,phase22,phase23,phase24,phase25,phase26,phase27,phase28,phase29,phase30,phase31,phase32,phase33`.
 - For vector changes also run `--only phase5,phase6,phase8,phase9,phase17a,phase18a`. Use the full runner for release QA.
 - The Windows reference environment uses CPython 3.12, Blender 4.3.2, Chrome and PowerPoint COM. The runner reports unavailable optional Intel OSPRay checks separately.
 - Rebuild each flagship in a fresh directory with `--quality publication`. Run `scidrawing audit <project> --journal nature_double --base-dir examples --strict` and require zero errors and warnings.
@@ -25,6 +25,6 @@
 - **Publication fidelity.** Check scaled text, colors, typography, effective PPI and native PowerPoint editability. Outlined external text remains unverified. An external SVG picture is movable as a whole in PowerPoint.
 
 [Flagship instructions](README.md) · [Architecture](docs/architecture_v2.md) · [Regression entry point](tests/run_regression.py)
-## Phases 28–31
+## Phases 28–33
 - Phase 28 covers paper-style semantics, MCP workflow, model catalogue and render inspection. Phase 29 covers normalized mechanism canvases, evidence-aware reversible topology, native molecule/schematic vectors, catalytic centers and paper-style inheritance. Phase 30 covers native SVG/PPTX fallback, scientific symbols, font metrics, collision guards and publication samples.
-- Phase 31 covers fallback molecule graphs, editable skeletal artwork, liquid and energy motifs, curved and equilibrium arrows, and MCP critique. Phase 32 adds inline skeletal reuse, reaction profiles, transfer arcs, composition diagnostics and grill-me guidance. Verify both vector outputs and host-side Chromium/PowerPoint COM. Keep hypothetical connections dashed and the illustrative evidence boundary.
+- Phase 31–32 cover fallback molecules, editable skeletal artwork, reaction profiles, transfer arcs, composition diagnostics and grill-me guidance; keep hypothetical connections dashed. Phase 33 adds six gradient/highlight scientific composites, four journal palettes, and frameless `continuous_process` stages; verify SVG/DrawingML gradient stops, unique paint IDs, native cubic paths, grouped PowerPoint editability and host Chromium/PowerPoint COM parity.
