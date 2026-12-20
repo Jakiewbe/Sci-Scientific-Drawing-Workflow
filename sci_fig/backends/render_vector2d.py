@@ -788,6 +788,17 @@ def project_anchor_vector2d(
     return (0.5, 0.52)
 
 
+_SUPERSCRIPT_DIGITS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+def _format_atom_charge(charge: Any) -> str:
+    if not isinstance(charge, int) or isinstance(charge, bool) or charge == 0:
+        return ""
+    sign = "⁺" if charge > 0 else "⁻"
+    mag = abs(charge)
+    return sign if mag == 1 else f"{str(mag).translate(_SUPERSCRIPT_DIGITS)}{sign}"
+
+
 def _mol_atom_color(sym: str, params: Dict[str, Any], colors: Dict[str, str]) -> str:
     explicit = params.get("element_color_keys", {}) if isinstance(params.get("element_color_keys"), dict) else {}
     if sym in explicit and isinstance(explicit[sym], str):
@@ -836,8 +847,7 @@ def _molecule_shapes(params, colors, x, y, w, h):
         if i in hidden_h or (skeletal and symbol == "C" and i not in marked_atoms and not atom.get("charge") and neighbors[i] - hidden_h):
             continue
         highlighted = i in marked_atoms
-        label = symbol
-        label += {-1: "⁻", 1: "⁺"}.get(atom.get("charge"), "")
+        label = symbol + _format_atom_charge(atom.get("charge"))
         if skeletal and symbol == "C" and len(neighbors[i]) == 4 and neighbors[i] <= hidden_h:
             label = "CH₄"
         if skeletal and graph["source"] != "explicit_graph" and symbol == "O" and not atom.get("charge") and len(neighbors[i]) == 1:

@@ -24,6 +24,7 @@ from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from sci_fig.compositor.chem_text import ALLOWED_FONT_FAMILIES
+from sci_fig.compositor.chrome import resolve_node_style
 from sci_fig.compositor.layout_guard import estimate_text_bbox_mm, outside_canvas
 from sci_fig.validation.render_audit import resolve_project_assets_dir, validate_png_bytes
 
@@ -1061,7 +1062,7 @@ def audit_publication_compliance(
                     and not any(n.get("kind") in ("title", "formula_box") for n in _layout_nodes)
                     and (_sp == "advanced_materials" or any(float(n.get("y_mm", 99.0)) < 10.0 for n in _layout_nodes))
                     and all(
-                        (n.get("style") or {}).get("label_position") == "none" or (not n.get("label") and not n.get("sublabel"))
+                        resolve_node_style(n, _sp).get("label_position") == "none" or (not n.get("label") and not n.get("sublabel"))
                         for n in _layout_nodes
                         if n.get("kind") == "scene_group"
                     )
@@ -1077,8 +1078,8 @@ def audit_publication_compliance(
                     empty_layers = [lid for lid in empty_layers if lid != "layer_labels"]
                 _scene_group_nodes = [n for n in _layout_nodes if n.get("kind") == "scene_group"]
                 _no_badges_requested = bool(_scene_group_nodes) and all(
-                    (n.get("style") or {}).get("numbering") == "none"
-                    and (n.get("style") or {}).get("evidence_display") == "none"
+                    resolve_node_style(n, _sp).get("numbering") == "none"
+                    and resolve_node_style(n, _sp).get("evidence_display") == "none"
                     for n in _scene_group_nodes
                 )
                 if (

@@ -204,6 +204,20 @@ class Phase31PublicationPolishTests(unittest.TestCase):
         self.assertIn("O⁻", oxy_texts)
         self.assertNotIn("OH", oxy_texts)
 
+        # Multivalent charges (|charge| >= 2) render with Unicode superscript magnitude + sign in SVG & PPTX.
+        multi_ir = asset_to_ir({
+            "model": "molecule", "style": "flat", "display": "skeletal",
+            "atoms": [{"symbol": "Fe", "xy": [0.0, 0.0], "charge": 3}, {"symbol": "O", "xy": [1.0, 0.0], "charge": -2}],
+            "bonds": [{"i": 0, "j": 1, "order": 1}],
+        }, self.spec)
+        multi_svg, multi_slide = self.read_vectors(compile_spec(multi_ir, self.root / "multi_charged", "preview"))
+        multi_svg_texts = ["".join(t.itertext()) for t in multi_svg.findall(".//s:text", NS)]
+        multi_ppt_texts = [t.text for t in multi_slide.findall(".//a:t", NS)]
+        self.assertIn("Fe³⁺", multi_svg_texts)
+        self.assertIn("O²⁻", multi_svg_texts)
+        self.assertIn("Fe³⁺", multi_ppt_texts)
+        self.assertIn("O²⁻", multi_ppt_texts)
+
     def write_flow(self, **fields):
         base = {
             "title": "Mechanism", "style": "flat", "layout": "mechanism_canvas",
@@ -398,6 +412,20 @@ class Phase31PublicationPolishTests(unittest.TestCase):
         self.assertTrue(mech_crit["ok"], mech_crit)
         self.assertEqual(mech_crit["audit"]["overall_status"], "PASS", mech_crit["audit"])
         self.assertEqual(mech_crit["verdict"], "PASS", mech_crit)
+
+        # Style-profile inherited evidence_display='none' (e.g. advanced_materials with numbering='none' only) also passes.
+        am_ir = json.loads((mech_dir / "figure_ir.json").read_text(encoding="utf-8"))
+        am_ir["meta"]["style_profile"] = "advanced_materials"
+        for node in am_ir["layout"]["nodes"]:
+            if node.get("kind") == "scene_group":
+                node["style"] = {"numbering": "none", "asset_fit": "fill"}
+        am_dir = workspace / "mech_am"
+        compile_spec(am_ir, am_dir, "preview")
+        preview_img.save(am_dir / "figure.png", dpi=(300, 300))
+        am_crit = call("critique_figure", out_dir="mech_am", image="figure.png", journal="custom")
+        self.assertTrue(am_crit["ok"], am_crit)
+        self.assertEqual(am_crit["audit"]["overall_status"], "PASS", am_crit["audit"])
+        self.assertEqual(am_crit["verdict"], "PASS", am_crit)
 
     def test_friendly_hints_and_bend_validation(self):
         for spec, error in [
