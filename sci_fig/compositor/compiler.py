@@ -77,6 +77,7 @@ from sci_fig.compositor.layout_guard import (
     Segment,
     check_layout_hard_constraints,
     estimate_text_bbox_mm,
+    measure_text_width_mm,
     outside_canvas,
 )
 from sci_fig.ir.ssot import EVIDENCE_BADGE_STYLE, effective_node_evidence_tier, resolve_ssot_layout
@@ -2332,7 +2333,12 @@ def compile_figure_v1(
         mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
         is_vert = abs(x2 - x1) < 2.0 and abs(y2 - y1) >= 2.0
         is_diag = abs(x2 - x1) >= 2.0 and abs(y2 - y1) >= 2.0
-        gw = max(12.0, abs(x2 - x1) - 1.0)
+        # Size connector label boxes from the real publication font metrics so
+        # the two rows share the same optical centre without excessive empty
+        # width that can collide with nearby nodes.
+        label_w = max(12.0, measure_text_width_mm(conn.get("label", ""), 7.0, fig_font, bold=True) + 2.0)
+        sublabel_w = max(12.0, measure_text_width_mm(conn.get("sublabel", ""), 7.0, fig_font) + 2.0)
+        gw = max(12.0, abs(x2 - x1) - 1.0, label_w, sublabel_w)
         label_y_offset = -2.6
         sublabel_y_offset = 4.0
         if cstyle == "curved_arrow":
@@ -2347,7 +2353,7 @@ def compile_figure_v1(
                 ct.text_frame.margin_left = ct.text_frame.margin_right = Mm(0.2)
                 add_pptx_rich_text(ct.text_frame, conn["label"], 7.0, font_sizes_seen, bold=True, align=PP_ALIGN.LEFT, font_family=fig_font)
             else:
-                ct = slide.shapes.add_textbox(Mm(mx - gw * 0.5), Mm(my + label_y_offset - 4.2), Mm(gw), Mm(5.2))
+                ct = slide.shapes.add_textbox(Mm(mx - label_w * 0.5), Mm(my + label_y_offset - 4.2), Mm(label_w), Mm(5.2))
                 ct.name = f"lbl_{conn['connector_id']}"
                 ct.text_frame.margin_left = ct.text_frame.margin_right = Mm(0.2)
                 if is_diag:
@@ -2360,7 +2366,7 @@ def compile_figure_v1(
                 cb.text_frame.margin_left = cb.text_frame.margin_right = Mm(0.2)
                 add_pptx_rich_text(cb.text_frame, conn["sublabel"], 7.0, font_sizes_seen, color_hex="#475569", align=PP_ALIGN.LEFT, font_family=fig_font)
             else:
-                cb = slide.shapes.add_textbox(Mm(mx - gw * 0.5), Mm(my + sublabel_y_offset - 1.2), Mm(gw), Mm(5.2))
+                cb = slide.shapes.add_textbox(Mm(mx - sublabel_w * 0.5), Mm(my + sublabel_y_offset - 1.2), Mm(sublabel_w), Mm(5.2))
                 cb.name = f"sub_{conn['connector_id']}"
                 cb.text_frame.margin_left = cb.text_frame.margin_right = Mm(0.2)
                 if is_diag:

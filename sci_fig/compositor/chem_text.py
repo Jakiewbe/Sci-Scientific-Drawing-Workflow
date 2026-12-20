@@ -32,6 +32,7 @@ _TOKEN_RE = re.compile(r"(_\{[^}]+\}|_[0-9]+|\^\{[^}]+\}|\^[0-9]*[+\-\u2212]|\^[
 
 def parse_chem_runs(text: str) -> List[Tuple[str, str]]:
     """Split text into [(segment, mode)] where mode in {'normal', 'sub', 'super'}."""
+    text = normalize_scientific_symbols(text)
     runs: List[Tuple[str, str]] = []
     pos = 0
     for m in _TOKEN_RE.finditer(text):
@@ -50,7 +51,33 @@ def parse_chem_runs(text: str) -> List[Tuple[str, str]]:
 
 
 _MATH_SPAN = re.compile(r"\$([^$\n]+)\$")
-_SYMBOLS = {r"\Delta": "Δ", r"\Omega": "Ω", r"\ddagger": "‡"}
+_SYMBOLS = {
+    r"\alpha": "α", r"\beta": "β", r"\gamma": "γ", r"\delta": "δ", r"\epsilon": "ε",
+    r"\varepsilon": "ϵ", r"\zeta": "ζ", r"\eta": "η", r"\theta": "θ", r"\vartheta": "ϑ",
+    r"\iota": "ι", r"\kappa": "κ", r"\lambda": "λ", r"\mu": "μ", r"\nu": "ν",
+    r"\xi": "ξ", r"\pi": "π", r"\varpi": "ϖ", r"\rho": "ρ", r"\varrho": "ϱ",
+    r"\sigma": "σ", r"\varsigma": "ς", r"\tau": "τ", r"\upsilon": "υ", r"\phi": "φ",
+    r"\varphi": "ϕ", r"\chi": "χ", r"\psi": "ψ", r"\omega": "ω",
+    r"\Alpha": "Α", r"\Beta": "Β", r"\Epsilon": "Ε", r"\Zeta": "Ζ", r"\Eta": "Η",
+    r"\Iota": "Ι", r"\Kappa": "Κ", r"\Mu": "Μ", r"\Nu": "Ν", r"\Omicron": "Ο",
+    r"\Rho": "Ρ", r"\Tau": "Τ", r"\Chi": "Χ",
+    r"\Gamma": "Γ", r"\Delta": "Δ", r"\Theta": "Θ", r"\Lambda": "Λ", r"\Xi": "Ξ",
+    r"\Pi": "Π", r"\Sigma": "Σ", r"\Upsilon": "Υ", r"\Phi": "Φ", r"\Psi": "Ψ", r"\Omega": "Ω",
+    r"\pm": "±", r"\mp": "∓", r"\times": "×", r"\cdot": "·", r"\cdots": "⋯",
+    r"\degree": "°", r"\circ": "°", r"\infty": "∞", r"\approx": "≈", r"\sim": "∼",
+    r"\le": "≤", r"\leq": "≤", r"\ge": "≥", r"\geq": "≥", r"\neq": "≠",
+    r"\rightarrow": "→", r"\to": "→", r"\leftarrow": "←", r"\gets": "←",
+    r"\leftrightarrow": "↔", r"\rightleftarrows": "⇄", r"\rightleftharpoons": "⇌",
+    r"\uparrow": "↑", r"\downarrow": "↓", r"\updownarrow": "↕", r"\dashrightarrow": "⇢",
+    r"\hbar": "ℏ", r"\ell": "ℓ", r"\partial": "∂", r"\nabla": "∇", r"\angstrom": "Å", r"\AA": "Å",
+    r"\ddagger": "‡", r"\dagger": "†", r"\checkmark": "✓",
+}
+_SYMBOL_CMD_RE = re.compile(r"\\([A-Za-z]+)")
+
+
+def normalize_scientific_symbols(text: str) -> str:
+    """Convert whole TeX-like scientific commands to stable Unicode glyphs without prefix collisions."""
+    return _SYMBOL_CMD_RE.sub(lambda m: _SYMBOLS.get("\\" + m.group(1), m.group(0)), str(text))
 _MATH_TOKEN = re.compile(
     r"(?P<script>[_^])(?P<value>\{(?:\\mathrm\{[^{}]*\}|[^{}])+\}|\\[A-Za-z]+|[^{}])"
     r"|\\mathrm\{(?P<roman>[^{}]*)\}|\\[A-Za-z]+|[A-Za-z]+|.", re.DOTALL
@@ -59,6 +86,7 @@ _MATH_TOKEN = re.compile(
 
 def parse_rich_runs(text: str) -> List[Tuple[str, str, bool]]:
     """Keep chemistry outside paired dollars. Only standalone math variables are italic."""
+    text = normalize_scientific_symbols(text)
     runs: List[Tuple[str, str, bool]] = []
     pos = 0
     for span in _MATH_SPAN.finditer(text):

@@ -1,4 +1,4 @@
-# SciDrawing review baseline · Phases 19–29
+# SciDrawing review baseline · Phases 19–30
 
 ## Verify
 
@@ -26,5 +26,5 @@
 
 [Flagship instructions](README.md) · [Architecture](docs/architecture_v2.md) · [Regression entry point](tests/run_regression.py)
 ## Phase 28–29 additions
-- Phase 28 covers paper-style semantics, MCP workflow, model catalogue and render inspection. Phase 29 covers normalized mechanism canvases, evidence-aware reversible topology, native molecule/schematic vectors, catalytic centers and paper-style inheritance.
+- Phase 28 covers paper-style semantics, MCP workflow, model catalogue and render inspection. Phase 29 covers normalized mechanism canvases, evidence-aware reversible topology, native molecule/schematic vectors, catalytic centers and paper-style inheritance. Phase 30 covers native SVG/PPTX fallback, scientific symbols, font metrics, collision guards and publication samples.
 - Re-run Phase 29 unit tests and host-side Chromium/PowerPoint COM acceptance. Keep hypothetical connections dashed and the illustrative evidence boundary.

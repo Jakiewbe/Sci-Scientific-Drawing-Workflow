@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from PIL import Image
+from pptx import Presentation
 
 from sci_fig.asset_specs import MODELS, asset_to_ir, load_asset_spec
 from sci_fig.backends import render_engines
@@ -399,6 +400,48 @@ class PaperConsistency(unittest.TestCase):
             if width_mm == 25.6:
                 self.assertEqual(len(xs), 2)
                 self.assertAlmostEqual(xs[1] - xs[0], 4.0, delta=0.05)
+
+        # Native PPTX must use the same panel geometry as SVG.  Check textbox
+        # centres in EMU space after rendering the three representative widths.
+        from sci_fig.backends.physics_plots import render_pptx_band_alignment
+        for width_mm, layers in (
+            (35.2, [
+                {"name": "A", "kind": "semiconductor", "cb": -3.8, "vb": -5.5, "highlight": True},
+                {"name": "B", "kind": "semiconductor", "cb": -4.0, "vb": -6.0},
+                {"name": "C", "kind": "semiconductor", "cb": -4.2, "vb": -6.5},
+            ]),
+            (25.6, [
+                {"name": "A", "kind": "semiconductor", "cb": -3.8, "vb": -8.2, "highlight": True},
+                {"name": "B", "kind": "semiconductor", "cb": -4.0, "vb": -8.2, "highlight": True},
+                {"name": "C", "kind": "semiconductor", "cb": -4.2, "vb": -6.5},
+            ]),
+            (56.0, [
+                {"name": "ITO", "kind": "metal", "ef": -4.7},
+                {"name": "SnO_2", "kind": "semiconductor", "cb": -4.2, "vb": -7.8},
+                {"name": "CsPbI_3", "kind": "semiconductor", "cb": -3.78, "vb": -5.5, "highlight": True},
+                {"name": "Spiro", "kind": "semiconductor", "cb": -2.2, "vb": -5.2},
+                {"name": "Au", "kind": "metal", "ef": -5.1},
+            ]),
+        ):
+            prs = Presentation()
+            slide = prs.slides.add_slide(prs.slide_layouts[6])
+            render_pptx_band_alignment(slide, {"layers": layers, "show_transport": True}, {}, 0.0, 0.0, width_mm, 42.0)
+            target = "−8.2" if width_mm == 25.6 else "−5.5"
+            centers = []
+            for shape in slide.shapes:
+                if not getattr(shape, "has_text_frame", False):
+                    continue
+                if shape.text.strip() == target:
+                    centers.append((shape.left + shape.width * 0.5) / 914400.0 * 25.4)
+            self.assertGreaterEqual(len(centers), 1, msg=f"PPTX target label missing width={width_mm}")
+            slot = (width_mm - 11.2 - 2.4) / len(layers)
+            expected_center = 11.2 + 0.5 * slot
+            if width_mm == 56.0:
+                expected_center = 11.2 + 2.5 * slot - 2.0
+            self.assertAlmostEqual(min(centers), expected_center, delta=0.08, msg=f"PPTX width={width_mm}")
+            if width_mm == 25.6:
+                self.assertEqual(len(centers), 2)
+                self.assertAlmostEqual(max(centers) - min(centers), slot, delta=0.08)
         m_bad_arrow = proj / "bad_arrow.yaml"
         m_bad_arrow.write_text(json.dumps({
             "schema_version": "1.0",

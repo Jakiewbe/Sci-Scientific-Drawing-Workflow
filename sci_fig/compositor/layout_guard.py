@@ -2,12 +2,67 @@
 leader-vs-leader crossings, and leader-vs-text intersections."""
 from __future__ import annotations
 
+from functools import lru_cache
+from pathlib import Path
 from typing import List, Tuple
 
-from sci_fig.compositor.chem_text import strip_rich_markup
+from PIL import ImageFont
+
+from sci_fig.compositor.chem_text import parse_rich_runs, strip_rich_markup
 
 BBox = Tuple[float, float, float, float]
 Segment = Tuple[float, float, float, float]
+
+
+@lru_cache(maxsize=16)
+def _font_path(font_family: str, bold: bool = False) -> str:
+    root = Path(r"C:\Windows\Fonts")
+    candidates = (
+        ("arialbd.ttf", "arial.ttf") if font_family == "Arial" else ("timesbd.ttf", "times.ttf")
+    )[0 if bold else 1]
+    path = root / candidates
+    if path.is_file():
+        return str(path)
+    # Linux/CI fallback keeps the measurement real and deterministic when the
+    # Windows reference fonts are absent.
+    for fallback in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"):
+        if Path(fallback).is_file():
+            return fallback
+    return ""
+
+
+@lru_cache(maxsize=64)
+def _load_font(path: str, size_px: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(path, size_px)
+
+
+def _fallback_char_factor(ch: str) -> float:
+    if ord(ch) > 0x2E7F:
+        return 0.96
+    if ch in "iIl1|.,:;!'`":
+        return 0.30
+    if ch in "MWmw@%":
+        return 0.78
+    return 0.54
+
+
+def measure_text_width_mm(text: str, font_pt: float, font_family: str = "Arial", bold: bool = False) -> float:
+    """Measure rich scientific text with the actual publication font glyphs."""
+    runs = parse_rich_runs(text)
+    path = _font_path(font_family, bold)
+    if not path:
+        scale_mm = font_pt * 0.3528
+        return sum(
+            sum(_fallback_char_factor(ch) for ch in seg) * scale_mm * (0.72 if mode in ("sub", "super") else 1.0)
+            for seg, mode, _italic in runs
+        )
+    width_px = 0.0
+    for segment, mode, _italic in runs:
+        # Measure at 4x DPI (384 DPI) to avoid +/-0.5px integer font-size quantization jitter.
+        size_px = max(4, round(font_pt * (0.72 if mode in ("sub", "super") else 1.0) * 384.0 / 72.0))
+        font = _load_font(path, size_px)
+        width_px += float(font.getlength(segment))
+    return width_px * 25.4 / 384.0
 
 
 def estimate_text_bbox_mm(
@@ -18,10 +73,8 @@ def estimate_text_bbox_mm(
     anchor: str = "middle",
     font_family: str = "Arial",
 ) -> BBox:
-    clean = strip_rich_markup(text)
     h_mm = font_pt * 0.3528 * 1.15
-    width_factor = 0.50 if font_family == "Times New Roman" else 0.54
-    w_mm = len(clean) * font_pt * 0.3528 * width_factor
+    w_mm = measure_text_width_mm(text, font_pt, font_family)
     if anchor == "middle":
         return (x - w_mm / 2, y - h_mm * 0.8, x + w_mm / 2, y + h_mm * 0.25)
     if anchor == "end":

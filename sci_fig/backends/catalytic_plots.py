@@ -25,6 +25,7 @@ from sci_fig.compositor.chem_text import (
     hex_to_rgb,
     normalize_font_family,
 )
+from sci_fig.compositor.layout_guard import boxes_overlap, estimate_text_bbox_mm
 from sci_fig.backends.molecule_adapter import resolve_molecule_graph
 
 
@@ -437,6 +438,17 @@ def _arc_label_placement(
     return (lx, ly, anchor)
 
 
+def _collision_free_cycle_label(x: float, y: float, text: str, font_pt: float, occupied: List[Tuple[float, float, float, float]], anchor: str = "middle") -> Tuple[float, float]:
+    """Keep ring annotations clear of previously placed internal labels."""
+    for cx, cy in ((x, y), (x, y - 1.8), (x, y + 1.8), (x + 1.8, y), (x - 1.8, y)):
+        bb = estimate_text_bbox_mm(cx, cy, text, font_pt, anchor=anchor)
+        if all(not boxes_overlap(bb, old, pad=0.2) for old in occupied):
+            occupied.append(bb)
+            return cx, cy
+    occupied.append(estimate_text_bbox_mm(x, y, text, font_pt, anchor=anchor))
+    return x, y
+
+
 def render_svg_catalytic_cycle(
     parent: ET.Element,
     params: Dict[str, Any],
@@ -456,6 +468,7 @@ def render_svg_catalytic_cycle(
     cx, cy, ring_r, r_node, s = lay["cx"], lay["cy"], lay["ring_r"], lay["r_node"], lay["s"]
     steps, n, angles_deg = lay["steps"], lay["n"], lay["angles_deg"]
     fs_seen: List[float] = []
+    internal_label_boxes: List[Tuple[float, float, float, float]] = []
 
     defs = _el("defs")
     parent.append(defs)
@@ -550,7 +563,9 @@ def render_svg_catalytic_cycle(
         if note:
             nx_t = cx + (ring_r - 5.2) * math.cos(mid_rad)
             ny_t = cy + (ring_r - 5.2) * math.sin(mid_rad) + 0.8
-            append_svg_rich_text(parent, nx_t, ny_t, str(note), 5.6, fs_seen, fill=pal["accent"], weight="bold", anchor="middle", font_family=ff)
+            note_txt = str(note)
+            nx_t, ny_t = _collision_free_cycle_label(nx_t, ny_t, note_txt, 5.6, internal_label_boxes)
+            append_svg_rich_text(parent, nx_t, ny_t, note_txt, 5.6, fs_seen, fill=pal["accent"], weight="bold", anchor="middle", font_family=ff)
 
     # 3. Intermediate state nodes (crisp white discs + side-view active site + adsorbate)
     for i, st in enumerate(steps):
@@ -593,10 +608,11 @@ def render_svg_catalytic_cycle(
 
         lbl = str(st.get("label", ""))
         if lbl:
+            label_x, label_y = _collision_free_cycle_label(nx, ny + r_node * 0.72, lbl, 6.6, internal_label_boxes)
             append_svg_rich_text(
                 parent,
-                nx,
-                ny + r_node * 0.72,
+                label_x,
+                label_y,
                 lbl,
                 6.6,
                 fs_seen,
@@ -646,6 +662,7 @@ def render_pptx_catalytic_cycle(
     cx, cy, ring_r, r_node, s = lay["cx"], lay["cy"], lay["ring_r"], lay["r_node"], lay["s"]
     steps, n, angles_deg = lay["steps"], lay["n"], lay["angles_deg"]
     fs_seen: List[float] = []
+    internal_label_boxes: List[Tuple[float, float, float, float]] = []
 
     def _oval(ox: float, oy: float, r: float, fill_hex: str, stroke_hex: Optional[str], sw_pt: float = 0.65) -> None:
         sh = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(ox - r), Mm(oy - r), Mm(2.0 * r), Mm(2.0 * r))
@@ -756,7 +773,9 @@ def render_pptx_catalytic_cycle(
         if note:
             nx_t = cx + (ring_r - 5.2) * math.cos(mid_rad)
             ny_t = cy + (ring_r - 5.2) * math.sin(mid_rad)
-            _tb(nx_t - 6.0, ny_t - 1.8, 12.0, 3.6, str(note), 5.6, col=pal["accent"], bold=True)
+            note_txt = str(note)
+            nx_t, ny_t = _collision_free_cycle_label(nx_t, ny_t, note_txt, 5.6, internal_label_boxes)
+            _tb(nx_t - 6.0, ny_t - 1.8, 12.0, 3.6, note_txt, 5.6, col=pal["accent"], bold=True)
 
     # 3. Intermediate nodes
     for i, st in enumerate(steps):
@@ -782,7 +801,8 @@ def render_pptx_catalytic_cycle(
 
         lbl = str(st.get("label", ""))
         if lbl:
-            _tb(nx - r_node * 0.85, ny + r_node * 0.72 - 2.1, r_node * 1.70, 3.8, lbl, 6.6, col=pal["accent"] if is_hl else "#0F172A", bold=True)
+            label_x, label_y = _collision_free_cycle_label(nx, ny + r_node * 0.72, lbl, 6.6, internal_label_boxes)
+            _tb(label_x - r_node * 0.85, label_y - 2.1, r_node * 1.70, 3.8, lbl, 6.6, col=pal["accent"] if is_hl else "#0F172A", bold=True)
 
     # 4. Minimalist element key
     if lay["show_key"]:

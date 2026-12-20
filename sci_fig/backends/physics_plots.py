@@ -27,6 +27,7 @@ from sci_fig.compositor.chem_text import (
     hex_to_rgb,
     normalize_font_family,
 )
+from sci_fig.compositor.layout_guard import boxes_overlap, estimate_text_bbox_mm
 
 
 def _el(tag: str, attrs: Optional[Dict[str, str]] = None) -> ET.Element:
@@ -95,6 +96,19 @@ def _fmt_tick_minus(val: float, decimals: Optional[int] = None) -> str:
     return f"−{abs(val):g}" if val < 0 else f"{val:g}"
 
 
+def _collision_free_label(x: float, y: float, text: str, font_pt: float, occupied: List[Tuple[float, float, float, float]], *, anchor: str = "middle") -> Tuple[float, float]:
+    """Nudge internal plot labels until their measured boxes clear neighbors."""
+    candidates = [(x, y), (x, y - 1.8), (x, y + 1.8), (x - 1.8, y), (x + 1.8, y)]
+    for cx, cy in candidates:
+        bb = estimate_text_bbox_mm(cx, cy, text, font_pt, anchor=anchor)
+        if all(not boxes_overlap(bb, other, pad=0.25) for other in occupied):
+            occupied.append(bb)
+            return cx, cy
+    bb = estimate_text_bbox_mm(x, y, text, font_pt, anchor=anchor)
+    occupied.append(bb)
+    return x, y
+
+
 def render_svg_band_alignment(
     parent: ET.Element,
     params: Dict[str, Any],
@@ -134,6 +148,7 @@ def render_svg_band_alignment(
     # Minimalist y-axis
     parent.append(_el("line", {"x1": f"{px0:.2f}", "y1": f"{py0:.2f}", "x2": f"{px0:.2f}", "y2": f"{py1:.2f}", "stroke": "#0F172A", "stroke-width": "0.34"}))
     fs_seen: List[float] = []
+    internal_label_boxes: List[Tuple[float, float, float, float]] = []
     for tv in ticks:
         if not (e_bot - 1e-6 <= tv <= e_top + 1e-6):
             continue
@@ -213,9 +228,12 @@ def render_svg_band_alignment(
                 # Photoexcitation vertical arrow + hν / Eg inside open band gap
                 parent.append(_el("line", {"x1": f"{cx - 2.2:.2f}", "y1": f"{y_vb - 1.0:.2f}", "x2": f"{cx - 2.2:.2f}", "y2": f"{y_cb + 1.2:.2f}", "stroke": c_edge, "stroke-width": "0.45", "marker-end": f"url(#{uid}_arr_h)"}))
                 ym_gap = (y_cb + y_vb) * 0.5
-                append_svg_rich_text(parent, cx + 2.4, ym_gap - 0.3, "hν", 6.0, fs_seen, fill=c_edge, weight="bold", anchor="middle", font_family=ff)
+                h_x, h_y = _collision_free_label(cx + 2.4, ym_gap - 0.3, "hν", 6.0, internal_label_boxes)
+                append_svg_rich_text(parent, h_x, h_y, "hν", 6.0, fs_seen, fill=c_edge, weight="bold", anchor="middle", font_family=ff)
                 if lyr.get("eg_label"):
-                    append_svg_rich_text(parent, cx + 2.4, ym_gap + 2.2, str(lyr["eg_label"]), 5.4, fs_seen, fill="#64748B", anchor="middle", font_family=ff)
+                    eg = str(lyr["eg_label"])
+                    eg_x, eg_y = _collision_free_label(cx + 2.4, ym_gap + 2.2, eg, 5.4, internal_label_boxes)
+                    append_svg_rich_text(parent, eg_x, eg_y, eg, 5.4, fs_seen, fill="#64748B", anchor="middle", font_family=ff)
             rec["cb_y"], rec["vb_y"] = y_cb, y_vb
 
         append_svg_rich_text(parent, cx, py1 + 4.0, name, 6.2, fs_seen, fill=c_edge if lyr.get("highlight") else "#0F172A", weight="bold", anchor="middle", font_family=ff)
@@ -283,6 +301,7 @@ def render_pptx_band_alignment(
     pw = max(12.0, px1 - px0)
     ph = max(12.0, py1 - py0)
     fs_seen: List[float] = []
+    internal_label_boxes: List[Tuple[float, float, float, float]] = []
 
     def ey(e_val: float) -> float:
         return py0 + ((e_val - e_top) / (e_bot - e_top)) * ph
@@ -374,9 +393,12 @@ def render_pptx_band_alignment(
             _tb(cx - 5.5 - vb_transport_nudge, y_vb + vb_y_off if py1 - y_vb >= 4.5 else y_vb - 3.4, 11.0, 3.2, f"−{abs(vb):.1f}" if vb < 0 else f"{vb:.1f}", 5.8, col=c_edge, bold=bool(lyr.get("highlight")))
             if lyr.get("highlight") and show_transport:
                 _line(cx - 2.0, y_vb - 0.8, cx - 2.0, y_cb + 1.0, c_edge, pt_w=1.2, arrow=True)
-                _tb(cx - 0.5, (y_cb + y_vb) * 0.5 - 2.4, 8.0, 3.0, "hν", 6.0, col=c_edge, bold=True)
+                h_x, h_y = _collision_free_label(cx + 2.4, (y_cb + y_vb) * 0.5 - 0.3, "hν", 6.0, internal_label_boxes)
+                _tb(h_x - 4.0, h_y - 2.1, 8.0, 3.0, "hν", 6.0, col=c_edge, bold=True)
                 if lyr.get("eg_label"):
-                    _tb(cx - 1.5, (y_cb + y_vb) * 0.5 + 0.2, 10.0, 2.8, str(lyr["eg_label"]), 5.4, col="#64748B")
+                    eg_txt = str(lyr["eg_label"])
+                    eg_x, eg_y = _collision_free_label(cx + 3.5, (y_cb + y_vb) * 0.5 + 2.1, eg_txt, 5.4, internal_label_boxes)
+                    _tb(eg_x - 5.0, eg_y - 1.9, 10.0, 2.8, eg_txt, 5.4, col="#64748B")
             rec["cb_y"], rec["vb_y"] = y_cb, y_vb
 
         _tb(cx - slot * 0.5, py1 + 1.4, slot, 4.2, str(lyr["name"]), 6.2, col=c_edge if lyr.get("highlight") else "#0F172A", bold=True)

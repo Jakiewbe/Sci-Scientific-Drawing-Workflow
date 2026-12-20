@@ -20,6 +20,9 @@ from lxml import etree as lxml_et
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+from pptx.opc.package import Part
+from pptx.opc.packuri import PackURI
 from pptx.util import Mm, Pt
 
 from sci_fig.backends.material_vectors import diagram_shapes, uses_diagram_shapes
@@ -107,6 +110,38 @@ def _set_alpha(shape, alpha: float) -> None:
     lxml_et.SubElement(clr, "{http://schemas.openxmlformats.org/drawingml/2006/main}alpha").set(
         "val", str(int(round(alpha * 100000)))
     )
+
+
+def _embed_svg_blip_with_png_fallback(slide, picture, svg_bytes: bytes) -> str:
+    """Attach an editable SVG relationship while retaining the PNG fallback.
+
+    PowerPoint uses the ``asvg:svgBlip`` extension when it supports native SVG.
+    Older consumers continue reading the regular PNG ``r:embed`` relation on the
+    same picture shape.  The SVG is stored as a normal package image part so the
+    relationship is preserved through save/reopen and remains inspectable.
+    """
+    if not svg_bytes:
+        raise ValueError("SVG_EMBED_EMPTY cannot attach an empty SVG payload")
+    package = slide.part.package
+    existing = [part.partname for part in package.iter_parts() if str(part.partname).startswith("/ppt/media/image")]
+    idx = 1
+    while PackURI(f"/ppt/media/image{idx}.svg") in existing:
+        idx += 1
+    svg_part = Part(PackURI(f"/ppt/media/image{idx}.svg"), "image/svg+xml", package, svg_bytes)
+    svg_rid = slide.part.relate_to(svg_part, RT.IMAGE)
+    blip = picture._element.blipFill.blip
+    ext_lst = blip.find("{http://schemas.openxmlformats.org/drawingml/2006/main}extLst")
+    if ext_lst is None:
+        ext_lst = lxml_et.SubElement(blip, "{http://schemas.openxmlformats.org/drawingml/2006/main}extLst")
+    ext_uri = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}"
+    ext = lxml_et.SubElement(ext_lst, "{http://schemas.openxmlformats.org/drawingml/2006/main}ext", {"uri": ext_uri})
+    svg_blip = lxml_et.SubElement(
+        ext,
+        "{http://schemas.microsoft.com/office/drawing/2016/SVG/main}svgBlip",
+        nsmap={"asvg": "http://schemas.microsoft.com/office/drawing/2016/SVG/main"},
+    )
+    svg_blip.set("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed", svg_rid)
+    return svg_rid
 
 
 def _is_coupled_interface_group(group: Dict[str, Any], obj_map: Dict[str, Dict[str, Any]]) -> bool:
@@ -1900,9 +1935,11 @@ def render_pptx_vector2d(
             inspection = load_external_svg(params, base_dir, oid)
             px, py, pw, ph = place_external_svg(inspection, params, (x, y, w, h))
             inspection.root.attrib.update({"xmlns": SVG_NS, "x": "0", "y": "0"})
-            payload = rasterize_external_svg_to_png(ET.tostring(inspection.root, encoding="unicode"), pw, ph, dpi)
+            svg_text = ET.tostring(inspection.root, encoding="unicode")
+            payload = rasterize_external_svg_to_png(svg_text, pw, ph, dpi)
             picture = slide.shapes.add_picture(io.BytesIO(payload), Mm(px), Mm(py), Mm(pw), Mm(ph))
             picture.name = f"external_svg:{oid}:whole_panel_movable"
+            _embed_svg_blip_with_png_fallback(slide, picture, svg_text.encode("utf-8"))
             strip_pptx_shadow(picture)
             continue
         _render_pptx_member(obj_map[oid], x, y, w, h)
