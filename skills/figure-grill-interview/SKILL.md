@@ -24,3 +24,22 @@ Figure Brief → explore（最多四至六个候选） → inspect_render（白�
 ```
 
 优先使用 MCP 的 `asset_*`、`flow_*`、`paper_build`、`list_models` 和 `inspect_render` 工具。工具返回的路径是工作区相对路径。对路径、模型名、颜色和缺少 RDKit/Blender 的错误，向用户说明发生了什么并给出一行可复制的修正示例。
+
+## Phase 31–32 实战速查
+
+- 机理图优先使用 `mechanism_canvas` 与 `zones`，不自动编号。连接方向需要回流时使用 `curved_arrow`、`bend_mm` 或 `reversible_arrow`。
+- 核心反应物使用 `molecule` 的 `display: skeletal`。场景内可用 `molecule_inline`、`text_callout`、`reaction_profile_mini` 和 `transfer_arc`。
+- `vessel_2d`、`nanoparticle_2d`、`energy_level_mini` 与上述原语都输出原生 SVG/PPTX。假说路径必须声明 `evidence_type: hypothetical` 并保持虚线。
+- 控制同图主色不超过 3 个，加 1 个强调色。避免把每个节点做成流程图盒子，使用留白、无框标注和能级台表达层次。
+- 交付前运行 `critique_figure`，修复 `CONNECTOR_CROSSES_NODE`、`LAYOUT_BALANCE_SKEWED`、`LABEL_TEXT_DENSE` 和 `COLOR_PALETTE_FRAGMENTED`，再检查 SVG 与 PPTX 的可编辑性。
+
+### Figure Brief → YAML
+
+| Brief 字段 | YAML 落点 |
+| --- | --- |
+| 论点与主体 | `title`、`steps[].name`、`steps[].asset` |
+| 证据等级 | `evidence_type`、`data_derived`、`hypothetical` |
+| 视线路径 | `layout: mechanism_canvas`、`zones`、`connections` |
+| 反应物与中间体 | `model: molecule`、`smiles`、`display: skeletal` |
+| 场景标注 | `model: schematic_scene`、`items[].kind` |
+| 期刊色板 | `paper_style: nature_cool` 或 `editorial_vector` |

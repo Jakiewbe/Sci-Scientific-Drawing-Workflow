@@ -32,7 +32,7 @@ SCHEMATIC_ITEM_KINDS = (
     "photon_wave", "electron_arrow", "ion_badge", "thermal_waves",
     "electric_field", "curved_flow", "electrode_plate", "substrate_block",
     "membrane_strip", "vessel_2d", "bracket", "callout_pill", "molecule_inline",
-    "nanoparticle_2d", "energy_level_mini",
+    "nanoparticle_2d", "energy_level_mini", "text_callout", "reaction_profile_mini", "transfer_arc",
 )
 
 
@@ -303,6 +303,39 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                     q["liquid_fill"] = number(q["liquid_fill"], 0, 1)
                 if "stroke" in q and q["stroke"] != "none":
                     q["stroke"] = color(q["stroke"])
+            elif q["kind"] == "text_callout":
+                q["text"] = str(q.get("text", q.get("label", "")))
+                if not q["text"]:
+                    raise ValueError(f"schematic_scene item[{idx}] text_callout requires text Hint: text: 'ΔG = -0.42 eV'")
+                if "font_pt" in q and (type(q["font_pt"]) not in (int, float) or not 5.0 <= float(q["font_pt"]) <= 14.0):
+                    raise ValueError(f"schematic_scene item[{idx}] text_callout font_pt must be 5–14 Hint: font_pt: 7")
+                if q.get("align", "center") not in ("left", "center", "right"):
+                    raise ValueError(f"schematic_scene item[{idx}] text_callout align must be left, center or right Hint: align: center")
+                if "bg_color" in q and q["bg_color"] not in (None, "", "none"):
+                    q["bg_color"] = color(q["bg_color"])
+                if "border_color" in q and q["border_color"] not in (None, "", "none"):
+                    q["border_color"] = color(q["border_color"])
+            elif q["kind"] == "reaction_profile_mini":
+                levels = q.get("levels")
+                if not isinstance(levels, list) or not 2 <= len(levels) <= 6:
+                    raise ValueError(f"schematic_scene item[{idx}] reaction_profile_mini levels must contain 2–6 entries Hint: levels: ['* + CO_2', '*COOH', 'CO(g)']")
+                q["levels"] = [str(v) for v in levels]
+                for hkey in ("heights", "level_heights"):
+                    if hkey in q:
+                        hv = q[hkey]
+                        if not isinstance(hv, list) or len(hv) != len(levels) or not all(type(v) in (int, float) for v in hv):
+                            raise ValueError(f"schematic_scene item[{idx}] {hkey} must be {len(levels)} numbers Hint: {hkey}: [0.8, 0.5, 0.2]")
+                if "barrier_heights" in q:
+                    bh = q["barrier_heights"]
+                    if not isinstance(bh, list) or len(bh) != len(levels) - 1 or not all(type(v) in (int, float) and float(v) >= 0 for v in bh):
+                        raise ValueError(f"schematic_scene item[{idx}] barrier_heights must have len(levels)-1 non-negative numbers Hint: barrier_heights: [0.8, 1.2]")
+            elif q["kind"] == "transfer_arc":
+                for key in ("x1", "y1", "x2", "y2"):
+                    if key not in q or type(q[key]) not in (int, float) or not 0 <= float(q[key]) <= 1:
+                        raise ValueError(f"schematic_scene item[{idx}] transfer_arc requires normalized {key} in [0,1] Hint: x1: 0.2")
+                for bkey in ("bend", "bend_mm"):
+                    if bkey in q and (type(q[bkey]) not in (int, float) or not -40.0 <= float(q[bkey]) <= 40.0):
+                        raise ValueError(f"schematic_scene item[{idx}] transfer_arc {bkey} must be a number in [-40, 40] Hint: {bkey}: -6")
             clean.append(q)
         p = dict(items=clean, title=str(spec.get("title", title)))
         width, target, az, el = 3.0, [0, 0, 0], 0, 0

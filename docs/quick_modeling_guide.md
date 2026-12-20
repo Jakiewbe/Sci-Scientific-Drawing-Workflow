@@ -274,3 +274,5 @@ scidrawing flow build mechanism.yaml --out build/mechanism --quality preview
 `bend_mm` 取 −40 到 40，负值向上，正值向下回流，省略时为 −5.5。化学平衡用 `reversible_arrow` 画成 ⇌。需要标注实验条件时用 `condition_top`、`condition_bottom`，需要明确假设路径时用 `evidence_type: hypothetical`。
 
 在 MCP 工作区中调用 `critique_figure`，参数可写为 `{"out_dir":"build/mechanism","journal":"nature_double"}`。可用 `image` 选取输出目录内的其他成图。查看 `inspect_render.jpg` 的白底和灰底效果，根据 `recommended_actions` 修改 YAML。重建到另一个输出目录，再体检一次并打开可编辑 PPTX 检查文字和弧线。
+
+Phase 32 的 `schematic_scene` 还支持 `text_callout`、`reaction_profile_mini` 和 `transfer_arc`。这些元件与 `molecule_inline`、`vessel_2d`、`nanoparticle_2d`、`energy_level_mini` 一样同时生成原生 SVG 与可编辑 PPTX。

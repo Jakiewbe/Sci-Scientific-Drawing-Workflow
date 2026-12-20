@@ -180,6 +180,83 @@ _BUILTIN_SMILES: Dict[str, Dict[str, Any]] = {
     "CS": _zigzag_chain("methanethiol", ("C", "S")),
     "CCl": _zigzag_chain("chloromethane", ("C", "Cl")),
     "PF": _zigzag_chain("PF", ("P", "F")),
+    # Phase 32 publication catalogue additions.  Curated 2D topologies used when
+    # RDKit is unavailable, with accurate valence, ring closure, and charges.
+    "[O-][N+](=O)[O-]": _with_charges(
+        _branched("NO3-", "N", ((("O", 90, 1, 2),), (("O", 210, 1, 1),), (("O", 330, 1, 1),))),
+        {0: 1, 2: -1, 3: -1},
+    ),
+    "[O-]S(=O)(=O)[O-]": _with_charges(
+        _branched("SO4^2-", "S", ((("O", 45, 1, 2),), (("O", 135, 1, 2),), (("O", 225, 1, 1),), (("O", 315, 1, 1),))),
+        {3: -1, 4: -1},
+    ),
+    "[O-]Cl(=O)(=O)=O": _with_charges(
+        _branched("ClO4-", "Cl", ((("O", 45, 1, 2),), (("O", 135, 1, 2),), (("O", 225, 1, 2),), (("O", 315, 1, 1),))),
+        {4: -1},
+    ),
+    "[O-]Cl(=O)=O": _with_charges(
+        _branched("ClO3-", "Cl", ((("O", 90, 1, 2),), (("O", 210, 1, 2),), (("O", 330, 1, 1),))),
+        {3: -1},
+    ),
+    "ClO3-": _with_charges(
+        _branched("ClO3-", "Cl", ((("O", 90, 1, 2),), (("O", 210, 1, 2),), (("O", 330, 1, 1),))),
+        {3: -1},
+    ),
+    "[O-]C(=O)[O-]": _with_charges(
+        _branched("CO3^2-", "C", ((("O", 90, 1, 2),), (("O", 210, 1, 1),), (("O", 330, 1, 1),))),
+        {2: -1, 3: -1},
+    ),
+    "O=C(O)O": _graph(
+        "H2CO3", ("O", "C", "O", "O", "H", "H"),
+        [(0, 1.0), (0, 0), (-.866, -.5), (.866, -.5), (-1.52, -.12), (1.52, -.12)],
+        [(0, 1, 2), (1, 2, 1), (1, 3, 1), (2, 4, 1), (3, 5, 1)],
+    ),
+    "OC(=O)O": _graph(
+        "H2CO3", ("O", "C", "O", "O", "H", "H"),
+        [(0, 1.0), (0, 0), (-.866, -.5), (.866, -.5), (-1.52, -.12), (1.52, -.12)],
+        [(0, 1, 2), (1, 2, 1), (1, 3, 1), (2, 4, 1), (3, 5, 1)],
+    ),
+    "CC#N": _zigzag_chain("MeCN", ("C", "C", "N"), [1, 3], linear=True),
+    "CS(=O)C": _branched("DMSO", "S", ((("O", 90, 1, 2),), _METHYL_LEFT, _METHYL_RIGHT)),
+    "CN(C)C=O": _graph(
+        "DMF", ("C", "N", "C", "C", "O"),
+        [(-1.25, .62), (-.50, .05), (-1.25, -.55), (.48, .05), (.98, .88)],
+        [(0, 1, 1), (1, 2, 1), (1, 3, 1), (3, 4, 2)],
+    ),
+    "C1CCOC1": _graph(
+        "THF", ("C", "C", "C", "O", "C"),
+        [(-.81, .26), (0, .85), (.81, .26), (.50, -.69), (-.50, -.69)],
+        [(0, 1, 1), (1, 2, 1), (2, 3, 1), (3, 4, 1), (4, 0, 1)],
+    ),
+    "ClCCl": _zigzag_chain("CH2Cl2", ("Cl", "C", "Cl")),
+    "Cc1ccccc1": _aromatic("toluene", "CCCCCC", "C"),
+    "CCOC(=O)OCC": _carbonyl("DEC", (*_METHOXY_LEFT, ("C", 210, 1, 1)), (*_METHOXY_RIGHT, ("C", 330, 1, 1))),
+    "LiPF6": _with_charges(
+        _graph(
+            "LiPF6", ("Li", "P", "F", "F", "F", "F", "F", "F"),
+            [(-1.85, 0.0), (0.35, 0.0), *(_point((0.35, 0.0), a, 0.95) for a in range(0, 360, 60))],
+            [(1, k, 1) for k in range(2, 8)],
+        ),
+        {0: 1, 1: -1},
+    ),
+    "[Li+].F[P-](F)(F)(F)(F)F": _with_charges(
+        _graph(
+            "LiPF6", ("Li", "P", "F", "F", "F", "F", "F", "F"),
+            [(-1.85, 0.0), (0.35, 0.0), *(_point((0.35, 0.0), a, 0.95) for a in range(0, 360, 60))],
+            [(1, k, 1) for k in range(2, 8)],
+        ),
+        {0: 1, 1: -1},
+    ),
+    "CO2-": _with_charges(_zigzag_chain("CO2-", ("O", "C", "O"), [2, 1]), {2: -1}),
+    "NO": _zigzag_chain("NO", ("N", "O"), [2], linear=True),
+    "NH2OH": _zigzag_chain("hydroxylamine", ("N", "O")),
+    "CC=O": _branched("acetaldehyde", "C", ((("O", 90, 1, 2),), _METHYL_LEFT, (("H", 330, 0.85, 1),))),
+    "CH3CHO": _branched("acetaldehyde", "C", ((("O", 90, 1, 2),), _METHYL_LEFT, (("H", 330, 0.85, 1),))),
+    "CH3COCH3": _carbonyl("acetone_alt", _METHYL_LEFT, _METHYL_RIGHT),
+    "CH3CH2OH": _zigzag_chain("ethanol", ("C", "C", "O")),
+    "CH3COOH": _carbonyl("acetic acid alt", _METHYL_LEFT, (("O", 330, 1, 1),)),
+    "H2S": _zigzag_chain("H2S", ("H", "S", "H")),
+    "SO2": _zigzag_chain("SO2", ("O", "S", "O"), [2, 2]),
 }
 
 
@@ -308,7 +385,9 @@ def resolve_molecule_graph(params: Dict[str, Any]) -> Dict[str, Any]:
         else:
             raise ValueError(
                 f"MOLECULE_UNSUPPORTED SMILES '{smi}' requires RDKit (not installed) or explicit params.atoms/bonds; "
-                f"builtin verified SMILES without RDKit: {sorted(_BUILTIN_SMILES.keys())}"
+                f"builtin verified SMILES without RDKit: {sorted(_BUILTIN_SMILES.keys())}. "
+                "Hint: install with `pip install \"sci-fig[chemistry]\"` or `pip install rdkit`, "
+                "or use atoms: [{symbol: C, xy: [0, 0]}] and bonds: []"
             )
     else:
         raise ValueError("MOLECULE_INVALID molecule_2d requires either 'smiles' or explicit 'atoms'+'bonds'")

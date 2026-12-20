@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -17,6 +18,7 @@ from sci_fig.ir.validator import validate_ir_v1
 from sci_fig.validation.color_audit import audit_color_semantics
 from sci_fig.validation.publication_audit import audit_publication_compliance
 from sci_fig.validation.render_audit import audit_rendered_assets
+from sci_fig.compositor.layout_guard import measure_text_width_mm, segment_intersects_bbox
 
 
 def _is_num(v: Any) -> bool:
@@ -62,6 +64,114 @@ def _audit_layout_bounds(ir: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "suggested_patch": {"node_id": nid, "hint": "Clamp x_mm/y_mm/w_mm/h_mm inside canvas margins"},
                 }
             )
+    return issues
+
+
+def _node_port(node: Dict[str, Any], port: str) -> tuple[float, float]:
+    x, y = float(node.get("x_mm", 0)), float(node.get("y_mm", 0))
+    w, h = float(node.get("w_mm", 0)), float(node.get("h_mm", 0))
+    if port == "left":
+        return (x, y + h / 2)
+    if port == "right":
+        return (x + w, y + h / 2)
+    if port == "top":
+        return (x + w / 2, y)
+    if port == "bottom":
+        return (x + w / 2, y + h)
+    return (x + w / 2, y + h / 2)
+
+
+def _connector_segments(conn: Dict[str, Any], a: Dict[str, Any], b: Dict[str, Any]) -> List[tuple[float, float, float, float]]:
+    if "from_port" in conn or "to_port" in conn:
+        x1, y1 = _node_port(a, str(conn.get("from_port", "right")))
+        x2, y2 = _node_port(b, str(conn.get("to_port", "left")))
+    else:
+        x1, y1 = _node_port(a, "center")
+        x2, y2 = _node_port(b, "center")
+    if conn.get("style") == "curved_arrow":
+        bend = float(conn.get("bend_mm", -5.5))
+        mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+        dx, dy = x2 - x1, y2 - y1
+        ln = max(1e-6, math.hypot(dx, dy))
+        if abs(dx) >= abs(dy):
+            cx, cy = mx, my + bend
+        else:
+            cx, cy = mx - dy / ln * bend, my + dx / ln * bend
+        pts = [
+            ((1 - t) ** 2 * x1 + 2 * (1 - t) * t * cx + t * t * x2,
+             (1 - t) ** 2 * y1 + 2 * (1 - t) * t * cy + t * t * y2)
+            for t in (j / 12 for j in range(13))
+        ]
+        return [(pts[j][0], pts[j][1], pts[j + 1][0], pts[j + 1][1]) for j in range(12)]
+    return [(x1, y1, x2, y2)]
+
+
+def _audit_composition(ir: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Small deterministic composition checks for mechanism/free-grid figures."""
+    layout = ir.get("layout", {}) if isinstance(ir.get("layout"), dict) else {}
+    canvas = ir.get("meta", {}).get("canvas_mm", {})
+    width, height = float(canvas.get("width", 0) or 0), float(canvas.get("height", 0) or 0)
+    nodes = {n.get("node_id"): n for n in layout.get("nodes", []) if isinstance(n, dict)}
+    issues: List[Dict[str, Any]] = []
+    if width <= 0 or height <= 0 or not nodes:
+        return issues
+    scene_nodes = [n for n in nodes.values() if n.get("kind", "scene_group") == "scene_group"]
+    is_freeform = layout.get("mode", layout.get("layout_mode")) in ("mechanism_canvas", "free_grid") or bool(layout.get("zones"))
+    if len(scene_nodes) >= 3 and is_freeform:
+        cx = sum(float(n.get("x_mm", 0)) + float(n.get("w_mm", 0)) / 2 for n in scene_nodes) / len(scene_nodes)
+        cy = sum(float(n.get("y_mm", 0)) + float(n.get("h_mm", 0)) / 2 for n in scene_nodes) / len(scene_nodes)
+        if abs(cx - width / 2) > width * .35 or abs(cy - height / 2) > height * .35:
+            direction = "向右下移动节点" if cx < width / 2 and cy < height / 2 else "向画布中心收拢节点"
+            issues.append({"layer": "L4_LAYOUT", "code": "LAYOUT_BALANCE_SKEWED", "severity": "warning", "target_id": "layout",
+                           "message": f"节点重心偏离画布中心 ({cx:.1f}, {cy:.1f}) mm。", "message_zh": f"构图重心偏置，建议{direction}。",
+                           "suggested_patch": {"hint": direction, "center_mm": [round(width/2, 2), round(height/2, 2)]}})
+    for conn in layout.get("connectors", []):
+        if not isinstance(conn, dict) or conn.get("from_node_id") not in nodes or conn.get("to_node_id") not in nodes:
+            continue
+        a, b = nodes[conn["from_node_id"]], nodes[conn["to_node_id"]]
+        segs = _connector_segments(conn, a, b)
+        ay = (float(a.get("y_mm", 0)) + float(a.get("h_mm", 0)) / 2 + float(b.get("y_mm", 0)) + float(b.get("h_mm", 0)) / 2) / 2
+        for other_id, other in nodes.items():
+            if other_id in (conn["from_node_id"], conn["to_node_id"]) or other.get("kind", "scene_group") != "scene_group":
+                continue
+            ox, oy = float(other.get("x_mm", 0)), float(other.get("y_mm", 0))
+            ow, oh = float(other.get("w_mm", 0)), float(other.get("h_mm", 0))
+            pad = min(0.5, ow * 0.1, oh * 0.1)
+            box = (ox + pad, oy + pad, ox + ow - pad, oy + oh - pad)
+            if any(segment_intersects_bbox(seg, box) for seg in segs):
+                bend = -14.0 if (box[1] + box[3]) / 2 >= ay else 14.0
+                issues.append({"layer": "L4_LAYOUT", "code": "CONNECTOR_CROSSES_NODE", "severity": "warning", "target_id": conn.get("connector_id", "connector"),
+                               "message": f"连接线穿过节点 {other_id} 的主体边界。", "message_zh": f"连接线穿过节点 {other_id}，建议绕行。",
+                               "suggested_patch": {"connector_id": conn.get("connector_id"), "style": "curved_arrow", "bend_mm": bend}})
+                break
+    for n in scene_nodes:
+        nw = max(float(n.get("w_mm", 20) or 20), 10.0)
+        for field, fpt in (("label", 8.0), ("sublabel", 7.0)):
+            text = str(n.get(field, "") or "").strip()
+            if not text:
+                continue
+            max_line_w = max(measure_text_width_mm(line, fpt) for line in text.splitlines())
+            if max_line_w > max(nw * 1.05, 18.0):
+                issues.append({"layer": "L4_LAYOUT", "code": "LABEL_TEXT_DENSE", "severity": "warning", "target_id": n.get("node_id"),
+                               "message": f"节点 {n.get('node_id')} 的{field}渲染宽度 ({max_line_w:.1f} mm) 超过节点宽度 ({nw:.1f} mm)。",
+                               "message_zh": "标注文字过密且超出节点宽度，建议缩短为顶刊式短语或拆分为两行。",
+                               "suggested_patch": {"node_id": n.get("node_id"), field: "缩短为 3–8 个词或分行"}})
+    colors = set()
+    def walk(v):
+        if isinstance(v, dict):
+            for x in v.values(): walk(x)
+        elif isinstance(v, list):
+            for x in v: walk(x)
+        elif isinstance(v, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", v): colors.add(v.lower())
+    walk(ir.get("layout", {}))
+    for gnode in ir.get("geometry_nodes", []):
+        if isinstance(gnode, dict) and gnode.get("generator") == "schematic_scene":
+            walk(gnode.get("params", {}))
+    vivid = [c for c in colors if max(int(c[i:i+2], 16) for i in (1, 3, 5)) - min(int(c[i:i+2], 16) for i in (1, 3, 5)) > 70]
+    if len(vivid) > 6:
+        issues.append({"layer": "L2_COLOR_CVD", "code": "COLOR_PALETTE_FRAGMENTED", "severity": "warning", "target_id": "layout",
+                       "message": f"检测到 {len(vivid)} 个高饱和硬编码色值。", "message_zh": "颜色语义过于分散，建议收敛到 paper_style 的主色、辅色和强调色。",
+                       "suggested_patch": {"paper_style": "nature_cool", "hint": "保留主色 <= 3 个并设置 1 个强调色"}})
     return issues
 
 
@@ -224,6 +334,7 @@ def audit_figure_project(
 
     # L4: Effective layout canvas bounds
     issues.extend(_audit_layout_bounds(eff_ir))
+    issues.extend(_audit_composition(eff_ir))
 
     # L5: Publication compliance, ACTUAL deliverable effective PPI, rendered font floor & SVG/PPTX integrity
     pub_issues, pub_metrics = audit_publication_compliance(

@@ -78,7 +78,7 @@ class Phase31PublicationPolishTests(unittest.TestCase):
             "F[P-](F)(F)(F)(F)F": (7, 6), "C#C": (2, 1), "C=C=O": (3, 2),
             "CS": (2, 1), "CCl": (2, 1), "PF": (2, 1),
         }
-        self.assertEqual(expected.keys(), _BUILTIN_SMILES.keys())
+        self.assertTrue(expected.keys() <= _BUILTIN_SMILES.keys())
         with patch("sci_fig.backends.molecule_adapter.has_rdkit", return_value=False):
             for smiles, (n_atoms, n_bonds) in expected.items():
                 with self.subTest(smiles=smiles):

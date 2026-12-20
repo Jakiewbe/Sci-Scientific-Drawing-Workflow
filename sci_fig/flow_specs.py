@@ -408,6 +408,7 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
         step_node = {step.get("id", str(i + 1)): ir["layout"]["nodes"][i] for i, step in enumerate(steps)}
         ir["layout"]["connectors"] = []
         ir["scientific_relations"] = [r for r in ir.get("scientific_relations", []) if r.get("relation_type") != "process_sequence"]
+        conn_pairs = {(c["from"], c["to"]) for c in flow["connections"]}
         for ci, conn in enumerate(flow["connections"]):
             fn = step_node[conn["from"]]; tn = step_node[conn["to"]]
             src_ent = fn.get("entity_id"); dst_ent = tn.get("entity_id")
@@ -425,12 +426,32 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
             style_c = conn.get("style", "solid_arrow")
             if evidence_type == "hypothetical" and style_c in ("auto", "solid_arrow", None, ""):
                 style_c = "dashed_arrow"
+            # Infer facing ports when omitted so reverse/vertical edges never pierce node bodies.
+            fdx = (float(tn["x_mm"]) + float(tn["w_mm"]) / 2) - (float(fn["x_mm"]) + float(fn["w_mm"]) / 2)
+            fdy = (float(tn["y_mm"]) + float(tn["h_mm"]) / 2) - (float(fn["y_mm"]) + float(fn["h_mm"]) / 2)
+            has_reverse_pair = (conn["to"], conn["from"]) in conn_pairs
+            if abs(fdx) >= abs(fdy):
+                if fdx >= 0:
+                    auto_from, auto_to = "right", "left"
+                elif style_c == "curved_arrow" and has_reverse_pair:
+                    bend_val = float(conn.get("bend_mm", -5.5))
+                    auto_from = auto_to = "bottom" if bend_val > 0 else "top"
+                else:
+                    auto_from, auto_to = "left", "right"
+            else:
+                if fdy >= 0:
+                    auto_from, auto_to = "bottom", "top"
+                elif style_c == "curved_arrow" and has_reverse_pair:
+                    bend_val = float(conn.get("bend_mm", -5.5))
+                    auto_from = auto_to = "right" if bend_val > 0 else "left"
+                else:
+                    auto_from, auto_to = "top", "bottom"
             top_cond = conn.get("condition_top")
             bot_cond = conn.get("condition_bottom")
             single_cond = top_cond if top_cond and not bot_cond else (bot_cond if bot_cond and not top_cond else None)
             ir["layout"]["connectors"].append(dict(connector_id=f"topology_{ci + 1}", relation_id=rid,
                 from_node_id=fn["node_id"], to_node_id=tn["node_id"],
-                from_port=conn.get("from_port", "right"), to_port=conn.get("to_port", "left"), style=style_c,
+                from_port=conn.get("from_port", auto_from), to_port=conn.get("to_port", auto_to), style=style_c,
                 **({"label": top_cond, "sublabel": bot_cond} if top_cond and bot_cond else ({"label": single_cond} if single_cond else ({"label": conn["label"]} if conn.get("label") else {}))),
                 **({"sublabel": conn["sublabel"]} if (not top_cond and not bot_cond and conn.get("sublabel")) else {}),
                 **({"bend_mm": conn["bend_mm"]} if "bend_mm" in conn else {}),

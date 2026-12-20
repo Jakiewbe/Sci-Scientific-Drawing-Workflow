@@ -237,6 +237,7 @@ def apply_paper_style_to_asset(spec, ps):
             "bracket": "neutral", "ion_badge": "accent", "callout_pill": "secondary",
             "molecule_inline": "neutral", "vessel_2d": "secondary",
             "nanoparticle_2d": "primary", "energy_level_mini": "accent",
+            "text_callout": "neutral", "reaction_profile_mini": "accent", "transfer_arc": "secondary",
         }
         items = spec.get("items", [])
         for item in items if isinstance(items, list) else ():
