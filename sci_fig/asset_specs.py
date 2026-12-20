@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import re
+from difflib import get_close_matches
 from pathlib import Path, PureWindowsPath
 
 import yaml
@@ -27,6 +28,20 @@ MODELS = {
     "plot_svg": "external_svg", "molecule": "molecule_2d", "schematic_scene": "schematic_scene",
 }
 
+SCHEMATIC_ITEM_KINDS = (
+    "photon_wave", "electron_arrow", "ion_badge", "thermal_waves",
+    "electric_field", "curved_flow", "electrode_plate", "substrate_block",
+    "membrane_strip", "vessel_2d", "bracket", "callout_pill", "molecule_inline",
+    "nanoparticle_2d", "energy_level_mini",
+)
+
+
+def choice_hint(key, value, choices):
+    options = tuple(choices)
+    matches = get_close_matches(str(value), options, n=1)
+    suggestion = matches[0] if matches else options[0]
+    return f" Hint: 试试 {suggestion}，YAML 写法：{key}: {suggestion}"
+
 
 class SpecLoader(yaml.SafeLoader):
     def construct_mapping(self, node, deep=False):
@@ -47,7 +62,7 @@ def load_spec_document(path):
 def load_asset_spec(path):
     spec = load_spec_document(path)
     if not isinstance(spec.get("model"), str):
-        raise ValueError("AssetSpec requires model")
+        raise ValueError("AssetSpec requires model Hint: YAML 写法：model: molecule")
     return spec
 
 
@@ -67,7 +82,7 @@ def number(value, low, high, integer=False):
 
 def color(value):
     if not isinstance(value, str) or not re.fullmatch("#[0-9a-fA-F]{6}", value):
-        raise ValueError("Use quoted '#RRGGBB' colors")
+        raise ValueError("Use quoted '#RRGGBB' colors Hint: YAML 写法：color: '#334155'")
     return value
 
 
@@ -129,10 +144,10 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
     model = spec["model"]
     gen = MODELS.get(model, model)
     if gen not in MODELS.values():
-        raise ValueError(f"ASSET_MODEL_UNSUPPORTED {model}")
+        raise ValueError(f"ASSET_MODEL_UNSUPPORTED {model}" + choice_hint("model", model, MODELS))
     style = spec.get("style", "soft_3d")
-    if style not in STYLE_PRESETS:
-        raise ValueError(f"Unsupported style {style}")
+    if not isinstance(style, str) or style not in STYLE_PRESETS:
+        raise ValueError(f"Unsupported style {style}" + choice_hint("style", style, STYLE_PRESETS))
     preset, modality = STYLE_PRESETS[style]
     quality = spec.get("quality", "preview")
     if quality not in ("preview", "final") or spec.get("background", "transparent") != "transparent":
@@ -252,8 +267,10 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
     elif gen == "molecule_2d":
         keys = "smiles atoms bonds highlight_atoms highlight_bonds display title explicit_hydrogens scale color_key element_color_keys"
         p = {k: spec[k] for k in keys.split() if k in spec}
-        if "smiles" not in p and not (isinstance(p.get("atoms"), list) and isinstance(p.get("bonds"), list)):
-            raise ValueError("molecule requires smiles or explicit atoms and bonds")
+        if not (isinstance(p.get("smiles"), str) and p["smiles"].strip()) and not (
+            isinstance(p.get("atoms"), list) and isinstance(p.get("bonds"), list)
+        ):
+            raise ValueError("molecule requires smiles or explicit atoms and bonds Hint: YAML 写法：smiles: 'CCO'")
         if p.get("display", "skeletal") not in ("skeletal", "ball_stick"):
             raise ValueError("molecule display must be skeletal or ball_stick")
         if "highlight_atoms" in p and not isinstance(p["highlight_atoms"], list):
@@ -267,18 +284,25 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
         keys = "items title"
         items = spec.get("items", [])
         if not isinstance(items, list) or not items:
-            raise ValueError("schematic_scene requires a non-empty items list")
+            raise ValueError("schematic_scene requires a non-empty items list Hint: YAML 写法：items: [{kind: photon_wave}]")
         clean = []
-        allowed_kinds = {"photon_wave", "electron_arrow", "ion_badge", "thermal_waves", "electric_field", "curved_flow", "electrode_plate", "substrate_block", "membrane_strip", "vessel_2d", "bracket", "callout_pill", "molecule_inline"}
         for idx, item in enumerate(items):
-            if not isinstance(item, dict) or item.get("kind") not in allowed_kinds:
-                raise ValueError(f"schematic_scene item[{idx}] has unsupported kind")
+            if not isinstance(item, dict) or item.get("kind") not in SCHEMATIC_ITEM_KINDS:
+                kind = item.get("kind") if isinstance(item, dict) else None
+                raise ValueError(f"schematic_scene item[{idx}] has unsupported kind"
+                                 + choice_hint("kind", kind, SCHEMATIC_ITEM_KINDS))
             q = dict(item)
             for key in ("x", "y", "w", "h"):
                 if key in q and type(q[key]) not in (int, float):
                     raise ValueError(f"schematic_scene item[{idx}] {key} must be numeric")
-            if "color" in q:
-                q["color"] = color(q["color"])
+            for key in ("color", "liquid_color"):
+                if key in q:
+                    q[key] = color(q[key])
+            if q["kind"] == "vessel_2d":
+                if "liquid_fill" in q:
+                    q["liquid_fill"] = number(q["liquid_fill"], 0, 1)
+                if "stroke" in q and q["stroke"] != "none":
+                    q["stroke"] = color(q["stroke"])
             clean.append(q)
         p = dict(items=clean, title=str(spec.get("title", title)))
         width, target, az, el = 3.0, [0, 0, 0], 0, 0

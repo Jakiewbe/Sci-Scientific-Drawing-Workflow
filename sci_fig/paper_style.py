@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from sci_fig.asset_specs import STYLE_PRESETS, allowed, color, load_spec_document, resolve_spec_path
+from sci_fig.asset_specs import STYLE_PRESETS, allowed, choice_hint, color, load_spec_document, resolve_spec_path
 from sci_fig.compositor.atomic import atomic_write_text
 from sci_fig.validation.color_audit import relative_luminance
 
@@ -67,7 +67,7 @@ def validate_paper_style(ps):
     validate_controls(ps)
     for key, choices in (("style", STYLE_PRESETS), ("journal_style", JOURNAL_STYLES)):
         if key in ps and (not isinstance(ps[key], str) or ps[key] not in choices):
-            raise ValueError(f"Invalid paper_style {key}")
+            raise ValueError(f"Invalid paper_style {key}" + choice_hint(key, ps[key], choices))
     palette = ps.get("palette", {})
     allowed(palette, " ".join(ROLES))
     for value in palette.values():
@@ -95,18 +95,23 @@ def load_paper_style(ref, spec_path=None):
     if isinstance(ref, str) and ref in BUILTIN_PAPER_STYLES:
         return copy.deepcopy(BUILTIN_PAPER_STYLES[ref])
     if not isinstance(ref, (str, Path)):
-        raise ValueError("Expected a paper_style name, file or mapping")
+        raise ValueError("Expected a paper_style name, file or mapping" + choice_hint("paper_style", ref, BUILTIN_PAPER_STYLES))
     suffixes = (".yaml", ".yml", ".json")
     if spec_path is None:
         from sci_fig.ir.validator import _RESTRICTED_DATA_ROOT
         if _RESTRICTED_DATA_ROOT.get() is not None:
             spec_path = Path.cwd()/"cli.yaml"
     if spec_path is not None:
-        path = resolve_spec_path(str(ref), spec_path, allowed_suffixes=suffixes, kind="paper_style")
+        try:
+            path = resolve_spec_path(str(ref), spec_path, allowed_suffixes=suffixes, kind="paper_style")
+        except ValueError as exc:
+            if str(exc).startswith(("SPEC_PATH_NOT_FOUND:", "SPEC_PATH_INVALID_SUFFIX:")):
+                raise ValueError(str(exc) + choice_hint("paper_style", ref, BUILTIN_PAPER_STYLES)) from exc
+            raise
     else:
         path = Path(ref)
         if path.suffix.lower() not in suffixes or not path.is_file():
-            raise ValueError(f"Unknown paper_style or invalid YAML/JSON file: {ref}")
+            raise ValueError(f"Unknown paper_style or invalid YAML/JSON file: {ref}" + choice_hint("paper_style", ref, BUILTIN_PAPER_STYLES))
     try:
         return validate_paper_style(load_spec_document(path))
     except (yaml.YAMLError, TypeError) as exc:
@@ -231,12 +236,18 @@ def apply_paper_style_to_asset(spec, ps):
             "electric_field": "primary", "curved_flow": "secondary",
             "bracket": "neutral", "ion_badge": "accent", "callout_pill": "secondary",
             "molecule_inline": "neutral", "vessel_2d": "secondary",
+            "nanoparticle_2d": "primary", "energy_level_mini": "accent",
         }
-        for item in spec.get("items", []):
-            if isinstance(item, dict) and "color" not in item:
-                role = item_roles.get(item.get("kind"), "neutral")
-                if role in palette:
-                    item["color"] = palette[role]
+        items = spec.get("items", [])
+        for item in items if isinstance(items, list) else ():
+            if isinstance(item, dict):
+                kind = item.get("kind")
+                if isinstance(kind, str):
+                    role = item_roles.get(kind, "neutral")
+                    if role in palette:
+                        item.setdefault("color", palette[role])
+                    if kind == "vessel_2d" and "medium" in palette:
+                        item.setdefault("liquid_color", palette["medium"])
     return spec
 
 

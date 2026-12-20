@@ -56,6 +56,7 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase28", "test_phase28_agent_workflow.py", False, "high-level MCP workflow, Figure Grill skill, model catalogue, and render inspection"),
     ("phase29", "test_phase29_mechanism_engine.py", False, "mechanism topology DAG, native schematic_scene vectors, molecule DSL, catalytic cycle customization"),
     ("phase30", "test_phase30_native_publication.py", False, "native SVG/PPTX embedding, scientific symbols, font metrics and collision guards"),
+    ("phase31", "test_phase31_publication_polish.py", False, "fallback molecular topology, native mechanism art and graduate MCP critique"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
 

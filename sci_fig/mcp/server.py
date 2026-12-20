@@ -7,8 +7,10 @@ import copy
 import io
 import json
 import math
+import re
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+from tempfile import TemporaryDirectory
 from typing import Any, BinaryIO, Dict, List, Optional, Tuple
 
 import jsonschema
@@ -16,7 +18,7 @@ import jsonschema
 from sci_fig import __version__
 from sci_fig.backends.capabilities import probe_capabilities
 from sci_fig.backends.extension_runner import default_approval_registry_path
-from sci_fig.compositor.atomic import atomic_write_text, file_sha256, project_exclusive_lock
+from sci_fig.compositor.atomic import atomic_commit_files, atomic_write_text, file_sha256, project_exclusive_lock
 from sci_fig.compositor.cache import unlock_out_of_band_object
 from sci_fig.compositor.compiler import compile_figure_v1
 from sci_fig.compositor.editor import apply_incremental_edit
@@ -36,6 +38,27 @@ MAX_LINE_BYTES = 16 * 1024 * 1024
 _BACKEND_CHOICES = ["auto", "blender", "ospray", "jolteon", "vector2d"]
 _MODALITY_CHOICES = ["vector_2d", "2.5d", "hybrid_3d", "full_3d"]
 _JOURNAL_CHOICES = sorted(JOURNAL_PRESETS.keys())
+
+
+_CRITIQUE_LAYER_ZH = {
+    "L1_SEMANTICS": "检查图中的实体、证据或关联设置",
+    "L2_COLOR_CVD": "检查语义色板和对比度",
+    "L3_RENDER": "检查渲染素材或重新构建",
+    "L4_LAYOUT": "检查元件的位置和画布边距",
+    "L5_PUBLICATION": "检查期刊版式和导出参数",
+}
+
+
+def _critique_workspace_relative(value):
+    """Drop path placeholders after WorkspaceSandbox has redacted host paths."""
+    if isinstance(value, str):
+        value = value.replace("<workspace>/", "").replace("<workspace>", ".")
+        return re.sub(r"(?<![\w:/<>.-])/(?!/|\s)[^\s\"'<>|,;)\]}]+", "<redacted-path>", value)
+    if isinstance(value, dict):
+        return {_critique_workspace_relative(key): _critique_workspace_relative(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_critique_workspace_relative(item) for item in value]
+    return value
 
 
 def _reject_non_standard_json_constant(token: str) -> Any:
@@ -318,6 +341,11 @@ def _build_high_level_tool_specs() -> List[Dict[str, Any]]:
                 "inputSchema": {"type": "object", "properties": {"out_dir": _path_schema(),
                                                                         "image": _path_schema()},
                                 "required": ["out_dir"], "additionalProperties": False}})
+    out.append({"name": "critique_figure", "description": "Inspect rendered pixels and audit available Figure IR with suggested fixes.",
+                "inputSchema": {"type": "object", "properties": {
+                    "out_dir": _path_schema(), "image": _path_schema(),
+                    "journal": {"type": "string", "enum": _JOURNAL_CHOICES}},
+                    "required": ["out_dir"], "additionalProperties": False}})
     return out
 
 
@@ -840,8 +868,8 @@ class McpServer:
         return self._high_level_result(result, out_dir)
 
     def _tool_list_models(self, _args: Dict[str, Any]) -> Dict[str, Any]:
-        from sci_fig.asset_specs import MODELS, STYLE_PRESETS
-        from sci_fig.flow_specs import JOURNAL_LAYOUTS
+        from sci_fig.asset_specs import MODELS, SCHEMATIC_ITEM_KINDS, STYLE_PRESETS
+        from sci_fig.flow_specs import FLOW_LAYOUTS
         from sci_fig.paper_style import BUILTIN_PAPER_STYLES, FINISH_PRESETS, JOURNAL_STYLES, LIGHTING_MOODS
         parameters = {
             "beaker": ["liquid_fill", "liquid_color", "particles", "vortex", "stirrer", "graduations", "dropper"],
@@ -864,7 +892,12 @@ class McpServer:
             "schematic_scene": ["items", "title"],
         }
         return {"ok": True, "models": sorted(MODELS.keys()), "generators": dict(MODELS),
-                "styles": dict(STYLE_PRESETS), "flow_layouts": list(JOURNAL_LAYOUTS) + ["free_grid", "mechanism_canvas"],
+                "styles": dict(STYLE_PRESETS), "flow_layouts": list(FLOW_LAYOUTS),
+                "connection_parameters": {"curved_arrow": {"bend_mm": {"default": -5.5, "minimum": -40, "maximum": 40}}},
+                "schematic_item_kinds": list(SCHEMATIC_ITEM_KINDS),
+                "schematic_item_parameters": {"vessel_2d": ["liquid_fill", "liquid_color"],
+                                              "photon_wave": ["label"], "nanoparticle_2d": ["label"],
+                                              "energy_level_mini": []},
                 "journal_styles": list(JOURNAL_STYLES), "paper_styles": list(BUILTIN_PAPER_STYLES),
                 "finish_presets": list(FINISH_PRESETS), "lighting_moods": list(LIGHTING_MOODS),
                 "parameters": parameters, "modalities": ["vector_2d", "2.5d", "hybrid_3d", "full_3d"],
@@ -887,17 +920,71 @@ class McpServer:
                 raise SandboxError("PATH_OUTSIDE_WORKSPACE", "inspect_render image must be inside out_dir")
         else:
             candidates = ("figure_300dpi.png", "asset.png", "figure.png", "asset_preview.png", "figure_preview.png")
-            image = next((out_dir / name for name in candidates if (out_dir / name).is_file()), None)
+            image = None
+            rel_out = self.sandbox.to_rel_posix(out_dir)
+            for name in candidates:
+                candidate = self.sandbox.resolve_path(f"{rel_out}/{name}", expect_dir=False)
+                if candidate.is_file():
+                    image = candidate
+                    break
             if image is None:
                 raise FileNotFoundError("No figure_300dpi.png, asset.png, or figure.png found in out_dir")
-        report = inspect_render_image(image, out_dir)
-        report["out_dir"] = self.sandbox.to_rel_posix(out_dir)
+            if not image.is_relative_to(out_dir):
+                raise SandboxError("PATH_OUTSIDE_WORKSPACE", "inspect_render image must be inside out_dir")
+        rel_out = self.sandbox.to_rel_posix(out_dir)
+        destinations = {}
+        for key, name in (("inspection_image", "inspect_render.jpg"), ("report_path", "inspect_render.json")):
+            destination = self.sandbox.resolve_path(f"{rel_out}/{name}", expect_dir=False, allow_write=True)
+            self.sandbox.check_audit_out_not_protected(destination, out_dir)
+            if destination.parent != out_dir or destination.name != name or destination == image:
+                raise SandboxError("PROTECTED_OUTPUT_PATH", "Inspection output overlaps the input or leaves out_dir")
+            destinations[key] = destination
+        with project_exclusive_lock(out_dir, timeout_sec=self.lock_timeout_sec):
+            with TemporaryDirectory(prefix=".inspect-", dir=out_dir) as temp:
+                staging = Path(temp)
+                report = inspect_render_image(image, staging)
+                atomic_commit_files({p: (staging / p.name).read_bytes() for p in destinations.values()},
+                                    lock_dir=out_dir, _already_locked=True)
+        report["out_dir"] = rel_out
         report["source_path"] = self.sandbox.to_rel_posix(image)
-        report["inspection_image"] = self.sandbox.to_rel_posix(out_dir / "inspect_render.jpg")
-        report["report_path"] = self.sandbox.to_rel_posix(out_dir / "inspect_render.json")
+        report.update({key: self.sandbox.to_rel_posix(path) for key, path in destinations.items()})
         return self.sandbox.sanitize_value({"ok": True, **report})
 
+    def _tool_critique_figure(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        for key in ("out_dir", "image"):
+            if key in args and PureWindowsPath(args[key]).anchor:
+                raise SandboxError("PATH_OUTSIDE_WORKSPACE", f"{key} must be workspace-relative")
+        project = self.sandbox.resolve_path(args["out_dir"], must_exist=True, expect_dir=True,
+                                            allow_write=True, forbid_root=True)
+        rel = self.sandbox.to_rel_posix(project)
+        ir = self.sandbox.resolve_path(f"{rel}/figure_ir.json", expect_dir=False)
+        audit = None
+        if ir.is_file():
+            # Audit opens these project files by their conventional names.
+            for filename in (".locks.json", "figure_editable.svg", "figure_editable.pptx", "exports/export_manifest.json"):
+                self.sandbox.resolve_path(f"{rel}/{filename}", expect_dir=False)
+            with restrict_data_file_root(self.sandbox.root):
+                audit = audit_figure_project(project, journal_preset=args.get("journal", "custom"))
+        inspection = self._tool_inspect_render({key: args[key] for key in ("out_dir", "image") if key in args})
+        actions = []
+        for issue in inspection["issues"] + (audit["issues"] if audit else []):
+            if issue["severity"] not in ("error", "warning"):
+                continue
+            message = issue.get("message_zh")
+            if not message:
+                advice = _CRITIQUE_LAYER_ZH.get(issue.get("layer"), "检查此项并重新构建")
+                detail = issue.get("message", "")
+                message = f"{advice}。{detail}"
+            actions.append({"code": issue["code"], "message_zh": message,
+                            "suggested_patch": issue.get("suggested_patch") or {"hint": message}})
+        verdict = "PASS" if not actions and (audit is None or audit["overall_status"] == "PASS") else "NEEDS_REVISION"
+        return {"ok": True, "verdict": verdict, "out_dir": rel, "inspection": inspection,
+                "audit": audit, "recommended_actions": actions}
+
     def _call_tool_payload(self, name: str, args: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
+        sanitize = self.sandbox.sanitize_value
+        if name == "critique_figure":
+            sanitize = lambda value: _critique_workspace_relative(self.sandbox.sanitize_value(value))
         validator = self._tool_validators[name]
         errs = sorted(validator.iter_errors(args), key=lambda e: list(e.path))
         if errs:
@@ -905,7 +992,7 @@ class McpServer:
                 {
                     "ok": False,
                     "error_code": "INVALID_ARGUMENTS",
-                    "message": "; ".join(self.sandbox.sanitize_text(e.message) for e in errs),
+                    "message": "; ".join(sanitize(e.message) for e in errs),
                 },
                 True,
             )
@@ -933,18 +1020,19 @@ class McpServer:
             "paper_build": self._tool_paper_build,
             "list_models": self._tool_list_models,
             "inspect_render": self._tool_inspect_render,
+            "critique_figure": self._tool_critique_figure,
         }
         try:
             with contextlib.redirect_stdout(io.StringIO()):
                 raw_payload = handlers[name](args)
-            sanitized = self.sandbox.sanitize_value(raw_payload)
+            sanitized = sanitize(raw_payload)
             return sanitized, False
         except Exception as exc:
             return (
                 {
                     "ok": False,
                     "error_code": _classify_error_code(exc),
-                    "message": self.sandbox.sanitize_text(str(exc)),
+                    "message": sanitize(str(exc)),
                 },
                 True,
             )

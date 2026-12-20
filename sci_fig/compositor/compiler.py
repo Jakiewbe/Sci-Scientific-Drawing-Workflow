@@ -187,6 +187,77 @@ def _nudge_port(x: float, y: float, port: str, pad: float) -> Tuple[float, float
     return (x, y)
 
 
+def _curve_control(x1, y1, x2, y2, bend):
+    return (x1 + x2) / 2, (y1 + y2) / 2 + bend
+
+
+def _curve_points(x1, y1, x2, y2, bend):
+    # The control x is centered, so x is linear in t.
+    return [(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t + 2 * bend * t * (1 - t))
+            for t in (i / 12 for i in range(13))]
+
+
+def _reversible_legs(x1, y1, x2, y2):
+    dx, dy = x2 - x1, y2 - y1
+    length = math.hypot(dx, dy) or 1.0
+    offset = (-0.85 if dx < 0 else 0.85) / length
+    nx, ny = dy * offset, -dx * offset
+    return ((x1 + nx, y1 + ny, x2 + nx, y2 + ny),
+            (x2 - nx, y2 - ny, x1 - nx, y1 - ny))
+
+
+def _connector_labels(conn, x1, y1, x2, y2, font_family):
+    mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+    vertical = abs(x2 - x1) < 2 and abs(y2 - y1) >= 2
+    bend = conn.get("bend_mm", -5.5)
+    baselines = (my - 2.6, my + 4.0)
+    if conn.get("style") == "curved_arrow" and not vertical:
+        tx1, ty1 = _nudge_port(x1, y1, conn.get("from_port", "right"), 0.8)
+        tx2, ty2 = _nudge_port(x2, y2, conn.get("to_port", "left"), 1.2)
+        mx = (tx1 + tx2) / 2
+        dx, dy = tx2 - tx1, ty2 - ty1
+        widths = [measure_text_width_mm(conn.get(key, ""), 7.0, font_family, bold=key == "label")
+                  for key in ("label", "sublabel")]
+        # Bound the arc over both text rows, including sloping connections.
+        dt = min(0.5, (max(widths) / 2 + 0.8) / max(abs(dx), 0.001))
+        ts = [0.5 - dt, 0.5 + dt]
+        if bend:
+            extremum = 0.5 + dy / (4 * bend)
+            if ts[0] < extremum < ts[1]:
+                ts.append(extremum)
+        arc = [ty1 + dy * t + 2 * bend * t * (1 - t) for t in ts]
+        if bend > 0:
+            edge = max(arc)
+            baselines = (edge + 3.6, edge + (7.2 if conn.get("label") else 3.6))
+        else:
+            edge = min(arc)
+            baselines = (edge - (5.8 if conn.get("sublabel") else 1.6), edge - 1.6)
+    if vertical:
+        mx += 2.2
+        baselines = (my + 0.8, my + 4.0)
+    anchor = "start" if vertical else "middle"
+    for key, suffix, baseline in zip(("label", "sublabel"), ("lbl", "sub"), baselines):
+        if conn.get(key):
+            yield key, suffix, conn[key], mx, baseline, anchor
+
+
+def _add_pptx_connector(slide, name, endpoints, *, dashed=False, arrow=True, elbow=False):
+    connector_type = MSO_CONNECTOR.ELBOW if elbow else MSO_CONNECTOR.STRAIGHT
+    shape = slide.shapes.add_connector(connector_type, *(Mm(v) for v in endpoints))
+    shape.name = name
+    strip_pptx_shadow(shape)
+    shape.line.color.rgb = RGBColor(0x33, 0x41, 0x55)
+    shape.line.width = Pt(1.15)
+    ln = shape.line._get_or_add_ln()
+    ln.set("cap", "rnd")
+    if dashed:
+        lxml_et.SubElement(ln, "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash", {"val": "dash"})
+    if arrow:
+        lxml_et.SubElement(ln, "{http://schemas.openxmlformats.org/drawingml/2006/main}tailEnd",
+                          {"type": "triangle", "w": "med", "len": "med"})
+    return shape
+
+
 def _compute_legend_items_layout(
     x: float,
     y: float,
@@ -1192,19 +1263,11 @@ def check_effective_ir_layout_hard_constraints(
     for conn in eff["layout"]["connectors"]:
         x1, y1 = _port_coords(node_map[conn["from_node_id"]], conn.get("from_port", "right"))
         x2, y2 = _port_coords(node_map[conn["to_node_id"]], conn.get("to_port", "left"))
-        mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
-        is_vert = abs(x2 - x1) < 2.0 and abs(y2 - y1) >= 2.0
-        if conn.get("label"):
-            lx_c, ly_c, anc_c = (mx + 2.2, my + 0.8, "start") if is_vert else (mx, my - 2.6, "middle")
-            bb = estimate_text_bbox_mm(lx_c, ly_c, conn["label"], 7.0, anchor=anc_c, font_family=fig_font)
-            text_bboxes.append((f"{conn['connector_id']}_lbl", bb))
-            conn_label_bboxes.append((f"{conn['connector_id']}_lbl", bb))
-            font_sizes_seen.append(7.0)
-        if conn.get("sublabel"):
-            sx_c, sy_c, anc_c = (mx + 2.2, my + 4.0, "start") if is_vert else (mx, my + 4.0, "middle")
-            bb = estimate_text_bbox_mm(sx_c, sy_c, conn["sublabel"], 7.0, anchor=anc_c, font_family=fig_font)
-            text_bboxes.append((f"{conn['connector_id']}_sub", bb))
-            conn_label_bboxes.append((f"{conn['connector_id']}_sub", bb))
+        for _, suffix, label, lx, ly, anchor in _connector_labels(conn, x1, y1, x2, y2, fig_font):
+            name = f"{conn['connector_id']}_{suffix}"
+            bb = estimate_text_bbox_mm(lx, ly, label, 7.0, anchor=anchor, font_family=fig_font)
+            text_bboxes.append((name, bb))
+            conn_label_bboxes.append((name, bb))
             font_sizes_seen.append(7.0)
 
     bounds_errors = _check_nodes_in_canvas(eff)
@@ -1823,45 +1886,35 @@ def compile_figure_v1(
                 p_attr["stroke-dasharray"] = "1.6,1.0"
             ET.SubElement(g_conns, "path", p_attr)
         elif cstyle == "curved_arrow":
-            mx_c, my_c = (tx1 + tx2) * 0.5, (ty1 + ty2) * 0.5 - 5.5
+            mx_c, my_c = _curve_control(tx1, ty1, tx2, ty2, conn.get("bend_mm", -5.5))
             p_attr = {"id": conn["connector_id"], "d": f"M {tx1:.2f} {ty1:.2f} Q {mx_c:.2f} {my_c:.2f} {tx2:.2f} {ty2:.2f}", "fill": "none", "stroke": "#334155", "stroke-width": "0.52", "marker-end": "url(#sci_arrow)"}
             if is_dashed_c:
                 p_attr["stroke-dasharray"] = "1.6,1.0"
             ET.SubElement(g_conns, "path", p_attr)
         else:
-            attr = {"id": conn["connector_id"], "x1": f"{tx1:.2f}", "y1": f"{ty1:.2f}", "x2": f"{tx2:.2f}", "y2": f"{ty2:.2f}", "stroke": "#334155", "stroke-width": "0.52", "marker-end": "url(#sci_arrow)"}
+            parent = g_conns
+            endpoints = ((tx1, ty1, tx2, ty2),)
             if cstyle == "reversible_arrow":
-                attr["marker-start"] = "url(#sci_arrow)"
-            if is_dashed_c:
-                attr["stroke-dasharray"] = "1.6,1.0"
-            ET.SubElement(g_conns, "line", attr)
-        mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
-        is_vert = abs(x2 - x1) < 2.0 and abs(y2 - y1) >= 2.0
+                parent = ET.SubElement(g_conns, "g", {"id": conn["connector_id"], "data-reversible": "true"})
+                endpoints = _reversible_legs(tx1, ty1, tx2, ty2)
+            for i, (ax, ay, bx, by) in enumerate(endpoints):
+                line_id = f"{conn['connector_id']}_{i + 1}" if cstyle == "reversible_arrow" else conn["connector_id"]
+                attr = {"id": line_id, "x1": f"{ax:.2f}", "y1": f"{ay:.2f}", "x2": f"{bx:.2f}", "y2": f"{by:.2f}",
+                        "stroke": "#334155", "stroke-width": "0.52", "marker-end": "url(#sci_arrow)"}
+                if is_dashed_c:
+                    attr["stroke-dasharray"] = "1.6,1.0"
+                ET.SubElement(parent, "line", attr)
+
         is_diag = abs(x2 - x1) >= 2.0 and abs(y2 - y1) >= 2.0
-        lbl_halo = "#FFFFFF" if is_diag else None
-        lbl_halo_w = 1.6 if is_diag else 0.0
-        if conn.get("label"):
-            if is_vert:
-                lx_c, ly_c, anc_c = mx + 2.2, my + 0.8, "start"
-            elif cstyle == "curved_arrow":
-                lx_c, ly_c, anc_c = mx, my - 7.2, "middle"
-            else:
-                lx_c, ly_c, anc_c = mx, my - 2.6, "middle"
-            append_svg_rich_text(g_conns, lx_c, ly_c, conn["label"], 7.0, font_sizes_seen, anchor=anc_c, weight="bold", font_family=fig_font, halo_color=lbl_halo, halo_width=lbl_halo_w)
-            bb = estimate_text_bbox_mm(lx_c, ly_c, conn["label"], 7.0, anchor=anc_c, font_family=fig_font)
-            text_bboxes.append((f"{conn['connector_id']}_lbl", bb))
-            conn_label_bboxes.append((f"{conn['connector_id']}_lbl", bb))
-        if conn.get("sublabel"):
-            if is_vert:
-                sx_c, sy_c, anc_c = mx + 2.2, my + 4.0, "start"
-            elif cstyle == "curved_arrow":
-                sx_c, sy_c, anc_c = mx, my - 2.6, "middle"
-            else:
-                sx_c, sy_c, anc_c = mx, my + 4.0, "middle"
-            append_svg_rich_text(g_conns, sx_c, sy_c, conn["sublabel"], 7.0, font_sizes_seen, fill="#475569", anchor=anc_c, font_family=fig_font, halo_color=lbl_halo, halo_width=lbl_halo_w)
-            bb = estimate_text_bbox_mm(sx_c, sy_c, conn["sublabel"], 7.0, anchor=anc_c, font_family=fig_font)
-            text_bboxes.append((f"{conn['connector_id']}_sub", bb))
-            conn_label_bboxes.append((f"{conn['connector_id']}_sub", bb))
+        for key, suffix, label, lx, ly, anchor in _connector_labels(conn, x1, y1, x2, y2, fig_font):
+            append_svg_rich_text(g_conns, lx, ly, label, 7.0, font_sizes_seen, anchor=anchor, font_family=fig_font,
+                                 weight="bold" if key == "label" else "normal",
+                                 fill="#334155" if key == "label" else "#475569",
+                                 halo_color="#FFFFFF" if is_diag else None, halo_width=1.6 if is_diag else 0.0)
+            name = f"{conn['connector_id']}_{suffix}"
+            bb = estimate_text_bbox_mm(lx, ly, label, 7.0, anchor=anchor, font_family=fig_font)
+            text_bboxes.append((name, bb))
+            conn_label_bboxes.append((name, bb))
 
     bounds_errors = _check_nodes_in_canvas(eff)
     for ann in eff["layout"]["annotations"]:
@@ -2271,7 +2324,7 @@ def compile_figure_v1(
         x1, y1 = _port_coords(fn, from_p)
         x2, y2 = _port_coords(tn, to_p)
         tx1, ty1 = _nudge_port(x1, y1, from_p, 0.8)
-        tx2, ty2 = _nudge_port(x2, y2, to_p, 1.0)
+        tx2, ty2 = _nudge_port(x2, y2, to_p, 1.2 if cstyle in ("curved_arrow", "reversible_arrow") else 1.0)
         if cstyle == "zoom_inset" and fn["node_id"] in chrome_map:
             bx0, by0, bx1, by1 = _zoom_bounds(conn, chrome_map)
             tn_ch = chrome_map.get(tn["node_id"])
@@ -2310,68 +2363,39 @@ def compile_figure_v1(
                 ray.line.color.rgb = z_rgb if is_loupe_tgt else RGBColor(0x64, 0x74, 0x8B)
                 ray.line.width = Pt(0.7)
                 lxml_et.SubElement(ray.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
+        elif cstyle == "curved_arrow":
+            points = _curve_points(tx1, ty1, tx2, ty2, conn.get("bend_mm", -5.5))
+            for i, (start, end) in enumerate(zip(points, points[1:]), start=1):
+                _add_pptx_connector(slide, f"{conn['connector_id']}_segment_{i:02}", (*start, *end),
+                                    dashed=is_dashed_c, arrow=i == len(points) - 1)
+        elif cstyle == "reversible_arrow":
+            for i, leg in enumerate(_reversible_legs(tx1, ty1, tx2, ty2), start=1):
+                _add_pptx_connector(slide, f"{conn['connector_id']}_{i}", leg, dashed=is_dashed_c)
         else:
-            conn_type = MSO_CONNECTOR.ELBOW if cstyle == "elbow_arrow" else (MSO_CONNECTOR.CURVE if cstyle == "curved_arrow" else MSO_CONNECTOR.STRAIGHT)
-            c_sh = slide.shapes.add_connector(conn_type, Mm(tx1), Mm(ty1), Mm(tx2), Mm(ty2))
-            c_sh.name = conn["connector_id"]
-            c_sh.line.color.rgb = RGBColor(0x33, 0x41, 0x55)
-            c_sh.line.width = Pt(1.15)
-            ln = c_sh.line._get_or_add_ln()
-            if is_dashed_c:
-                lxml_et.SubElement(ln, "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
-            te = lxml_et.SubElement(ln, "{http://schemas.openxmlformats.org/drawingml/2006/main}tailEnd")
-            te.set("type", "triangle")
-            te.set("w", "med")
-            te.set("len", "med")
-            if cstyle == "reversible_arrow":
-                he = lxml_et.SubElement(ln, "{http://schemas.openxmlformats.org/drawingml/2006/main}headEnd")
-                he.set("type", "triangle"); he.set("w", "med"); he.set("len", "med")
+            c_sh = _add_pptx_connector(slide, conn["connector_id"], (tx1, ty1, tx2, ty2),
+                                        dashed=is_dashed_c, elbow=cstyle == "elbow_arrow")
             if conn["from_node_id"] in pptx_node_shapes and conn["to_node_id"] in pptx_node_shapes:
-                c_sh.begin_connect(pptx_node_shapes[conn["from_node_id"]], _port_idx_pptx(conn.get("from_port", "right")))
-                c_sh.end_connect(pptx_node_shapes[conn["to_node_id"]], _port_idx_pptx(conn.get("to_port", "left")))
+                c_sh.begin_connect(pptx_node_shapes[conn["from_node_id"]], _port_idx_pptx(from_p))
+                c_sh.end_connect(pptx_node_shapes[conn["to_node_id"]], _port_idx_pptx(to_p))
 
-        mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
-        is_vert = abs(x2 - x1) < 2.0 and abs(y2 - y1) >= 2.0
         is_diag = abs(x2 - x1) >= 2.0 and abs(y2 - y1) >= 2.0
-        # Size connector label boxes from the real publication font metrics so
-        # the two rows share the same optical centre without excessive empty
-        # width that can collide with nearby nodes.
-        label_w = max(12.0, measure_text_width_mm(conn.get("label", ""), 7.0, fig_font, bold=True) + 2.0)
-        sublabel_w = max(12.0, measure_text_width_mm(conn.get("sublabel", ""), 7.0, fig_font) + 2.0)
-        gw = max(12.0, abs(x2 - x1) - 1.0, label_w, sublabel_w)
-        label_y_offset = -2.6
-        sublabel_y_offset = 4.0
-        if cstyle == "curved_arrow":
-            # The quadratic control point sits above the chord.  Keep both
-            # text rows above that apex so the curve never runs through them.
-            label_y_offset = -7.2
-            sublabel_y_offset = -2.6
-        if conn.get("label"):
-            if is_vert:
-                ct = slide.shapes.add_textbox(Mm(mx + 1.8), Mm(my - 2.4), Mm(24.0), Mm(5.0))
-                ct.name = f"lbl_{conn['connector_id']}"
-                ct.text_frame.margin_left = ct.text_frame.margin_right = Mm(0.2)
-                add_pptx_rich_text(ct.text_frame, conn["label"], 7.0, font_sizes_seen, bold=True, align=PP_ALIGN.LEFT, font_family=fig_font)
-            else:
-                ct = slide.shapes.add_textbox(Mm(mx - label_w * 0.5), Mm(my + label_y_offset - 4.2), Mm(label_w), Mm(5.2))
-                ct.name = f"lbl_{conn['connector_id']}"
-                ct.text_frame.margin_left = ct.text_frame.margin_right = Mm(0.2)
-                if is_diag:
-                    ct.fill.solid(); ct.fill.fore_color.rgb = RGBColor(255, 255, 255); _set_alpha(ct, 0.85)
-                add_pptx_rich_text(ct.text_frame, conn["label"], 7.0, font_sizes_seen, bold=True, font_family=fig_font)
-        if conn.get("sublabel"):
-            if is_vert:
-                cb = slide.shapes.add_textbox(Mm(mx + 1.8), Mm(my + 0.8), Mm(24.0), Mm(5.0))
-                cb.name = f"sub_{conn['connector_id']}"
-                cb.text_frame.margin_left = cb.text_frame.margin_right = Mm(0.2)
-                add_pptx_rich_text(cb.text_frame, conn["sublabel"], 7.0, font_sizes_seen, color_hex="#475569", align=PP_ALIGN.LEFT, font_family=fig_font)
-            else:
-                cb = slide.shapes.add_textbox(Mm(mx - sublabel_w * 0.5), Mm(my + sublabel_y_offset - 1.2), Mm(sublabel_w), Mm(5.2))
-                cb.name = f"sub_{conn['connector_id']}"
-                cb.text_frame.margin_left = cb.text_frame.margin_right = Mm(0.2)
-                if is_diag:
-                    cb.fill.solid(); cb.fill.fore_color.rgb = RGBColor(255, 255, 255); _set_alpha(cb, 0.85)
-                add_pptx_rich_text(cb.text_frame, conn["sublabel"], 7.0, font_sizes_seen, color_hex="#475569", font_family=fig_font)
+        for key, suffix, label, lx, ly, anchor in _connector_labels(conn, x1, y1, x2, y2, fig_font):
+            bold = key == "label"
+            width = max(12.0, measure_text_width_mm(label, 7.0, fig_font, bold=bold) + 2.0)
+            textbox = slide.shapes.add_textbox(Mm(lx - width / 2 if anchor == "middle" else lx),
+                                               Mm(ly - 2.4), Mm(width), Mm(3.2))
+            textbox.name = f"{suffix}_{conn['connector_id']}"
+            tf = textbox.text_frame
+            tf.margin_left = tf.margin_right = Mm(0.2)
+            tf.margin_top = tf.margin_bottom = 0
+            tf.word_wrap = False
+            if is_diag:
+                textbox.fill.solid()
+                textbox.fill.fore_color.rgb = RGBColor(255, 255, 255)
+                _set_alpha(textbox, 0.85)
+            add_pptx_rich_text(tf, label, 7.0, font_sizes_seen, bold=bold,
+                               color_hex="#334155" if bold else "#475569", font_family=fig_font,
+                               align=PP_ALIGN.CENTER if anchor == "middle" else PP_ALIGN.LEFT)
 
     for ann in eff["layout"]["annotations"]:
         aid = ann["anchor_id"]

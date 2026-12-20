@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
+import tempfile
 import uuid
 import unittest
 import zipfile
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import yaml
 
@@ -21,12 +22,11 @@ from sci_fig.paper_style import apply_paper_style_to_asset, load_paper_style
 
 class Phase29MechanismEngineTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path.cwd() / ".tmp" / f"phase29-{uuid.uuid4().hex}"
-        self.root.mkdir(parents=True)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
         self.spec_path = self.root / "inline.yaml"
 
-    def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def _compile(self, ir):
         out = self.root / f"out-{uuid.uuid4().hex}"
@@ -69,7 +69,14 @@ class Phase29MechanismEngineTests(unittest.TestCase):
         self.assertEqual(ir["layout"]["connectors"][0]["style"], "reversible_arrow")
         result = self._compile(ir)
         svg = Path(result["svg_path"]).read_text(encoding="utf-8")
-        self.assertIn("marker-start", svg)
+        root = ET.fromstring(svg)
+        ns = {"svg": "http://www.w3.org/2000/svg"}
+        pair = root.find(".//svg:g[@data-reversible='true']", ns)
+        self.assertIsNotNone(pair)
+        forward, reverse = pair.findall("svg:line", ns)
+        self.assertTrue(forward.get("marker-end") and reverse.get("marker-end"))
+        self.assertLess(float(forward.get("x1")), float(forward.get("x2")))
+        self.assertGreater(float(reverse.get("x1")), float(reverse.get("x2")))
         self.assertIn("zone_cycle", svg)
         self.assertIn("oxidation", svg)
         with zipfile.ZipFile(result["pptx_path"]) as zf:

@@ -7,7 +7,9 @@ from pathlib import Path
 
 from PIL import Image
 
-from sci_fig.asset_specs import allowed, asset_to_ir, load_asset_spec, load_spec_document, resolve_spec_path
+from sci_fig.asset_specs import (
+    STYLE_PRESETS, allowed, asset_to_ir, choice_hint, color, load_asset_spec, load_spec_document, number, resolve_spec_path,
+)
 from sci_fig.export.publication import export_figure_project
 from sci_fig.history import commit_build, list_history, revert_project
 from sci_fig.modeling import compile_spec, parse_change, set_fields, panel_image, png
@@ -28,24 +30,46 @@ JOURNAL_LAYOUTS = (
     "dual_3d_wide_plot",
 )
 
+FLOW_LAYOUTS = (*JOURNAL_LAYOUTS, "free_grid", "mechanism_canvas")
+_NUMBERING = ("step", "panel_letter", "none")
+_CONNECTION_STYLES = ("auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "curved_arrow", "reversible_arrow")
+
 
 def load_flow_spec(path: Path) -> dict:
     flow = load_spec_document(path)
     allowed(flow, "title style layout journal_style card_bg card_border steps connections zones canvas paper_style finish lighting")
-    if flow.get("layout", "row") not in JOURNAL_LAYOUTS and flow.get("layout") not in ("free_grid", "mechanism_canvas"):
-        raise ValueError(f"Unsupported layout; choose from {', '.join(JOURNAL_LAYOUTS)}")
-    if flow.get("journal_style", "advanced_materials") not in JOURNAL_STYLES:
-        raise ValueError(f"Unsupported journal_style; choose from {', '.join(JOURNAL_STYLES)}")
+    layout = flow.get("layout", "row")
+    journal = flow.get("journal_style", "advanced_materials")
+    style = flow.get("style", "soft_3d")
+    if layout not in FLOW_LAYOUTS:
+        raise ValueError(f"Unsupported layout; choose from {', '.join(JOURNAL_LAYOUTS)}"
+                         + choice_hint("layout", layout, FLOW_LAYOUTS))
+    if journal not in JOURNAL_STYLES:
+        raise ValueError(f"Unsupported journal_style; choose from {', '.join(JOURNAL_STYLES)}"
+                         + choice_hint("journal_style", journal, JOURNAL_STYLES))
+    if not isinstance(style, str) or style not in STYLE_PRESETS:
+        raise ValueError(f"Unsupported style {style}" + choice_hint("style", style, STYLE_PRESETS))
+    for key in ("card_bg", "card_border"):
+        if key in flow:
+            color(flow[key])
     if not isinstance(flow.get("steps"), list) or not flow["steps"]:
         raise ValueError("FLOW_SPEC_INVALID requires a non-empty steps list")
     for step in flow["steps"]:
-        allowed(step, "id asset name condition arrow set callouts subtitle chrome zoom_box bg_color border_color row col x y w h")
+        allowed(step, "id asset name condition arrow set callouts subtitle chrome zoom_box bg_color border_color row col x y w h numbering panel_letter")
         if not isinstance(step.get("asset"), (str, dict)):
             raise ValueError("Each step requires an asset path or inline mapping")
         if step.get("arrow", "solid") not in ("solid", "dashed", "none"):
             raise ValueError("Use solid, dashed or none for outgoing arrows")
         if "chrome" in step and step["chrome"] not in ("none", "frame", "card", "underline", "loupe"):
             raise ValueError("chrome must be none, frame, card, underline or loupe")
+        if "numbering" in step and step["numbering"] not in _NUMBERING:
+            raise ValueError("numbering must be step, panel_letter or none"
+                             + choice_hint("numbering", step["numbering"], _NUMBERING))
+        if "panel_letter" in step and (not isinstance(step["panel_letter"], str) or not 1 <= len(step["panel_letter"]) <= 4):
+            raise ValueError("panel_letter must be text of 1–4 characters")
+        for key in ("bg_color", "border_color"):
+            if key in step:
+                color(step[key])
         if "zoom_box" in step:
             zb = step["zoom_box"]
             if not isinstance(zb, list) or len(zb) != 4 or any(type(v) not in (int, float) for v in zb):
@@ -75,11 +99,13 @@ def load_flow_spec(path: Path) -> dict:
         for conn in flow["connections"]:
             if not isinstance(conn, dict):
                 raise ValueError("Each connection must be a mapping")
-            allowed(conn, "from to style condition_top condition_bottom evidence_type label sublabel from_port to_port")
+            allowed(conn, "from to style condition_top condition_bottom evidence_type label sublabel from_port to_port bend_mm")
             if conn.get("from") not in step_ids or conn.get("to") not in step_ids:
                 raise ValueError("connection from/to must reference step ids")
-            if conn.get("style", "solid_arrow") not in ("auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "curved_arrow", "reversible_arrow"):
-                raise ValueError("Unsupported connection style")
+            if conn.get("style", "solid_arrow") not in _CONNECTION_STYLES:
+                raise ValueError("Unsupported connection style" + choice_hint("style", conn["style"], _CONNECTION_STYLES))
+            if "bend_mm" in conn:
+                number(conn["bend_mm"], -40, 40)
             if conn.get("evidence_type", "schematic") not in ("data_derived", "schematic", "hypothetical"):
                 raise ValueError("Unsupported connection evidence_type")
     if "zones" in flow:
@@ -94,6 +120,9 @@ def load_flow_spec(path: Path) -> dict:
             for key in ("x", "y", "w", "h"):
                 if key in zone and type(zone[key]) not in (int, float):
                     raise ValueError(f"zone {key} must be numeric")
+            for key in ("fill", "border"):
+                if key in zone:
+                    color(zone[key])
     return flow
 
 
@@ -105,7 +134,7 @@ def _asset(step, flow_path, flow, i, data_dir):
     else:
         path, spec = flow_path, copy.deepcopy(asset)
     if not isinstance(spec.get("model"), str):
-        raise ValueError(f"Missing model for step {i}")
+        raise ValueError(f"Missing model for step {i} Hint: YAML 写法：asset: {{model: molecule, smiles: CCO}}")
     set_fields(spec, step.get("set", {}).items())
     embed_paper_style(spec, path)
     # A flow uses one modality. Keep inherited defaults out of the saved step
@@ -240,10 +269,14 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
             node.update(x_mm=3+col*(width+gap), y_mm=3+row*(height+10), w_mm=width, h_mm=height)
         node["label"] = step.get("name", spec.get("title", node["label"]))
         src_gen = src["geometry_nodes"][0]["generator"]
-        node["style"]["asset_fit"] = "fill" if src_gen in ("band_alignment", "energy_profile", "catalytic_cycle", "external_svg") else "square"
+        node["style"]["asset_fit"] = "fill" if src_gen in ("band_alignment", "energy_profile", "catalytic_cycle", "external_svg", "schematic_scene", "molecule_2d") else "square"
         if layout_mode not in ("row", "two_rows"):
             letter = chr(65 + index) if journal_style == "science" else chr(97 + index)
-            node["style"].update(numbering="panel_letter", panel_letter=letter, evidence_display="none")
+            node["style"].update(evidence_display="none")
+            if layout_mode != "mechanism_canvas":
+                node["style"].update(numbering="panel_letter", panel_letter=letter)
+            else:
+                node["style"]["numbering"] = "none"
             if journal_style == "science":
                 node["style"].update(chrome="frame", label_position="top", border_color=flow.get("card_border", "#CBD5E1"))
             elif journal_style == "minimal":
@@ -257,6 +290,12 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
                 )
             else:
                 node["style"].update(chrome="none", label_position="bottom")
+        if "panel_letter" in step:
+            node["style"].update(numbering="panel_letter", panel_letter=step["panel_letter"])
+        if "numbering" in step:
+            node["style"]["numbering"] = step["numbering"]
+            if step["numbering"] == "panel_letter":
+                node["style"].setdefault("panel_letter", chr((65 if journal_style == "science" else 97) + index))
         if layout_mode == "hero_loupe_band" and index == 1:
             node["style"].update(chrome="loupe", label_position="bottom")
         if "chrome" in step:
@@ -394,6 +433,7 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
                 from_port=conn.get("from_port", "right"), to_port=conn.get("to_port", "left"), style=style_c,
                 **({"label": top_cond, "sublabel": bot_cond} if top_cond and bot_cond else ({"label": single_cond} if single_cond else ({"label": conn["label"]} if conn.get("label") else {}))),
                 **({"sublabel": conn["sublabel"]} if (not top_cond and not bot_cond and conn.get("sublabel")) else {}),
+                **({"bend_mm": conn["bend_mm"]} if "bend_mm" in conn else {}),
                 evidence_type=evidence_type))
     if flow.get("zones"):
         zones = []
@@ -439,8 +479,10 @@ def compile_flow_spec(flow, path, out, quality, style, changes, samples, paper_s
             key, parsed = parse_change(change)
             step.setdefault("set", {})[key] = parsed
     resolved = []
-    if flow.get("layout", "row") not in JOURNAL_LAYOUTS or flow.get("journal_style", "advanced_materials") not in JOURNAL_STYLES:
-        raise ValueError("Invalid flow layout or journal_style")
+    for key, choices, default in (("layout", FLOW_LAYOUTS, "row"), ("journal_style", JOURNAL_STYLES, "advanced_materials")):
+        value = flow.get(key, default)
+        if value not in choices:
+            raise ValueError("Invalid flow layout or journal_style" + choice_hint(key, value, choices))
     ir = flow_to_ir(flow, path, data_dir=out, resolved_steps=resolved)
     result = compile_spec(ir, out, quality, samples)
     return ir, result, {**flow, "steps": resolved}

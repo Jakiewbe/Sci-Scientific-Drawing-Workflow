@@ -227,3 +227,50 @@ scidrawing paper build paper.yaml --out build/paper --only fig1_particle
 ### Phase 29 机理画布
 
 `mechanism_canvas` 保留步骤声明顺序，同时允许每步使用 `id`、`x`、`y`、`w`、`h` 或 `row`、`col`。顶层 `connections` 可声明 DAG 分支、回流、`reversible_arrow`、`condition_top`、`condition_bottom` 和 `evidence_type`。`zones` 绘制分组底框。`molecule` 的 `smiles` 会优先使用 RDKit，缺少 RDKit 时仅使用内置或显式 `atoms`/`bonds` 图。`catalytic_cycle.steps` 也可写 `molecule: {smiles: ...}` 或显式 `atoms`/`bonds`，与循环节点共享同一分子图解析器。
+
+### 5 分钟顶刊机理图速成配方
+
+把下方示例存为 `mechanism.yaml`。`mechanism_canvas` 默认不加分图字母，单个面板可用 `panel_letter: a` 或 `numbering: panel_letter` 加回。画布为毫米，元件的 `x/y/w/h` 可用相对比例。
+
+```yaml
+title: 碳酸酯与光催化条件示意
+layout: mechanism_canvas
+canvas: [180, 105]
+style: flat
+paper_style: nature_cool
+steps:
+  - id: molecule
+    x: 0.06
+    y: 0.23
+    w: 0.26
+    h: 0.34
+    asset: {model: molecule, smiles: 'COC(=O)OC', display: skeletal, title: DMC}
+  - id: illumination
+    x: 0.59
+    y: 0.23
+    w: 0.35
+    h: 0.34
+    asset:
+      model: schematic_scene
+      title: 光照条件
+      items:
+        - {kind: vessel_2d, x: 0.06, y: 0.47, w: 0.45, h: 0.46, liquid_fill: 0.55}
+        - {kind: photon_wave, x: 0.04, y: 0.09, w: 0.46, h: 0.27, label: 'hν'}
+        - {kind: nanoparticle_2d, x: 0.51, y: 0.48, w: 0.25, h: 0.43}
+        - {kind: energy_level_mini, x: 0.77, y: 0.44, w: 0.19, h: 0.43}
+connections:
+  - from: molecule
+    to: illumination
+    style: curved_arrow
+    bend_mm: 12
+    condition_top: 'hν'
+    evidence_type: hypothetical
+```
+
+```powershell
+scidrawing flow build mechanism.yaml --out build/mechanism --quality preview
+```
+
+`bend_mm` 取 −40 到 40，负值向上，正值向下回流，省略时为 −5.5。化学平衡用 `reversible_arrow` 画成 ⇌。需要标注实验条件时用 `condition_top`、`condition_bottom`，需要明确假设路径时用 `evidence_type: hypothetical`。
+
+在 MCP 工作区中调用 `critique_figure`，参数可写为 `{"out_dir":"build/mechanism","journal":"nature_double"}`。可用 `image` 选取输出目录内的其他成图。查看 `inspect_render.jpg` 的白底和灰底效果，根据 `recommended_actions` 修改 YAML。重建到另一个输出目录，再体检一次并打开可编辑 PPTX 检查文字和弧线。

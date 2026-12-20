@@ -2,7 +2,7 @@
 
 Never fabricates coordinates for unknown SMILES strings when RDKit is unavailable:
   1. Explicit `params.atoms` + `params.bonds` (strictly validated against IUPAC element symbols).
-  2. RDKit `Chem.MolFromSmiles` + Kekulization + optional explicit H + `rdDepictor.Compute2DCoords`.
+  2. Curated charged species with explicit label metadata, otherwise RDKit when available.
   3. Curated small-molecule standard geometries for common catalysis/battery species when RDKit is absent.
   4. Otherwise raises ValueError("MOLECULE_UNSUPPORTED ...") loudly (fail-fast).
 """
@@ -33,142 +33,154 @@ ELEMENT_COLORS: Dict[str, str] = {
     "Co": "#1D4ED8",
 }
 
-# Verified standard textbook 2D coordinates (in Angstrom-like normalized units) for common scientific species
+def _point(origin, angle, length=1.0):
+    theta = math.radians(angle)
+    return (origin[0] + length * math.cos(theta), origin[1] + length * math.sin(theta))
+
+
+def _graph(name, symbols, points, edges):
+    """Fit the centered sketch in [-1, 1] without changing angles or bond proportions."""
+    xs, ys = zip(*points)
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    half_span = max(max(xs) - min(xs), max(ys) - min(ys)) / 2 or 1.0
+    return {
+        "name": name,
+        "atoms": [{"symbol": sym, "xy": [(x - cx) / half_span, (y - cy) / half_span]}
+                  for sym, (x, y) in zip(symbols, points, strict=True)],
+        "bonds": [{"i": i, "j": j, "order": order} for i, j, order in edges],
+    }
+
+
+def _zigzag_chain(name, symbols, orders=None, *, linear=False):
+    points = [(0., 0.)]
+    for i in range(len(symbols) - 1):
+        angle = 0 if linear or len(symbols) == 2 else (30 if i % 2 == 0 else -30)
+        points.append(_point(points[-1], angle))
+    orders = orders or [1] * (len(symbols) - 1)
+    return _graph(name, symbols, points, [(i, i + 1, order) for i, order in enumerate(orders)])
+
+
+def _regular_ring(symbols, *, aromatic=False, start=0):
+    n = len(symbols)
+    radius = 0.5 / math.sin(math.pi / n)
+    points = [_point((0, 0), start + i * 360 / n, radius) for i in range(n)]
+    edges = [(i, (i + 1) % n, 2 if aromatic and i % 2 == 0 else 1) for i in range(n)]
+    return points, edges
+
+
+def _aromatic(name, symbols, substituent=None):
+    points, edges = _regular_ring(symbols, aromatic=True)
+    prefix_symbols, prefix_points, prefix_edges = (), [], []
+    if substituent == "O":
+        prefix_symbols = ("O",)
+        prefix_points = [_point(points[0], 0)]
+        prefix_edges = [(0, 1, 1)]
+    elif substituent == "COOH":
+        carbonyl = _point(points[0], 0)
+        prefix_symbols = ("O", "C", "O")
+        prefix_points = [_point(carbonyl, 60), carbonyl, _point(carbonyl, -60)]
+        prefix_edges = [(0, 1, 2), (1, 2, 1), (1, 3, 1)]
+    offset = len(prefix_symbols)
+    edges = prefix_edges + [(i + offset, j + offset, order) for i, j, order in edges]
+    return _graph(name, (*prefix_symbols, *symbols), prefix_points + points, edges)
+
+
+def _branched(name, center, branches):
+    """Each arm contains (element, absolute angle, length, bond order) steps."""
+    symbols, points, edges = [center], [(0., 0.)], []
+    for arm in branches:
+        parent = 0
+        for symbol, angle, length, order in arm:
+            points.append(_point(points[parent], angle, length))
+            edges.append((parent, len(symbols), order))
+            symbols.append(symbol)
+            parent = len(symbols) - 1
+    return _graph(name, symbols, points, edges)
+
+
+def _carbonyl(name, left, right):
+    graph = _branched(name, "C", ((("O", 90, 1, 2),), left, right))
+    # Heavy atoms follow their order in the corresponding SMILES.
+    left_indices = range(1 + len(left), 1, -1)
+    right_indices = range(2 + len(left), len(graph["atoms"]))
+    indices = [*left_indices, 0, 1, *right_indices]
+    position = {old: new for new, old in enumerate(indices)}
+    graph["atoms"] = [graph["atoms"][i] for i in indices]
+    for bond in graph["bonds"]:
+        bond["i"], bond["j"] = position[bond["i"]], position[bond["j"]]
+    return graph
+
+
+def _with_charges(graph, charges):
+    for i, charge in charges.items():
+        graph["atoms"][i]["charge"] = charge
+    return graph
+
+
+def _octahedral_proj():
+    # Project the three perpendicular F–P–F axes along a cubic body diagonal.
+    graph = _branched("PF6−", "P", [(("F", a, 1, 1),) for a in range(0, 360, 60)])
+    return _with_charges(graph, {0: -1})
+
+
+def _ethylene_carbonate():
+    symbols = ("C", "O", "C", "C", "O")
+    points, edges = _regular_ring(symbols, start=90)
+    return _graph("Ethylene Carbonate (EC)", ("O", *symbols),
+                  [_point(points[0], 90), *points],
+                  [(0, 1, 2), *((i + 1, j + 1, order) for i, j, order in edges)])
+
+
+_METHYL_LEFT = (("C", 210, 1, 1),)
+_METHYL_RIGHT = (("C", 330, 1, 1),)
+_METHOXY_LEFT = (("O", 210, 1, 1), ("C", 150, 1, 1))
+_METHOXY_RIGHT = (("O", 330, 1, 1), ("C", 30, 1, 1))
+
+# Curated textbook projections. Organic skeletons carry implicit hydrogens
+# unless the geometry of the small molecule itself requires their depiction.
 _BUILTIN_SMILES: Dict[str, Dict[str, Any]] = {
-    "O=C=O": {
-        "name": "CO2",
-        "atoms": [
-            {"symbol": "O", "xy": [-1.20, 0.0]},
-            {"symbol": "C", "xy": [0.0, 0.0]},
-            {"symbol": "O", "xy": [1.20, 0.0]},
-        ],
-        "bonds": [
-            {"i": 0, "j": 1, "order": 2},
-            {"i": 1, "j": 2, "order": 2},
-        ],
-    },
-    "[C-]#[O+]": {
-        "name": "CO",
-        "atoms": [
-            {"symbol": "C", "xy": [-0.62, 0.0]},
-            {"symbol": "O", "xy": [0.62, 0.0]},
-        ],
-        "bonds": [{"i": 0, "j": 1, "order": 3}],
-    },
-    "O": {
-        "name": "H2O",
-        "atoms": [
-            {"symbol": "H", "xy": [-0.76, -0.52]},
-            {"symbol": "O", "xy": [0.0, 0.12]},
-            {"symbol": "H", "xy": [0.76, -0.52]},
-        ],
-        "bonds": [
-            {"i": 0, "j": 1, "order": 1},
-            {"i": 1, "j": 2, "order": 1},
-        ],
-    },
-    "O=CO": {
-        "name": "HCOOH",
-        "atoms": [
-            {"symbol": "H", "xy": [-1.02, -0.58]},
-            {"symbol": "C", "xy": [0.0, 0.0]},
-            {"symbol": "O", "xy": [0.0, 1.20]},
-            {"symbol": "O", "xy": [1.06, -0.60]},
-            {"symbol": "H", "xy": [1.85, -0.14]},
-        ],
-        "bonds": [
-            {"i": 0, "j": 1, "order": 1},
-            {"i": 1, "j": 2, "order": 2},
-            {"i": 1, "j": 3, "order": 1},
-            {"i": 3, "j": 4, "order": 1},
-        ],
-    },
-    "C": {
-        "name": "CH4",
-        "atoms": [
-            {"symbol": "C", "xy": [0.0, 0.0]},
-            {"symbol": "H", "xy": [0.0, 1.08]},
-            {"symbol": "H", "xy": [1.08, 0.0]},
-            {"symbol": "H", "xy": [0.0, -1.08]},
-            {"symbol": "H", "xy": [-1.08, 0.0]},
-        ],
-        "bonds": [
-            {"i": 0, "j": 1, "order": 1},
-            {"i": 0, "j": 2, "order": 1},
-            {"i": 0, "j": 3, "order": 1},
-            {"i": 0, "j": 4, "order": 1},
-        ],
-    },
-    "c1ccccc1": {
-        "name": "Benzene",
-        "atoms": [
-            {"symbol": "C", "xy": [math.cos(k * math.pi / 3.0), math.sin(k * math.pi / 3.0)]}
-            for k in range(6)
-        ],
-        "bonds": [
-            {"i": k, "j": (k + 1) % 6, "order": 2 if k % 2 == 0 else 1}
-            for k in range(6)
-        ],
-    },
-    "O=C1OCCO1": {
-        "name": "Ethylene Carbonate (EC)",
-        "atoms": [
-            {"symbol": "O", "xy": [0.0, 1.65]},
-            {"symbol": "C", "xy": [0.0, 0.55]},
-            {"symbol": "O", "xy": [-0.95, -0.18]},
-            {"symbol": "C", "xy": [-0.62, -1.25]},
-            {"symbol": "C", "xy": [0.62, -1.25]},
-            {"symbol": "O", "xy": [0.95, -0.18]},
-        ],
-        "bonds": [
-            {"i": 0, "j": 1, "order": 2},
-            {"i": 1, "j": 2, "order": 1},
-            {"i": 2, "j": 3, "order": 1},
-            {"i": 3, "j": 4, "order": 1},
-            {"i": 4, "j": 5, "order": 1},
-            {"i": 5, "j": 1, "order": 1},
-        ],
-    },
+    "O=C=O": _zigzag_chain("CO2", ("O", "C", "O"), [2, 2], linear=True),
+    "[C-]#[O+]": _with_charges(_zigzag_chain("CO", ("C", "O"), [3]), {0: -1, 1: 1}),
+    "O": _graph("H2O", ("H", "O", "H"), [(-.76, -.52), (0, .07), (.76, -.52)],
+                [(0, 1, 1), (1, 2, 1)]),
+    "O=CO": _graph("HCOOH", ("H", "C", "O", "O", "H"),
+                   [(-1.02, -.58), (0, 0), (0, 1.2), (1.06, -.60), (1.85, -.14)],
+                   [(0, 1, 1), (1, 2, 2), (1, 3, 1), (3, 4, 1)]),
+    "C": _branched("CH4", "C", [(("H", a, 1, 1),) for a in (90, 0, 270, 180)]),
+    "c1ccccc1": _aromatic("Benzene", "CCCCCC"),
+    "c1ccncc1": _aromatic("Pyridine", "CCCNCC"),
+    "Oc1ccccc1": _aromatic("PhOH", "CCCCCC", "O"),
+    "O=C(O)c1ccccc1": _aromatic("PhCOOH", "CCCCCC", "COOH"),
+    "O=C1OCCO1": _ethylene_carbonate(),
+    "N": _branched("NH3", "N", [(("H", a, .85, 1),) for a in (90, 210, 330)]),
+    "NN": _graph("N2H4", ("N", "N", "H", "H", "H", "H"),
+                 [(0, 0), (1, 0), _point((0, 0), 110, .75), _point((0, 0), 230, .75),
+                  _point((1, 0), 40, .75), _point((1, 0), 290, .75)],
+                 [(0, 1, 1), (0, 2, 1), (0, 3, 1), (1, 4, 1), (1, 5, 1)]),
+    "N#N": _zigzag_chain("N2", ("N", "N"), [3]),
+    "O=O": _zigzag_chain("O2", ("O", "O"), [2]),
+    "OO": _graph("H2O2", ("O", "O", "H", "H"),
+                 [(0, 0), (1, 0), _point((0, 0), 100, .75), _point((1, 0), 280, .75)],
+                 [(0, 1, 1), (0, 2, 1), (1, 3, 1)]),
+    "[H][H]": _zigzag_chain("H2", ("H", "H")),
+    "C=C": _zigzag_chain("C2H4", ("C", "C"), [2]),
+    "CC": _zigzag_chain("C2H6", ("C", "C")),
+    "CO": _zigzag_chain("CH3OH", ("C", "O")),
+    "CCO": _zigzag_chain("C2H5OH", ("C", "C", "O")),
+    "CCN": _zigzag_chain("ethylamine", ("C", "C", "N")),
+    "CC(=O)O": _carbonyl("acetic acid", _METHYL_LEFT, (("O", 330, 1, 1),)),
+    "CC(=O)C": _carbonyl("acetone", _METHYL_LEFT, _METHYL_RIGHT),
+    "C=O": _zigzag_chain("formaldehyde", ("C", "O"), [2]),
+    "COC(=O)OC": _carbonyl("DMC", _METHOXY_LEFT, _METHOXY_RIGHT),
+    "CCOC(=O)OC": _carbonyl("EMC", (*_METHOXY_LEFT, ("C", 210, 1, 1)), _METHOXY_RIGHT),
+    "F[P](F)(F)(F)(F)F": _octahedral_proj(),  # legacy spelling
+    "F[P-](F)(F)(F)(F)F": _octahedral_proj(),
+    "C#C": _zigzag_chain("acetylene", ("C", "C"), [3]),
+    "C=C=O": _zigzag_chain("ketene", ("C", "C", "O"), [2, 2], linear=True),
+    "CS": _zigzag_chain("methanethiol", ("C", "S")),
+    "CCl": _zigzag_chain("chloromethane", ("C", "Cl")),
+    "PF": _zigzag_chain("PF", ("P", "F")),
 }
-
-
-def _builtin_chain(name: str, symbols: List[str], orders: Optional[List[int]] = None) -> Dict[str, Any]:
-    """Create a small, deterministic fallback graph for a linear species."""
-    orders = orders or [1] * max(0, len(symbols) - 1)
-    atoms = [{"symbol": sym, "xy": [(i - (len(symbols) - 1) / 2.0) * 1.15, 0.0]} for i, sym in enumerate(symbols)]
-    return {"name": name, "atoms": atoms, "bonds": [{"i": i, "j": i + 1, "order": int(orders[i])} for i in range(len(symbols) - 1)]}
-
-
-# Curated fallback catalogue.  These are deliberately explicit normalized
-# textbook sketches so headless installations without RDKit still render the
-# common electrocatalysis, battery-electrolyte and organic species.
-_BUILTIN_SMILES.update({
-    "N": _builtin_chain("NH3", ["N"]),
-    "NN": _builtin_chain("N2H4", ["N", "N"]),
-    "N#N": _builtin_chain("N2", ["N", "N"], [3]),
-    "O=O": _builtin_chain("O2", ["O", "O"], [2]),
-    "OO": _builtin_chain("H2O2", ["O", "O"]),
-    "[H][H]": _builtin_chain("H2", ["H", "H"]),
-    "C=C": _builtin_chain("C2H4", ["C", "C"], [2]),
-    "CC": _builtin_chain("C2H6", ["C", "C"]),
-    "CO": _builtin_chain("CH3OH", ["C", "O"]),
-    "CCO": _builtin_chain("C2H5OH", ["C", "C", "O"]),
-    "CCN": _builtin_chain("ethylamine", ["C", "C", "N"]),
-    "CC(=O)O": _builtin_chain("acetic acid", ["C", "C", "O"], [1, 2]),
-    "CC(=O)C": _builtin_chain("acetone", ["C", "C", "C"], [1, 2]),
-    "C=O": _builtin_chain("formaldehyde", ["C", "O"], [2]),
-    "c1ccncc1": _builtin_chain("pyridine", ["C", "C", "N", "C", "C", "C"], [2, 1, 2, 1, 2]),
-    "Oc1ccccc1": _builtin_chain("PhOH", ["O", "C", "C", "C", "C", "C", "C"]),
-    "O=C(O)c1ccccc1": _builtin_chain("PhCOOH", ["O", "C", "O", "C", "C", "C", "C", "C", "C"], [2, 1, 1, 2, 1, 2, 1, 2]),
-    "COC(=O)OC": _builtin_chain("DMC", ["C", "O", "C", "O", "C"], [1, 1, 2, 1]),
-    "CCOC(=O)OC": _builtin_chain("EMC", ["C", "C", "O", "C", "O", "C"], [1, 1, 1, 2, 1]),
-    "F[P](F)(F)(F)(F)F": _builtin_chain("LiPF6", ["P", "F", "F", "F", "F", "F", "F"]),
-    "C#C": _builtin_chain("acetylene", ["C", "C"], [3]),
-    "C=C=O": _builtin_chain("ketene", ["C", "C", "O"], [2, 2]),
-    "CS": _builtin_chain("methanethiol", ["C", "S"]),
-    "CCl": _builtin_chain("chloromethane", ["C", "Cl"]),
-    "PF": _builtin_chain("PF", ["P", "F"]),
-})
 
 
 def has_rdkit() -> bool:
@@ -276,12 +288,13 @@ def resolve_molecule_graph(params: Dict[str, Any]) -> Dict[str, Any]:
     elif isinstance(params.get("smiles"), str) and params["smiles"].strip():
         smi = params["smiles"].strip()
         exp_h = params.get("explicit_hydrogens")
-        if has_rdkit():
+        ref = _BUILTIN_SMILES.get(smi)
+        curated_charge = ref is not None and any("charge" in atom for atom in ref["atoms"])
+        if not curated_charge and has_rdkit():
             graph = _from_rdkit_smiles(smi, explicit_hydrogens=exp_h if isinstance(exp_h, bool) else None)
-        elif smi in _BUILTIN_SMILES:
-            ref = _BUILTIN_SMILES[smi]
+        elif ref is not None:
             graph = {
-                "atoms": [{"symbol": a["symbol"], "xy": list(a["xy"])} for a in ref["atoms"]],
+                "atoms": [{**a, "xy": list(a["xy"])} for a in ref["atoms"]],
                 "bonds": [dict(b) for b in ref["bonds"]],
                 "source": "builtin_verified_smiles",
             }
@@ -303,7 +316,7 @@ def resolve_molecule_graph(params: Dict[str, Any]) -> Dict[str, Any]:
     for a in graph["atoms"]:
         nx = (a["xy"][0] - cx) / (span * 0.5)
         ny = (a["xy"][1] - cy) / (span * 0.5)
-        norm_atoms.append({"symbol": a["symbol"], "xy": [round(nx, 5), round(ny, 5)]})
+        norm_atoms.append({**a, "xy": [round(nx, 5), round(ny, 5)]})
     return {"atoms": norm_atoms, "bonds": graph["bonds"], "source": graph["source"]}
 
 

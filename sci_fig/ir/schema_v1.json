@@ -248,6 +248,7 @@
               "label": { "type": "string" },
               "sublabel": { "type": "string" },
               "style": { "enum": ["auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "curved_arrow", "zoom_inset", "reversible_arrow"] },
+              "bend_mm": { "type": "number", "minimum": -40, "maximum": 40 },
               "evidence_type": { "enum": ["data_derived", "schematic", "hypothetical"] },
               "zoom_box_uv": {
                 "type": "array",
@@ -528,6 +529,7 @@
               "label": { "type": "string" },
               "sublabel": { "type": "string" },
               "style": { "enum": ["auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "curved_arrow", "zoom_inset", "reversible_arrow"] },
+              "bend_mm": { "type": "number", "minimum": -40, "maximum": 40 },
               "evidence_type": { "enum": ["data_derived", "schematic", "hypothetical"] },
               "zoom_box_uv": {
                 "type": "array",
