@@ -833,14 +833,14 @@ def _molecule_shapes(params, colors, x, y, w, h):
             lines.append((x1 + nx * off, y1 + ny * off, x2 + nx * off, y2 + ny * off, ink, width))
     for i, (atom, (px, py)) in enumerate(zip(atoms, pts)):
         symbol = atom["symbol"]
-        if i in hidden_h or (skeletal and symbol == "C" and i not in marked_atoms and neighbors[i] - hidden_h):
+        if i in hidden_h or (skeletal and symbol == "C" and i not in marked_atoms and not atom.get("charge") and neighbors[i] - hidden_h):
             continue
         highlighted = i in marked_atoms
         label = symbol
         label += {-1: "⁻", 1: "⁺"}.get(atom.get("charge"), "")
         if skeletal and symbol == "C" and len(neighbors[i]) == 4 and neighbors[i] <= hidden_h:
             label = "CH₄"
-        if skeletal and graph["source"] != "explicit_graph" and symbol == "O" and len(neighbors[i]) == 1:
+        if skeletal and graph["source"] != "explicit_graph" and symbol == "O" and not atom.get("charge") and len(neighbors[i]) == 1:
             bond = next(b for b in bonds if i in (b["i"], b["j"]))
             if bond["order"] == 1 and atoms[next(iter(neighbors[i]))]["symbol"] == "C":
                 label = "OH"

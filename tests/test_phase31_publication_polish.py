@@ -184,6 +184,26 @@ class Phase31PublicationPolishTests(unittest.TestCase):
             self.assertEqual(labels.count("C"), n if display == "skeletal" else n - 1)
             self.assertEqual(labels.count("H"), int(display == "ball_stick"))
 
+        # Charged carbon ([C-]#[O+]) stays visible in skeletal mode and charged terminal O is never rewritten to OH.
+        with patch("sci_fig.backends.molecule_adapter.has_rdkit", return_value=False):
+            co_ir = asset_to_ir({"model": "molecule", "style": "flat", "smiles": "[C-]#[O+]", "display": "skeletal"}, self.spec)
+            co_svg, co_slide = self.read_vectors(compile_spec(co_ir, self.root / "co_charged", "preview"))
+            co_svg_texts = ["".join(t.itertext()) for t in co_svg.findall(".//s:text", NS)]
+            co_ppt_texts = [t.text for t in co_slide.findall(".//a:t", NS)]
+            self.assertIn("C⁻", co_svg_texts)
+            self.assertIn("O⁺", co_svg_texts)
+            self.assertIn("C⁻", co_ppt_texts)
+            self.assertIn("O⁺", co_ppt_texts)
+        oxy_ir = asset_to_ir({
+            "model": "molecule", "style": "flat", "display": "skeletal",
+            "atoms": [{"symbol": "C", "xy": [0.0, 0.0]}, {"symbol": "O", "xy": [1.0, 0.0], "charge": -1}],
+            "bonds": [{"i": 0, "j": 1, "order": 1}],
+        }, self.spec)
+        oxy_svg, _ = self.read_vectors(compile_spec(oxy_ir, self.root / "oxy_charged", "preview"))
+        oxy_texts = ["".join(t.itertext()) for t in oxy_svg.findall(".//s:text", NS)]
+        self.assertIn("O⁻", oxy_texts)
+        self.assertNotIn("OH", oxy_texts)
+
     def write_flow(self, **fields):
         base = {
             "title": "Mechanism", "style": "flat", "layout": "mechanism_canvas",
@@ -354,6 +374,30 @@ class Phase31PublicationPolishTests(unittest.TestCase):
         catalogue = call("list_models")
         self.assertIn("nanoparticle_2d", catalogue["schematic_item_kinds"])
         self.assertIn("energy_level_mini", catalogue["schematic_item_kinds"])
+
+        # Default unnumbered mechanism_canvas must pass full audit + critique_figure cleanly (no false SVG_STRUCTURE_INCOMPLETE).
+        mech_dir = workspace / "mech_clean"
+        mech_spec = workspace / "mech_clean.yaml"
+        mech_spec.write_text(yaml.safe_dump({
+            "title": "Clean mechanism", "style": "flat", "layout": "mechanism_canvas", "canvas": [180, 110],
+            "steps": [
+                {"id": "a", "x": .08, "y": .32, "w": .28, "h": .30,
+                 "asset": {"model": "schematic_scene", "title": "Donor",
+                           "items": [{"kind": "photon_wave", "x": .1, "y": .2, "w": .8, "h": .5, "label": "hν"}]}},
+                {"id": "b", "x": .64, "y": .32, "w": .28, "h": .30,
+                 "asset": {"model": "schematic_scene", "title": "Acceptor",
+                           "items": [{"kind": "nanoparticle_2d", "x": .2, "y": .15, "w": .6, "h": .7, "label": "NP"}]}},
+            ],
+            "connections": [{"from": "a", "to": "b", "style": "reversible_arrow", "condition_top": "e^-"}],
+        }, allow_unicode=True), encoding="utf-8")
+        compile_flow_spec(load_flow_spec(mech_spec), mech_spec, mech_dir, "preview", None, (), None, None)
+        preview_img = Image.new("RGBA", (180, 110), (255, 255, 255, 255))
+        ImageDraw.Draw(preview_img).rectangle((24, 24, 156, 86), fill="#2B6CB0")
+        preview_img.save(mech_dir / "figure.png", dpi=(300, 300))
+        mech_crit = call("critique_figure", out_dir="mech_clean", image="figure.png", journal="custom")
+        self.assertTrue(mech_crit["ok"], mech_crit)
+        self.assertEqual(mech_crit["audit"]["overall_status"], "PASS", mech_crit["audit"])
+        self.assertEqual(mech_crit["verdict"], "PASS", mech_crit)
 
     def test_friendly_hints_and_bend_validation(self):
         for spec, error in [

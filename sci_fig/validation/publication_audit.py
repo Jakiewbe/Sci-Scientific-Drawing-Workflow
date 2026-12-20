@@ -1075,6 +1075,18 @@ def audit_publication_compliance(
                     )
                 ):
                     empty_layers = [lid for lid in empty_layers if lid != "layer_labels"]
+                _scene_group_nodes = [n for n in _layout_nodes if n.get("kind") == "scene_group"]
+                _no_badges_requested = bool(_scene_group_nodes) and all(
+                    (n.get("style") or {}).get("numbering") == "none"
+                    and (n.get("style") or {}).get("evidence_display") == "none"
+                    for n in _scene_group_nodes
+                )
+                if (
+                    "layer_badges" in empty_layers
+                    and _no_badges_requested
+                    and not _is_svg_element_hidden(layer_els["layer_badges"])
+                ):
+                    empty_layers = [lid for lid in empty_layers if lid != "layer_badges"]
                 if missing_layers or empty_layers or len(all_visible_texts) == 0:
                     issues.append(
                         {

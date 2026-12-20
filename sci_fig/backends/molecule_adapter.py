@@ -212,7 +212,14 @@ def _validate_explicit_graph(atoms: Any, bonds: Any) -> Dict[str, Any]:
             or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)) for v in xy)
         ):
             raise ValueError(f"MOLECULE_INVALID atom[{idx}] must have finite 2D 'xy' coordinates")
-        clean_atoms.append({"symbol": sym, "xy": [float(xy[0]), float(xy[1])]})
+        entry: Dict[str, Any] = {"symbol": sym, "xy": [float(xy[0]), float(xy[1])]}
+        if "charge" in a and a["charge"] is not None:
+            ch = a["charge"]
+            if isinstance(ch, bool) or not isinstance(ch, int) or not -8 <= ch <= 8:
+                raise ValueError(f"MOLECULE_INVALID atom[{idx}] charge must be an integer in [-8, 8]")
+            if ch != 0:
+                entry["charge"] = ch
+        clean_atoms.append(entry)
     n = len(clean_atoms)
     clean_bonds: List[Dict[str, int]] = []
     for bidx, b in enumerate(bonds):
