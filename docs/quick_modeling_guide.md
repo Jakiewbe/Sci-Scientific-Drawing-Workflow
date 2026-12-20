@@ -325,3 +325,9 @@ scidrawing flow build process.yaml --out build/process_2d --quality preview
 | `microfluidic_chip_2d` | 双入口、汇合区、蛇形混合通道和出口 | `mixing_turns` 2–6 |
 
 打开 `figure_editable.svg` 可改路径和渐变。打开 PPTX 后可在选择窗格展开元件组，选中独立部件修改形状或渐变色标。设备截面、孔道和液面均为示意。报告实际尺寸、流量或结构时，按原始数据单独标注。
+
+### Phase 34 Nature Editorial 2D 原语
+
+Nature 风格默认使用纯白画布、90–98% 明度粉彩分区、55–75% 明度实体色、0.24–0.36 mm 外轮廓和 0.18–0.25 mm 内部线。标签最小 6 pt，禁用阴影和金属高反差。对照对比、多区粉彩环流、仿生放大、化学四层、AI4Science 正交管线和清透工艺流分别对应不同母版。
+
+`schematic_scene` 可使用 `fade_band`、`soft_cluster`、`atomic_slab`、`circular_loupe`、`voronoi_mosaic`、`solvation_cluster`、`titled_frame`、`tensor_grid`、`pipeline_module`、`bullet_summary`、`divider_line`、`legend_bar`。这些原语共用确定性几何，同时生成原生 SVG 和可编辑 PPTX。流程步骤可设置 `label_position: bottom|top|none`，省略时保持原有底部标签。

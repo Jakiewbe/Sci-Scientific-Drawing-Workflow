@@ -37,12 +37,26 @@ COMPOSITE_ITEM_PARAMETERS = {
     "microfluidic_chip_2d": ("mixing_turns",),
 }
 COMPOSITE_ITEM_COMMON = ("x", "y", "w", "h", "label", "color", "end_color", "accent_color", "shading")
+EDITORIAL_ITEM_PARAMETERS = {
+    "fade_band": ("direction", "title", "title_color", "title_align"),
+    "soft_cluster": ("border_color", "label", "sublabel"),
+    "atomic_slab": ("rows", "cols", "atom_color", "dopant_sites", "dopant_color"),
+    "circular_loupe": ("target_x", "target_y", "border_color", "fill_color", "title", "title_position", "scale_label"),
+    "voronoi_mosaic": ("clip_circle", "grains", "path_style"),
+    "solvation_cluster": ("ion_label", "ion_color", "ligands", "halo_color"),
+    "titled_frame": ("title", "dashed"),
+    "tensor_grid": ("rows", "cols", "dim_label", "color"),
+    "pipeline_module": ("kind_style", "title", "subtitle", "color", "dashed", "title_position"),
+    "bullet_summary": ("title", "bullets", "title_color", "bullet_color"),
+    "divider_line": ("x1", "y1", "x2", "y2", "points", "color", "dashed", "stroke_width", "arrow", "label"),
+    "legend_bar": ("entries",),
+}
 SCHEMATIC_ITEM_KINDS = (
     "photon_wave", "electron_arrow", "ion_badge", "thermal_waves",
     "electric_field", "curved_flow", "electrode_plate", "substrate_block",
     "membrane_strip", "vessel_2d", "bracket", "callout_pill", "molecule_inline",
     "nanoparticle_2d", "energy_level_mini", "text_callout", "reaction_profile_mini", "transfer_arc",
-    *COMPOSITE_ITEM_PARAMETERS,
+    *COMPOSITE_ITEM_PARAMETERS, *EDITORIAL_ITEM_PARAMETERS,
 )
 
 
@@ -122,6 +136,109 @@ def _validate_composite_item(item, index):
             if key in item:
                 number(item[key], low, high, integer=key not in ("liquid_fill", "shell_fraction"))
     except ValueError as exc:
+        raise ValueError(f"schematic_scene item[{index}] {kind}: {exc}") from exc
+
+
+def _validate_editorial_item(item, index):
+    """Validate the compact Nature-style 2D primitives at the AssetSpec boundary."""
+    kind = item["kind"]
+    common = ("kind", "x", "y", "w", "h", "color")
+    try:
+        allowed(item, " ".join((*common, *EDITORIAL_ITEM_PARAMETERS[kind])))
+        for pos, size in (("x", "w"), ("y", "h")):
+            start = number(item.get(pos, .05), 0, 1)
+            extent = number(item.get(size, .9), 0, 1)
+            if extent <= 0 or start + extent > 1 + 1e-9:
+                raise ValueError(f"{pos} and {size} must fit within the scene")
+        for key in ("color", "title_color", "border_color", "fill_color", "atom_color", "dopant_color", "ion_color", "halo_color", "bullet_color"):
+            if key in item and item[key] not in (None, "none"):
+                color(item[key])
+        if kind == "fade_band":
+            if item.get("direction", "top") not in ("top", "bottom", "left", "right"):
+                raise ValueError("direction must be top, bottom, left or right Hint: direction: top")
+            if item.get("title_align", "right") not in ("left", "right"):
+                raise ValueError("title_align must be left or right Hint: title_align: right")
+        elif kind == "atomic_slab":
+            number(item.get("rows", 3), 2, 4, integer=True)
+            number(item.get("cols", 14), 6, 24, integer=True)
+            sites = item.get("dopant_sites", [])
+            if not isinstance(sites, list) or not all(type(v) is int for v in sites):
+                raise ValueError("dopant_sites must be a list of integer column indices Hint: dopant_sites: [2, 6, 10]")
+            if any(v < 0 or v >= int(item.get("cols", 14)) for v in sites):
+                raise ValueError("dopant_sites must be within cols Hint: dopant_sites: [2, 6, 10]")
+        elif kind == "circular_loupe":
+            for key in ("target_x", "target_y"):
+                if key in item:
+                    number(item[key], -2, 3)
+            if item.get("title_position", "bottom") not in ("top", "bottom"):
+                raise ValueError("title_position must be top or bottom Hint: title_position: bottom")
+        elif kind == "voronoi_mosaic":
+            if type(item.get("clip_circle", True)) is not bool:
+                raise ValueError("clip_circle must be true or false Hint: clip_circle: true")
+            grains = item.get("grains", [{"label": "LiF"}, {"label": "Li2CO3"}, {"label": "PEO"}])
+            if not isinstance(grains, list) or not 3 <= len(grains) <= 12 or not all(isinstance(g, dict) and str(g.get("label", "")).strip() for g in grains):
+                raise ValueError("grains must contain 3–12 labeled mappings Hint: grains: [{label: LiF}, {label: PEO}, {label: Li2CO3}]")
+            for grain in grains:
+                if "color" in grain:
+                    color(grain["color"])
+            if item.get("path_style", "none") not in ("slow", "fast", "none"):
+                raise ValueError("path_style must be slow, fast or none Hint: path_style: slow")
+        elif kind == "solvation_cluster":
+            ligands = item.get("ligands", [{"label": "EC"}, {"label": "DMC"}, {"label": "FEC"}])
+            if not isinstance(ligands, list) or not 3 <= len(ligands) <= 6 or not all(isinstance(g, dict) and str(g.get("label", "")).strip() for g in ligands):
+                raise ValueError("ligands must contain 3–6 labeled mappings Hint: ligands: [{label: EC}, {label: DMC}, {label: FEC}]")
+            for ligand in ligands:
+                if ligand.get("shape", "petal") not in ("petal", "circle"):
+                    raise ValueError("ligand shape must be petal or circle Hint: shape: petal")
+                if "color" in ligand:
+                    color(ligand["color"])
+        elif kind == "titled_frame":
+            if type(item.get("dashed", False)) is not bool:
+                raise ValueError("dashed must be true or false Hint: dashed: false")
+        elif kind == "tensor_grid":
+            number(item.get("rows", 3), 2, 6, integer=True)
+            number(item.get("cols", 6), 2, 8, integer=True)
+        elif kind == "pipeline_module":
+            if item.get("kind_style", "container") not in ("container", "node", "badge"):
+                raise ValueError("kind_style must be container, node or badge Hint: kind_style: node")
+            if item.get("title_position", "center") not in ("top", "center", "bottom"):
+                raise ValueError("title_position must be top, center or bottom Hint: title_position: bottom")
+            if type(item.get("dashed", False)) is not bool:
+                raise ValueError("dashed must be true or false Hint: dashed: false")
+        elif kind == "bullet_summary":
+            bullets = item.get("bullets", [])
+            if not isinstance(bullets, list) or not 2 <= len(bullets) <= 5:
+                raise ValueError("bullets must contain 2–5 items Hint: bullets: ['Fast kinetics', 'Stable interface']")
+        elif kind == "divider_line":
+            if "points" in item:
+                pts = item["points"]
+                if not isinstance(pts, list) or not 2 <= len(pts) <= 10 or not all(
+                    isinstance(pt, (list, tuple)) and len(pt) == 2 and all(type(v) in (int, float) for v in pt) for pt in pts
+                ):
+                    raise ValueError("points must contain 2–10 [x, y] pairs Hint: points: [[0.1, 0.2], [0.5, 0.2], [0.5, 0.8]]")
+                for px, py in pts:
+                    number(px, 0, 1)
+                    number(py, 0, 1)
+            else:
+                for key in ("x1", "y1", "x2", "y2"):
+                    number(item.get(key), 0, 1)
+            number(item.get("stroke_width", .22), .1, .5)
+            if type(item.get("dashed", False)) is not bool:
+                raise ValueError("dashed must be true or false Hint: dashed: false")
+            if type(item.get("arrow", False)) is not bool:
+                raise ValueError("arrow must be true or false Hint: arrow: true")
+        elif kind == "legend_bar":
+            entries = item.get("entries", [])
+            if not isinstance(entries, list) or not entries or not all(isinstance(e, dict) and str(e.get("label", "")).strip() for e in entries):
+                raise ValueError("entries must be a non-empty list of labeled mappings Hint: entries: [{label: Cu, color: '#E6A94E', shape: circle}]")
+            for entry in entries:
+                color(entry.get("color", "#334155"))
+                if entry.get("shape", "circle") not in ("circle", "pill", "line", "dashed_line"):
+                    raise ValueError("legend entry shape must be circle, pill, line or dashed_line Hint: shape: circle")
+        for key in ("title", "label", "sublabel", "dim_label", "subtitle", "ion_label", "scale_label"):
+            if key in item and item[key] is not None and not isinstance(item[key], str):
+                raise ValueError(f"{key} must be text")
+    except (ValueError, TypeError) as exc:
         raise ValueError(f"schematic_scene item[{index}] {kind}: {exc}") from exc
 
 
@@ -339,6 +456,8 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                     q[key] = color(q[key])
             if q["kind"] in COMPOSITE_ITEM_PARAMETERS:
                 _validate_composite_item(q, idx)
+            elif q["kind"] in EDITORIAL_ITEM_PARAMETERS:
+                _validate_editorial_item(q, idx)
             elif q["kind"] == "vessel_2d":
                 if "liquid_fill" in q:
                     q["liquid_fill"] = number(q["liquid_fill"], 0, 1)

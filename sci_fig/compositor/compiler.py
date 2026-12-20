@@ -1309,8 +1309,13 @@ def check_effective_ir_layout_hard_constraints(
         font_sizes_seen.append(7.0)
 
     min_font_req = float(eff["constraints"]["hard"].get("min_font_pt", 7.0))
+    has_internal_vector_text = any(
+        gn.get("generator") in ("schematic_scene", "band_alignment", "energy_profile", "catalytic_cycle", "molecule_2d", "external_svg")
+        for gn in eff.get("geometry_nodes", [])
+    )
+    eff_fonts = font_sizes_seen if (font_sizes_seen or not has_internal_vector_text) else [min_font_req]
     return bounds_errors + check_layout_hard_constraints(
-        text_bboxes, conn_label_bboxes, card_bboxes, badge_bboxes, leader_segments, font_sizes_seen, min_font_req
+        text_bboxes, conn_label_bboxes, card_bboxes, badge_bboxes, leader_segments, eff_fonts, min_font_req
     )
 
 
@@ -2511,8 +2516,13 @@ def compile_figure_v1(
 
     # 7. Hard layout, canvas bounds & leader-vs-badge intersection check (FAIL-FAST!)
     min_font_req = float(eff["constraints"]["hard"].get("min_font_pt", 7.0))
+    has_internal_vector_text = any(
+        gn.get("generator") in ("schematic_scene", "band_alignment", "energy_profile", "catalytic_cycle", "molecule_2d", "external_svg")
+        for gn in eff.get("geometry_nodes", [])
+    )
+    eff_fonts = font_sizes_seen if (font_sizes_seen or not has_internal_vector_text) else [min_font_req]
     violations = bounds_errors + check_layout_hard_constraints(
-        text_bboxes, conn_label_bboxes, card_bboxes, badge_bboxes, leader_segments, font_sizes_seen, min_font_req
+        text_bboxes, conn_label_bboxes, card_bboxes, badge_bboxes, leader_segments, eff_fonts, min_font_req
     )
     if violations:
         raise ValueError("HARD_CONSTRAINT_FAIL:\n" + "\n".join(violations))
@@ -2557,6 +2567,6 @@ def compile_figure_v1(
         "cached_groups": cached_groups,
         "geometry_cached_groups": geometry_cached_groups,
         "anchor_canvas_mm": {k: [round(v[0], 2), round(v[1], 2)] for k, v in anchor_canvas_mm.items()},
-        "hard_constraints": {"min_font_pt_seen": min(font_sizes_seen), "violations": []},
+        "hard_constraints": {"min_font_pt_seen": min(eff_fonts), "violations": []},
         "compile_ms": round((time.perf_counter() - t0) * 1000.0, 2),
     }

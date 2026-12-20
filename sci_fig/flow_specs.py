@@ -59,13 +59,15 @@ def load_flow_spec(path: Path) -> dict:
     if not isinstance(flow.get("steps"), list) or not flow["steps"]:
         raise ValueError("FLOW_SPEC_INVALID requires a non-empty steps list")
     for step in flow["steps"]:
-        allowed(step, "id asset name condition arrow set callouts subtitle chrome zoom_box bg_color border_color row col x y w h numbering panel_letter stage_color")
+        allowed(step, "id asset name condition arrow set callouts subtitle chrome label_position zoom_box bg_color border_color row col x y w h numbering panel_letter stage_color")
         if not isinstance(step.get("asset"), (str, dict)):
             raise ValueError("Each step requires an asset path or inline mapping")
         if step.get("arrow", "solid") not in ("solid", "dashed", "none"):
             raise ValueError("Use solid, dashed or none for outgoing arrows")
         if "chrome" in step and step["chrome"] not in ("none", "frame", "card", "underline", "loupe"):
             raise ValueError("chrome must be none, frame, card, underline or loupe")
+        if "label_position" in step and step["label_position"] not in ("bottom", "top", "none"):
+            raise ValueError("label_position must be bottom, top or none Hint: label_position: none")
         if "numbering" in step and step["numbering"] not in _NUMBERING:
             raise ValueError("numbering must be step, panel_letter or none"
                              + choice_hint("numbering", step["numbering"], _NUMBERING))
@@ -365,6 +367,8 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
             node["style"].update(chrome="loupe", label_position="bottom")
         if "chrome" in step:
             node["style"]["chrome"] = step["chrome"]
+        if "label_position" in step:
+            node["style"]["label_position"] = step["label_position"]
         if "bg_color" in step:
             node["style"]["bg_color"] = step["bg_color"]
         if "border_color" in step:

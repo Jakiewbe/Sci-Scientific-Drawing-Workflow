@@ -16,10 +16,13 @@ ROLES = ("primary", "secondary", "accent", "medium", "neutral")
 JOURNAL_2D_PALETTES = {
     name: dict(zip(ROLES, colors.split(), strict=True))
     for name, colors in {
-        "nature": "#286578 #537C96 #B86A41 #93CBD4 #405063",
-        "jacs": "#385983 #6B8C7C #AE6840 #A8C6DB #414B62",
-        "joule": "#226F73 #45608C #C07939 #8ECAC4 #3D4D62",
-        "advanced_materials": "#3E629B #568B83 #B8654C #A3C6DE #4A526B",
+        # Editorial 2D colors are deliberately lighter than the 3D presets.
+        # They keep a dark charcoal neutral for typography while using pastel
+        # fills for the semantic roles used by schematic_scene primitives.
+        "nature": "#6BAED6 #E6A94E #5DB39A #E4867D #334155",
+        "jacs": "#78A6D1 #E9B765 #68B29A #E79A8D #334155",
+        "joule": "#69B3B5 #E7B45C #6AA1D2 #E58E78 #334155",
+        "advanced_materials": "#789CD0 #E3A35A #66B39D #E18B80 #334155",
     }.items()
 }
 JOURNAL_STYLES = ("advanced_materials", "nature", "science", "minimal", "editorial_card", "jacs", "joule")
@@ -248,6 +251,10 @@ def apply_paper_style_to_asset(spec, ps):
             "molecule_inline": "neutral", "vessel_2d": "secondary",
             "nanoparticle_2d": "primary", "energy_level_mini": "accent",
             "text_callout": "neutral", "reaction_profile_mini": "accent", "transfer_arc": "secondary",
+            "fade_band": "primary", "soft_cluster": "secondary", "atomic_slab": "secondary",
+            "circular_loupe": "neutral", "voronoi_mosaic": "primary", "solvation_cluster": "primary",
+            "titled_frame": "primary", "tensor_grid": "primary", "pipeline_module": "primary",
+            "bullet_summary": "neutral", "divider_line": "neutral", "legend_bar": "neutral",
         }
         composite_roles = {
             "tube_furnace_2d": ("neutral", "primary"),

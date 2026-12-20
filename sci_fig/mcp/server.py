@@ -868,7 +868,7 @@ class McpServer:
         return self._high_level_result(result, out_dir)
 
     def _tool_list_models(self, _args: Dict[str, Any]) -> Dict[str, Any]:
-        from sci_fig.asset_specs import (COMPOSITE_ITEM_COMMON, COMPOSITE_ITEM_PARAMETERS, MODELS,
+        from sci_fig.asset_specs import (COMPOSITE_ITEM_COMMON, COMPOSITE_ITEM_PARAMETERS, EDITORIAL_ITEM_PARAMETERS, MODELS,
                                          SCHEMATIC_ITEM_KINDS, STYLE_PRESETS)
         from sci_fig.flow_specs import FLOW_LAYOUTS
         from sci_fig.paper_style import (BUILTIN_PAPER_STYLES, FINISH_PRESETS, JOURNAL_2D_PALETTES,
@@ -905,7 +905,9 @@ class McpServer:
                                               "reaction_profile_mini": ["levels", "heights", "level_heights", "barrier_heights", "y_label", "font_pt"],
                                                "transfer_arc": ["x1", "y1", "x2", "y2", "bend", "bend_mm", "dashed", "label", "font_pt"],
                                                **{kind: [*COMPOSITE_ITEM_COMMON, *fields]
-                                                  for kind, fields in COMPOSITE_ITEM_PARAMETERS.items()}},
+                                                  for kind, fields in COMPOSITE_ITEM_PARAMETERS.items()},
+                                               **{kind: ["x", "y", "w", "h", *fields]
+                                                  for kind, fields in EDITORIAL_ITEM_PARAMETERS.items()}},
                 "journal_styles": list(JOURNAL_STYLES), "paper_styles": list(BUILTIN_PAPER_STYLES),
                 "journal_2d_palettes": JOURNAL_2D_PALETTES,
                 "finish_presets": list(FINISH_PRESETS), "lighting_moods": list(LIGHTING_MOODS),

@@ -49,3 +49,14 @@ Figure Brief → explore（最多四至六个候选） → inspect_render（白�
 - 确认哪些步骤属于同一条物理流程。顺序明确时使用 `continuous_process`，每个阶段用一个 `schematic_scene`，用 `name` 和 `condition` 表达操作与工况。分叉、回流和假说交给 `mechanism_canvas`。
 - 从 MCP `list_models` 读取 `schematic_item_parameters`。炉管、双电极电化学池、层叠器件、多孔膜、核壳剖面和微流控芯片可直接组成阶段。让用户确认对应的进出口、层序和界面后再落图。
 - 用 `journal_style` 选择 `nature`、`jacs`、`joule` 或 `advanced_materials`，用 `color` 和 `end_color` 指定两端基色。预览时检查物理结构能否在投稿尺寸下读清，再核查 PPTX 中的曲线、渐变色标、文字和连续导向带能否单独编辑。
+
+## Phase 34 Nature 2D 速查
+
+- 顶刊 2D 使用纯白画布和 90–98% 明度的粉彩分区。
+- 实体色保持 55–75% 明度，外轮廓为 0.24–0.36 mm，内部线为 0.18–0.25 mm。默认零阴影、零 3D 倒角、零金属高反差。
+- 所有新增标签至少 6 pt。面板字母使用 8 pt 加粗，标题使用 7.5–8.5 pt，物种、条件和图例使用 6–7 pt。
+- 依据叙事选择母版。对照对比用双区 Challenges/This work，多区粉彩环流用连续流程，仿生放大用 loupe + mosaic。
+- 化学四层用 cluster + slab，AI4Science 用正交 pipeline，器件制备用清透工艺流。
+- 可用原语包括 `fade_band`、`soft_cluster`、`atomic_slab`、`circular_loupe`、`voronoi_mosaic`、`solvation_cluster`、`titled_frame`、`tensor_grid`、`pipeline_module`、`bullet_summary`、`divider_line` 和 `legend_bar`。它们同时输出原生 SVG 与可编辑 PPTX。
+- `voronoi_mosaic`、`solvation_cluster` 和 `atomic_slab` 只使用确定性几何。假说路径继续使用虚线并标明证据等级。
+- 交付前核查 SVG 无 `<image>`、PPTX 无 `<a:blip>`，并检查 `audit_figure_project` 在 `custom`、`nature_double` 下为零错误。
