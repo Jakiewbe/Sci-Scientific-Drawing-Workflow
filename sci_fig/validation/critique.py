@@ -18,6 +18,7 @@ from sci_fig.ir.validator import validate_ir_v1
 from sci_fig.validation.color_audit import audit_color_semantics
 from sci_fig.validation.publication_audit import audit_publication_compliance
 from sci_fig.validation.render_audit import audit_rendered_assets
+from sci_fig.compositor.chrome import resolve_node_style
 from sci_fig.compositor.layout_guard import measure_text_width_mm, segment_intersects_bbox
 
 
@@ -82,21 +83,15 @@ def _node_port(node: Dict[str, Any], port: str) -> tuple[float, float]:
 
 
 def _connector_segments(conn: Dict[str, Any], a: Dict[str, Any], b: Dict[str, Any]) -> List[tuple[float, float, float, float]]:
-    if "from_port" in conn or "to_port" in conn:
-        x1, y1 = _node_port(a, str(conn.get("from_port", "right")))
-        x2, y2 = _node_port(b, str(conn.get("to_port", "left")))
-    else:
-        x1, y1 = _node_port(a, "center")
-        x2, y2 = _node_port(b, "center")
+    x1, y1 = _node_port(a, str(conn.get("from_port", "right")))
+    x2, y2 = _node_port(b, str(conn.get("to_port", "left")))
     if conn.get("style") == "curved_arrow":
         bend = float(conn.get("bend_mm", -5.5))
         mx, my = (x1 + x2) / 2, (y1 + y2) / 2
-        dx, dy = x2 - x1, y2 - y1
-        ln = max(1e-6, math.hypot(dx, dy))
-        if abs(dx) >= abs(dy):
-            cx, cy = mx, my + bend
+        if abs(y2 - y1) > abs(x2 - x1):
+            cx, cy = mx + bend, my
         else:
-            cx, cy = mx - dy / ln * bend, my + dx / ln * bend
+            cx, cy = mx, my + bend
         pts = [
             ((1 - t) ** 2 * x1 + 2 * (1 - t) * t * cx + t * t * x2,
              (1 - t) ** 2 * y1 + 2 * (1 - t) * t * cy + t * t * y2)
@@ -140,11 +135,15 @@ def _audit_composition(ir: Dict[str, Any]) -> List[Dict[str, Any]]:
             box = (ox + pad, oy + pad, ox + ow - pad, oy + oh - pad)
             if any(segment_intersects_bbox(seg, box) for seg in segs):
                 bend = -14.0 if (box[1] + box[3]) / 2 >= ay else 14.0
+                port = "top" if bend < 0 else "bottom"
                 issues.append({"layer": "L4_LAYOUT", "code": "CONNECTOR_CROSSES_NODE", "severity": "warning", "target_id": conn.get("connector_id", "connector"),
                                "message": f"连接线穿过节点 {other_id} 的主体边界。", "message_zh": f"连接线穿过节点 {other_id}，建议绕行。",
-                               "suggested_patch": {"connector_id": conn.get("connector_id"), "style": "curved_arrow", "bend_mm": bend}})
+                               "suggested_patch": {"connector_id": conn.get("connector_id"), "style": "curved_arrow", "from_port": port, "to_port": port, "bend_mm": bend}})
                 break
+    style_profile = str(ir.get("meta", {}).get("style_profile", "legacy_card"))
     for n in scene_nodes:
+        if resolve_node_style(n, style_profile).get("label_position") == "none":
+            continue
         nw = max(float(n.get("w_mm", 20) or 20), 10.0)
         for field, fpt in (("label", 8.0), ("sublabel", 7.0)):
             text = str(n.get(field, "") or "").strip()

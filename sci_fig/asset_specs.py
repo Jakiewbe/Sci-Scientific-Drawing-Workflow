@@ -304,7 +304,8 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                 if "stroke" in q and q["stroke"] != "none":
                     q["stroke"] = color(q["stroke"])
             elif q["kind"] == "text_callout":
-                q["text"] = str(q.get("text", q.get("label", "")))
+                raw_text = q.get("text") if q.get("text") is not None else q.get("label")
+                q["text"] = "" if raw_text is None else str(raw_text).strip()
                 if not q["text"]:
                     raise ValueError(f"schematic_scene item[{idx}] text_callout requires text Hint: text: 'ΔG = -0.42 eV'")
                 if "font_pt" in q and (type(q["font_pt"]) not in (int, float) or not 5.0 <= float(q["font_pt"]) <= 14.0):
@@ -320,6 +321,8 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                 if not isinstance(levels, list) or not 2 <= len(levels) <= 6:
                     raise ValueError(f"schematic_scene item[{idx}] reaction_profile_mini levels must contain 2–6 entries Hint: levels: ['* + CO_2', '*COOH', 'CO(g)']")
                 q["levels"] = [str(v) for v in levels]
+                if "font_pt" in q and (type(q["font_pt"]) not in (int, float) or not 5.0 <= float(q["font_pt"]) <= 12.0):
+                    raise ValueError(f"schematic_scene item[{idx}] reaction_profile_mini font_pt must be 5–12 Hint: font_pt: 6")
                 for hkey in ("heights", "level_heights"):
                     if hkey in q:
                         hv = q[hkey]
@@ -333,6 +336,8 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                 for key in ("x1", "y1", "x2", "y2"):
                     if key not in q or type(q[key]) not in (int, float) or not 0 <= float(q[key]) <= 1:
                         raise ValueError(f"schematic_scene item[{idx}] transfer_arc requires normalized {key} in [0,1] Hint: x1: 0.2")
+                if "font_pt" in q and (type(q["font_pt"]) not in (int, float) or not 5.0 <= float(q["font_pt"]) <= 12.0):
+                    raise ValueError(f"schematic_scene item[{idx}] transfer_arc font_pt must be 5–12 Hint: font_pt: 6")
                 for bkey in ("bend", "bend_mm"):
                     if bkey in q and (type(q[bkey]) not in (int, float) or not -40.0 <= float(q[bkey]) <= 40.0):
                         raise ValueError(f"schematic_scene item[{idx}] transfer_arc {bkey} must be a number in [-40, 40] Hint: {bkey}: -6")

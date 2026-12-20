@@ -188,12 +188,15 @@ def _nudge_port(x: float, y: float, port: str, pad: float) -> Tuple[float, float
 
 
 def _curve_control(x1, y1, x2, y2, bend):
+    if abs(y2 - y1) > abs(x2 - x1):
+        return (x1 + x2) / 2 + bend, (y1 + y2) / 2
     return (x1 + x2) / 2, (y1 + y2) / 2 + bend
 
 
 def _curve_points(x1, y1, x2, y2, bend):
-    # The control x is centered, so x is linear in t.
-    return [(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t + 2 * bend * t * (1 - t))
+    cx, cy = _curve_control(x1, y1, x2, y2, bend)
+    return [((1 - t) ** 2 * x1 + 2 * (1 - t) * t * cx + t * t * x2,
+             (1 - t) ** 2 * y1 + 2 * (1 - t) * t * cy + t * t * y2)
             for t in (i / 12 for i in range(13))]
 
 
@@ -233,9 +236,16 @@ def _connector_labels(conn, x1, y1, x2, y2, font_family):
             edge = min(arc)
             baselines = (edge - (5.8 if conn.get("sublabel") else 1.6), edge - 1.6)
     if vertical:
-        mx += 2.2
+        if conn.get("style") == "curved_arrow":
+            apex_x = mx + bend / 2
+            mx = apex_x - 2.0 if bend < 0 else apex_x + 2.0
+            anchor = "end" if bend < 0 else "start"
+        else:
+            mx += 2.2
+            anchor = "start"
         baselines = (my + 0.8, my + 4.0)
-    anchor = "start" if vertical else "middle"
+    else:
+        anchor = "middle"
     for key, suffix, baseline in zip(("label", "sublabel"), ("lbl", "sub"), baselines):
         if conn.get(key):
             yield key, suffix, conn[key], mx, baseline, anchor

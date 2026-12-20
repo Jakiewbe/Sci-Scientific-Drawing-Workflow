@@ -75,6 +75,10 @@ def _aromatic(name, symbols, substituent=None):
         prefix_symbols = ("O",)
         prefix_points = [_point(points[0], 0)]
         prefix_edges = [(0, 1, 1)]
+    elif substituent == "C":
+        prefix_symbols = ("C",)
+        prefix_points = [_point(points[0], 0)]
+        prefix_edges = [(0, 1, 1)]
     elif substituent == "COOH":
         carbonyl = _point(points[0], 0)
         prefix_symbols = ("O", "C", "O")
@@ -248,7 +252,7 @@ _BUILTIN_SMILES: Dict[str, Dict[str, Any]] = {
         {0: 1, 1: -1},
     ),
     "CO2-": _with_charges(_zigzag_chain("CO2-", ("O", "C", "O"), [2, 1]), {2: -1}),
-    "NO": _zigzag_chain("NO", ("N", "O"), [2], linear=True),
+    "[N]=O": _zigzag_chain("NO", ("N", "O"), [2], linear=True),
     "NH2OH": _zigzag_chain("hydroxylamine", ("N", "O")),
     "CC=O": _branched("acetaldehyde", "C", ((("O", 90, 1, 2),), _METHYL_LEFT, (("H", 330, 0.85, 1),))),
     "CH3CHO": _branched("acetaldehyde", "C", ((("O", 90, 1, 2),), _METHYL_LEFT, (("H", 330, 0.85, 1),))),
@@ -257,7 +261,13 @@ _BUILTIN_SMILES: Dict[str, Dict[str, Any]] = {
     "CH3COOH": _carbonyl("acetic acid alt", _METHYL_LEFT, (("O", 330, 1, 1),)),
     "H2S": _zigzag_chain("H2S", ("H", "S", "H")),
     "SO2": _zigzag_chain("SO2", ("O", "S", "O"), [2, 2]),
+    "O=S=O": _zigzag_chain("SO2", ("O", "S", "O"), [2, 2]),
 }
+
+# Non-SMILES chemical formula aliases kept for user convenience; never pass directly to RDKit.
+_NON_SMILES_ALIASES = frozenset({
+    "LiPF6", "ClO3-", "CO2-", "NH2OH", "CH3CHO", "CH3COCH3", "CH3CH2OH", "CH3COOH", "H2S", "SO2",
+})
 
 
 def has_rdkit() -> bool:
@@ -374,8 +384,18 @@ def resolve_molecule_graph(params: Dict[str, Any]) -> Dict[str, Any]:
         exp_h = params.get("explicit_hydrogens")
         ref = _BUILTIN_SMILES.get(smi)
         curated_charge = ref is not None and any("charge" in atom for atom in ref["atoms"])
-        if not curated_charge and has_rdkit():
-            graph = _from_rdkit_smiles(smi, explicit_hydrogens=exp_h if isinstance(exp_h, bool) else None)
+        use_curated = curated_charge or (smi in _NON_SMILES_ALIASES and ref is not None)
+        if not use_curated and has_rdkit():
+            try:
+                graph = _from_rdkit_smiles(smi, explicit_hydrogens=exp_h if isinstance(exp_h, bool) else None)
+            except ValueError:
+                if ref is None:
+                    raise
+                graph = {
+                    "atoms": [{**a, "xy": list(a["xy"])} for a in ref["atoms"]],
+                    "bonds": [dict(b) for b in ref["bonds"]],
+                    "source": "builtin_verified_smiles",
+                }
         elif ref is not None:
             graph = {
                 "atoms": [{**a, "xy": list(a["xy"])} for a in ref["atoms"]],

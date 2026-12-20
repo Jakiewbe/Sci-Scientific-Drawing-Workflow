@@ -15,7 +15,7 @@ from sci_fig.asset_specs import SCHEMATIC_ITEM_KINDS, asset_to_ir
 from sci_fig.backends.molecule_adapter import _BUILTIN_SMILES, resolve_molecule_graph
 from sci_fig.flow_specs import compile_flow_spec, flow_to_ir, load_flow_spec
 from sci_fig.modeling import compile_spec
-from sci_fig.validation.critique import _audit_composition
+from sci_fig.validation.critique import _audit_composition, audit_figure_project
 
 NS = {
     "s": "http://www.w3.org/2000/svg",
@@ -36,13 +36,22 @@ class Phase32EndToEndPolishTests(unittest.TestCase):
     def test_schematic_primitives_and_inline_skeletal_are_native(self):
         spec = {"model": "schematic_scene", "style": "flat", "items": [
             {"kind": "text_callout", "x": .04, "y": .03, "w": .42, "h": .12, "text": r"ΔG = -0.42 eV", "font_pt": 7, "align": "left", "bg_color": "#F8FAFC"},
+            {"kind": "text_callout", "x": .04, "y": .85, "w": .42, "h": .10, "text": "Border only", "font_pt": 6.5, "border_color": "#334155"},
             {"kind": "reaction_profile_mini", "x": .04, "y": .20, "w": .42, "h": .34, "levels": ["* + CO_2", "*COOH", "*CO", "CO(g)"], "barrier_heights": [.6, 1.0, .4]},
             {"kind": "transfer_arc", "x": .03, "y": .60, "w": .90, "h": .22, "x1": .10, "y1": .78, "x2": .90, "y2": .78, "bend": -8, "dashed": True, "label": "e^-"},
             {"kind": "molecule_inline", "smiles": "O=C=O", "display": "skeletal", "x": .56, "y": .04, "w": .34, "h": .18},
             {"kind": "molecule_inline", "smiles": "[O-]S(=O)(=O)[O-]", "display": "skeletal", "x": .56, "y": .26, "w": .34, "h": .22},
         ]}
+        with self.assertRaisesRegex(ValueError, "text_callout requires text"):
+            asset_to_ir({"model": "schematic_scene", "style": "flat", "items": [{"kind": "text_callout", "text": None}]}, self.spec_path)
         ir = asset_to_ir(spec, self.spec_path)
-        result = compile_spec(ir, self.root / "out", "preview")
+        out_dir = self.root / "out"
+        result = compile_spec(ir, out_dir, "preview")
+        # Default 'custom' and 'acs_double' presets require min_font_pt >= 6.0 and must PASS cleanly.
+        for preset in ("custom", "acs_double"):
+            rep = audit_figure_project(out_dir, journal_preset=preset)
+            self.assertEqual(rep["summary"]["errors"], 0, (preset, rep["issues"]))
+            self.assertEqual(rep["overall_status"], "PASS", (preset, rep["issues"]))
         svg_text = Path(result["svg_path"]).read_text(encoding="utf-8")
         svg_root = ET.fromstring(svg_text)
         # Skeletal molecule_inline renders white strokeless pads so bonds never pierce letters.
@@ -114,8 +123,29 @@ class Phase32EndToEndPolishTests(unittest.TestCase):
             self.assertEqual(Counter(a["symbol"] for a in clo3["atoms"]), Counter({"Cl": 1, "O": 3}))
             self.assertEqual(sum(a.get("charge", 0) for a in clo3["atoms"]), -1)
 
+            # Toluene: 7 carbons (benzene ring + methyl substituent, never 6-carbon benzene)
+            tol = resolve_molecule_graph({"smiles": "Cc1ccccc1"})
+            self.assertEqual(Counter(a["symbol"] for a in tol["atoms"]), Counter({"C": 7}))
+            self.assertEqual(len(tol["bonds"]), 7)
+
+            # Nitric oxide standard SMILES [N]=O
+            no = resolve_molecule_graph({"smiles": "[N]=O"})
+            self.assertEqual(Counter(a["symbol"] for a in no["atoms"]), Counter({"N": 1, "O": 1}))
+            self.assertEqual(no["bonds"][0]["order"], 2)
+
             with self.assertRaisesRegex(ValueError, r'sci-fig\[chemistry\]'):
                 resolve_molecule_graph({"smiles": "C1=CC=CC=C1N(=O)=O"})
+
+        # Formula aliases must never crash when RDKit is enabled and rejects non-SMILES strings.
+        def _reject_rdkit(smi, **_kw):
+            raise ValueError(f"MOLECULE_INVALID RDKit cannot parse '{smi}'")
+
+        with patch("sci_fig.backends.molecule_adapter.has_rdkit", return_value=True), patch(
+            "sci_fig.backends.molecule_adapter._from_rdkit_smiles", side_effect=_reject_rdkit
+        ):
+            for alias in ("CH3COOH", "CH3CHO", "LiPF6", "H2S", "SO2", "NH2OH", "ClO3-"):
+                g = resolve_molecule_graph({"smiles": alias})
+                self.assertEqual(g["source"], "builtin_verified_smiles", alias)
 
     def test_mock_rdkit_path_preserves_normalized_coordinates(self):
         fake = {"atoms": [{"symbol": "C", "xy": [0.0, 0.0]}, {"symbol": "O", "xy": [2.0, 0.0], "charge": -1}], "bonds": [{"i": 0, "j": 1, "order": 2}], "source": "rdkit"}
@@ -143,6 +173,30 @@ class Phase32EndToEndPolishTests(unittest.TestCase):
         fwd, rev = ir["layout"]["connectors"]
         self.assertEqual((fwd["from_port"], fwd["to_port"]), ("right", "left"))
         self.assertEqual((rev["from_port"], rev["to_port"]), ("top", "top"))
+
+        # Vertical reverse curved_arrow bows horizontally outward (not collapsed into a vertical line).
+        vspec = self.root / "mech_vert.yaml"
+        vspec.write_text(yaml.safe_dump({
+            "title": "Vertical", "style": "flat", "layout": "mechanism_canvas", "canvas": [140, 120],
+            "steps": [
+                {"id": "top", "x": .32, "y": .10, "w": .36, "h": .28, "asset": {"model": "molecule", "smiles": "O=C=O"}},
+                {"id": "bot", "x": .32, "y": .62, "w": .36, "h": .28, "asset": {"model": "molecule", "smiles": "N#N"}},
+            ],
+            "connections": [
+                {"from": "top", "to": "bot", "style": "solid_arrow"},
+                {"from": "bot", "to": "top", "style": "curved_arrow", "bend_mm": -14, "label": "Return"},
+            ],
+        }, allow_unicode=True), encoding="utf-8")
+        vir, vres, _ = compile_flow_spec(load_flow_spec(vspec), vspec, self.root / "vout", "preview", None, (), None, None)
+        vfwd, vrev = vir["layout"]["connectors"]
+        self.assertEqual((vfwd["from_port"], vfwd["to_port"]), ("bottom", "top"))
+        self.assertEqual((vrev["from_port"], vrev["to_port"]), ("left", "left"))
+        vsvg = ET.fromstring(Path(vres["svg_path"]).read_text(encoding="utf-8"))
+        vpath = vsvg.find(".//s:path[@id='topology_2']", NS)
+        _, x1, y1, q, cx, cy, x2, y2 = vpath.get("d").split()
+        self.assertEqual(q, "Q")
+        self.assertLess(float(cx), float(x1) - 10.0)
+        self.assertAlmostEqual(float(cy), (float(y1) + float(y2)) / 2, delta=0.2)
 
     def test_composition_critique_reports_actionable_warnings_and_clears_on_curve(self):
         ir = {

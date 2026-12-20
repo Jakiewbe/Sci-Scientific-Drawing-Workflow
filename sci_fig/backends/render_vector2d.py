@@ -1389,18 +1389,22 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
             align = item.get("align", "center")
             anchor = {"left": "start", "right": "end"}.get(align, "middle")
             tx = ix + (0.8 if align == "left" else iw - 0.8 if align == "right" else iw / 2)
-            if item.get("bg_color") and item["bg_color"] != "none":
-                bdr = item.get("border_color", "none")
-                g.append(_el("rect", {"x": f"{ix:.2f}", "y": f"{iy:.2f}", "width": f"{iw:.2f}", "height": f"{ih:.2f}", "rx": "0.8", "fill": item["bg_color"], "fill-opacity": "0.72", "stroke": bdr or "none", "stroke-width": "0.35"}))
+            bg = item.get("bg_color")
+            bdr = item.get("border_color")
+            has_bg = bool(bg and bg != "none")
+            has_bdr = bool(bdr and bdr != "none")
+            if has_bg or has_bdr:
+                g.append(_el("rect", {"x": f"{ix:.2f}", "y": f"{iy:.2f}", "width": f"{iw:.2f}", "height": f"{ih:.2f}", "rx": "0.8", "fill": bg if has_bg else "none", "fill-opacity": "0.72" if has_bg else "1.0", "stroke": bdr if has_bdr else "none", "stroke-width": "0.35"}))
             append_svg_rich_text(g, tx, iy + ih * 0.62, item["text"], float(item.get("font_pt", 7.0)), font_tracker, fill=c, anchor=anchor, weight="bold" if item.get("bold") else "normal", font_family=font_family)
         elif kind == "reaction_profile_mini":
             levels, xs, ys, half_bar, arcs, (ylx, yly) = _reaction_profile_geometry(ix, iy, iw, ih, item)
+            fpt = float(item.get("font_pt", 6.0))
             for i, (xx, yy) in enumerate(zip(xs, ys)):
                 g.append(_el("line", {"x1": f"{xx - half_bar:.2f}", "y1": f"{yy:.2f}", "x2": f"{xx + half_bar:.2f}", "y2": f"{yy:.2f}", "stroke": c, "stroke-width": "0.52", "stroke-linecap": "round"}))
-                append_svg_rich_text(g, xx, yy - 1.4, levels[i], 5.0, font_tracker, fill=c, anchor="middle", font_family=font_family)
+                append_svg_rich_text(g, xx, yy - 1.4, levels[i], fpt, font_tracker, fill=c, anchor="middle", font_family=font_family)
             for ax1, ay1, acx, acy, ax2, ay2 in arcs:
                 g.append(_el("path", {"d": f"M {ax1:.2f} {ay1:.2f} Q {acx:.2f} {acy:.2f} {ax2:.2f} {ay2:.2f}", "fill": "none", "stroke": c, "stroke-width": "0.38", "stroke-dasharray": "1.1,0.8"}))
-            append_svg_rich_text(g, ylx, yly, item.get("y_label", "ΔG"), 5.2, font_tracker, fill=c, anchor="start", weight="600", font_family=font_family)
+            append_svg_rich_text(g, ylx, yly, item.get("y_label", "ΔG"), max(6.0, fpt), font_tracker, fill=c, anchor="start", weight="600", font_family=font_family)
         elif kind == "transfer_arc":
             x1, y1, cxp, cyp, x2, y2, lbl_x, lbl_y = _transfer_arc_geometry(x, y, w, h, item)
             tdx, tdy = x2 - cxp, y2 - cyp
@@ -1414,7 +1418,7 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
             head_pts = f"{x2:.2f},{y2:.2f} {bx - uy * ah_hw:.2f},{by + ux * ah_hw:.2f} {bx + uy * ah_hw:.2f},{by - ux * ah_hw:.2f}"
             g.append(_el("polygon", {"points": head_pts, "fill": c, "stroke": "none"}))
             if item.get("label"):
-                append_svg_rich_text(g, lbl_x, lbl_y, item["label"], 5.4, font_tracker, fill=c, anchor="middle", weight="600", font_family=font_family)
+                append_svg_rich_text(g, lbl_x, lbl_y, item["label"], float(item.get("font_pt", 6.0)), font_tracker, fill=c, anchor="middle", weight="600", font_family=font_family)
         elif kind == "molecule_inline":
             lines, labels = _molecule_shapes(item, {}, ix, iy, iw, ih)
             for x1, y1, x2, y2, ink, sw in lines:
@@ -1789,24 +1793,32 @@ def render_pptx_vector2d(
                     tb = slide.shapes.add_textbox(Mm(ix), Mm(iy), Mm(iw), Mm(ih)); tb.name = f"schematic_{node['object_id']}_text_callout"
                     tb.text_frame.margin_left = tb.text_frame.margin_right = Mm(0.8); tb.text_frame.margin_top = tb.text_frame.margin_bottom = 0
                     tb.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
-                    if item.get("bg_color") and item["bg_color"] != "none":
-                        tb.fill.solid(); tb.fill.fore_color.rgb = RGBColor(*_hex_rgb(item["bg_color"])); _set_alpha(tb, 0.72)
-                        bdr = item.get("border_color")
-                        if bdr and bdr != "none":
-                            tb.line.color.rgb = RGBColor(*_hex_rgb(bdr)); tb.line.width = Pt(0.75)
-                        else:
-                            tb.line.fill.background()
+                    bg = item.get("bg_color")
+                    bdr = item.get("border_color")
+                    if bg and bg != "none":
+                        tb.fill.solid(); tb.fill.fore_color.rgb = RGBColor(*_hex_rgb(bg)); _set_alpha(tb, 0.72)
+                    else:
+                        tb.fill.background()
+                    if bdr and bdr != "none":
+                        tb.line.color.rgb = RGBColor(*_hex_rgb(bdr)); tb.line.width = Pt(0.75)
+                    else:
+                        tb.line.fill.background()
                     add_pptx_rich_text(tb.text_frame, item["text"], float(item.get("font_pt", 7.0)), [], color_hex=c, bold=bool(item.get("bold")), align=pa, font_family=ff)
                 elif kind == "reaction_profile_mini":
                     levels, xs, ys, half_bar, arcs, (ylx, yly) = _reaction_profile_geometry(ix, iy, iw, ih, item)
+                    fpt = float(item.get("font_pt", 6.0))
                     for i, (xx, yy) in enumerate(zip(xs, ys)):
                         _line(xx - half_bar, yy, xx + half_bar, yy, c, sw=1.1, round_cap=True, name=f"schematic_{node['object_id']}_profile_level_{i}")
-                        add_txt(xx, yy - 1.8, levels[i], c, size=5.0)
+                        add_txt(xx, yy - 1.8, levels[i], c, size=fpt)
                     for i, (ax1, ay1, acx, acy, ax2, ay2) in enumerate(arcs):
                         pts = [((1-t)**2*ax1 + 2*(1-t)*t*acx + t*t*ax2, (1-t)**2*ay1 + 2*(1-t)*t*acy + t*t*ay2) for t in (j/12 for j in range(13))]
                         for j in range(12):
                             _line(*pts[j], *pts[j+1], c, sw=.75, dashed=True, name=f"schematic_{node['object_id']}_profile_barrier_{i}_{j}")
-                    add_txt(ylx + 2.5, yly, item.get("y_label", "ΔG"), c, size=5.2)
+                    yl_tb = slide.shapes.add_textbox(Mm(ylx), Mm(yly - 2.4), Mm(max(12.0, iw * 0.25)), Mm(5.0))
+                    yl_tb.name = f"schematic_{node['object_id']}_profile_ylabel"
+                    yl_tb.text_frame.margin_left = yl_tb.text_frame.margin_right = yl_tb.text_frame.margin_top = yl_tb.text_frame.margin_bottom = 0
+                    yl_tb.text_frame.word_wrap = False
+                    add_pptx_rich_text(yl_tb.text_frame, str(item.get("y_label", "ΔG")), max(6.0, fpt), [], color_hex=c, bold=True, align=PP_ALIGN.LEFT, font_family=ff)
                 elif kind == "transfer_arc":
                     x1, y1, cxp, cyp, x2, y2, lbl_x, lbl_y = _transfer_arc_geometry(mx, my, mw, mh, item)
                     pts = [((1-t)**2*x1 + 2*(1-t)*t*cxp + t*t*x2, (1-t)**2*y1 + 2*(1-t)*t*cyp + t*t*y2) for t in (j/12 for j in range(13))]
@@ -1815,16 +1827,17 @@ def render_pptx_vector2d(
                         if j == 11:
                             lxml_et.SubElement(ln.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}tailEnd", {"type": "triangle"})
                     if item.get("label"):
-                        add_txt(lbl_x, lbl_y, item["label"], c, size=5.4)
+                        add_txt(lbl_x, lbl_y, item["label"], c, size=float(item.get("font_pt", 6.0)))
                 elif kind=="molecule_inline":
                     lines, labels = _molecule_shapes(item, {}, ix, iy, iw, ih)
                     for x1, y1, x2, y2, ink, sw in lines:
                         _line(x1, y1, x2, y2, ink, sw=sw/0.3528, round_cap=True, name=f"schematic_{node['object_id']}_mol_bond")
                     for _sym, label, px, py, pad, font, ink, fill, outline in labels:
                         _oval(px, py, pad, fill, stroke=outline, sw=0.5, name=f"schematic_{node['object_id']}_mol_{_sym}_pad")
-                        tb = slide.shapes.add_textbox(Mm(px - pad * 1.35), Mm(py - pad * 0.95), Mm(pad * 2.7), Mm(pad * 1.9))
+                        tb = slide.shapes.add_textbox(Mm(px - pad * 2.0), Mm(py - pad * 0.95), Mm(pad * 4.0), Mm(pad * 1.9))
                         tb.name = f"schematic_{node['object_id']}_mol_{_sym}"
                         tb.text_frame.margin_left = tb.text_frame.margin_right = tb.text_frame.margin_top = tb.text_frame.margin_bottom = 0
+                        tb.text_frame.word_wrap = False
                         tb.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
                         add_pptx_rich_text(tb.text_frame, label, font, [], color_hex=ink, bold=True, align=PP_ALIGN.CENTER, font_family=ff)
             return
