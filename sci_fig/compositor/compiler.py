@@ -187,8 +187,18 @@ def _nudge_port(x: float, y: float, port: str, pad: float) -> Tuple[float, float
     return (x, y)
 
 
+def _offset_connector_endpoints(conn, x1, y1, x2, y2, *, target_pad=1.2):
+    start = _nudge_port(x1, y1, conn.get("from_port", "right"), 0.8)
+    end = _nudge_port(x2, y2, conn.get("to_port", "left"), target_pad)
+    return (*start, *end)
+
+
+def _curve_bends_horizontally(x1, y1, x2, y2):
+    return abs(y2 - y1) > abs(x2 - x1)
+
+
 def _curve_control(x1, y1, x2, y2, bend):
-    if abs(y2 - y1) > abs(x2 - x1):
+    if _curve_bends_horizontally(x1, y1, x2, y2):
         return (x1 + x2) / 2 + bend, (y1 + y2) / 2
     return (x1 + x2) / 2, (y1 + y2) / 2 + bend
 
@@ -209,43 +219,49 @@ def _reversible_legs(x1, y1, x2, y2):
             (x2 - nx, y2 - ny, x1 - nx, y1 - ny))
 
 
+def _curve_outer_edge(start, end, bend, t_min, t_max, outer):
+    delta = end - start
+    ts = [t_min, t_max]
+    if bend:
+        extremum = 0.5 + delta / (4 * bend)
+        if t_min < extremum < t_max:
+            ts.append(extremum)
+    positions = [start + delta * t + 2 * bend * t * (1 - t) for t in ts]
+    return outer(positions)
+
+
 def _connector_labels(conn, x1, y1, x2, y2, font_family):
+    if not (conn.get("label") or conn.get("sublabel")):
+        return
     mx, my = (x1 + x2) / 2, (y1 + y2) / 2
-    vertical = abs(x2 - x1) < 2 and abs(y2 - y1) >= 2
-    bend = conn.get("bend_mm", -5.5)
+    anchor = "middle"
     baselines = (my - 2.6, my + 4.0)
-    if conn.get("style") == "curved_arrow" and not vertical:
-        tx1, ty1 = _nudge_port(x1, y1, conn.get("from_port", "right"), 0.8)
-        tx2, ty2 = _nudge_port(x2, y2, conn.get("to_port", "left"), 1.2)
+    if conn.get("style") == "curved_arrow":
+        tx1, ty1, tx2, ty2 = _offset_connector_endpoints(conn, x1, y1, x2, y2)
         mx = (tx1 + tx2) / 2
         dx, dy = tx2 - tx1, ty2 - ty1
-        widths = [measure_text_width_mm(conn.get(key, ""), 7.0, font_family, bold=key == "label")
-                  for key in ("label", "sublabel")]
-        # Bound the arc over both text rows, including sloping connections.
-        dt = min(0.5, (max(widths) / 2 + 0.8) / max(abs(dx), 0.001))
-        ts = [0.5 - dt, 0.5 + dt]
-        if bend:
-            extremum = 0.5 + dy / (4 * bend)
-            if ts[0] < extremum < ts[1]:
-                ts.append(extremum)
-        arc = [ty1 + dy * t + 2 * bend * t * (1 - t) for t in ts]
-        if bend > 0:
-            edge = max(arc)
-            baselines = (edge + 3.6, edge + (7.2 if conn.get("label") else 3.6))
-        else:
-            edge = min(arc)
-            baselines = (edge - (5.8 if conn.get("sublabel") else 1.6), edge - 1.6)
-    if vertical:
-        if conn.get("style") == "curved_arrow":
-            apex_x = mx + bend / 2
-            mx = apex_x - 2.0 if bend < 0 else apex_x + 2.0
+        bend = conn.get("bend_mm", -5.5)
+        if _curve_bends_horizontally(tx1, ty1, tx2, ty2):
+            baselines = (my + 0.8, my + 4.0)
+            # Y varies linearly on a sideways curve. Bound X over the label rows.
+            t_min, t_max = sorted((y - ty1) / dy for y in (baselines[0] - 2.4, baselines[1] + 0.8))
+            t_min, t_max = max(0.0, min(1.0, t_min)), max(0.0, min(1.0, t_max))
+            edge = _curve_outer_edge(tx1, tx2, bend, t_min, t_max, min if bend < 0 else max)
+            mx = edge - 2.0 if bend < 0 else edge + 2.0
             anchor = "end" if bend < 0 else "start"
         else:
-            mx += 2.2
-            anchor = "start"
+            widths = [measure_text_width_mm(conn.get(key, ""), 7.0, font_family, bold=key == "label")
+                      for key in ("label", "sublabel")]
+            dt = min(0.5, (max(widths) / 2 + 0.8) / max(abs(dx), 0.001))
+            edge = _curve_outer_edge(ty1, ty2, bend, 0.5 - dt, 0.5 + dt, max if bend > 0 else min)
+            if bend > 0:
+                baselines = (edge + 3.6, edge + (7.2 if conn.get("label") else 3.6))
+            else:
+                baselines = (edge - (5.8 if conn.get("sublabel") else 1.6), edge - 1.6)
+    elif abs(x2 - x1) < 2 and abs(y2 - y1) >= 2:
+        mx += 2.2
+        anchor = "start"
         baselines = (my + 0.8, my + 4.0)
-    else:
-        anchor = "middle"
     for key, suffix, baseline in zip(("label", "sublabel"), ("lbl", "sub"), baselines):
         if conn.get(key):
             yield key, suffix, conn[key], mx, baseline, anchor
@@ -1846,8 +1862,7 @@ def compile_figure_v1(
         to_p = conn.get("to_port", "left")
         x1, y1 = _port_coords(fn, from_p)
         x2, y2 = _port_coords(tn, to_p)
-        tx1, ty1 = _nudge_port(x1, y1, from_p, 0.8)
-        tx2, ty2 = _nudge_port(x2, y2, to_p, 1.2)
+        tx1, ty1, tx2, ty2 = _offset_connector_endpoints(conn, x1, y1, x2, y2)
         if cstyle == "zoom_inset" and fn["node_id"] in chrome_map:
             bx0, by0, bx1, by1 = _zoom_bounds(conn, chrome_map)
             tn_ch = chrome_map.get(tn["node_id"])
@@ -2333,8 +2348,8 @@ def compile_figure_v1(
         to_p = conn.get("to_port", "left")
         x1, y1 = _port_coords(fn, from_p)
         x2, y2 = _port_coords(tn, to_p)
-        tx1, ty1 = _nudge_port(x1, y1, from_p, 0.8)
-        tx2, ty2 = _nudge_port(x2, y2, to_p, 1.2 if cstyle in ("curved_arrow", "reversible_arrow") else 1.0)
+        target_pad = 1.2 if cstyle in ("curved_arrow", "reversible_arrow") else 1.0
+        tx1, ty1, tx2, ty2 = _offset_connector_endpoints(conn, x1, y1, x2, y2, target_pad=target_pad)
         if cstyle == "zoom_inset" and fn["node_id"] in chrome_map:
             bx0, by0, bx1, by1 = _zoom_bounds(conn, chrome_map)
             tn_ch = chrome_map.get(tn["node_id"])
@@ -2392,8 +2407,13 @@ def compile_figure_v1(
         for key, suffix, label, lx, ly, anchor in _connector_labels(conn, x1, y1, x2, y2, fig_font):
             bold = key == "label"
             width = max(12.0, measure_text_width_mm(label, 7.0, fig_font, bold=bold) + 2.0)
-            textbox = slide.shapes.add_textbox(Mm(lx - width / 2 if anchor == "middle" else lx),
-                                               Mm(ly - 2.4), Mm(width), Mm(3.2))
+            if anchor == "end":
+                left, align = lx - width, PP_ALIGN.RIGHT
+            elif anchor == "middle":
+                left, align = lx - width / 2, PP_ALIGN.CENTER
+            else:
+                left, align = lx, PP_ALIGN.LEFT
+            textbox = slide.shapes.add_textbox(Mm(left), Mm(ly - 2.4), Mm(width), Mm(3.2))
             textbox.name = f"{suffix}_{conn['connector_id']}"
             tf = textbox.text_frame
             tf.margin_left = tf.margin_right = Mm(0.2)
@@ -2405,7 +2425,7 @@ def compile_figure_v1(
                 _set_alpha(textbox, 0.85)
             add_pptx_rich_text(tf, label, 7.0, font_sizes_seen, bold=bold,
                                color_hex="#334155" if bold else "#475569", font_family=fig_font,
-                               align=PP_ALIGN.CENTER if anchor == "middle" else PP_ALIGN.LEFT)
+                               align=align)
 
     for ann in eff["layout"]["annotations"]:
         aid = ann["anchor_id"]

@@ -174,29 +174,54 @@ class Phase32EndToEndPolishTests(unittest.TestCase):
         self.assertEqual((fwd["from_port"], fwd["to_port"]), ("right", "left"))
         self.assertEqual((rev["from_port"], rev["to_port"]), ("top", "top"))
 
-        # Vertical reverse curved_arrow bows horizontally outward (not collapsed into a vertical line).
-        vspec = self.root / "mech_vert.yaml"
-        vspec.write_text(yaml.safe_dump({
-            "title": "Vertical", "style": "flat", "layout": "mechanism_canvas", "canvas": [140, 120],
-            "steps": [
-                {"id": "top", "x": .32, "y": .10, "w": .36, "h": .28, "asset": {"model": "molecule", "smiles": "O=C=O"}},
-                {"id": "bot", "x": .32, "y": .62, "w": .36, "h": .28, "asset": {"model": "molecule", "smiles": "N#N"}},
-            ],
-            "connections": [
-                {"from": "top", "to": "bot", "style": "solid_arrow"},
-                {"from": "bot", "to": "top", "style": "curved_arrow", "bend_mm": -14, "label": "Return"},
-            ],
-        }, allow_unicode=True), encoding="utf-8")
-        vir, vres, _ = compile_flow_spec(load_flow_spec(vspec), vspec, self.root / "vout", "preview", None, (), None, None)
-        vfwd, vrev = vir["layout"]["connectors"]
-        self.assertEqual((vfwd["from_port"], vfwd["to_port"]), ("bottom", "top"))
-        self.assertEqual((vrev["from_port"], vrev["to_port"]), ("left", "left"))
-        vsvg = ET.fromstring(Path(vres["svg_path"]).read_text(encoding="utf-8"))
-        vpath = vsvg.find(".//s:path[@id='topology_2']", NS)
-        _, x1, y1, q, cx, cy, x2, y2 = vpath.get("d").split()
-        self.assertEqual(q, "Q")
-        self.assertLess(float(cx), float(x1) - 10.0)
-        self.assertAlmostEqual(float(cy), (float(y1) + float(y2)) / 2, delta=0.2)
+    def test_vertical_curve_labels_stay_outside_curve_in_svg_and_pptx(self):
+        cases = ((.32, -14, "left", "end", "r"), (.40, -14, "left", "end", "r"),
+                 (.40, 14, "right", "start", "l"))
+        for i, (top_x, bend, port, anchor, alignment) in enumerate(cases):
+            with self.subTest(top_x=top_x, bend=bend):
+                spec = self.root / f"mech_vert_{i}.yaml"
+                spec.write_text(yaml.safe_dump({
+                    "title": "Vertical", "style": "flat", "layout": "mechanism_canvas", "canvas": [140, 120],
+                    "steps": [
+                        {"id": "top", "x": top_x, "y": .10, "w": .36, "h": .28, "asset": {"model": "molecule", "smiles": "O=C=O"}},
+                        {"id": "bot", "x": .32, "y": .62, "w": .36, "h": .28, "asset": {"model": "molecule", "smiles": "N#N"}},
+                    ],
+                    "connections": [
+                        {"from": "top", "to": "bot", "style": "solid_arrow"},
+                        {"from": "bot", "to": "top", "style": "curved_arrow", "bend_mm": bend,
+                         "label": "Return", "sublabel": "Condition"},
+                    ],
+                }), encoding="utf-8")
+                ir, result, _ = compile_flow_spec(load_flow_spec(spec), spec, self.root / f"vout_{i}",
+                                                  "preview", None, (), None, None)
+                forward, reverse = ir["layout"]["connectors"]
+                self.assertEqual((forward["from_port"], forward["to_port"]), ("bottom", "top"))
+                self.assertEqual((reverse["from_port"], reverse["to_port"]), (port, port))
+                svg = ET.parse(result["svg_path"]).getroot()
+                curve = svg.find(".//s:path[@id='topology_2']", NS)
+                _, x1, y1, command, cx, cy, x2, y2 = curve.get("d").split()
+                self.assertEqual(command, "Q")
+                mid_x = (float(x1) + float(x2)) / 2
+                self.assertAlmostEqual(float(cx) - mid_x, bend, delta=0.02)
+                self.assertAlmostEqual(float(cy), (float(y1) + float(y2)) / 2, delta=0.02)
+                curve_mid_x = (mid_x + float(cx)) / 2
+
+                with zipfile.ZipFile(result["pptx_path"]) as zf:
+                    slide = ET.fromstring(zf.read("ppt/slides/slide1.xml"))
+                for suffix, label in (("lbl", "Return"), ("sub", "Condition")):
+                    svg_text = next(t for t in svg.findall(".//s:text", NS) if "".join(t.itertext()) == label)
+                    self.assertEqual(svg_text.get("text-anchor"), anchor)
+                    textbox = next(s for s in slide.findall(".//p:sp", NS)
+                                   if s.find("p:nvSpPr/p:cNvPr", NS).get("name") == f"{suffix}_topology_2")
+                    self.assertEqual(textbox.find("p:txBody/a:p/a:pPr", NS).get("algn"), alignment)
+                    xform = textbox.find("p:spPr/a:xfrm", NS)
+                    edge = int(xform.find("a:off", NS).get("x"))
+                    if anchor == "end":
+                        edge += int(xform.find("a:ext", NS).get("cx"))
+                        self.assertLess(edge / 36000, curve_mid_x - 1.0)
+                    else:
+                        self.assertGreater(edge / 36000, curve_mid_x + 1.0)
+                    self.assertAlmostEqual(edge / 36000, float(svg_text.get("x")), delta=0.02)
 
     def test_composition_critique_reports_actionable_warnings_and_clears_on_curve(self):
         ir = {
@@ -224,10 +249,29 @@ class Phase32EndToEndPolishTests(unittest.TestCase):
             self.assertIn("message_zh", issue)
             self.assertIn("suggested_patch", issue)
 
-        # Routing around mid via bottom-to-bottom curved_arrow + bend_mm clears CONNECTOR_CROSSES_NODE.
-        ir["layout"]["connectors"][0].update(from_port="bottom", to_port="bottom", style="curved_arrow", bend_mm=14.0)
+        crossing = next(issue for issue in issues if issue["code"] == "CONNECTOR_CROSSES_NODE")
+        ir["layout"]["connectors"][0].update(crossing["suggested_patch"])
         codes_after = {i["code"] for i in _audit_composition(ir)}
         self.assertNotIn("CONNECTOR_CROSSES_NODE", codes_after)
+
+    def test_composition_suggests_side_ports_for_vertical_crossings(self):
+        for blocker_x, port, bend in ((61, "left", -14.0), (59, "right", 14.0)):
+            with self.subTest(blocker_x=blocker_x):
+                connector = {"connector_id": "c1", "from_node_id": "a", "to_node_id": "b",
+                             "from_port": "bottom", "to_port": "top"}
+                ir = {
+                    "meta": {"canvas_mm": {"width": 140, "height": 110}},
+                    "layout": {"nodes": [
+                        {"node_id": "a", "x_mm": 60, "y_mm": 10, "w_mm": 20, "h_mm": 20},
+                        {"node_id": "b", "x_mm": 60, "y_mm": 80, "w_mm": 20, "h_mm": 20},
+                        {"node_id": "mid", "x_mm": blocker_x, "y_mm": 44, "w_mm": 20, "h_mm": 22},
+                    ], "connectors": [connector]},
+                }
+                crossing = next(issue for issue in _audit_composition(ir) if issue["code"] == "CONNECTOR_CROSSES_NODE")
+                patch = crossing["suggested_patch"]
+                self.assertEqual((patch["from_port"], patch["to_port"], patch["bend_mm"]), (port, port, bend))
+                connector.update(patch)
+                self.assertNotIn("CONNECTOR_CROSSES_NODE", {issue["code"] for issue in _audit_composition(ir)})
 
     def test_skill_protocol_mentions_phase32_loop(self):
         text = Path("skills/figure-grill-interview/SKILL.md").read_text(encoding="utf-8")

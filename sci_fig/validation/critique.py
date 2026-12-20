@@ -13,13 +13,19 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from sci_fig.compositor.cache import validate_locks_and_apply_overrides
+from sci_fig.compositor.chrome import resolve_node_style
+from sci_fig.compositor.compiler import (
+    _curve_bends_horizontally,
+    _curve_points,
+    _offset_connector_endpoints,
+    _port_coords,
+)
+from sci_fig.compositor.layout_guard import measure_text_width_mm, segment_intersects_bbox
 from sci_fig.ir.ssot import resolve_ssot_layout
 from sci_fig.ir.validator import validate_ir_v1
 from sci_fig.validation.color_audit import audit_color_semantics
 from sci_fig.validation.publication_audit import audit_publication_compliance
 from sci_fig.validation.render_audit import audit_rendered_assets
-from sci_fig.compositor.chrome import resolve_node_style
-from sci_fig.compositor.layout_guard import measure_text_width_mm, segment_intersects_bbox
 
 
 def _is_num(v: Any) -> bool:
@@ -68,36 +74,13 @@ def _audit_layout_bounds(ir: Dict[str, Any]) -> List[Dict[str, Any]]:
     return issues
 
 
-def _node_port(node: Dict[str, Any], port: str) -> tuple[float, float]:
-    x, y = float(node.get("x_mm", 0)), float(node.get("y_mm", 0))
-    w, h = float(node.get("w_mm", 0)), float(node.get("h_mm", 0))
-    if port == "left":
-        return (x, y + h / 2)
-    if port == "right":
-        return (x + w, y + h / 2)
-    if port == "top":
-        return (x + w / 2, y)
-    if port == "bottom":
-        return (x + w / 2, y + h)
-    return (x + w / 2, y + h / 2)
-
-
 def _connector_segments(conn: Dict[str, Any], a: Dict[str, Any], b: Dict[str, Any]) -> List[tuple[float, float, float, float]]:
-    x1, y1 = _node_port(a, str(conn.get("from_port", "right")))
-    x2, y2 = _node_port(b, str(conn.get("to_port", "left")))
+    x1, y1 = _port_coords(a, conn.get("from_port", "right"))
+    x2, y2 = _port_coords(b, conn.get("to_port", "left"))
     if conn.get("style") == "curved_arrow":
-        bend = float(conn.get("bend_mm", -5.5))
-        mx, my = (x1 + x2) / 2, (y1 + y2) / 2
-        if abs(y2 - y1) > abs(x2 - x1):
-            cx, cy = mx + bend, my
-        else:
-            cx, cy = mx, my + bend
-        pts = [
-            ((1 - t) ** 2 * x1 + 2 * (1 - t) * t * cx + t * t * x2,
-             (1 - t) ** 2 * y1 + 2 * (1 - t) * t * cy + t * t * y2)
-            for t in (j / 12 for j in range(13))
-        ]
-        return [(pts[j][0], pts[j][1], pts[j + 1][0], pts[j + 1][1]) for j in range(12)]
+        endpoints = _offset_connector_endpoints(conn, x1, y1, x2, y2)
+        points = _curve_points(*endpoints, conn.get("bend_mm", -5.5))
+        return [(*start, *end) for start, end in zip(points, points[1:])]
     return [(x1, y1, x2, y2)]
 
 
@@ -125,7 +108,8 @@ def _audit_composition(ir: Dict[str, Any]) -> List[Dict[str, Any]]:
             continue
         a, b = nodes[conn["from_node_id"]], nodes[conn["to_node_id"]]
         segs = _connector_segments(conn, a, b)
-        ay = (float(a.get("y_mm", 0)) + float(a.get("h_mm", 0)) / 2 + float(b.get("y_mm", 0)) + float(b.get("h_mm", 0)) / 2) / 2
+        x1, y1 = segs[0][:2]
+        x2, y2 = segs[-1][2:]
         for other_id, other in nodes.items():
             if other_id in (conn["from_node_id"], conn["to_node_id"]) or other.get("kind", "scene_group") != "scene_group":
                 continue
@@ -134,8 +118,12 @@ def _audit_composition(ir: Dict[str, Any]) -> List[Dict[str, Any]]:
             pad = min(0.5, ow * 0.1, oh * 0.1)
             box = (ox + pad, oy + pad, ox + ow - pad, oy + oh - pad)
             if any(segment_intersects_bbox(seg, box) for seg in segs):
-                bend = -14.0 if (box[1] + box[3]) / 2 >= ay else 14.0
-                port = "top" if bend < 0 else "bottom"
+                if _curve_bends_horizontally(x1, y1, x2, y2):
+                    bend = -14.0 if ox + ow / 2 >= (x1 + x2) / 2 else 14.0
+                    port = "left" if bend < 0 else "right"
+                else:
+                    bend = -14.0 if oy + oh / 2 >= (y1 + y2) / 2 else 14.0
+                    port = "top" if bend < 0 else "bottom"
                 issues.append({"layer": "L4_LAYOUT", "code": "CONNECTOR_CROSSES_NODE", "severity": "warning", "target_id": conn.get("connector_id", "connector"),
                                "message": f"连接线穿过节点 {other_id} 的主体边界。", "message_zh": f"连接线穿过节点 {other_id}，建议绕行。",
                                "suggested_patch": {"connector_id": conn.get("connector_id"), "style": "curved_arrow", "from_port": port, "to_port": port, "bend_mm": bend}})
