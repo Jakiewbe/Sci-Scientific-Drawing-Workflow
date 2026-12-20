@@ -132,6 +132,40 @@ class Phase34NatureEditorial2D(unittest.TestCase):
             self.assertIn(kind, cat["schematic_item_kinds"])
             self.assertIn(kind, cat["schematic_item_parameters"])
 
+    def test_transparent_none_colors_journal_palette_and_secondary_branches(self):
+        # 'none' is supported on border_color / fill_color / halo_color without crashing SVG or PPTX.
+        trans_spec = {
+            "model": "schematic_scene", "style": "flat", "paper_style": {"journal_style": "jacs"},
+            "items": [
+                {"kind": "soft_cluster", "x": .02, "y": .02, "w": .28, "h": .28, "border_color": "none", "label": "No border"},
+                {"kind": "circular_loupe", "x": .34, "y": .02, "w": .28, "h": .28, "fill_color": "none", "border_color": "none", "title": "Clear loupe"},
+                {"kind": "solvation_cluster", "x": .66, "y": .02, "w": .30, "h": .30, "halo_color": "none", "ligands": [{"label": "EC"}, {"label": "DMC"}, {"label": "FEC"}]},
+                {"kind": "fade_band", "x": .02, "y": .34, "w": .30, "h": .18, "direction": "right", "title": "Fade R"},
+                {"kind": "voronoi_mosaic", "x": .36, "y": .34, "w": .28, "h": .28, "path_style": "fast", "grains": [{"label": "LiF"}, {"label": "Li2O"}, {"label": "Li3N"}]},
+                {"kind": "pipeline_module", "x": .68, "y": .34, "w": .28, "h": .26, "kind_style": "container", "title": "Encoder", "subtitle": "Bottom fits"},
+                {"kind": "pipeline_module", "x": .02, "y": .66, "w": .24, "h": .14, "kind_style": "badge", "title": "SSFE", "subtitle": "v2"},
+                {"kind": "divider_line", "x": .02, "y": .84, "w": .90, "h": .10, "x1": .0, "y1": .5, "x2": 1.0, "y2": .5, "arrow": True},
+            ],
+        }
+        ir = asset_to_ir(trans_spec, self.root / "trans.yaml")
+        # Journal 2D palette (jacs) must actually inject semantic colors into editorial items.
+        self.assertEqual(ir["geometry_nodes"][0]["params"]["items"][0]["color"], "#E9B765")
+        out_dir = self.root / "trans_out"
+        compile_spec(ir, out_dir, "final")
+        rep = audit_figure_project(out_dir, journal_preset="custom")
+        self.assertEqual(rep["summary"]["errors"], 0, rep["issues"])
+
+        # Non-transparent color fields reject None and 'none' cleanly at validation time.
+        for bad_item in (
+            {"kind": "atomic_slab", "atom_color": "none"},
+            {"kind": "atomic_slab", "dopant_color": None},
+            {"kind": "bullet_summary", "title_color": None, "bullets": ["A", "B"]},
+            {"kind": "bullet_summary", "bullet_color": "none", "bullets": ["A", "B"]},
+            {"kind": "soft_cluster", "border_color": None},
+        ):
+            with self.subTest(bad_item=bad_item), self.assertRaises(ValueError):
+                asset_to_ir({"model": "schematic_scene", "style": "flat", "items": [bad_item]}, self.root / "bad.yaml")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1244,7 +1244,7 @@ def _render_svg_single_member(
 def _schematic_item_box(item: Dict[str, Any], x: float, y: float, w: float, h: float):
     ix = float(item.get("x", 0.05)); iy = float(item.get("y", 0.05))
     iw = float(item.get("w", 0.9))
-    ih = float(item.get("h", 0.9 if item["kind"] in COMPOSITE_ITEM_PARAMETERS else 0.18))
+    ih = float(item.get("h", 0.9 if (item["kind"] in COMPOSITE_ITEM_PARAMETERS or item["kind"] in EDITORIAL_ITEM_PARAMETERS) else 0.18))
     return (x + ix * w, y + iy * h, iw * w, ih * h)
 
 
@@ -1768,12 +1768,21 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
     texts: list[tuple[float, float, str, float, str, str, bool]] = []
     # (x1, y1, x2, y2, color, width_mm, dashed, arrow)
     lines: list[tuple[float, float, float, float, str, float, bool, bool]] = []
+    def _opt_hex(val: Any, default: Optional[str]) -> Optional[str]:
+        if val == "none":
+            return None
+        if isinstance(val, str) and val.startswith("#"):
+            return val
+        return default
+
     color = item.get("color", "#6BAED6")
-    ink = item.get("title_color", item.get("border_color", "#1E293B"))
+    raw_bdr = item.get("border_color")
+    ink = item.get("title_color") or (raw_bdr if isinstance(raw_bdr, str) and raw_bdr.startswith("#") else "#1E293B")
 
     def label_mm(px_mm, py_mm, text, size=6.0, col=ink, anchor="middle", bold=False):
         if text:
-            texts.append((px_mm, py_mm, str(text), max(6.0, float(size)), col, anchor, bold))
+            safe_col = col if isinstance(col, str) and col.startswith("#") else "#1E293B"
+            texts.append((px_mm, py_mm, str(text), max(6.0, float(size)), safe_col, anchor, bold))
 
     def label(px, py, text, size=6.0, col=ink, anchor="middle", bold=False):
         label_mm(x + px * w, y + py * h, text, size, col, anchor, bold)
@@ -1792,7 +1801,8 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
         avail_h = h - (4.2 if sub else 0.8)
         r_mm = min(w * 0.48, avail_h * 0.48)
         cx_mm, cy_mm = x + w * 0.5, y + avail_h * 0.5
-        art.circle_mm("cluster", cx_mm, cy_mm, r_mm, color, item.get("border_color", _darken_hex(color, .75)), width=.28, alpha=.45)
+        bcol = _opt_hex(item.get("border_color"), _darken_hex(color, .75))
+        art.circle_mm("cluster", cx_mm, cy_mm, r_mm, color, bcol, width=.28, alpha=.45)
         label_mm(cx_mm, cy_mm + r_mm * 0.58, item.get("label"), 6.0, ink, "middle", True)
         if sub:
             label_mm(cx_mm, y + h - 1.1, sub, 6.0, "#1E293B", "middle", False)
@@ -1826,8 +1836,10 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
         r_mm = min(w * 0.45, max(3.0, (h - top_pad - bot_pad) * 0.46))
         cx_mm = x + w * 0.5
         cy_mm = y + top_pad + (h - top_pad - bot_pad) * 0.5
-        bcol = item.get("border_color", "#334155")
-        art.circle_mm("loupe_fill", cx_mm, cy_mm, r_mm, item.get("fill_color", "#FFFFFF"), bcol, width=.28)
+        bcol = _opt_hex(item.get("border_color"), "#334155")
+        fcol = _opt_hex(item.get("fill_color"), "#FFFFFF")
+        ray_col = bcol or "#334155"
+        art.circle_mm("loupe_fill", cx_mm, cy_mm, r_mm, fcol, bcol, width=.28)
         if "target_x" in item and "target_y" in item:
             tx_mm = x + float(item["target_x"]) * w
             ty_mm = y + float(item["target_y"]) * h
@@ -1838,7 +1850,7 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
                 delta = math.acos(max(-1.0, min(1.0, r_mm / dist)))
                 for sgn in (-1.0, 1.0):
                     ta = ang + sgn * delta
-                    lines.append((tx_mm, ty_mm, cx_mm + r_mm * math.cos(ta), cy_mm + r_mm * math.sin(ta), bcol, .24, True, False))
+                    lines.append((tx_mm, ty_mm, cx_mm + r_mm * math.cos(ta), cy_mm + r_mm * math.sin(ta), ray_col, .24, True, False))
         if has_title:
             ty_lbl = (cy_mm - r_mm - 2.0) if title_pos == "top" else (cy_mm + r_mm + 3.2)
             label_mm(cx_mm, ty_lbl, item.get("title"), 6.5, ink, "middle", True)
@@ -1846,7 +1858,8 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
             sy = cy_mm + r_mm * 0.12
             sx0, sx1 = cx_mm - r_mm * 0.48, cx_mm + r_mm * 0.48
             lines.append((sx0, sy, sx1, sy, "#1E293B", .24, True, True))
-            lines.append((sx1, sy, sx0, sy, "#1E293B", .24, True, True))
+            # Left arrowhead triangle without duplicating a second overlapping dashed stroke
+            art.polygon_mm("scale_head_left", (sx0, sy), (sx0 + 1.65, sy - 0.72), (sx0 + 1.65, sy + 0.72), fill="#1E293B", stroke=None)
             label_mm(cx_mm, sy - 2.2, item.get("scale_label"), 6.2, "#1E293B", "middle", True)
     elif kind == "voronoi_mosaic":
         grains = item.get("grains") or [{"label": "LiF"}, {"label": "Li2CO3"}, {"label": "PEO"}]
@@ -1884,12 +1897,12 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
                 a0 = -math.pi / 2 + i * math.tau / n
                 a1 = -math.pi / 2 + (i + 1) * math.tau / n
                 am = (a0 + a1) / 2
-                pts = [
-                    (cx_mm, cy_mm),
-                    (cx_mm + r_mm * math.cos(a0), cy_mm + r_mm * math.sin(a0)),
-                    (cx_mm + r_mm * math.cos(am), cy_mm + r_mm * math.sin(am)),
-                    (cx_mm + r_mm * math.cos(a1), cy_mm + r_mm * math.sin(a1)),
+                arc_pts = [
+                    (cx_mm + r_mm * math.cos(a0 + (a1 - a0) * k / 6.0),
+                     cy_mm + r_mm * math.sin(a0 + (a1 - a0) * k / 6.0))
+                    for k in range(7)
                 ]
+                pts = [(cx_mm, cy_mm), *arc_pts]
                 art.polygon_mm(f"grain_{i}", *pts, fill=grain.get("color", palette[i % len(palette)]), stroke="#64748B", width=.20)
                 label_mm(cx_mm + r_mm * 0.54 * math.cos(am), cy_mm + r_mm * 0.54 * math.sin(am) + 0.5,
                          grain.get("label"), 6.0, "#1E293B", "middle", True)
@@ -1921,7 +1934,9 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
         r_halo = min(w, h) * 0.46
         cx_mm, cy_mm = x + w * 0.5, y + h * 0.5
         r_ion = r_halo * 0.24
-        art.circle_mm("halo", cx_mm, cy_mm, r_halo, item.get("halo_color", "#DBEAFE"), None, alpha=.40)
+        hcol = _opt_hex(item.get("halo_color"), "#DBEAFE")
+        if hcol is not None:
+            art.circle_mm("halo", cx_mm, cy_mm, r_halo, hcol, None, alpha=.40)
         palette = ("#FBCFE8", "#FDE68A", "#C7D2FE", "#BAE6FD", "#BBF7D0", "#FED7AA")
         orbit = r_halo * 0.65
         for i, ligand in enumerate(ligands):
@@ -1970,14 +1985,24 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
         tpos = item.get("title_position", "bottom" if style == "container" else "center")
         if style == "container":
             art.round_rect_mm("module", x, y, x + w, y + h, r_mm=2.0, fill=color, stroke=None, alpha=.94)
-            ty = (y + 3.8) if tpos == "top" else ((y + h - 2.2) if tpos == "bottom" else (y + h * 0.52))
+            has_sub = bool(item.get("subtitle"))
+            if tpos == "top":
+                ty = y + 3.8
+            elif tpos == "bottom":
+                ty = y + h - (5.2 if has_sub else 2.2)
+            else:
+                ty = y + h * (0.42 if has_sub else 0.52)
             label_mm(x + w * 0.5, ty, item.get("title"), 6.8, _darken_hex(color, .45), "middle", True)
-            if item.get("subtitle"):
+            if has_sub:
                 label_mm(x + w * 0.5, ty + 3.0, item.get("subtitle"), 6.0, "#475569")
         elif style == "badge":
             art.round_rect_mm("module", x, y, x + w, y + h, r_mm=min(1.8, h * 0.42),
                               fill=_lighten_hex(color, .55), stroke=_darken_hex(color, .65), width=.26, dashed=bool(item.get("dashed", False)))
-            label_mm(x + w * 0.5, y + h * 0.56, item.get("title"), 6.8, "#1E293B", "middle", True)
+            if item.get("subtitle"):
+                label_mm(x + w * 0.5, y + h * 0.40, item.get("title"), 6.6, "#1E293B", "middle", True)
+                label_mm(x + w * 0.5, y + h * 0.74, item.get("subtitle"), 6.0, "#475569")
+            else:
+                label_mm(x + w * 0.5, y + h * 0.56, item.get("title"), 6.8, "#1E293B", "middle", True)
         else:
             art.round_rect_mm("module", x, y, x + w, y + h, r_mm=1.4,
                               fill="#FFFFFF", stroke="#334155", width=.26, dashed=bool(item.get("dashed", False)))

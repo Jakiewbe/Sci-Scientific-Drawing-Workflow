@@ -150,8 +150,11 @@ def _validate_editorial_item(item, index):
             extent = number(item.get(size, .9), 0, 1)
             if extent <= 0 or start + extent > 1 + 1e-9:
                 raise ValueError(f"{pos} and {size} must fit within the scene")
-        for key in ("color", "title_color", "border_color", "fill_color", "atom_color", "dopant_color", "ion_color", "halo_color", "bullet_color"):
-            if key in item and item[key] not in (None, "none"):
+        for key in ("border_color", "fill_color", "halo_color"):
+            if key in item and item[key] != "none":
+                color(item[key])
+        for key in ("color", "title_color", "atom_color", "dopant_color", "ion_color", "bullet_color"):
+            if key in item:
                 color(item[key])
         if kind == "fade_band":
             if item.get("direction", "top") not in ("top", "bottom", "left", "right"):

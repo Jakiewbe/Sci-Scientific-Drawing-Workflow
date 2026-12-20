@@ -264,13 +264,18 @@ def apply_paper_style_to_asset(spec, ps):
             "core_shell_cutaway_2d": ("primary", "secondary"),
             "microfluidic_chip_2d": ("primary", "secondary"),
         }
+        editorial_kinds = {
+            "fade_band", "soft_cluster", "atomic_slab", "circular_loupe", "voronoi_mosaic",
+            "solvation_cluster", "titled_frame", "tensor_grid", "pipeline_module",
+            "bullet_summary", "divider_line", "legend_bar",
+        }
         items = spec.get("items", [])
         for item in items if isinstance(items, list) else ():
             if isinstance(item, dict):
                 kind = item.get("kind")
                 if isinstance(kind, str):
                     role, end_role = composite_roles.get(kind, (item_roles.get(kind, "neutral"), None))
-                    inks = {**journal_palette, **palette} if end_role else palette
+                    inks = {**journal_palette, **palette} if (end_role or kind in editorial_kinds) else palette
                     if role in inks:
                         item.setdefault("color", inks[role])
                     if end_role:
