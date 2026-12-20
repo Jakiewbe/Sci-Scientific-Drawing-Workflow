@@ -48,7 +48,7 @@ from sci_fig.ir.ssot import (
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema_v1.json"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_DERIVED_GENERATORS = frozenset({"crystal_cif", "external_svg"})
-PURE_VECTOR_2D_GENERATORS = frozenset({"interface_section", "band_alignment", "energy_profile", "catalytic_cycle", "external_svg"})
+PURE_VECTOR_2D_GENERATORS = frozenset({"interface_section", "band_alignment", "energy_profile", "catalytic_cycle", "molecule_2d", "schematic_scene", "external_svg"})
 
 
 def is_vector_group(
@@ -79,6 +79,7 @@ SUPPORTED_GENERATORS = frozenset(
         "nanosheet_wrinkled",
         "particle_array",
         "molecule_2d",
+        "schematic_scene",
         "substrate_slab",
         "sei_ring",
         "electrolyte_slab",
@@ -403,7 +404,7 @@ def validate_ir_v1(
             if "style" in n or "parent_id" in n:
                 errors.append(f"VERSION_FEATURE_GATE layout node '{n.get('node_id')}' style/parent_id requires ir_version '1.1.0'")
         for c in ir.get("layout", {}).get("connectors", []):
-            if "zoom_box_uv" in c or c.get("style") in ("elbow_arrow", "curved_arrow", "zoom_inset"):
+            if "zoom_box_uv" in c or c.get("style") in ("elbow_arrow", "curved_arrow", "zoom_inset", "reversible_arrow"):
                 errors.append(f"VERSION_FEATURE_GATE connector '{c.get('connector_id')}' v1.1 style/zoom_box_uv requires ir_version '1.1.0'")
 
     lookdev = ir["visual_direction"].get("lookdev")

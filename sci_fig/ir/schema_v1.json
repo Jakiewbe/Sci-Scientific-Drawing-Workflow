@@ -247,7 +247,8 @@
               "to_port": { "enum": ["right", "left", "top", "bottom"] },
               "label": { "type": "string" },
               "sublabel": { "type": "string" },
-              "style": { "enum": ["auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "curved_arrow", "zoom_inset"] },
+              "style": { "enum": ["auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "curved_arrow", "zoom_inset", "reversible_arrow"] },
+              "evidence_type": { "enum": ["data_derived", "schematic", "hypothetical"] },
               "zoom_box_uv": {
                 "type": "array",
                 "items": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
@@ -274,6 +275,24 @@
               "semantic_color_key": { "type": "string" },
               "halo": { "type": "boolean" },
               "text_color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+            }
+          }
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "x_mm", "y_mm", "w_mm", "h_mm"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "title": { "type": "string" },
+              "x_mm": { "type": "number" }, "y_mm": { "type": "number" },
+              "w_mm": { "type": "number", "exclusiveMinimum": 0 }, "h_mm": { "type": "number", "exclusiveMinimum": 0 },
+              "style": { "type": "string" },
+              "fill": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+              "border": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+              "dashed": { "type": "boolean" }
             }
           }
         },
@@ -508,7 +527,8 @@
               "to_port": { "enum": ["right", "left", "top", "bottom"] },
               "label": { "type": "string" },
               "sublabel": { "type": "string" },
-              "style": { "enum": ["auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "curved_arrow", "zoom_inset"] },
+              "style": { "enum": ["auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "curved_arrow", "zoom_inset", "reversible_arrow"] },
+              "evidence_type": { "enum": ["data_derived", "schematic", "hypothetical"] },
               "zoom_box_uv": {
                 "type": "array",
                 "items": { "type": "number", "minimum": 0.0, "maximum": 1.0 },

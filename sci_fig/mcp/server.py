@@ -860,9 +860,11 @@ class McpServer:
             "energy_diagram": ["states", "pathways", "y_label", "y_range"],
             "catalytic_cycle": ["steps", "metal_color", "nitrogen_color", "carbon_color", "oxygen_color", "hydrogen_color", "arc_color", "accent_color"],
             "plot_svg": ["svg_file", "plotting_tool", "background", "preserve_aspect"],
+            "molecule": ["smiles", "atoms", "bonds", "display", "highlight_atoms", "highlight_bonds"],
+            "schematic_scene": ["items", "title"],
         }
         return {"ok": True, "models": sorted(MODELS.keys()), "generators": dict(MODELS),
-                "styles": dict(STYLE_PRESETS), "flow_layouts": list(JOURNAL_LAYOUTS),
+                "styles": dict(STYLE_PRESETS), "flow_layouts": list(JOURNAL_LAYOUTS) + ["free_grid", "mechanism_canvas"],
                 "journal_styles": list(JOURNAL_STYLES), "paper_styles": list(BUILTIN_PAPER_STYLES),
                 "finish_presets": list(FINISH_PRESETS), "lighting_moods": list(LIGHTING_MOODS),
                 "parameters": parameters, "modalities": ["vector_2d", "2.5d", "hybrid_3d", "full_3d"],

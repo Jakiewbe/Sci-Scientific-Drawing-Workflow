@@ -147,6 +147,8 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 | `energy_diagram` | 反应自由能台阶图（原生矢量） | `states`、`pathways`、`y_label` |
 | `catalytic_cycle` | 催化循环图（原生矢量） | `steps` |
 | `plot_svg` | 外部审计级矢量数据图 | `svg_file`、`plotting_tool`、`background` |
+| `molecule` | 短 DSL 原生分子矢量图 | `smiles` 或 `atoms`/`bonds`、`display` |
+| `schematic_scene` | 原生 SVG/PPTX 科学元件场景 | `items`、`title` |
 
 前五种模型选择 `flat` 或 `scientific_2.5d` 时，SVG 和 PPTX 使用可编辑的矢量图元。分离膜上方的大粒子表示截留物，下方的小粒子表示透过液中的水分子。孔径和粒子大小仅作示意。纳米载体用 `ligands: 0` 隐藏表面配体，用 `cutaway: none` 隐藏内核。
 
@@ -154,7 +156,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 ### 期刊版式（`layout`）与风格（`journal_style`）
 
-- **版式 `layout`**：除单行 `row`、双行 `two_rows`、四宫格 `quad_grid` 外，内置 8 种期刊多面板版式：`hero_detail_plot`、`triptych_wide`、`hero_loupe_band`、`top_flow_bottom_plot`、`science_banner_split`、`asymmetric_right_hero`、`serpentine_2x2`、`dual_3d_wide_plot`。
+- **版式 `layout`**：除单行 `row`、双行 `two_rows`、四宫格 `quad_grid` 外，内置 8 种期刊多面板版式，并支持 `free_grid` / `mechanism_canvas` 机理画布：`hero_detail_plot`、`triptych_wide`、`hero_loupe_band`、`top_flow_bottom_plot`、`science_banner_split`、`asymmetric_right_hero`、`serpentine_2x2`、`dual_3d_wide_plot`。
 - **风格 `journal_style`**：`nature`、`science`（自动大写面板字母 `A/B/C`）、`advanced_materials`、`minimal`、`editorial_card`（配合顶层 `card_bg`/`card_border`）。
 - **高级面板能力**：
   - `callouts`：在步骤中声明 `label`、`anchor: [x, y, z]` 与 `side: left|right`，自动投影 3D→2D 并执行引线避让与边界夹紧。
@@ -221,3 +223,7 @@ figures:
 scidrawing paper build paper.yaml --out build/paper --quality preview --samples 2
 scidrawing paper build paper.yaml --out build/paper --only fig1_particle
 ```
+
+### Phase 29 机理画布
+
+`mechanism_canvas` 保留步骤声明顺序，同时允许每步使用 `id`、`x`、`y`、`w`、`h` 或 `row`、`col`。顶层 `connections` 可声明 DAG 分支、回流、`reversible_arrow`、`condition_top`、`condition_bottom` 和 `evidence_type`。`zones` 绘制分组底框。`molecule` 的 `smiles` 会优先使用 RDKit，缺少 RDKit 时仅使用内置或显式 `atoms`/`bonds` 图。`catalytic_cycle.steps` 也可写 `molecule: {smiles: ...}` 或显式 `atoms`/`bonds`，与循环节点共享同一分子图解析器。

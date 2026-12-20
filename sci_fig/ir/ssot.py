@@ -179,8 +179,13 @@ def resolve_ssot_layout(ir: Dict[str, Any]) -> Dict[str, Any]:
             if "sublabel" not in conn and rel.get("conditions") and conn.get("style") != "zoom_inset":
                 conn["sublabel"] = rel["conditions"]
             style = conn.get("style", "auto")
-            if style == "auto" or not style:
-                conn["style"] = "dashed_arrow" if (rel["evidence_type"] == "hypothetical" or touches_hypo) else "solid_arrow"
+            if rel["evidence_type"] == "hypothetical" or touches_hypo:
+                # Hypothetical links remain visibly provisional unless the
+                # author selected a different explicit non-solid style.
+                if style in ("auto", "", None, "solid_arrow"):
+                    conn["style"] = "dashed_arrow"
+            elif style == "auto" or not style:
+                conn["style"] = "solid_arrow"
             conn["_effective_evidence_type"] = rel["evidence_type"]
         else:
             if conn.get("style", "auto") in ("auto", "", None):

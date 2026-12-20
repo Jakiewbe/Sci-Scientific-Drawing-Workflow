@@ -137,6 +137,7 @@ COLOR_FIELDS = {
     "catalytic_cycle": {"metal_color": "accent", "accent_color": "accent",
                         "nitrogen_color": "primary", "carbon_color": "neutral",
                         "arc_color": "neutral"},
+    "molecule": {"color_key": "primary"},
 }
 
 
@@ -215,6 +216,27 @@ def apply_paper_style_to_asset(spec, ps):
                     layer.setdefault("color", palette[role])
         if isinstance(spec.get("scatter"), dict) and "accent" in palette:
             spec["scatter"].setdefault("color", palette["accent"])
+    if model == "molecule":
+        # Keep atom-specific hues deterministic while allowing a paper style
+        # to supply the semantic defaults for omitted element colors.
+        ekeys = spec.setdefault("element_color_keys", {})
+        for element, role in (("C", "neutral"), ("N", "primary"), ("O", "accent"), ("S", "secondary"), ("P", "secondary"), ("H", "neutral")):
+            if element not in ekeys and role in palette:
+                ekeys[element] = palette[role]
+    if model == "schematic_scene":
+        item_roles = {
+            "electrode_plate": "primary", "substrate_block": "neutral",
+            "membrane_strip": "secondary", "photon_wave": "accent",
+            "thermal_waves": "accent", "electron_arrow": "primary",
+            "electric_field": "primary", "curved_flow": "secondary",
+            "bracket": "neutral", "ion_badge": "accent", "callout_pill": "secondary",
+            "molecule_inline": "neutral", "vessel_2d": "secondary",
+        }
+        for item in spec.get("items", []):
+            if isinstance(item, dict) and "color" not in item:
+                role = item_roles.get(item.get("kind"), "neutral")
+                if role in palette:
+                    item["color"] = palette[role]
     return spec
 
 

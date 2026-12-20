@@ -25,6 +25,7 @@ from sci_fig.compositor.chem_text import (
     hex_to_rgb,
     normalize_font_family,
 )
+from sci_fig.backends.molecule_adapter import resolve_molecule_graph
 
 
 def _el(tag: str, attrs: Optional[Dict[str, str]] = None) -> ET.Element:
@@ -188,6 +189,55 @@ def _mn4_graphene_geometry(cx: float, cy: float, scale: float) -> Tuple[List[Tup
     return bonds, atoms
 
 
+def _center_motif_geometry(params: Dict[str, Any], cx: float, cy: float, scale: float, pal: Dict[str, str]):
+    """Return native bonds/atoms for every supported catalytic center motif."""
+    raw_motif = params.get("center_motif", params.get("center", "m_n4_graphene"))
+    if isinstance(raw_motif, dict):
+        motif = str(raw_motif.get("motif", raw_motif.get("center_motif", "m_n4_graphene")))
+    else:
+        motif = str(raw_motif)
+    if motif == "none":
+        return [], []
+    if motif == "m_n4_graphene":
+        return _mn4_graphene_geometry(cx, cy - scale * 0.42, scale)
+    if motif == "single_atom_custom":
+        metal = str(params.get("metal", params.get("center_label", "Fe"))).split("–")[0].split("-")[0].strip() or "Fe"
+        atoms = [(cx, cy, metal)]
+        bonds = []
+        for ang in (0, math.pi * 0.5, math.pi, math.pi * 1.5):
+            lx, ly = cx + math.cos(ang) * scale * 2.2, cy + math.sin(ang) * scale * 2.2
+            bonds.append((cx, cy, lx, ly, True)); atoms.append((lx, ly, "N"))
+        return bonds, atoms
+    if motif == "metal_cluster":
+        atoms = []
+        bonds = []
+        pts = [(cx - scale * 1.7, cy + scale * 0.9), (cx + scale * 1.7, cy + scale * 0.9), (cx, cy - scale * 1.5)]
+        for px, py in pts:
+            atoms.append((px, py, "M"))
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            bonds.append((*pts[i], *pts[j], False))
+        return bonds, atoms
+    if motif == "organocatalyst_center":
+        atoms = [(cx, cy, "N")]
+        bonds = []
+        for ang in (0, math.pi * 2 / 3, math.pi * 4 / 3):
+            px, py = cx + math.cos(ang) * scale * 2.0, cy + math.sin(ang) * scale * 2.0
+            atoms.append((px, py, "C")); bonds.append((cx, cy, px, py, False))
+        return bonds, atoms
+    if motif == "molecule":
+        mol_params = params.get("center_molecule")
+        if not isinstance(mol_params, dict):
+            mol_params = {"smiles": params.get("center_smiles", "O=C=O")}
+        graph = resolve_molecule_graph(mol_params)
+        span = max((max(a["xy"][0] for a in graph["atoms"]) - min(a["xy"][0] for a in graph["atoms"])),
+                   (max(a["xy"][1] for a in graph["atoms"]) - min(a["xy"][1] for a in graph["atoms"])), 1e-6)
+        mol_scale = scale * 4.8 / span
+        atoms = [(cx + a["xy"][0] * mol_scale, cy - a["xy"][1] * mol_scale, a["symbol"]) for a in graph["atoms"]]
+        bonds = [(*atoms[b["i"]][:2], *atoms[b["j"]][:2], False) for b in graph["bonds"]]
+        return bonds, atoms
+    raise ValueError(f"Unsupported catalytic center_motif: {motif}")
+
+
 def _adsorbate_geometry(
     adsorbate: str,
     nx: float,
@@ -269,6 +319,51 @@ def _adsorbate_geometry(
         "bonds": bonds,
         "atoms": atoms,
     }
+
+
+def _step_adsorbate_geometry(step: Dict[str, Any], nx: float, ny: float, r_node: float) -> Dict[str, Any]:
+    """Resolve a cycle intermediate from the short molecule DSL or legacy adsorbate name.
+
+    A step may provide ``molecule: {smiles: ...}`` or explicit ``atoms``/``bonds``.
+    Top-level ``smiles``/``atoms``/``bonds`` on the step are accepted as a compact
+    spelling. The first atom is attached to the active-site metal unless
+    ``attach_atom`` selects another atom index.
+    """
+    molecule = step.get("molecule")
+    if isinstance(molecule, dict):
+        mol_params = molecule
+    elif any(key in step for key in ("smiles", "atoms", "bonds")):
+        mol_params = {key: step[key] for key in ("smiles", "atoms", "bonds", "explicit_hydrogens") if key in step}
+    else:
+        return _adsorbate_geometry(str(step.get("adsorbate", "bare")), nx, ny, r_node)
+
+    graph = resolve_molecule_graph(mol_params)
+    y_surf = ny + r_node * 0.24
+    half_surf = r_node * 0.64
+    surf_atoms = [
+        (nx - half_surf * 0.56, y_surf, "N"),
+        (nx + half_surf * 0.56, y_surf, "N"),
+        (nx, y_surf, "M"),
+    ]
+    mol_scale = r_node * float(mol_params.get("scale", 0.34))
+    attach = mol_params.get("attach_atom", step.get("attach_atom", 0))
+    if not isinstance(attach, int) or isinstance(attach, bool) or not 0 <= attach < len(graph["atoms"]):
+        raise ValueError("catalytic_cycle molecule attach_atom must index the molecule atoms")
+    attach_xy = graph["atoms"][attach]["xy"]
+    atoms = []
+    for atom in graph["atoms"]:
+        px = nx + (atom["xy"][0] - attach_xy[0]) * mol_scale
+        py = y_surf - r_node * 0.34 - (atom["xy"][1] - attach_xy[1]) * mol_scale
+        atoms.append((px, py, atom["symbol"]))
+    bonds = []
+    for bond in graph["bonds"]:
+        ax, ay, _ = atoms[bond["i"]]
+        bx, by, _ = atoms[bond["j"]]
+        bonds.append((ax, ay, bx, by, int(bond.get("order", 1)), False))
+    # A short coordination bond makes the attachment explicit in the node.
+    ax, ay, _ = atoms[attach]
+    bonds.append((nx, y_surf, ax, ay, 1, False))
+    return {"y_surf": y_surf, "surf_line": (nx - half_surf, y_surf, nx + half_surf, y_surf), "surf_atoms": surf_atoms, "bonds": bonds, "atoms": atoms}
 
 
 def _parallel_bond_segments(x1: float, y1: float, x2: float, y2: float, order: int, sep: float) -> List[Tuple[float, float, float, float]]:
@@ -375,32 +470,18 @@ def render_svg_catalytic_cycle(
     # 1. Central active-site motif (top-down M-N4/C graphene lattice)
     center_motif = str(params.get("center_motif", "m_n4_graphene"))
     center_label = str(params.get("center_label", "Ni–N_4/C"))
-    if center_motif == "m_n4_graphene":
-        core_scale = s * 0.036
-        c_bonds, c_atoms = _mn4_graphene_geometry(cx, cy - s * 0.015, core_scale)
-        for x1, y1, x2, y2, is_d in c_bonds:
-            b_attr = {
-                "x1": f"{x1:.2f}",
-                "y1": f"{y1:.2f}",
-                "x2": f"{x2:.2f}",
-                "y2": f"{y2:.2f}",
-                "stroke": pal["metal"] if is_d else "#94A3B8",
-                "stroke-width": "0.38" if is_d else "0.28",
-                "stroke-linecap": "round",
-            }
-            if is_d:
-                b_attr["stroke-dasharray"] = "0.9,0.75"
-            parent.append(_el("line", b_attr))
-        for ax, ay, akind in c_atoms:
-            ar, afill, astroke = _atom_style(akind, pal, s * 0.0145)
-            if akind == "C":
-                ar = s * 0.0095
-            parent.append(
-                _el(
-                    "circle",
-                    {"cx": f"{ax:.2f}", "cy": f"{ay:.2f}", "r": f"{ar:.2f}", "fill": afill, "stroke": astroke, "stroke-width": "0.24"},
-                )
-            )
+    core_scale = s * 0.036
+    c_bonds, c_atoms = _center_motif_geometry(params, cx, cy - s * 0.015, core_scale, pal)
+    for x1, y1, x2, y2, is_d in c_bonds:
+        b_attr = {"x1": f"{x1:.2f}", "y1": f"{y1:.2f}", "x2": f"{x2:.2f}", "y2": f"{y2:.2f}", "stroke": pal["metal"] if is_d else "#94A3B8", "stroke-width": "0.38" if is_d else "0.28", "stroke-linecap": "round"}
+        if is_d: b_attr["stroke-dasharray"] = "0.9,0.75"
+        parent.append(_el("line", b_attr))
+    for ax, ay, akind in c_atoms:
+        ar, afill, astroke = _atom_style(akind, pal, s * 0.0145)
+        if akind == "C": ar = s * 0.0095
+        parent.append(_el("circle", {"cx": f"{ax:.2f}", "cy": f"{ay:.2f}", "r": f"{ar:.2f}", "fill": afill, "stroke": astroke, "stroke-width": "0.24"}))
+        if center_motif in ("single_atom_custom", "metal_cluster", "organocatalyst_center", "molecule"):
+            append_svg_rich_text(parent, ax, ay + ar * 0.42, akind, 4.6, fs_seen, fill="#0F172A", weight="bold", anchor="middle", font_family=ff)
     if center_label:
         append_svg_rich_text(parent, cx, cy + s * 0.135, center_label, 6.6, fs_seen, fill="#0F172A", weight="bold", anchor="middle", font_family=ff)
 
@@ -433,6 +514,8 @@ def render_svg_catalytic_cycle(
                 },
             )
         )
+        if bool(steps[i].get("reversible", False)):
+            parent[-1].set("marker-start", f"url(#{mk_id})")
 
         mid_rad = 0.5 * (sa + ea)
         inc = steps[i].get("incoming")
@@ -488,7 +571,7 @@ def render_svg_catalytic_cycle(
                 },
             )
         )
-        ads = _adsorbate_geometry(str(st.get("adsorbate", "bare")), nx, ny, r_node)
+        ads = _step_adsorbate_geometry(st, nx, ny, r_node)
         sx1, sy1, sx2, sy2 = ads["surf_line"]
         parent.append(_el("line", {"x1": f"{sx1:.2f}", "y1": f"{sy1:.2f}", "x2": f"{sx2:.2f}", "y2": f"{sy2:.2f}", "stroke": "#475569", "stroke-width": "0.52", "stroke-linecap": "round"}))
 
@@ -525,8 +608,9 @@ def render_svg_catalytic_cycle(
 
     # 4. Minimalist horizontal element color key (no box, no border)
     if lay["show_key"]:
+        metal_sym = str(params.get("metal") or "Ni")
         key_items = params.get("element_key") or [
-            ("Ni", "M"),
+            (metal_sym, "M"),
             ("N", "N"),
             ("C", "C"),
             ("O", "O"),
@@ -574,7 +658,7 @@ def render_pptx_catalytic_cycle(
         else:
             sh.line.fill.background()
 
-    def _line(x1: float, y1: float, x2: float, y2: float, col_hex: str, sw_pt: float = 0.9, dashed: bool = False, arrow: bool = False) -> None:
+    def _line(x1: float, y1: float, x2: float, y2: float, col_hex: str, sw_pt: float = 0.9, dashed: bool = False, arrow: bool = False, head: bool = False) -> None:
         ln = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(x1), Mm(y1), Mm(x2), Mm(y2))
         _strip_shadow(ln)
         ln.line.color.rgb = RGBColor(*hex_to_rgb(col_hex))
@@ -584,6 +668,8 @@ def render_pptx_catalytic_cycle(
             lxml_et.SubElement(ln_el, "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
         if arrow:
             lxml_et.SubElement(ln_el, "{http://schemas.openxmlformats.org/drawingml/2006/main}tailEnd", {"type": "triangle", "w": "med", "len": "med"})
+        if head:
+            lxml_et.SubElement(ln_el, "{http://schemas.openxmlformats.org/drawingml/2006/main}headEnd", {"type": "triangle", "w": "med", "len": "med"})
 
     def _tb(tx: float, ty: float, tw: float, th: float, txt: str, pt_sz: float, col: str = "#0F172A", bold: bool = False, align=PP_ALIGN.CENTER) -> None:
         box = slide.shapes.add_textbox(Mm(tx), Mm(ty), Mm(tw), Mm(th))
@@ -594,16 +680,16 @@ def render_pptx_catalytic_cycle(
     # 1. Central active-site motif
     center_motif = str(params.get("center_motif", "m_n4_graphene"))
     center_label = str(params.get("center_label", "Ni–N_4/C"))
-    if center_motif == "m_n4_graphene":
-        core_scale = s * 0.036
-        c_bonds, c_atoms = _mn4_graphene_geometry(cx, cy - s * 0.015, core_scale)
-        for x1, y1, x2, y2, is_d in c_bonds:
-            _line(x1, y1, x2, y2, pal["metal"] if is_d else "#94A3B8", sw_pt=1.05 if is_d else 0.78, dashed=is_d)
-        for ax, ay, akind in c_atoms:
-            ar, afill, astroke = _atom_style(akind, pal, s * 0.0145)
-            if akind == "C":
-                ar = s * 0.0095
-            _oval(ax, ay, ar, afill, astroke, sw_pt=0.65)
+    core_scale = s * 0.036
+    c_bonds, c_atoms = _center_motif_geometry(params, cx, cy - s * 0.015, core_scale, pal)
+    for x1, y1, x2, y2, is_d in c_bonds:
+        _line(x1, y1, x2, y2, pal["metal"] if is_d else "#94A3B8", sw_pt=1.05 if is_d else 0.78, dashed=is_d)
+    for ax, ay, akind in c_atoms:
+        ar, afill, astroke = _atom_style(akind, pal, s * 0.0145)
+        if akind == "C": ar = s * 0.0095
+        _oval(ax, ay, ar, afill, astroke, sw_pt=0.65)
+        if center_motif in ("single_atom_custom", "metal_cluster", "organocatalyst_center", "molecule"):
+            _tb(ax - ar, ay - ar * 0.45, ar * 2, ar * 0.9, akind, 4.6, col="#0F172A", bold=True)
     if center_label:
         _tb(cx - 12.0, cy + s * 0.135 - 2.2, 24.0, 4.0, center_label, 6.6, col="#0F172A", bold=True)
 
@@ -632,6 +718,7 @@ def render_pptx_catalytic_cycle(
                 col_a,
                 sw_pt=1.65 if is_hi else 1.25,
                 arrow=(k == n_seg - 1),
+                head=(bool(steps[i].get("reversible", False)) and k == 0),
             )
         mid_rad = 0.5 * (sa + ea)
         inc = steps[i].get("incoming")
@@ -678,7 +765,7 @@ def render_pptx_catalytic_cycle(
         ny = cy + ring_r * math.sin(ang)
         is_hl = bool(st.get("highlight", False))
         _oval(nx, ny, r_node, "#FFFBF5" if is_hl else "#FFFFFF", pal["accent"] if is_hl else "#CBD5E1", sw_pt=1.4 if is_hl else 0.9)
-        ads = _adsorbate_geometry(str(st.get("adsorbate", "bare")), nx, ny, r_node)
+        ads = _step_adsorbate_geometry(st, nx, ny, r_node)
         sx1, sy1, sx2, sy2 = ads["surf_line"]
         _line(sx1, sy1, sx2, sy2, "#475569", sw_pt=1.45)
 
@@ -699,8 +786,9 @@ def render_pptx_catalytic_cycle(
 
     # 4. Minimalist element key
     if lay["show_key"]:
+        metal_sym = str(params.get("metal") or "Ni")
         key_items = params.get("element_key") or [
-            ("Ni", "M"),
+            (metal_sym, "M"),
             ("N", "N"),
             ("C", "C"),
             ("O", "O"),

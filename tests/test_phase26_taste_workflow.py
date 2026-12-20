@@ -74,7 +74,8 @@ class TasteWorkflow(unittest.TestCase):
                 if model == "plot_svg":
                     continue
                 with self.subTest(name=name, model=model):
-                    ir = asset_to_ir(dict(model=model, paper_style=name), self.asset, data_dir=self.root)
+                    extra = {"smiles": "O=C=O"} if model == "molecule" else ({"items": [{"kind": "photon_wave"}]} if model == "schematic_scene" else {})
+                    ir = asset_to_ir(dict(model=model, paper_style=name, **extra), self.asset, data_dir=self.root)
                     self.assertEqual(validate_ir_v1(ir, self.root), [])
         for invalid in (dict(extra=1), dict(schema_version=1), dict(palette={"primary": "red"}),
                         dict(palette={"bad": "#123456"}), dict(style="wrong"), dict(journal_style="new"),

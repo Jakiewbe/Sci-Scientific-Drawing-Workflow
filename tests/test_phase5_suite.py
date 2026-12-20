@@ -434,6 +434,7 @@ def test_domain_skills_are_catalogued_and_served_as_mcp_resources() -> None:
         "figure-critique-compliance",
         "optoelectronic-device-figures",
         "biomedical-delivery-figures",
+        "figure-grill-interview",
     }
     assert skills == expected, f"Unexpected skill catalog: {sorted(skills)}"
     workflow = read_skill("sci-fig-workflow")

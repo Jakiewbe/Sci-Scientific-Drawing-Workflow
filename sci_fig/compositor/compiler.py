@@ -84,6 +84,23 @@ from sci_fig.ir.validator import is_vector_group as _is_vector_group, validate_i
 from sci_fig.projection import apply_object_transform, project_anchor_to_uv, project_point_3d_to_uv
 
 
+def _set_alpha(shape, alpha: float) -> None:
+    """Set DrawingML fill alpha in the same 0..1 convention as SVG opacity."""
+    sp_pr = shape._element.find("{http://schemas.openxmlformats.org/presentationml/2006/main}spPr")
+    if sp_pr is None:
+        return
+    solid = sp_pr.find("{http://schemas.openxmlformats.org/drawingml/2006/main}solidFill")
+    if solid is None or len(solid) == 0:
+        return
+    color = solid[0]
+    for old in list(color):
+        if old.tag.endswith("alpha"):
+            color.remove(old)
+    lxml_et.SubElement(color, "{http://schemas.openxmlformats.org/drawingml/2006/main}alpha").set(
+        "val", str(int(round(max(0.0, min(1.0, alpha)) * 100000)))
+    )
+
+
 def _port_coords(node: Dict[str, Any], port: str) -> Tuple[float, float]:
     x, y, w, h = node["x_mm"], node["y_mm"], node["w_mm"], node["h_mm"]
     if port == "right":
@@ -1520,6 +1537,14 @@ def compile_figure_v1(
         append_svg_rich_text(g_labels, W * 0.5, 8.2, eff["meta"]["title"], 9.5, font_sizes_seen, weight="bold", font_family=fig_font)
         text_bboxes.append(("title", estimate_text_bbox_mm(W * 0.5, 8.2, eff["meta"]["title"], 9.5, font_family=fig_font)))
 
+    # Render mechanism topology zones behind nodes and connectors.
+    for zone in eff.get("layout", {}).get("zones", []):
+        zattr = {"id": f"zone_{zone['id']}", "x": f"{zone['x_mm']:.2f}", "y": f"{zone['y_mm']:.2f}", "width": f"{zone['w_mm']:.2f}", "height": f"{zone['h_mm']:.2f}", "rx": "1.2", "fill": zone.get("fill", "#F8FAFC"), "fill-opacity": f"{float(zone.get('fill_opacity', 0.55)):.2f}", "stroke": zone.get("border", "#CBD5E1"), "stroke-width": "0.28"}
+        if zone.get("dashed"): zattr["stroke-dasharray"] = "1.5,1.0"
+        ET.SubElement(g_panels, "rect", zattr)
+        if zone.get("title"):
+            append_svg_rich_text(g_labels, zone["x_mm"] + 2.0, zone["y_mm"] + 4.0, zone["title"], 7.0, font_sizes_seen, anchor="start", weight="bold", font_family=fig_font)
+
     # Render `panel` grouping containers first so child nodes sit cleanly above them
     for node in eff["layout"]["nodes"]:
         if node.get("kind") != "panel":
@@ -1804,20 +1829,35 @@ def compile_figure_v1(
             ET.SubElement(g_conns, "path", p_attr)
         else:
             attr = {"id": conn["connector_id"], "x1": f"{tx1:.2f}", "y1": f"{ty1:.2f}", "x2": f"{tx2:.2f}", "y2": f"{ty2:.2f}", "stroke": "#334155", "stroke-width": "0.52", "marker-end": "url(#sci_arrow)"}
+            if cstyle == "reversible_arrow":
+                attr["marker-start"] = "url(#sci_arrow)"
             if is_dashed_c:
                 attr["stroke-dasharray"] = "1.6,1.0"
             ET.SubElement(g_conns, "line", attr)
         mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
         is_vert = abs(x2 - x1) < 2.0 and abs(y2 - y1) >= 2.0
+        is_diag = abs(x2 - x1) >= 2.0 and abs(y2 - y1) >= 2.0
+        lbl_halo = "#FFFFFF" if is_diag else None
+        lbl_halo_w = 1.6 if is_diag else 0.0
         if conn.get("label"):
-            lx_c, ly_c, anc_c = (mx + 2.2, my + 0.8, "start") if is_vert else (mx, my - 2.6, "middle")
-            append_svg_rich_text(g_conns, lx_c, ly_c, conn["label"], 7.0, font_sizes_seen, anchor=anc_c, weight="bold", font_family=fig_font)
+            if is_vert:
+                lx_c, ly_c, anc_c = mx + 2.2, my + 0.8, "start"
+            elif cstyle == "curved_arrow":
+                lx_c, ly_c, anc_c = mx, my - 7.2, "middle"
+            else:
+                lx_c, ly_c, anc_c = mx, my - 2.6, "middle"
+            append_svg_rich_text(g_conns, lx_c, ly_c, conn["label"], 7.0, font_sizes_seen, anchor=anc_c, weight="bold", font_family=fig_font, halo_color=lbl_halo, halo_width=lbl_halo_w)
             bb = estimate_text_bbox_mm(lx_c, ly_c, conn["label"], 7.0, anchor=anc_c, font_family=fig_font)
             text_bboxes.append((f"{conn['connector_id']}_lbl", bb))
             conn_label_bboxes.append((f"{conn['connector_id']}_lbl", bb))
         if conn.get("sublabel"):
-            sx_c, sy_c, anc_c = (mx + 2.2, my + 4.0, "start") if is_vert else (mx, my + 4.0, "middle")
-            append_svg_rich_text(g_conns, sx_c, sy_c, conn["sublabel"], 7.0, font_sizes_seen, fill="#475569", anchor=anc_c, font_family=fig_font)
+            if is_vert:
+                sx_c, sy_c, anc_c = mx + 2.2, my + 4.0, "start"
+            elif cstyle == "curved_arrow":
+                sx_c, sy_c, anc_c = mx, my - 2.6, "middle"
+            else:
+                sx_c, sy_c, anc_c = mx, my + 4.0, "middle"
+            append_svg_rich_text(g_conns, sx_c, sy_c, conn["sublabel"], 7.0, font_sizes_seen, fill="#475569", anchor=anc_c, font_family=fig_font, halo_color=lbl_halo, halo_width=lbl_halo_w)
             bb = estimate_text_bbox_mm(sx_c, sy_c, conn["sublabel"], 7.0, anchor=anc_c, font_family=fig_font)
             text_bboxes.append((f"{conn['connector_id']}_sub", bb))
             conn_label_bboxes.append((f"{conn['connector_id']}_sub", bb))
@@ -1948,6 +1988,15 @@ def compile_figure_v1(
     if show_auto_title:
         tb = slide.shapes.add_textbox(Mm(4.0), Mm(2.0), Mm(W - 8.0), Mm(8.0))
         add_pptx_rich_text(tb.text_frame, eff["meta"]["title"], 10.0, font_sizes_seen, bold=True, font_family=fig_font)
+
+    # Render topology zones behind all node containers.
+    for zone in eff.get("layout", {}).get("zones", []):
+        zsh = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Mm(zone["x_mm"]), Mm(zone["y_mm"]), Mm(zone["w_mm"]), Mm(zone["h_mm"]))
+        zsh.adjustments[0] = 0.025
+        zsh.name = f"zone_{zone['id']}"; strip_pptx_shadow(zsh); zsh.fill.solid(); zsh.fill.fore_color.rgb = RGBColor(*hex_to_rgb(zone.get("fill", "#F8FAFC"))); _set_alpha(zsh, float(zone.get("fill_opacity", 0.55))); zsh.line.color.rgb = RGBColor(*hex_to_rgb(zone.get("border", "#CBD5E1"))); zsh.line.width = Pt(0.55)
+        if zone.get("dashed"): lxml_et.SubElement(zsh.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}prstDash").set("val", "dash")
+        if zone.get("title"):
+            ztb = slide.shapes.add_textbox(Mm(zone["x_mm"] + 2), Mm(zone["y_mm"] + 0.8), Mm(zone["w_mm"] - 4), Mm(5)); ztb.name = f"zone_{zone['id']}_title"; ztb.text_frame.margin_left = ztb.text_frame.margin_right = Mm(0.2); add_pptx_rich_text(ztb.text_frame, zone["title"], 7.0, font_sizes_seen, bold=True, align=PP_ALIGN.LEFT, font_family=fig_font)
 
     # Render `panel` containers first
     for node in eff["layout"]["nodes"]:
@@ -2273,13 +2322,24 @@ def compile_figure_v1(
             te.set("type", "triangle")
             te.set("w", "med")
             te.set("len", "med")
+            if cstyle == "reversible_arrow":
+                he = lxml_et.SubElement(ln, "{http://schemas.openxmlformats.org/drawingml/2006/main}headEnd")
+                he.set("type", "triangle"); he.set("w", "med"); he.set("len", "med")
             if conn["from_node_id"] in pptx_node_shapes and conn["to_node_id"] in pptx_node_shapes:
                 c_sh.begin_connect(pptx_node_shapes[conn["from_node_id"]], _port_idx_pptx(conn.get("from_port", "right")))
                 c_sh.end_connect(pptx_node_shapes[conn["to_node_id"]], _port_idx_pptx(conn.get("to_port", "left")))
 
         mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
         is_vert = abs(x2 - x1) < 2.0 and abs(y2 - y1) >= 2.0
+        is_diag = abs(x2 - x1) >= 2.0 and abs(y2 - y1) >= 2.0
         gw = max(12.0, abs(x2 - x1) - 1.0)
+        label_y_offset = -2.6
+        sublabel_y_offset = 4.0
+        if cstyle == "curved_arrow":
+            # The quadratic control point sits above the chord.  Keep both
+            # text rows above that apex so the curve never runs through them.
+            label_y_offset = -7.2
+            sublabel_y_offset = -2.6
         if conn.get("label"):
             if is_vert:
                 ct = slide.shapes.add_textbox(Mm(mx + 1.8), Mm(my - 2.4), Mm(24.0), Mm(5.0))
@@ -2287,9 +2347,11 @@ def compile_figure_v1(
                 ct.text_frame.margin_left = ct.text_frame.margin_right = Mm(0.2)
                 add_pptx_rich_text(ct.text_frame, conn["label"], 7.0, font_sizes_seen, bold=True, align=PP_ALIGN.LEFT, font_family=fig_font)
             else:
-                ct = slide.shapes.add_textbox(Mm(mx - gw * 0.5), Mm(my - 6.8), Mm(gw), Mm(5.2))
+                ct = slide.shapes.add_textbox(Mm(mx - gw * 0.5), Mm(my + label_y_offset - 4.2), Mm(gw), Mm(5.2))
                 ct.name = f"lbl_{conn['connector_id']}"
                 ct.text_frame.margin_left = ct.text_frame.margin_right = Mm(0.2)
+                if is_diag:
+                    ct.fill.solid(); ct.fill.fore_color.rgb = RGBColor(255, 255, 255); _set_alpha(ct, 0.85)
                 add_pptx_rich_text(ct.text_frame, conn["label"], 7.0, font_sizes_seen, bold=True, font_family=fig_font)
         if conn.get("sublabel"):
             if is_vert:
@@ -2298,9 +2360,11 @@ def compile_figure_v1(
                 cb.text_frame.margin_left = cb.text_frame.margin_right = Mm(0.2)
                 add_pptx_rich_text(cb.text_frame, conn["sublabel"], 7.0, font_sizes_seen, color_hex="#475569", align=PP_ALIGN.LEFT, font_family=fig_font)
             else:
-                cb = slide.shapes.add_textbox(Mm(mx - gw * 0.5), Mm(my + 1.2), Mm(gw), Mm(5.2))
+                cb = slide.shapes.add_textbox(Mm(mx - gw * 0.5), Mm(my + sublabel_y_offset - 1.2), Mm(gw), Mm(5.2))
                 cb.name = f"sub_{conn['connector_id']}"
                 cb.text_frame.margin_left = cb.text_frame.margin_right = Mm(0.2)
+                if is_diag:
+                    cb.fill.solid(); cb.fill.fore_color.rgb = RGBColor(255, 255, 255); _set_alpha(cb, 0.85)
                 add_pptx_rich_text(cb.text_frame, conn["sublabel"], 7.0, font_sizes_seen, color_hex="#475569", font_family=fig_font)
 
     for ann in eff["layout"]["annotations"]:

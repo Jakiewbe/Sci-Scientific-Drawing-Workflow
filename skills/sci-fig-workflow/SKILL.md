@@ -64,6 +64,10 @@ For specialist layouts, the 9 modular Design Skills include optoelectronic-devic
 | energy_diagram | states, pathways |
 | catalytic_cycle | steps |
 | plot_svg | svg_file, plotting_tool, background |
+| molecule | smiles 或 atoms/bonds、display、highlight_atoms、highlight_bonds |
+| schematic_scene | items、title，用于原生 SVG/PPTX 机理元件 |
+
+`catalytic_cycle.steps` 可复用 `molecule` 的短 DSL（`smiles` 或显式 `atoms`/`bonds`）定义循环中间体，避免依赖固定吸附物种名称。
 
 Styles are flat, scientific_2.5d, soft_3d, realistic_3d and cover. Choose row, two_rows, quad_grid, or one of the 8 journal layouts (hero_detail_plot, triptych_wide, hero_loupe_band, top_flow_bottom_plot, science_banner_split, asymmetric_right_hero, serpentine_2x2, dual_3d_wide_plot) with journal_style (nature, science, advanced_materials, minimal, editorial_card). Each step accepts name, subtitle, condition, arrow (solid, dashed, none), chrome (none, frame, card, underline, loupe), zoom_box, callouts, and a set mapping of dotted parameters. Step numbers start at 1. Use quoted hex colors. Use schematic for generated shapes and data_derived for the CIF lattice. A proposed defect marks a site on an intact lattice unless remove_vacancy_atom is explicitly enabled. Avoid attributing that defect to the CIF.
 

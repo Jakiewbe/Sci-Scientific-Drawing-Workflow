@@ -599,10 +599,15 @@ def generator_param_errors(gen: str, params: Dict[str, Any]) -> List[str]:
                 for i, st in enumerate(steps):
                     if not isinstance(st, dict) or not st.get("label"):
                         errs.append(f"params.steps[{i}] must be an object with non-empty 'label'")
-                    elif "adsorbate" in st and str(st["adsorbate"]).lower().strip() not in _ALLOWED_ADSORBATES:
-                        errs.append(
-                            f"params.steps[{i}].adsorbate={st['adsorbate']!r} must be one of {sorted(_ALLOWED_ADSORBATES)}"
-                        )
+                    elif isinstance(st, dict):
+                        molecule = st.get("molecule") if isinstance(st.get("molecule"), dict) else st
+                        has_molecule_dsl = any(key in molecule for key in ("smiles", "atoms", "bonds"))
+                        if has_molecule_dsl and not (isinstance(molecule.get("smiles"), str) or (isinstance(molecule.get("atoms"), list) and isinstance(molecule.get("bonds"), list))):
+                            errs.append(f"params.steps[{i}] molecule requires smiles or atoms+bonds")
+                        elif "adsorbate" in st and not has_molecule_dsl and str(st["adsorbate"]).lower().strip() not in _ALLOWED_ADSORBATES:
+                            errs.append(
+                                f"params.steps[{i}].adsorbate={st['adsorbate']!r} must be one of {sorted(_ALLOWED_ADSORBATES)}"
+                            )
 
     elif gen == "energy_profile":
         states = params.get("states")

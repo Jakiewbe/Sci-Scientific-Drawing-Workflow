@@ -24,7 +24,7 @@ MODELS = {
     "cell_membrane": "membrane_bilayer", "separation_membrane": "separation_membrane",
     "nanorod_array": "particle_array", "band_diagram": "band_alignment",
     "energy_diagram": "energy_profile", "catalytic_cycle": "catalytic_cycle",
-    "plot_svg": "external_svg",
+    "plot_svg": "external_svg", "molecule": "molecule_2d", "schematic_scene": "schematic_scene",
 }
 
 
@@ -249,10 +249,43 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                  base_thickness=number(spec.get("base_thickness", .14), .02, .5), color_key=ink("rods", spec.get("color", "#D97706")),
                  base_color_key=ink("substrate", spec.get("base_color", "#475569")))
         width, target, az, el = 2.8, [0, 0, .3], 22, 25
+    elif gen == "molecule_2d":
+        keys = "smiles atoms bonds highlight_atoms highlight_bonds display title explicit_hydrogens scale color_key element_color_keys"
+        p = {k: spec[k] for k in keys.split() if k in spec}
+        if "smiles" not in p and not (isinstance(p.get("atoms"), list) and isinstance(p.get("bonds"), list)):
+            raise ValueError("molecule requires smiles or explicit atoms and bonds")
+        if p.get("display", "skeletal") not in ("skeletal", "ball_stick"):
+            raise ValueError("molecule display must be skeletal or ball_stick")
+        if "highlight_atoms" in p and not isinstance(p["highlight_atoms"], list):
+            raise ValueError("highlight_atoms must be a list")
+        if "highlight_bonds" in p and not isinstance(p["highlight_bonds"], list):
+            raise ValueError("highlight_bonds must be a list")
+        p["display"] = p.get("display", "skeletal")
+        p["title"] = str(spec.get("title", title))
+        width, target, az, el = 2.8, [0, 0, 0], 0, 0
+    elif gen == "schematic_scene":
+        keys = "items title"
+        items = spec.get("items", [])
+        if not isinstance(items, list) or not items:
+            raise ValueError("schematic_scene requires a non-empty items list")
+        clean = []
+        allowed_kinds = {"photon_wave", "electron_arrow", "ion_badge", "thermal_waves", "electric_field", "curved_flow", "electrode_plate", "substrate_block", "membrane_strip", "vessel_2d", "bracket", "callout_pill", "molecule_inline"}
+        for idx, item in enumerate(items):
+            if not isinstance(item, dict) or item.get("kind") not in allowed_kinds:
+                raise ValueError(f"schematic_scene item[{idx}] has unsupported kind")
+            q = dict(item)
+            for key in ("x", "y", "w", "h"):
+                if key in q and type(q[key]) not in (int, float):
+                    raise ValueError(f"schematic_scene item[{idx}] {key} must be numeric")
+            if "color" in q:
+                q["color"] = color(q["color"])
+            clean.append(q)
+        p = dict(items=clean, title=str(spec.get("title", title)))
+        width, target, az, el = 3.0, [0, 0, 0], 0, 0
     elif gen in ("band_alignment", "energy_profile", "catalytic_cycle"):
         keys = "layers y_range y_min y_max y_step states pathways steps"
         if gen == "catalytic_cycle":
-            keys += " metal_color nitrogen_color carbon_color oxygen_color hydrogen_color arc_color accent_color"
+            keys += " metal metal_color nitrogen_color carbon_color oxygen_color hydrogen_color arc_color accent_color center_motif center_label center center_smiles center_molecule"
         p = {k: spec[k] for k in keys.split() if k in spec}
         if gen == "catalytic_cycle":
             for key in ("metal_color", "nitrogen_color", "carbon_color", "oxygen_color", "hydrogen_color", "arc_color", "accent_color"):
@@ -260,6 +293,11 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                     p[key] = color(p[key])
         if "y_label" in spec:
             p["y_label"] = spec["y_label"]
+        if gen == "catalytic_cycle":
+            if "steps" in spec:
+                if not isinstance(spec["steps"], list) or not spec["steps"]:
+                    raise ValueError("catalytic_cycle steps must be a non-empty list")
+                p["steps"] = [dict(step) if isinstance(step, dict) else {"label": str(step)} for step in spec["steps"]]
         if gen == "band_alignment":
             p.setdefault("layers", [{"name": "ETL", "cb": 1.1, "vb": -1.7}, {"name": "Perovskite", "cb": .4, "vb": -1.2}, {"name": "HTL", "cb": -.1, "vb": -1.8}])
         elif gen == "energy_profile":
@@ -366,7 +404,7 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
         cut = spec.get("cutaway","quarter" if gen=="core_shell_cutaway" else "none")
         degrees = {"quarter":90,"half":180,"wedge":60,"none":0}.get(cut,cut)
         p.update(mesh_grid=96,cut_degrees=number(degrees,0,180),cut_octant=bool(degrees))
-    allowed(spec,"model title seed style paper_style finish lighting quality background azimuth elevation zoom cif source defect site show_label remove_vacancy_atom polyhedra element_colors cargo cargo_color ligand_color release ligands inner_shell_thickness endocytosis_pit y_label y_min y_max y_step cutaway scatter svg_file plotting_tool preserve_aspect allow_outlined_text alt_color "+keys+
+    allowed(spec,"model title seed style paper_style finish lighting quality background azimuth elevation zoom cif source defect site show_label remove_vacancy_atom polyhedra element_colors cargo cargo_color ligand_color release ligands inner_shell_thickness endocytosis_pit y_label y_min y_max y_step cutaway scatter svg_file plotting_tool preserve_aspect allow_outlined_text alt_color metal center_smiles center_molecule "+keys+
             " layers electrode_color film_color film_thickness liquid_color ion_color grains grain_color ion_radius head_color tail_color base_color "+
             "dropper vortex organic_style undulation radius depth thickness n_lipids n_rows head_radius tail_radius grid shape spacing height jitter base_slab base_thickness states pathways y_range steps")
     cam = camera(width/number(spec.get("zoom",1),.4,1.5), target, spec.get("azimuth",az), spec.get("elevation",el),1024)

@@ -1,9 +1,9 @@
-# SciDrawing review baseline · Phases 19–27
+# SciDrawing review baseline · Phases 19–29
 
 ## Verify
 
 - From the repository root run `.venv/Scripts/python.exe -m pip install -e . --no-deps`. Check both `scidrawing probe` and the compatibility alias `sci-fig probe`.
-- Run `.venv/Scripts/python.exe tests/run_regression.py --only phase4,phase19,phase20,phase21,phase22,phase23,phase24,phase25,phase26,phase27`.
+- Run `.venv/Scripts/python.exe tests/run_regression.py --only phase4,phase19,phase20,phase21,phase22,phase23,phase24,phase25,phase26,phase27,phase28,phase29`.
 - For vector changes also run `--only phase5,phase6,phase8,phase9,phase17a,phase18a`. Use the full runner for release QA.
 - The Windows reference environment uses CPython 3.12, Blender 4.3.2, Chrome and PowerPoint COM. The runner reports unavailable optional Intel OSPRay checks separately.
 - Rebuild each flagship in a fresh directory with `--quality publication`. Run `scidrawing audit <project> --journal nature_double --base-dir examples --strict` and require zero errors and warnings.
@@ -25,3 +25,6 @@
 - **Publication fidelity.** Check scaled text, colors, typography, effective PPI and native PowerPoint editability. Outlined external text remains unverified. An external SVG picture is movable as a whole in PowerPoint.
 
 [Flagship instructions](README.md) · [Architecture](docs/architecture_v2.md) · [Regression entry point](tests/run_regression.py)
+## Phase 28–29 additions
+- Phase 28 covers paper-style semantics, MCP workflow, model catalogue and render inspection. Phase 29 covers normalized mechanism canvases, evidence-aware reversible topology, native molecule/schematic vectors, catalytic centers and paper-style inheritance.
+- Re-run Phase 29 unit tests and host-side Chromium/PowerPoint COM acceptance. Keep hypothetical connections dashed and the illustrative evidence boundary.

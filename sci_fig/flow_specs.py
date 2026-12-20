@@ -31,15 +31,15 @@ JOURNAL_LAYOUTS = (
 
 def load_flow_spec(path: Path) -> dict:
     flow = load_spec_document(path)
-    allowed(flow, "title style layout journal_style card_bg card_border steps paper_style finish lighting")
-    if flow.get("layout", "row") not in JOURNAL_LAYOUTS:
+    allowed(flow, "title style layout journal_style card_bg card_border steps connections zones canvas paper_style finish lighting")
+    if flow.get("layout", "row") not in JOURNAL_LAYOUTS and flow.get("layout") not in ("free_grid", "mechanism_canvas"):
         raise ValueError(f"Unsupported layout; choose from {', '.join(JOURNAL_LAYOUTS)}")
     if flow.get("journal_style", "advanced_materials") not in JOURNAL_STYLES:
         raise ValueError(f"Unsupported journal_style; choose from {', '.join(JOURNAL_STYLES)}")
     if not isinstance(flow.get("steps"), list) or not flow["steps"]:
         raise ValueError("FLOW_SPEC_INVALID requires a non-empty steps list")
     for step in flow["steps"]:
-        allowed(step, "asset name condition arrow set callouts subtitle chrome zoom_box bg_color border_color")
+        allowed(step, "id asset name condition arrow set callouts subtitle chrome zoom_box bg_color border_color row col x y w h")
         if not isinstance(step.get("asset"), (str, dict)):
             raise ValueError("Each step requires an asset path or inline mapping")
         if step.get("arrow", "solid") not in ("solid", "dashed", "none"):
@@ -66,6 +66,34 @@ def load_flow_spec(path: Path) -> dict:
                     raise ValueError("callout anchor must be [x, y, z]")
                 if callout.get("side", "left") not in ("left", "right"):
                     raise ValueError("callout side must be left or right")
+    step_ids = [step.get("id", str(i + 1)) for i, step in enumerate(flow["steps"])]
+    if len(set(step_ids)) != len(step_ids):
+        raise ValueError("Each flow step id must be unique")
+    if "connections" in flow:
+        if not isinstance(flow["connections"], list):
+            raise ValueError("connections must be a list")
+        for conn in flow["connections"]:
+            if not isinstance(conn, dict):
+                raise ValueError("Each connection must be a mapping")
+            allowed(conn, "from to style condition_top condition_bottom evidence_type label sublabel from_port to_port")
+            if conn.get("from") not in step_ids or conn.get("to") not in step_ids:
+                raise ValueError("connection from/to must reference step ids")
+            if conn.get("style", "solid_arrow") not in ("auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "curved_arrow", "reversible_arrow"):
+                raise ValueError("Unsupported connection style")
+            if conn.get("evidence_type", "schematic") not in ("data_derived", "schematic", "hypothetical"):
+                raise ValueError("Unsupported connection evidence_type")
+    if "zones" in flow:
+        if not isinstance(flow["zones"], list):
+            raise ValueError("zones must be a list")
+        for zone in flow["zones"]:
+            if not isinstance(zone, dict):
+                raise ValueError("Each zone must be a mapping")
+            allowed(zone, "id title x y w h style fill border dashed")
+            if not isinstance(zone.get("id"), str) or not zone["id"]:
+                raise ValueError("Each zone requires a non-empty id")
+            for key in ("x", "y", "w", "h"):
+                if key in zone and type(zone[key]) not in (int, float):
+                    raise ValueError(f"zone {key} must be numeric")
     return flow
 
 
@@ -123,6 +151,12 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
     }
     if layout_mode in _FIXED_LAYOUTS:
         canvas, fixed_positions = _FIXED_LAYOUTS[layout_mode]
+    elif layout_mode in ("free_grid", "mechanism_canvas"):
+        raw_canvas = flow.get("canvas", [180, 110])
+        if not isinstance(raw_canvas, list) or len(raw_canvas) != 2 or any(type(v) not in (int, float) or v <= 0 for v in raw_canvas):
+            raise ValueError("canvas must be [width_mm, height_mm]")
+        canvas = {"width": float(raw_canvas[0]), "height": float(raw_canvas[1])}
+        fixed_positions = None
     elif layout_mode == "quad_grid":
         width, height, gap = 84, 48, 6
         canvas = dict(width=180, height=108)
@@ -176,6 +210,29 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
             if index >= len(fixed_positions):
                 raise ValueError(f"{layout_mode} supports at most {len(fixed_positions)} steps")
             px, py, pw, ph = fixed_positions[index]
+            node.update(x_mm=px, y_mm=py, w_mm=pw, h_mm=ph)
+        elif layout_mode in ("free_grid", "mechanism_canvas") and ("x" in step or "y" in step or "row" in step or "col" in step):
+            pw = float(step.get("w", min(width, canvas["width"] * 0.23)))
+            ph = float(step.get("h", min(height, canvas["height"] * 0.28)))
+            # Free-grid/mechanism coordinates accept normalized fractions for
+            # every geometric field.  Convert them before placing the node so
+            # values such as ``w: 0.25`` cannot become 0.25 mm slivers.
+            if 0.0 < pw <= 1.0:
+                pw *= canvas["width"]
+            if 0.0 < ph <= 1.0:
+                ph *= canvas["height"]
+            pw = min(pw, canvas["width"])
+            ph = min(ph, canvas["height"])
+            if "x" in step or "y" in step:
+                sx, sy = float(step.get("x", 0.05)), float(step.get("y", 0.05))
+                px = sx * canvas["width"] if 0 <= sx <= 1 else sx
+                py = sy * canvas["height"] if 0 <= sy <= 1 else sy
+            else:
+                rr, cc = int(step.get("row", 0)), int(step.get("col", index))
+                px = 5 + cc * (pw + 8)
+                py = 8 + rr * (ph + 10)
+            px = max(0.0, min(px, canvas["width"] - pw))
+            py = max(0.0, min(py, canvas["height"] - ph))
             node.update(x_mm=px, y_mm=py, w_mm=pw, h_mm=ph)
         elif layout_mode == "quad_grid":
             node.update(x_mm=3+col*(width+gap), y_mm=3+row*(height+gap), w_mm=width, h_mm=height)
@@ -308,6 +365,52 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
                 layout["connectors"].append(dict(connector_id=f"arrow_{index}", relation_id=rid,
                     from_node_id=prev["node_id"], to_node_id=node["node_id"], from_port=ports[0], to_port=ports[1],
                     style=steps[index-1].get("arrow","solid")+"_arrow"))
+    if flow.get("connections") is not None:
+        step_node = {step.get("id", str(i + 1)): ir["layout"]["nodes"][i] for i, step in enumerate(steps)}
+        ir["layout"]["connectors"] = []
+        ir["scientific_relations"] = [r for r in ir.get("scientific_relations", []) if r.get("relation_type") != "process_sequence"]
+        for ci, conn in enumerate(flow["connections"]):
+            fn = step_node[conn["from"]]; tn = step_node[conn["to"]]
+            src_ent = fn.get("entity_id"); dst_ent = tn.get("entity_id")
+            evidence_type = conn.get("evidence_type", "schematic")
+            rid = f"topology_{ci + 1}"
+            # Connector text is the single source of truth.  Keeping the same
+            # condition in relation.conditions made SSOT synthesize a second
+            # copy below the arrow.  Two explicit conditions map to the two
+            # connector rows, while a single condition remains one row.
+            relation_fields = dict(id=rid, source_id=src_ent, target_id=dst_ent,
+                relation_type="mechanism_connection", evidence_type=evidence_type)
+            if conn.get("label") and not conn.get("condition_top"):
+                relation_fields["label"] = conn["label"]
+            ir["scientific_relations"].append(relation_fields)
+            style_c = conn.get("style", "solid_arrow")
+            if evidence_type == "hypothetical" and style_c in ("auto", "solid_arrow", None, ""):
+                style_c = "dashed_arrow"
+            top_cond = conn.get("condition_top")
+            bot_cond = conn.get("condition_bottom")
+            single_cond = top_cond if top_cond and not bot_cond else (bot_cond if bot_cond and not top_cond else None)
+            ir["layout"]["connectors"].append(dict(connector_id=f"topology_{ci + 1}", relation_id=rid,
+                from_node_id=fn["node_id"], to_node_id=tn["node_id"],
+                from_port=conn.get("from_port", "right"), to_port=conn.get("to_port", "left"), style=style_c,
+                **({"label": top_cond, "sublabel": bot_cond} if top_cond and bot_cond else ({"label": single_cond} if single_cond else ({"label": conn["label"]} if conn.get("label") else {}))),
+                **({"sublabel": conn["sublabel"]} if (not top_cond and not bot_cond and conn.get("sublabel")) else {}),
+                evidence_type=evidence_type))
+    if flow.get("zones"):
+        zones = []
+        for zone in flow["zones"]:
+            zx, zy = float(zone.get("x", 0.03)), float(zone.get("y", 0.03))
+            zw, zh = float(zone.get("w", 0.25)), float(zone.get("h", 0.25))
+            if 0 <= zx <= 1: zx *= canvas["width"]
+            if 0 <= zy <= 1: zy *= canvas["height"]
+            if 0 < zw <= 1: zw *= canvas["width"]
+            if 0 < zh <= 1: zh *= canvas["height"]
+            zw = min(zw, canvas["width"])
+            zh = min(zh, canvas["height"])
+            zx = max(0.0, min(zx, canvas["width"] - zw))
+            zy = max(0.0, min(zy, canvas["height"] - zh))
+            zones.append(dict(id=zone["id"], title=zone.get("title", ""), x_mm=zx, y_mm=zy, w_mm=zw, h_mm=zh,
+                style=zone.get("style", "solid"), fill=zone.get("fill", "#F8FAFC"), border=zone.get("border", "#CBD5E1"), dashed=bool(zone.get("dashed", False))))
+        ir["layout"]["zones"] = zones
     return ir
 
 

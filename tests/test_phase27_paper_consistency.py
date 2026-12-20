@@ -60,7 +60,8 @@ class PaperConsistency(unittest.TestCase):
             if model == "plot_svg":
                 continue
             with self.subTest(model=model):
-                spec = {"model": model, "paper_style": "nature_cool"}
+                extra = {"smiles": "O=C=O"} if model == "molecule" else ({"items": [{"kind": "photon_wave"}]} if model == "schematic_scene" else {})
+                spec = {"model": model, "paper_style": "nature_cool", **extra}
                 ir = asset_to_ir(spec, self.source, data_dir=self.root)
                 self.assertEqual(validate_ir_v1(ir, self.root), [])
 

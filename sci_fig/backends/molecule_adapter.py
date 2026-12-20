@@ -132,6 +132,45 @@ _BUILTIN_SMILES: Dict[str, Dict[str, Any]] = {
 }
 
 
+def _builtin_chain(name: str, symbols: List[str], orders: Optional[List[int]] = None) -> Dict[str, Any]:
+    """Create a small, deterministic fallback graph for a linear species."""
+    orders = orders or [1] * max(0, len(symbols) - 1)
+    atoms = [{"symbol": sym, "xy": [(i - (len(symbols) - 1) / 2.0) * 1.15, 0.0]} for i, sym in enumerate(symbols)]
+    return {"name": name, "atoms": atoms, "bonds": [{"i": i, "j": i + 1, "order": int(orders[i])} for i in range(len(symbols) - 1)]}
+
+
+# Curated fallback catalogue.  These are deliberately explicit normalized
+# textbook sketches so headless installations without RDKit still render the
+# common electrocatalysis, battery-electrolyte and organic species.
+_BUILTIN_SMILES.update({
+    "N": _builtin_chain("NH3", ["N"]),
+    "NN": _builtin_chain("N2H4", ["N", "N"]),
+    "N#N": _builtin_chain("N2", ["N", "N"], [3]),
+    "O=O": _builtin_chain("O2", ["O", "O"], [2]),
+    "OO": _builtin_chain("H2O2", ["O", "O"]),
+    "[H][H]": _builtin_chain("H2", ["H", "H"]),
+    "C=C": _builtin_chain("C2H4", ["C", "C"], [2]),
+    "CC": _builtin_chain("C2H6", ["C", "C"]),
+    "CO": _builtin_chain("CH3OH", ["C", "O"]),
+    "CCO": _builtin_chain("C2H5OH", ["C", "C", "O"]),
+    "CCN": _builtin_chain("ethylamine", ["C", "C", "N"]),
+    "CC(=O)O": _builtin_chain("acetic acid", ["C", "C", "O"], [1, 2]),
+    "CC(=O)C": _builtin_chain("acetone", ["C", "C", "C"], [1, 2]),
+    "C=O": _builtin_chain("formaldehyde", ["C", "O"], [2]),
+    "c1ccncc1": _builtin_chain("pyridine", ["C", "C", "N", "C", "C", "C"], [2, 1, 2, 1, 2]),
+    "Oc1ccccc1": _builtin_chain("PhOH", ["O", "C", "C", "C", "C", "C", "C"]),
+    "O=C(O)c1ccccc1": _builtin_chain("PhCOOH", ["O", "C", "O", "C", "C", "C", "C", "C", "C"], [2, 1, 1, 2, 1, 2, 1, 2]),
+    "COC(=O)OC": _builtin_chain("DMC", ["C", "O", "C", "O", "C"], [1, 1, 2, 1]),
+    "CCOC(=O)OC": _builtin_chain("EMC", ["C", "C", "O", "C", "O", "C"], [1, 1, 1, 2, 1]),
+    "F[P](F)(F)(F)(F)F": _builtin_chain("LiPF6", ["P", "F", "F", "F", "F", "F", "F"]),
+    "C#C": _builtin_chain("acetylene", ["C", "C"], [3]),
+    "C=C=O": _builtin_chain("ketene", ["C", "C", "O"], [2, 2]),
+    "CS": _builtin_chain("methanethiol", ["C", "S"]),
+    "CCl": _builtin_chain("chloromethane", ["C", "Cl"]),
+    "PF": _builtin_chain("PF", ["P", "F"]),
+})
+
+
 def has_rdkit() -> bool:
     try:
         import rdkit  # noqa: F401

@@ -52,7 +52,12 @@ from sci_fig.backends.molecule_adapter import (
     resolve_molecule_anchor_atom,
     resolve_molecule_graph,
 )
-from sci_fig.compositor.chem_text import DEFAULT_FONT_FAMILY, normalize_font_family
+from sci_fig.compositor.chem_text import (
+    DEFAULT_FONT_FAMILY,
+    add_pptx_rich_text,
+    append_svg_rich_text,
+    normalize_font_family,
+)
 from sci_fig.ir.validator import resolve_scientific_data_file
 from sci_fig.projection import project_anchor_to_uv
 
@@ -859,6 +864,10 @@ def _render_svg_single_member(
     assert_generator_valid(gen, p0)
     cx, cy, s = x + w * 0.5, y + h * 0.52, min(w, h)
 
+    if gen == "schematic_scene":
+        _render_svg_schematic_scene(g, p0, x, y, w, h, is_25d=is_25d, font_family=ff)
+        return
+
     if uses_diagram_shapes(gen, p0):
         for kind,coords,fill in diagram_shapes(node,colors,cx,cy,s,is_25d):
             attrs = {"fill":fill}
@@ -1078,7 +1087,16 @@ def _render_svg_single_member(
         mol_r = s * (0.38 if wide_m else 0.30)
         cy_m = y + h * (0.50 if wide_m else 0.52)
         pts = [(cx + a["xy"][0] * mol_r, cy_m - a["xy"][1] * mol_r) for a in graph["atoms"]]
-        for b in graph["bonds"]:
+        highlight_bonds = {int(v) for v in p0.get("highlight_bonds", []) if isinstance(v, int) and not isinstance(v, bool)}
+        highlight_atoms = {int(v) for v in p0.get("highlight_atoms", []) if isinstance(v, int) and not isinstance(v, bool)}
+        skeletal = p0.get("display", "skeletal") == "skeletal"
+        hidden_h = {i for i, a in enumerate(graph["atoms"]) if skeletal and a["symbol"] == "H" and any(
+            (b["i"] == i and graph["atoms"][b["j"]]["symbol"] == "C") or
+            (b["j"] == i and graph["atoms"][b["i"]]["symbol"] == "C") for b in graph["bonds"]
+        )}
+        for b_idx, b in enumerate(graph["bonds"]):
+            if skeletal and (b["i"] in hidden_h or b["j"] in hidden_h):
+                continue
             x1, y1 = pts[b["i"]]
             x2, y2 = pts[b["j"]]
             dx, dy = x2 - x1, y2 - y1
@@ -1087,15 +1105,16 @@ def _render_svg_single_member(
             order = b["order"]
             offs = [0.0] if order == 1 else ([-0.65, 0.65] if order == 2 else [-1.0, 0.0, 1.0])
             for off in offs:
-                g.append(_el("line", {"x1": f"{x1+nx_v*off:.2f}", "y1": f"{y1+ny_v*off:.2f}", "x2": f"{x2+nx_v*off:.2f}", "y2": f"{y2+ny_v*off:.2f}", "stroke": "#334155", "stroke-width": "0.48", "stroke-linecap": "round"}))
-        for a, (px, py) in zip(graph["atoms"], pts):
+                g.append(_el("line", {"x1": f"{x1+nx_v*off:.2f}", "y1": f"{y1+ny_v*off:.2f}", "x2": f"{x2+nx_v*off:.2f}", "y2": f"{y2+ny_v*off:.2f}", "stroke": "#D97706" if b_idx in highlight_bonds else "#334155", "stroke-width": "0.72" if b_idx in highlight_bonds else "0.48", "stroke-linecap": "round"}))
+        for a_idx, (a, (px, py)) in enumerate(zip(graph["atoms"], pts)):
             sym = a["symbol"]
+            if skeletal and (sym == "C" or a_idx in hidden_h):
+                continue
             ac = "#475569" if sym == "H" else _mol_atom_color(sym, p0, colors)
             rad = min(2.0 if sym != "H" else 1.5, max(0.85, mol_r * (0.28 if sym != "H" else 0.22)))
-            g.append(_el("circle", {"cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{rad:.2f}", "fill": "#FFFFFF", "stroke": ac, "stroke-width": "0.42"}))
-            t_el = _el("text", {"x": f"{px:.2f}", "y": f"{py + 0.85:.2f}", "font-family": ff, "font-size": "2.47", "font-weight": "bold", "fill": ac, "text-anchor": "middle"})
-            t_el.text = sym
-            g.append(t_el)
+            if not skeletal:
+                g.append(_el("circle", {"cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{rad:.2f}", "fill": "#FFF7ED" if len(pts) and (a_idx in highlight_atoms) else "#FFFFFF", "stroke": "#D97706" if a_idx in highlight_atoms else ac, "stroke-width": "0.72" if a_idx in highlight_atoms else "0.42"}))
+            append_svg_rich_text(g, px, py + 0.85, sym, 7.0 if skeletal else 7.0, [], fill="#D97706" if a_idx in highlight_atoms else ac, weight="bold", font_family=ff)
 
     elif gen == "crystal_cif":
         proj = _extract_cif_2d_projection(node, camera, colors, evidence_map, entity_map, base_dir)
@@ -1130,6 +1149,72 @@ def _render_svg_single_member(
 
     else:
         raise ValueError(f"Unsupported 2D/2.5D vector generator: {gen}")
+
+
+def _schematic_item_box(item: Dict[str, Any], x: float, y: float, w: float, h: float):
+    ix = float(item.get("x", 0.05)); iy = float(item.get("y", 0.05))
+    iw = float(item.get("w", 0.9)); ih = float(item.get("h", 0.18))
+    return (x + ix * w, y + iy * h, iw * w, ih * h)
+
+
+def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: float, w: float, h: float, *, is_25d: bool, font_family: str) -> None:
+    marker_id = "sci_arrow"
+    font_tracker: List[float] = []
+    def add_text(tx, ty, text, color="#334155", size=7.0, anchor="middle"):
+        if text is None or text == "": return
+        append_svg_rich_text(g, tx, ty, str(text), size, font_tracker, fill=color, anchor=anchor, weight="600", font_family=font_family)
+    def color_of(it, default="#334155"):
+        return it.get("color", default)
+    for item in p.get("items", []):
+        kind = item["kind"]; ix, iy, iw, ih = _schematic_item_box(item, x, y, w, h)
+        c = color_of(item, "#334155"); stroke = item.get("stroke", c)
+        if kind == "photon_wave":
+            wave_w = iw * 0.82
+            pts = [(ix + wave_w * i / 24.0, iy + ih * (0.5 + 0.36 * math.sin(i * math.tau / 8.0))) for i in range(25)]
+            g.append(_el("polyline", {"points": " ".join(f"{a:.2f},{b:.2f}" for a, b in pts), "fill": "none", "stroke": c, "stroke-width": "0.55", "stroke-linecap": "round", "stroke-linejoin": "round"}))
+            g.append(_el("line", {"x1": f"{ix + wave_w:.2f}", "y1": f"{iy + ih * 0.5:.2f}", "x2": f"{ix + iw:.2f}", "y2": f"{iy + ih * 0.5:.2f}", "stroke": c, "stroke-width": "0.55", "stroke-linecap": "round", "marker-end": f"url(#{marker_id})"}))
+        elif kind in ("electron_arrow", "electric_field"):
+            n = int(item.get("count", 3 if kind == "electric_field" else 1))
+            for j in range(max(1, n)):
+                off = (j + 0.5) / max(1, n)
+                if kind == "electric_field":
+                    yy = iy + ih*off; x1, x2 = ix, ix+iw
+                else:
+                    yy = iy + ih*0.5; x1, x2 = ix, ix+iw
+                g.append(_el("line", {"x1": f"{x1:.2f}", "y1": f"{yy:.2f}", "x2": f"{x2:.2f}", "y2": f"{yy:.2f}", "stroke": c, "stroke-width": "0.55", "marker-end": "url(#sci_arrow)"}))
+        elif kind == "thermal_waves":
+            for j in range(3):
+                xx = ix + iw*(0.2 + j*0.3)
+                pts = [(xx + ih*0.22*math.sin(i*math.pi/4), iy + ih*i/8) for i in range(9)]
+                g.append(_el("polyline", {"points": " ".join(f"{a:.2f},{b:.2f}" for a,b in pts), "fill": "none", "stroke": c, "stroke-width": "0.5"}))
+        elif kind == "ion_badge":
+            g.append(_el("circle", {"cx": f"{ix+iw/2:.2f}", "cy": f"{iy+ih/2:.2f}", "r": f"{min(iw,ih)*0.42:.2f}", "fill": c, "fill-opacity": "0.18", "stroke": c, "stroke-width": "0.5"}))
+            add_text(ix+iw/2, iy+ih/2, item.get("label", "Li⁺"), c, 7)
+        elif kind in ("electrode_plate", "substrate_block", "membrane_strip"):
+            g.append(_el("rect", {"x": f"{ix:.2f}", "y": f"{iy:.2f}", "width": f"{iw:.2f}", "height": f"{ih:.2f}", "rx": "0.8", "fill": c, "fill-opacity": "0.22" if kind == "membrane_strip" else "0.82", "stroke": stroke, "stroke-width": "0.5"}))
+            if kind == "membrane_strip":
+                for k in range(5):
+                    px = ix + iw*(k+0.5)/5
+                    g.append(_el("circle", {"cx": f"{px:.2f}", "cy": f"{iy+ih/2:.2f}", "r": f"{min(iw,ih)*0.12:.2f}", "fill": "#FFFFFF", "stroke": stroke, "stroke-width": "0.3"}))
+        elif kind == "vessel_2d":
+            g.append(_el("path", {"d": f"M {ix:.2f} {iy:.2f} L {ix+iw:.2f} {iy:.2f} L {ix+iw*0.9:.2f} {iy+ih:.2f} L {ix+iw*0.1:.2f} {iy+ih:.2f} Z", "fill": "#EAF3F8", "fill-opacity": "0.45", "stroke": stroke, "stroke-width": "0.5"}))
+        elif kind == "curved_flow":
+            g.append(_el("path", {"d": f"M {ix:.2f} {iy+ih:.8f} Q {ix+iw*.5:.2f} {iy-ih*.5:.2f} {ix+iw:.2f} {iy+ih:.2f}", "fill": "none", "stroke": c, "stroke-width": "0.65", "marker-end": "url(#sci_arrow)"}))
+        elif kind == "bracket":
+            hook = min(iw * 0.28, 3.0)
+            g.append(_el("path", {"d": f"M {ix+iw:.2f} {iy:.2f} L {ix:.2f} {iy:.2f} L {ix:.2f} {iy+ih:.2f} L {ix+iw:.2f} {iy+ih:.2f} M {ix:.2f} {iy:.2f} L {ix+hook:.2f} {iy:.2f} M {ix:.2f} {iy+ih:.2f} L {ix+hook:.2f} {iy+ih:.2f}", "fill": "none", "stroke": c, "stroke-width": "0.5"}))
+        elif kind == "callout_pill":
+            g.append(_el("rect", {"x": f"{ix:.2f}", "y": f"{iy:.2f}", "width": f"{iw:.2f}", "height": f"{ih:.2f}", "rx": f"{ih/2:.2f}", "fill": c, "fill-opacity": "0.12", "stroke": c, "stroke-width": "0.4"}))
+            add_text(ix+iw/2, iy+ih/2, item.get("label", ""), c, 6.5)
+        elif kind == "molecule_inline":
+            graph = resolve_molecule_graph(item)
+            pts = [(ix+iw*.5+a["xy"][0]*min(iw,ih)*.38, iy+ih*.5-a["xy"][1]*min(iw,ih)*.38) for a in graph["atoms"]]
+            for b in graph["bonds"]:
+                x1,y1=pts[b["i"]]; x2,y2=pts[b["j"]]
+                g.append(_el("line", {"x1": f"{x1:.2f}", "y1": f"{y1:.2f}", "x2": f"{x2:.2f}", "y2": f"{y2:.2f}", "stroke": "#334155", "stroke-width": "0.5"}))
+            for atom,(px,py) in zip(graph["atoms"],pts):
+                g.append(_el("circle", {"cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{min(iw,ih)*.10:.2f}", "fill": "#FFFFFF", "stroke": ELEMENT_COLORS.get(atom["symbol"], c), "stroke-width": "0.45"}))
+                add_text(px, py, atom["symbol"], ELEMENT_COLORS.get(atom["symbol"], c), 5.0)
 
 
 def render_svg_vector2d(
@@ -1401,6 +1486,78 @@ def render_pptx_vector2d(
         mcx, mcy, ms = mx + mw * 0.5, my + mh * 0.52, min(mw, mh)
         gen = node["generator"]
         p0 = node.get("params", {})
+        if gen == "schematic_scene":
+            def item_box(item):
+                return (mx + float(item.get("x", 0.05))*mw, my + float(item.get("y", 0.05))*mh, float(item.get("w", 0.9))*mw, float(item.get("h", 0.18))*mh)
+            def add_txt(tx, ty, text, col="#334155"):
+                if not text: return
+                tb=slide.shapes.add_textbox(Mm(tx-10), Mm(ty-2.4), Mm(20), Mm(5)); tb.name=f"schematic_label_{node['object_id']}"
+                tb.text_frame.margin_left=tb.text_frame.margin_right=Mm(0.2)
+                tb.text_frame.margin_top=tb.text_frame.margin_bottom=0
+                add_pptx_rich_text(tb.text_frame, str(text), 7.0, [], color_hex=col, bold=True, align=PP_ALIGN.CENTER, font_family=ff)
+            for item in p0.get("items", []):
+                kind=item["kind"]; ix,iy,iw,ih=item_box(item); c=item.get("color", "#334155"); rgb=RGBColor(*_hex_rgb(c))
+                if kind in ("electrode_plate","substrate_block","membrane_strip","callout_pill"):
+                    sh=slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE if kind=="callout_pill" else MSO_SHAPE.RECTANGLE, Mm(ix), Mm(iy), Mm(iw), Mm(ih)); sh.name=f"schematic_{node['object_id']}_{kind}"; strip_pptx_shadow(sh); sh.fill.solid(); sh.fill.fore_color.rgb=rgb; _set_alpha(sh, 0.22 if kind=="membrane_strip" else (0.12 if kind=="callout_pill" else 0.82)); sh.line.color.rgb=rgb; sh.line.width=Pt(0.55)
+                    if kind=="membrane_strip":
+                        pr = min(iw, ih) * 0.12
+                        for k in range(5):
+                            px = ix + iw * (k + 0.5) / 5.0
+                            pore = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(px - pr), Mm(iy + ih * 0.5 - pr), Mm(pr * 2.0), Mm(pr * 2.0))
+                            pore.name = f"schematic_{node['object_id']}_membrane_pore_{k}"
+                            strip_pptx_shadow(pore)
+                            pore.fill.solid()
+                            pore.fill.fore_color.rgb = RGBColor(255, 255, 255)
+                            pore.line.color.rgb = rgb
+                            pore.line.width = Pt(0.55)
+                    if kind=="callout_pill": add_txt(ix+iw/2, iy+ih/2, item.get("label", ""), c)
+                elif kind in ("electron_arrow","electric_field"):
+                    n=int(item.get("count",3 if kind=="electric_field" else 1))
+                    for j in range(max(1,n)):
+                        yy=iy+ih*(j+.5)/max(1,n); ln=slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(ix), Mm(yy), Mm(ix+iw), Mm(yy)); ln.name=f"schematic_{node['object_id']}_{kind}_{j}"; strip_pptx_shadow(ln); ln.line.color.rgb=rgb; ln.line.width=Pt(0.8); lxml_et.SubElement(ln.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}tailEnd").set("type", "triangle")
+                elif kind == "photon_wave":
+                    wave_w = iw * 0.82
+                    pts = [(ix + wave_w * i / 24.0, iy + ih * (0.5 + 0.36 * math.sin(i * math.tau / 8.0))) for i in range(25)]
+                    for j in range(len(pts)-1):
+                        ln=slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(pts[j][0]), Mm(pts[j][1]), Mm(pts[j+1][0]), Mm(pts[j+1][1])); ln.name=f"schematic_{node['object_id']}_photon_{j}"; strip_pptx_shadow(ln); ln.line.color.rgb=rgb; ln.line.width=Pt(0.95)
+                    ln=slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(ix+wave_w), Mm(iy+ih*0.5), Mm(ix+iw), Mm(iy+ih*0.5)); ln.name=f"schematic_{node['object_id']}_photon_arrow"; strip_pptx_shadow(ln); ln.line.color.rgb=rgb; ln.line.width=Pt(0.95); lxml_et.SubElement(ln.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}tailEnd", {"type":"triangle"})
+                elif kind == "thermal_waves":
+                    for j in range(3):
+                        xx=ix+iw*(0.2+j*0.3); pts=[(xx+ih*.22*math.sin(i*math.pi/4), iy+ih*i/8.0) for i in range(9)]
+                        for k in range(len(pts)-1):
+                            ln=slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(pts[k][0]), Mm(pts[k][1]), Mm(pts[k+1][0]), Mm(pts[k+1][1])); ln.name=f"schematic_{node['object_id']}_thermal_{j}_{k}"; strip_pptx_shadow(ln); ln.line.color.rgb=rgb; ln.line.width=Pt(0.85)
+                elif kind == "curved_flow":
+                    p0x, p0y = ix, iy + ih
+                    cpx, cpy = ix + iw * 0.5, iy - ih * 0.5
+                    p2x, p2y = ix + iw, iy + ih
+                    cpts = [((1 - t) ** 2 * p0x + 2 * (1 - t) * t * cpx + t ** 2 * p2x,
+                             (1 - t) ** 2 * p0y + 2 * (1 - t) * t * cpy + t ** 2 * p2y)
+                            for t in (i / 12.0 for i in range(13))]
+                    for j in range(len(cpts) - 1):
+                        ln = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(cpts[j][0]), Mm(cpts[j][1]), Mm(cpts[j+1][0]), Mm(cpts[j+1][1]))
+                        ln.name = f"schematic_{node['object_id']}_{kind}_{j}"
+                        strip_pptx_shadow(ln)
+                        ln.line.color.rgb = rgb
+                        ln.line.width = Pt(1.1)
+                        if j == len(cpts) - 2:
+                            lxml_et.SubElement(ln.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}tailEnd", {"type": "triangle"})
+                elif kind=="ion_badge":
+                    sh=slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(ix+iw*.2), Mm(iy), Mm(min(iw,ih)), Mm(min(iw,ih))); sh.name=f"schematic_{node['object_id']}_ion"; strip_pptx_shadow(sh); sh.fill.solid(); sh.fill.fore_color.rgb=rgb; _set_alpha(sh, .18); sh.line.color.rgb=rgb; add_txt(ix+iw/2,iy+ih/2,item.get("label","Li+"),c)
+                elif kind=="vessel_2d":
+                    sh=slide.shapes.add_shape(MSO_SHAPE.TRAPEZOID, Mm(ix), Mm(iy), Mm(iw), Mm(ih)); sh.name=f"schematic_{node['object_id']}_vessel"; strip_pptx_shadow(sh); sh.fill.solid(); sh.fill.fore_color.rgb=rgb; _set_alpha(sh,.35); sh.line.color.rgb=rgb
+                elif kind=="bracket":
+                    for x1,y1,x2,y2,suffix in ((ix+iw,iy,ix,iy,"top"),(ix,iy,ix,iy+ih,"side"),(ix,iy+ih,ix+iw,iy+ih,"bottom"),(ix,iy,ix+min(iw*.28,3),iy,"top_hook"),(ix,iy+ih,ix+min(iw*.28,3),iy+ih,"bottom_hook")):
+                        ln=slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(x1), Mm(y1), Mm(x2), Mm(y2)); ln.name=f"schematic_{node['object_id']}_bracket_{suffix}"; strip_pptx_shadow(ln); ln.line.color.rgb=rgb; ln.line.width=Pt(.85)
+                elif kind=="molecule_inline":
+                    graph = resolve_molecule_graph(item)
+                    mpts = [(ix+iw*.5+a["xy"][0]*min(iw,ih)*.38, iy+ih*.5-a["xy"][1]*min(iw,ih)*.38) for a in graph["atoms"]]
+                    for b in graph["bonds"]:
+                        ln = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(mpts[b["i"]][0]), Mm(mpts[b["i"]][1]), Mm(mpts[b["j"]][0]), Mm(mpts[b["j"]][1])); ln.name=f"schematic_{node['object_id']}_mol_bond"; strip_pptx_shadow(ln); ln.line.color.rgb=RGBColor(0x33,0x41,0x55); ln.line.width=Pt(.55)
+                    for atom,(px,py) in zip(graph["atoms"],mpts):
+                        sh=slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(px-min(iw,ih)*.06), Mm(py-min(iw,ih)*.06), Mm(min(iw,ih)*.12), Mm(min(iw,ih)*.12)); sh.name=f"schematic_{node['object_id']}_mol_{atom['symbol']}"; strip_pptx_shadow(sh); sh.fill.solid(); sh.fill.fore_color.rgb=RGBColor(255,255,255); sh.line.color.rgb=RGBColor(*_hex_rgb(ELEMENT_COLORS.get(atom["symbol"], c))); sh.line.width=Pt(.45)
+                        tf=sh.text_frame; tf.margin_left=tf.margin_right=tf.margin_top=tf.margin_bottom=0; add_pptx_rich_text(tf, atom["symbol"], 5.0, [], color_hex=ELEMENT_COLORS.get(atom["symbol"], c), bold=True, align=PP_ALIGN.CENTER, font_family=ff)
+            return
+
         if uses_diagram_shapes(gen, p0):
             assert_generator_valid(gen,p0)
             for i,(kind,coords,fill) in enumerate(diagram_shapes(node,colors,mcx,mcy,ms,is_25d)):
@@ -1631,7 +1788,16 @@ def render_pptx_vector2d(
             mol_r = ms * (0.38 if wide_m else 0.30)
             mcy_m = my + mh * (0.50 if wide_m else 0.52)
             pts = [(mcx + a["xy"][0] * mol_r, mcy_m - a["xy"][1] * mol_r) for a in graph["atoms"]]
-            for b in graph["bonds"]:
+            highlight_bonds = {int(v) for v in p0.get("highlight_bonds", []) if isinstance(v, int) and not isinstance(v, bool)}
+            highlight_atoms = {int(v) for v in p0.get("highlight_atoms", []) if isinstance(v, int) and not isinstance(v, bool)}
+            skeletal = p0.get("display", "skeletal") == "skeletal"
+            hidden_h = {i for i, a in enumerate(graph["atoms"]) if skeletal and a["symbol"] == "H" and any(
+                (b["i"] == i and graph["atoms"][b["j"]]["symbol"] == "C") or
+                (b["j"] == i and graph["atoms"][b["i"]]["symbol"] == "C") for b in graph["bonds"]
+            )}
+            for b_idx, b in enumerate(graph["bonds"]):
+                if skeletal and (b["i"] in hidden_h or b["j"] in hidden_h):
+                    continue
                 x1, y1 = pts[b["i"]]
                 x2, y2 = pts[b["j"]]
                 dx, dy = x2 - x1, y2 - y1
@@ -1640,28 +1806,26 @@ def render_pptx_vector2d(
                 order = b["order"]
                 offs = [0.0] if order == 1 else ([-0.65, 0.65] if order == 2 else [-1.0, 0.0, 1.0])
                 for off in offs:
-                    _line(x1 + nx_v * off, y1 + ny_v * off, x2 + nx_v * off, y2 + ny_v * off, "#334155", sw=1.0)
-            for a, (px, py) in zip(graph["atoms"], pts):
+                    _line(x1 + nx_v * off, y1 + ny_v * off, x2 + nx_v * off, y2 + ny_v * off, "#D97706" if b_idx in highlight_bonds else "#334155", sw=1.35 if b_idx in highlight_bonds else 1.0)
+            for a_idx, (a, (px, py)) in enumerate(zip(graph["atoms"], pts)):
                 sym = a["symbol"]
+                if skeletal and (sym == "C" or a_idx in hidden_h):
+                    continue
                 ac = "#475569" if sym == "H" else _mol_atom_color(sym, p0, colors)
                 rad = min(2.0 if sym != "H" else 1.5, max(0.85, mol_r * (0.28 if sym != "H" else 0.22)))
-                sh = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(px - rad), Mm(py - rad), Mm(2 * rad), Mm(2 * rad))
-                sh.name = f"mol_atom_{node['object_id']}_{sym}"
-                strip_pptx_shadow(sh)
-                sh.fill.solid()
-                sh.fill.fore_color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
-                sh.line.color.rgb = RGBColor(*_hex_rgb(ac))
-                sh.line.width = Pt(0.75)
-                tf = sh.text_frame
-                tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
-                p_el = tf.paragraphs[0]
-                p_el.alignment = PP_ALIGN.CENTER
-                r_el = p_el.add_run()
-                r_el.text = sym
-                r_el.font.name = ff
-                r_el.font.size = Pt(7.0)
-                r_el.font.bold = True
-                r_el.font.color.rgb = RGBColor(*_hex_rgb(ac))
+                if not skeletal:
+                    sh = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(px - rad), Mm(py - rad), Mm(2 * rad), Mm(2 * rad))
+                    sh.name = f"mol_atom_{node['object_id']}_{sym}"
+                    strip_pptx_shadow(sh)
+                    sh.fill.solid(); sh.fill.fore_color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+                    sh.line.color.rgb = RGBColor(*_hex_rgb("#D97706" if a_idx in highlight_atoms else ac)); sh.line.width = Pt(0.75)
+                    tf = sh.text_frame; tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+                    add_pptx_rich_text(tf, sym, 7.0, [], color_hex=ac, bold=True, align=PP_ALIGN.CENTER, font_family=ff)
+                else:
+                    tb = slide.shapes.add_textbox(Mm(px - rad * 1.2), Mm(py - rad * 0.9), Mm(rad * 2.4), Mm(rad * 1.8))
+                    tb.name = f"mol_atom_{node['object_id']}_{sym}"
+                    tb.text_frame.margin_left = tb.text_frame.margin_right = tb.text_frame.margin_top = tb.text_frame.margin_bottom = 0
+                    add_pptx_rich_text(tb.text_frame, sym, 7.0, [], color_hex="#D97706" if a_idx in highlight_atoms else ac, bold=True, align=PP_ALIGN.CENTER, font_family=ff)
 
         elif gen == "crystal_cif":
             proj = _extract_cif_2d_projection(node, group["camera"], colors, evidence_map, entity_map, base_dir)
