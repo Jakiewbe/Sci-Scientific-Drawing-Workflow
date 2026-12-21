@@ -196,6 +196,36 @@ Some older browsers, Illustrator builds, and Office versions opened exported SVG
   <img src="assets/gallery/editorial_2d/editorial_2d_gallery_preview.jpg" alt="Overview of all 15 pure 2D Nature editorial vector templates" width="96%" />
 </p>
 
+### All 15 updated pure-2D figures
+
+<table>
+<tr>
+<td width="33%"><img src="assets/gallery/editorial_2d/01_catalysis_editorial.jpg" alt="01 Catalysis challenges vs this work" /></td>
+<td width="33%"><img src="assets/gallery/editorial_2d/02_battery_sei_editorial.jpg" alt="02 Battery SEI and solvation" /></td>
+<td width="33%"><img src="assets/gallery/editorial_2d/03_ai4sci_pipeline_editorial.jpg" alt="03 AI4Science multimodal pipeline" /></td>
+</tr>
+<tr>
+<td><img src="assets/gallery/editorial_2d/04_photoredox_dual_catalysis.jpg" alt="04 Photoredox dual catalysis" /></td>
+<td><img src="assets/gallery/editorial_2d/05_sac_co2rr_tandem_pathway.jpg" alt="05 Single-atom CO2RR tandem pathway" /></td>
+<td><img src="assets/gallery/editorial_2d/06_aqueous_zn_battery_solvation.jpg" alt="06 Aqueous Zn-ion battery solvation" /></td>
+</tr>
+<tr>
+<td><img src="assets/gallery/editorial_2d/07_perovskite_interface_passivation.jpg" alt="07 Perovskite interface passivation" /></td>
+<td><img src="assets/gallery/editorial_2d/08_biomimetic_cof_membrane_transport.jpg" alt="08 Biomimetic COF membrane sieving" /></td>
+<td><img src="assets/gallery/editorial_2d/09_cell_signaling_lnp_endocytosis.jpg" alt="09 Cell signaling and targeted LNP endocytosis" /></td>
+</tr>
+<tr>
+<td><img src="assets/gallery/editorial_2d/10_crispr_enzyme_mechanism.jpg" alt="10 CRISPR mechanism" /></td>
+<td><img src="assets/gallery/editorial_2d/11_supramolecular_dynamic_polymer.jpg" alt="11 Self-healing dynamic polymer" /></td>
+<td><img src="assets/gallery/editorial_2d/12_exciton_tadf_olpl_dynamics.jpg" alt="12 TADF exciton dynamics" /></td>
+</tr>
+<tr>
+<td><img src="assets/gallery/editorial_2d/13_self_driving_lab_closed_loop.jpg" alt="13 Closed-loop self-driving laboratory" /></td>
+<td><img src="assets/gallery/editorial_2d/14_environmental_carbon_nitrogen_cycle.jpg" alt="14 Environmental carbon-nitrogen cycle" /></td>
+<td><img src="assets/gallery/editorial_2d/15_review_design_strategy_matrix.jpg" alt="15 Review design strategy matrix" /></td>
+</tr>
+</table>
+
 <details>
 <summary><strong>Expand: All 15 Pure 2D Editorial Previews &amp; YAML Sources (01–15)</strong></summary>
 
@@ -452,6 +482,36 @@ Right-side hero crystal with real removed vacancy atom + heterostructure nanoshe
 Dual 3D views (nanorod sensing array + thin-film stack) + wide dynamic pulse response SVG<br/>
 <a href="examples/disciplines_v3/08_mems_thinfilm_sensor/flow.yaml">flow.yaml</a> · <a href="examples/disciplines_v3/08_mems_thinfilm_sensor/plot_sensor_response.svg">plot_sensor_response.svg</a>
 </td>
+</tr>
+</table>
+
+### All 15 updated 3D/2D hybrid figures
+
+<table>
+<tr>
+<td width="33%"><img src="assets/gallery/disciplines/01_solid_state_battery.jpg" alt="01 Solid-state battery interface" /></td>
+<td width="33%"><img src="assets/gallery/disciplines/02_heterogeneous_catalysis.jpg" alt="02 Heterogeneous catalysis" /></td>
+<td width="33%"><img src="assets/gallery/disciplines/03_perovskite_optoelectronics.jpg" alt="03 Perovskite optoelectronics" /></td>
+</tr>
+<tr>
+<td><img src="assets/gallery/disciplines/04_biomedical_lnp_delivery.jpg" alt="04 Biomedical LNP delivery" /></td>
+<td><img src="assets/gallery/disciplines/05_environmental_membrane.jpg" alt="05 Environmental membrane separation" /></td>
+<td><img src="assets/gallery/disciplines/06_condensed_matter_crystal.jpg" alt="06 Condensed-matter crystal defect" /></td>
+</tr>
+<tr>
+<td><img src="assets/gallery/disciplines/07_polymer_microcapsule.jpg" alt="07 Responsive polymer microcapsule" /></td>
+<td><img src="assets/gallery/disciplines/08_mems_thinfilm_sensor.jpg" alt="08 MEMS thin-film gas sensor" /></td>
+<td><img src="assets/gallery/disciplines/09_electrocatalysis_co2rr_gde.jpg" alt="09 CO2RR gas-liquid-solid GDE" /></td>
+</tr>
+<tr>
+<td><img src="assets/gallery/disciplines/10_photocatalysis_heterojunction.jpg" alt="10 Photocatalytic core-shell heterojunction" /></td>
+<td><img src="assets/gallery/disciplines/11_nanofluidic_ion_sieving.jpg" alt="11 Nanofluidic 2D ion sieving" /></td>
+<td><img src="assets/gallery/disciplines/12_flexible_wearable_sensor.jpg" alt="12 Flexible wearable pressure sensor" /></td>
+</tr>
+<tr>
+<td><img src="assets/gallery/disciplines/13_targeted_nanomedicine_tme.jpg" alt="13 Targeted TME nanomedicine delivery" /></td>
+<td><img src="assets/gallery/disciplines/14_porous_mof_carbon_capture.jpg" alt="14 Porous MOF carbon capture" /></td>
+<td><img src="assets/gallery/disciplines/15_cvd_thermal_synthesis.jpg" alt="15 High-temperature CVD synthesis" /></td>
 </tr>
 </table>
 
