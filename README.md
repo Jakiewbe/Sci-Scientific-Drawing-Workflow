@@ -194,6 +194,10 @@
   </a>
 </p>
 
+**2D-09 当前图（可直接打开原图）**
+
+![2D-09 细胞信号与靶向 LNP 内吞](assets/gallery/editorial_2d/09_cell_signaling_lnp_endocytosis.jpg)
+
 <p align="center">
   <img src="assets/gallery/editorial_2d/editorial_2d_gallery_preview.jpg"
        alt="15 套纯 2D 样板" width="96%" />

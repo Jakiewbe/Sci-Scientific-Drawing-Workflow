@@ -188,6 +188,10 @@ Some older browsers, Illustrator builds, and Office versions opened exported SVG
   </a>
 </p>
 
+**2D-09 current figure (open the full-size image directly)**
+
+![2D-09 cell signaling and targeted LNP endocytosis](assets/gallery/editorial_2d/09_cell_signaling_lnp_endocytosis.jpg)
+
 <p align="center">
   <img src="assets/gallery/editorial_2d/editorial_2d_gallery_preview.jpg" alt="Overview of all 15 pure 2D Nature editorial vector templates" width="96%" />
 </p>
