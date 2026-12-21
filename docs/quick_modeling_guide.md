@@ -354,9 +354,9 @@ Nature 风格默认使用纯白画布、90–98% 明度粉彩分区、55–75% �
 .venv/Scripts/python.exe examples/editorial_2d/build_editorial_2d.py --out build/editorial_2d
 ```
 
-源码位于 `examples/editorial_2d/`。样板包含电催化挑战对比、电池 SEI 溶剂化放大镜和 AI4Science 多模态流程。每套输出原生 SVG、PPTX，并执行 `nature_double` 审查。
+源码位于 `examples/editorial_2d/`，涵盖电催化、电池 SEI、AI4Science、光催化、锌电池、钙钛矿、COF 膜、细胞递送、CRISPR、高分子、激子、自动化实验、环境循环与综述矩阵共 15 套样板。每套输出原生 SVG、PPTX，并执行 `nature_double` 审查。
 
 
 ## Phase 36 样板库
 
-纯 2D 样板位于 `examples/editorial_2d/`，构建脚本支持 `--only 04,09`。3D/混排样板位于 `examples/disciplines_v3/09_*` 至 `15_*`，外部 `plot_*.svg` 只使用目录内相对路径。调研脚本会把 OpenAlex 的真实返回数写入 JSON，接口受限时保持 `INCONCLUSIVE`。
+纯 2D 样板位于 `examples/editorial_2d/`，构建脚本支持 `--only "04,09"`。3D/混排样板位于 `examples/disciplines_v3/09_*` 至 `15_*`，外部 `plot_*.svg` 只使用目录内相对路径。语料脚本 `docs/research/collect_journal_figure_corpus.py` 通过 Europe PMC REST API 跨 10 个学科桶收回 2,500 篇开放论文元数据，实测计数写入 `docs/research/journal_visual_corpus.json`。

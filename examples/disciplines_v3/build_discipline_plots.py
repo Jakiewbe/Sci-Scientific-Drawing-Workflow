@@ -325,7 +325,7 @@ def main() -> None:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         build_phase36_plot(path, title, xlabel, ylabel, series)
-    print("[ok] generated 3 polished discipline vector SVG plots")
+    print("[ok] generated 8 polished discipline vector SVG plots")
 
 
 if __name__ == "__main__":

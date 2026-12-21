@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from zipfile import ZipFile
@@ -55,25 +56,25 @@ def _markdown_anchors(text: str) -> set[str]:
 
 
 class Phase35ReleaseReadiness(unittest.TestCase):
-    def test_three_editorial_flows_compile_native_and_audit(self):
-        tmp_root = ROOT / ".tmp" / "phase35-editorial-test"
-        tmp_root.mkdir(parents=True, exist_ok=True)
-        for name in NAMES:
-            with self.subTest(name=name):
-                spec = EXAMPLES / f"{name}.yaml"
-                flow = load_flow_spec(spec)
-                out = tmp_root / name
-                out.mkdir(parents=True, exist_ok=True)
-                compile_flow_spec(flow, spec, out, "final", None, (), None, None)
-                report = audit_figure_project(out, journal_preset="nature_double", base_dir=tmp_root)
-                self.assertEqual(report["overall_status"], "PASS")
-                self.assertEqual(report["summary"]["errors"], 0)
-                self.assertEqual(report["summary"]["warnings"], 0)
-                svg = ET.parse(out / "figure_editable.svg").getroot()
-                self.assertEqual(len(svg.findall(".//{http://www.w3.org/2000/svg}image")), 0)
-                with ZipFile(out / "figure_editable.pptx") as deck:
-                    slide_xml = b"\n".join(deck.read(n) for n in deck.namelist() if n.startswith("ppt/slides/"))
-                self.assertNotIn(b"<a:blip", slide_xml)
+    def test_fifteen_editorial_flows_compile_native_and_audit(self):
+        with tempfile.TemporaryDirectory(prefix="phase35_editorial_") as tmp:
+            tmp_root = Path(tmp)
+            for name in NAMES:
+                with self.subTest(name=name):
+                    spec = EXAMPLES / f"{name}.yaml"
+                    flow = load_flow_spec(spec)
+                    out = tmp_root / name
+                    out.mkdir(parents=True, exist_ok=True)
+                    compile_flow_spec(flow, spec, out, "final", None, (), None, None)
+                    report = audit_figure_project(out, journal_preset="nature_double", base_dir=tmp_root)
+                    self.assertEqual(report["overall_status"], "PASS")
+                    self.assertEqual(report["summary"]["errors"], 0)
+                    self.assertEqual(report["summary"]["warnings"], 0)
+                    svg = ET.parse(out / "figure_editable.svg").getroot()
+                    self.assertEqual(len(svg.findall(".//{http://www.w3.org/2000/svg}image")), 0)
+                    with ZipFile(out / "figure_editable.pptx") as deck:
+                        slide_xml = b"\n".join(deck.read(n) for n in deck.namelist() if n.startswith("ppt/slides/"))
+                    self.assertNotIn(b"<a:blip", slide_xml)
 
     def test_loupe_scale_geometry_is_inset_and_safe(self):
         from sci_fig.backends.render_vector2d import _editorial_geometry

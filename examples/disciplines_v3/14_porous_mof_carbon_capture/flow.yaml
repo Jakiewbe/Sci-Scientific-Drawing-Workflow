@@ -11,11 +11,11 @@ steps:
     color: '#3E8790'
     porosity: 0.45
     cutaway: quarter
-- name: CIF pore lattice
-  subtitle: Coordinated cage and window
+- name: Illustrative lattice detail
+  subtitle: Illustrative LiF reference polyhedra (placeholder CIF)
   asset:
     model: crystal
-    title: MOF cage lattice
+    title: Illustrative reference lattice
     cif: ../../../sci_fig/lif.cif
     supercell:
     - 2

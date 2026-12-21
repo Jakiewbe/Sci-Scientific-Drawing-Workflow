@@ -60,10 +60,10 @@ Making schematic and mechanism figures for papers usually stalls in one of three
 </p>
 
 <p align="center">
-  <img src="examples/disciplines_v3/disciplines_gallery_preview.jpg" alt="Overview of 8 cross-discipline journal-style scientific figures rendered by SciDrawing" width="96%" />
+  <img src="examples/disciplines_v3/disciplines_gallery_preview.jpg" alt="Overview of 15 cross-discipline journal-style scientific figures rendered by SciDrawing" width="96%" />
 </p>
 <p align="center">
-  <sub><strong>15 cross-discipline 3D/2D templates</strong>: 15 layouts spanning materials, chemistry, biology, medicine, AI4Science, energy, and environment. New 3D renders remain a host-machine handoff (<a href="#disciplines">see individual figures and source YAML below</a>).</sub>
+  <sub><strong>15 Cross-Discipline 3D/2D Journal Figures</strong>: all 15 rendered locally on Blender 4.3.2 Cycles CPU with PowerPoint COM edit/save/reopen verification (<a href="#disciplines">see individual figures and source YAML below</a>).</sub>
 </p>
 
 ---
@@ -565,7 +565,7 @@ Measured serially on a Windows laptop (15.9 GiB RAM, Blender `4.3.2` Cycles **CP
 | **Molecular Structures** | 61 offline molecules + explicit `atoms`/`bonds`; optional `pip install -e ".[chemistry]"` (RDKit) | Offline verified | Without RDKit, unknown SMILES fail clearly with install command and explicit `atoms`/`bonds` guidance. |
 | **3D Cycles (`soft_3d` / `realistic_3d` / `cover`)** | Blender `4.3+` or `scidrawing install-runtime bpy` | Live-verified | Runs on CPU-only laptops. Missing Blender errors cleanly without silent 2D downgrade. |
 | **PDF / 300–600 DPI PNG & External SVG** | Chrome or Edge (`SCI_FIG_CHROME_BIN` supported) | Live-verified | Missing browser fails closed with `EXPORT_BACKEND_MISSING`. |
-| **PPTX Export & Editing** | Export needs only `python-pptx`; COM roundtrip tests need Windows PowerPoint | 2D + 8 disciplines + flagships PASS | 2D elements, molecules, arrows, and labels are native shapes; 3D views are movable transparent pictures. |
+| **PPTX Export & Editing** | Export needs only `python-pptx`; COM roundtrip tests need Windows PowerPoint | 15 2D + 15 disciplines + flagships PASS | 2D elements, molecules, arrows, and labels are native shapes; 3D views are movable transparent pictures. |
 | **Optional Intel OSPRay 3.2 CPU** | External native shared library | Skipped when absent | Cycles is default; OSPRay activates only when explicitly selected and installed. |
 
 ---
@@ -577,17 +577,18 @@ Measured serially on a Windows laptop (15.9 GiB RAM, Blender `4.3.2` Cycles **CP
 ```text
 Sci Scientific Drawing Workflow/
 ├── README.md / README_EN.md
-├── REVIEW.md                           # Phases 19–35 review & verification checklist
+├── REVIEW.md                           # Phases 19–36 review & verification checklist
 ├── pyproject.toml / requirements-lock.txt
 ├── assets/
 │   ├── hero_banner.jpg                 # README hero banner
 │   ├── workflow_banner.svg             # Chinese 5-stage pipeline diagram
 │   ├── workflow_banner_en.svg          # English 5-stage pipeline diagram
 │   └── gallery/
-│       ├── editorial_2d/               # 3 pure 2D Nature editorial previews
+│       ├── editorial_2d/               # 15 pure 2D Nature editorial previews + overview
 │       └── disciplines/                # Individual 3D/2D previews for all 15 templates (01–15)
 ├── docs/
 │   ├── quick_modeling_guide.md         # 3-minute quickstart, agent setup & parameter guide (ZH)
+│   ├── journal_visual_corpus_report.md # 2,500-paper Europe PMC corpus report & visual grammar
 │   ├── architecture_v2.md              # Figure IR v1.1.0 architecture
 │   └── poc_spec.md                     # Product positioning & CPU performance baseline
 ├── sci_fig/
@@ -605,8 +606,8 @@ Sci Scientific Drawing Workflow/
 │   └── mcp/                            # Path-sandboxed stdio MCP server (23 tools + 11 Skill resources)
 ├── skills/                             # 11 modular Agent Skills (figure-grill-interview + sci-fig-workflow + 9 domain skills)
 ├── examples/
-│   ├── editorial_2d/                   # 3 zero-Blender pure 2D editorial YAMLs & build script
-│   ├── disciplines_v3/                 # 8 cross-discipline flow.yaml specs, plot SVGs & batch runner
+│   ├── editorial_2d/                   # 15 zero-Blender pure 2D editorial YAMLs & build script
+│   ├── disciplines_v3/                 # 15 cross-discipline flow.yaml specs, plot SVGs & batch runner
 │   ├── showcase_v3/                    # 7 base models, 4-step flow & CPU/PPTX benchmarks
 │   ├── asset_specs/ & flows/           # Minimal spec recipes
 │   └── *.figure.json / extensions/     # Flagship & domain full Figure IR examples

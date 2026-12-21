@@ -607,7 +607,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 | **化学分子结构** | 离线内置 61 种常见分子 + 显式 `atoms/bonds`；任意 SMILES 可选 `pip install -e ".[chemistry]"`（RDKit）。 | 离线全量跑通 | 缺 RDKit 时，对未知 SMILES 会明确报错并给出安装命令和显式节点写法。 |
 | **3D Cycles 渲染** | Blender `4.3+` 或 `scidrawing install-runtime bpy`。 | 实机全量跑通 | 纯 CPU 就能跑。没装 Blender 会明确报错，不偷偷降级成假 2D。 |
 | **PDF / 300–600 DPI PNG 与外部 SVG** | 本机 Chrome 或 Edge（可设 `SCI_FIG_CHROME_BIN`）。 | 实机全量跑通 | 找不到浏览器直接报 `EXPORT_BACKEND_MISSING`，不拿低清图顶替。 |
-| **PPTX 导出与编辑** | 导出只要 `python-pptx`。COM 自动验证需 Windows PowerPoint。 | 2D + 8 学科 + 旗舰全过 | 2D 图元、分子、文字和箭头全为原生形状；3D 视口在 PPT 中为独立可拖透明图。 |
+| **PPTX 导出与编辑** | 导出只要 `python-pptx`。COM 自动验证需 Windows PowerPoint。 | 15 2D + 15 3D + 旗舰全过 | 2D 图元、分子、文字和箭头全为原生形状；3D 视口在 PPT 中为独立可拖透明图。 |
 | **可选 Intel OSPRay 3.2** | 需自行准备动态库。 | 本机未装库自动跳过 | 默认走 Cycles。只有显式指定且本机有库才切过去。 |
 
 ---
@@ -630,6 +630,7 @@ Sci Scientific Drawing Workflow/
 │       └── disciplines/                # 15 套 3D/2D 期刊示意图大图（01–15）
 ├── docs/
 │   ├── quick_modeling_guide.md         # 中文三分钟快速入门、Agent 接入与参数速查
+│   ├── journal_visual_corpus_report.md # 2,500 篇 Europe PMC 开放论文调研与视觉语法
 │   ├── architecture_v2.md              # Figure IR v1.1.0 架构说明
 │   └── poc_spec.md                     # 轻量化性能目标与产品边界
 ├── sci_fig/
