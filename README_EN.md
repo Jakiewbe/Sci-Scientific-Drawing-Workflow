@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/hero_banner.jpg" alt="SciDrawing — Agent-Native 2D/3D Editable Scientific Illustration Engine" width="100%" />
+  <img src="assets/hero_banner.jpg" alt="SciDrawing — Open Scientific Figure Workflow, Free-Canvas Compositor & Independent Review Framework" width="100%" />
 </p>
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.0-1D4ED8?style=flat-square" alt="Version 0.1.0" />
+  <img src="https://img.shields.io/badge/version-0.2.0-1D4ED8?style=flat-square" alt="Version 0.2.0" />
   <img src="https://img.shields.io/badge/Open_Workflow-Free_Canvas_%C2%B7_Review-0F766E?style=flat-square" alt="Open workflow · Free canvas · Review" />
   <img src="https://img.shields.io/badge/2D_Native-Zero_Blender_%C2%B7_0_Bitmap-047857?style=flat-square" alt="Pure 2D Zero Blender · 0 Bitmap" />
   <img src="https://img.shields.io/badge/Blender_Cycles-4.3%2B%20(CPU%20verified)-0F766E?style=flat-square" alt="Blender Cycles 4.3+ CPU verified" />
@@ -18,67 +18,118 @@
 </p>
 
 <p align="center">
+  <a href="#open-workflow"><strong>Open 4 Routes</strong></a> &nbsp;·&nbsp;
+  <a href="#journal-benchmarks"><strong>2D/2.5D/3D Benchmarks</strong></a> &nbsp;·&nbsp;
   <a href="#why"><strong>Why SciDrawing</strong></a> &nbsp;·&nbsp;
   <a href="#agent"><strong>AI Agent Workflow</strong></a> &nbsp;·&nbsp;
-  <a href="#editorial-2d"><strong>Pure 2D Gallery</strong></a> &nbsp;·&nbsp;
   <a href="#quickstart"><strong>Quick Start</strong></a> &nbsp;·&nbsp;
-  <a href="#disciplines"><strong>15-Template 3D/2D</strong></a> &nbsp;·&nbsp;
-  <a href="#showcase"><strong>Base Assets &amp; Styles</strong></a> &nbsp;·&nbsp;
-  <a href="#flagships"><strong>Full IR Flagships</strong></a> &nbsp;·&nbsp;
+  <a href="#optional-builtins"><strong>Optional Built-ins</strong></a> &nbsp;·&nbsp;
   <a href="#performance"><strong>CPU Benchmarks</strong></a> &nbsp;·&nbsp;
   <a href="#compatibility"><strong>Requirements &amp; Limits</strong></a> &nbsp;·&nbsp;
   <a href="#mcp"><strong>MCP &amp; Tests</strong></a>
 </p>
 
 <p align="center">
-  SciDrawing combines external artwork, scientific data and optional building blocks on an editable canvas. You can also review a finished figure directly.<br/>
-  Pure 2D vector figures run in under a second with zero Blender and zero bitmaps. 3D Cycles / CIF hybrids run on an ordinary 16 GB CPU-only laptop, with zero 3D re-renders when editing text.
+  <strong>SciDrawing is an open scientific figure workflow, free-canvas compositor, and standalone publication review framework</strong>—not a closed template generator.<br/>
+  Combine external realistic renders, optical/EM photographs, custom SVG/Blender 3D assets, and scientific data into <strong>100% natively editable SVG / PPTX</strong> (with Latin + CJK dual-font support), or audit any finished PPTX/PNG/SVG directly via <code>scidrawing review</code> without YAML. The 18 built-in models and 42 2D primitives remain below as <strong>optional quick building blocks</strong>.
+</p>
+
+---
+
+<a id="open-workflow"></a>
+
+## Four Open Routes (Zero Template Lock-In)
+
+Choose whichever creation route preserves your scientific fidelity—or mix routes panel by panel. **Never downgrade a complex instrument, real micrograph, or non-periodic structure into boxy built-in primitives**:
+
+| Route | Best For | How `SciDrawing` Helps |
+| :--- | :--- | :--- |
+| **Route 1 · Realistic Baseplates & Real Photos** | Custom instruments, optical/SEM/TEM photos, non-periodic defects, C4D/VESTA/Blender/AI text-free 3D renders | Compose on `layout: free_canvas` with `model: image` / `photo` (`z_index`, `crop_uv`, `clip: circle/oval/rounded`) + native `overlays` (multiline text, Latin+CJK dual fonts, halos, curved dashed arrows, rings, scale bars) into editable SVG/PPTX. |
+| **Route 2 · External 3D Meshes & Scientific Data** | Existing `.glb`/`.gltf`/`.obj`/`.stl` meshes, real `.cif` lattices, or Origin/matplotlib `.svg` plots | Bring assets in via `mesh`, `crystal`, and `plot_svg` with unified lighting, layout, and evidence provenance checks. |
+| **Route 3 · Optional Quick Primitives** | Standard labware, core-shell particles, layered stacks, band/energy diagrams, or pure-2D pastel mechanisms | Pick from the [18 optional models & 42 2D primitives](#optional-builtins) when they fit; switch to Route 1/2 whenever custom fidelity matters. |
+| **Route 4 · Workflow Reference & Standalone Review** | Authors finishing figures directly in C4D, Blender, VESTA, Illustrator, or PowerPoint | No YAML or compilation required: use `figure-grill-interview` for scientific scoping and run `scidrawing review finished.pptx` (MCP `review_external_figure`) for effective PPI, font consistency, minimum type size, aspect distortion, and CVD checks. |
+
+<p align="center">
+  <a href="examples/open_workflow_hybrid/preview.jpg">
+    <img src="examples/open_workflow_hybrid/preview.jpg" alt="Free-canvas open hybrid scientific figure composite" width="88%" />
+  </a><br/>
+  <sub><strong>Free-canvas hybrid example (<code>examples/open_workflow_hybrid/flow.yaml</code>)</strong>: text-free render + circular cropped sample views + Times New Roman / SimSun multiline cards, curved dashed bidirectional arrows, dashed ring, and scale bar, all natively editable in PowerPoint (textures and scale are illustrative).</sub>
+</p>
+
+```powershell
+python examples/open_workflow_hybrid/generate.py
+scidrawing flow build examples/open_workflow_hybrid/flow.yaml --out examples/open_workflow_hybrid/figure.project --quality final
+scidrawing audit examples/open_workflow_hybrid/figure.project --journal nature_double --strict
+scidrawing review examples/open_workflow_hybrid/figure.project/figure_editable.pptx --journal nature_double
+```
+
+---
+
+<a id="journal-benchmarks"></a>
+
+## Top-Journal Open-Workflow Benchmarks: 2D · 2.5D · 3D
+
+To stress-test the open framework beyond built-in templates, we recreated the visual architecture of **3 open-access (CC BY 4.0) top-journal Fig. 1 benchmarks** from scratch across 2D, 2.5D, and 3D modalities. Every figure passed strict `audit`, standalone PPTX/PNG/SVG `review`, and real Windows **PowerPoint 16.0 COM edit → move → save → reopen** verification:
+
+<table>
+<tr>
+<td width="33.3%" align="center" valign="top">
+<strong>01 · 2D Multiplexed Nanopore Sensing</strong><br/>
+<a href="examples/journal_benchmark_open/01_2d/preview.jpg">
+  <img src="examples/journal_benchmark_open/01_2d/preview.jpg" alt="2D open benchmark: nanopore sensing" />
+</a><br/>
+<sub>Ref: <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-43004-9</code><br/>
+Route: <code>free_canvas</code> + custom SVG + native overlays<br/>
+Verified: 300.08 PPI · <strong>61 editable PPTX shapes</strong> · review PASS</sub><br/>
+<a href="examples/journal_benchmark_open/01_2d/flow.yaml">Source YAML</a>
+</td>
+<td width="33.3%" align="center" valign="top">
+<strong>02 · 2.5D hBN Nanofluidic Synapse</strong><br/>
+<a href="examples/journal_benchmark_open/02_25d/preview.jpg">
+  <img src="examples/journal_benchmark_open/02_25d/preview.jpg" alt="2.5D open benchmark: hBN ion transport" />
+</a><br/>
+<sub>Ref: <em>Sci. Adv.</em> (2024) Fig. 1 · DOI <code>10.1126/sciadv.adr1531</code><br/>
+Route: isometric SVG + circular inset + barrier/conductance plots<br/>
+Verified: 300.08 PPI · <strong>77 editable PPTX shapes</strong> · review PASS</sub><br/>
+<a href="examples/journal_benchmark_open/02_25d/flow.yaml">Source YAML</a>
+</td>
+<td width="33.3%" align="center" valign="top">
+<strong>03 · 3D Excitonic Topology in Organic Semiconductors</strong><br/>
+<a href="examples/journal_benchmark_open/03_3d/preview.jpg">
+  <img src="examples/journal_benchmark_open/03_3d/preview.jpg" alt="3D open benchmark: excitonic topology" />
+</a><br/>
+<sub>Ref: <em>Nat. Commun.</em> (2025) Fig. 1 · DOI <code>10.1038/s41467-025-59257-5</code><br/>
+Route: custom Blender Cycles baseplate + circular inset + native labels<br/>
+Verified: 300.08 PPI · <strong>17 editable PPTX shapes</strong> · review PASS</sub><br/>
+<a href="examples/journal_benchmark_open/03_3d/flow.yaml">Source YAML</a>
+</td>
+</tr>
+</table>
+
+> Scientific & copyright disclosure: All three benchmarks were rebuilt from scratch with zero pixels reused from the original papers. Traces, energy profiles, textures, and scale bars are illustrative layout reproductions (`schematic`) and do not represent experimental data. Full sources live in [`examples/journal_benchmark_open/`](examples/journal_benchmark_open/).
+
+<a id="hero"></a>
+
+<p align="center">
+  <img src="assets/workflow_banner_en.svg" alt="SciDrawing open workflow and optional deterministic compilation pipeline" width="100%" />
 </p>
 
 ---
 
 <a id="why"></a>
 
-## Choose the route that fits your material
-
-1. Combine a text-free rendering and photographs on `layout: free_canvas`. Use `crop_uv`, `clip: circle` and native `overlays`. The [runnable composite](examples/open_workflow_hybrid/flow.yaml) uses simulated samples, with a demonstration scale only.
-2. Bring in meshes, CIF structures or vector plots with `mesh`, `crystal` or `plot_svg`.
-3. Choose any of the 18 optional models or 42 vector primitives when they fit the scientific structure.
-4. Review existing artwork in place. No YAML, compilation or interview is required.
-
-```powershell
-scidrawing flow build examples/open_workflow_hybrid/flow.yaml --out examples/open_workflow_hybrid/figure.project --quality final
-scidrawing review finished.pptx --journal thesis_a4 --out review.json
-scidrawing review figure.png --target-width-mm 183 --board comparison.jpg
-```
-
 ## Why SciDrawing Exists
 
-Making schematic and mechanism figures for papers usually stalls in one of three places. Modeling from scratch in Blender or Illustrator takes too long. Text-to-image generators break on local revisions—thickening a shell or fixing two subscripts forces a full redraw, and small text degrades. Dropping raster pictures into PowerPoint leaves one flat bitmap where nothing moves and fonts cannot be changed.
+Making publication figures usually breaks in one of four ways: modeling everything from scratch takes too long; pure text-to-image outputs cannot be edited locally and mangle small formulas; closed template generators downgrade complex custom science into boxy diagrams; and flat bitmaps pasted into PowerPoint lock out last-minute label revisions.
 
-`SciDrawing` connects plain-language research ideas to a deterministic, editable scientific illustration engine. You can work through an AI agent or author 15–30 lines of short YAML. When you choose to compile, the engine uses `Figure IR v1.1.0` under four hard boundaries:
+`SciDrawing` separates **free visual creation** from **deterministic editable compositing & publication auditing**—use the best tool for the artwork, and let the framework guarantee editable typography, honest evidence tagging, and print readiness:
 
 | Everyday Bottleneck | How `SciDrawing` Handles It | Hard Boundaries |
 | :--- | :--- | :--- |
-| **Ambiguous prompts cause endless rework** | Built-in `figure-grill-interview` skill aligns scientific claims, evidence tiers, target journal, and 2D/3D routing before building. | Out-of-range parameters fail immediately with corrective hints. External CIF, SVG, and asset paths stay locked inside the workspace sandbox. |
-| **Small edits force full re-renders** | Pure 2D vectors recompile in under a second; 3D keeps a warm Cycles worker with decoupled geometry/pixel caches, `--set` single-field patches, and `revert`. | Text/arrow edits trigger 0 3D re-renders (3.86 s including full export). Single-step edits re-render only the affected scene group. |
-| **Outputs look fine but cannot be edited** | Pure 2D emits native vector `SVG` and native shape `PPTX`; 3D exports standalone transparent PNGs (`assets_standalone/`), editable `SVG` / `PPTX`, and 300–600 DPI `PNG` / `PDF`. | Pure 2D enforces `0` SVG `<image>` and `0` PPTX `<a:blip>`. Missing Chrome fails closed instead of downgrading silently. |
-| **Schematics get mixed with real data** | Crystal lattices parse real CIF coordinates with SHA-256 checksums, hypothetical paths render dashed, and illustrative structures stay explicitly tagged `schematic`. | Candidate vacancy markers leave the CIF intact unless `remove_vacancy_atom: true` is set, and illustrative barriers are never disguised as experimental data. |
-
----
-
-<a id="hero"></a>
-
-<p align="center">
-  <img src="assets/workflow_banner_en.svg" alt="SciDrawing five-stage loop from plain research language and /grill-me interview to editable SVG and PPTX" width="100%" />
-</p>
-
-<p align="center">
-  <img src="assets/gallery/disciplines/disciplines_gallery_preview.jpg" alt="Overview of 15 cross-discipline journal-style scientific figures rendered by SciDrawing" width="96%" />
-</p>
-<p align="center">
-  <sub><strong>15 Cross-Discipline 3D/2D Journal Figures</strong>: all 15 rendered locally on Blender 4.3.2 Cycles CPU with PowerPoint COM edit/save/reopen verification (<a href="#disciplines">see individual figures and source YAML below</a>).</sub>
-</p>
+| **Ambiguous prompts or wrong route** | Built-in `figure-grill-interview` skill aligns claims, evidence tiers, and Route 1–4 before any rendering begins. | Anti-downgrade rule forbids forcing custom scenes into boxy primitives; external files stay inside the workspace sandbox. |
+| **High-end renders break text editing in PPT** | `free_canvas` layers text-free renders and cropped photos beneath native SVG/PPTX `overlays` with Latin+CJK dual fonts and chemical sub/superscripts. | Labels, formulas, curved arrows, rings, and scale bars stay 100% natively editable with 0 re-renders on text edits. |
+| **Finished external PPTX/PNG lacks QA** | Standalone `scidrawing review` (MCP `review_external_figure`) audits any external PNG/JPG/SVG/PPTX with zero YAML. | Flags effective PPI < 300, undersized type, mixed fonts, stretched images, CVD convergence, and flattened slides. |
+| **Schematics get mixed with real data** | Verified photos/micrographs and CIF lattices can bind `data_derived` with SHA-256; AI/3D renders cap at `schematic`; hypotheses render dashed. | Simulated baseplates cannot claim `data_derived`, and candidate vacancies never mutate raw CIF coordinates silently. |
 
 ---
 
@@ -86,14 +137,14 @@ Making schematic and mechanism figures for papers usually stalls in one of three
 
 ## From Research Language to Editable Figures via AI Agent (Recommended)
 
-Once `scidrawing-mcp` is connected, you do not need to calculate coordinates or memorize 42 vector primitive names. Send your mechanism description to Claude Code, Codex, Cursor, or any stdio MCP client, and the agent follows the selected route. Existing external artwork can go directly to review without YAML or compilation:
+Once `scidrawing-mcp` is connected, share your scientific goal and existing assets (photos, renders, CIFs, Origin SVGs, or a finished PPTX) with Claude Code, Codex, Cursor, or any stdio MCP client. The agent routes freely across Routes 1–4 without forcing external artwork into built-in templates.
 
-For a new composition, choose any of the following steps. For review alone, skip to Example B.
+For review alone, jump straight to **Example B**. For a new composition, combine any of these steps as needed:
 
-1. **Scientific alignment (`figure-grill-interview`)**: Loads the bundled interview skill, asks up to 5 high-signal questions, and locks a `Figure Brief`.
-2. **Model discovery & draft generation**: Calls `list_models` to inspect supported models and primitives, then builds a draft or 4-up contact sheet via `flow_build` / `flow_explore`.
-3. **Dual-background inspection & auto-audit**: Calls `inspect_render` for clipping/contrast diagnostics and `critique_figure` for L1–L5 scientific, CVD colorblind, and layout collision gates.
-4. **Lossless refinement & manuscript consistency**: Patches details with `flow_pick` / `asset_pick` and `--set`, then exports `paper_style.yaml` so every figure in the manuscript shares one visual language.
+1. **Scientific alignment & routing (`figure-grill-interview`)**: Asks up to 5 high-signal questions, inventories existing assets, selects among Routes 1–4, and locks a `Figure Brief`.
+2. **Open compositing or optional primitives**: Calls `list_models` to inspect open asset entries (`image`/`photo`/`mesh`/`plot_svg`/`crystal`) alongside optional built-ins, then compiles via `flow_build` / `flow_explore`.
+3. **Inspection & standalone audit**: Runs `inspect_render`, `critique_figure`, or zero-YAML `review_external_figure` for PPI, font, CVD, and collision gates.
+4. **Lossless refinement & manuscript consistency**: Edits native text/arrows with 0 3D re-renders and optionally saves `paper_style.yaml` for manuscript-wide reuse.
 
 ### Step 1: Connect the MCP Server
 
@@ -112,15 +163,20 @@ Add this entry to your MCP client configuration (replace `<your-workspace>` with
 
 ### Choose a starting prompt
 
-**Example A · Realistic rendering, photographs and native PowerPoint labels**
+**Example A · Realistic rendering, photographs and native PowerPoint labels (Route 1)**
 
 > Place my text-free rendering behind two circular sample photos. Keep their original sources. Pair Times New Roman with SimSun. Use editable multiline notes, chemistry subscripts and curved arrows. Add a scale bar only if the image is calibrated. Deliver editable SVG and PPTX plus PDF and a 300 DPI PNG.
 
-**Example B · Review a finished figure**
+**Example B · Review a finished figure (Route 4, zero YAML)**
 
 > Run `review_external_figure` on finished.pptx and figure.png for a 183 mm column. Report image PPI, distortion, font consistency, minimum type size and flattened slides. Flag any checks that still need visual inspection. Leave the original files untouched.
 
-The next two prompts illustrate optional built-in workflows.
+```powershell
+scidrawing review finished.pptx --journal thesis_a4 --out review.json
+scidrawing review figure.png --target-width-mm 183 --board comparison.jpg
+```
+
+The next two prompts illustrate **optional built-in workflows (Route 3)**:
 
 **Example C · Pure 2D Nature-Style Mechanism Figure (Zero Blender, Zero Bitmaps)**
 
@@ -145,18 +201,172 @@ Use figure-grill-interview to confirm the scientific brief, then call scidrawing
 <summary><strong>Expand: What a typical 5-question <code>/grill-me</code> interview covers</strong></summary>
 
 - **Q1 (Core claim)**: What single scientific takeaway must a reader grasp in 3 seconds, and what stays in the caption?
-- **Q2 (Evidence tier)**: Which panels use real data (`plot_svg` or `data_derived` CIF), which are `schematic`, and are any pathways `hypothetical` (dashed)?
-- **Q3 (Journal & width)**: Target journal (`nature`, `science`, `jacs`, `joule`, `advanced_materials`) and single-column (89 mm) vs double-column (183 mm)?
-- **Q4 (Modality route)**: Pure 2D editorial vector (no Blender, fastest) or 3D Cycles / CIF hybrid?
-- **Q5 (Style reuse)**: Reuse an existing `paper_style.yaml` or run `flow_explore` first to pick palette and layout?
+- **Q2 (Existing assets & route)**: Do you already have optical/EM photos, VESTA/C4D/Blender renders, `.glb`/`.cif`, or Origin `.svg` plots? Which route (1–4) fits best?
+- **Q3 (Evidence tier)**: Which panels use verified data (`data_derived`), which are `schematic`, and are any pathways `hypothetical` (dashed)?
+- **Q4 (Journal, width & fonts)**: Target column/page width (e.g., 89 mm, 183 mm, thesis A4 150 mm) and Latin/CJK font pairing?
+- **Q5 (Deliverables & style reuse)**: Editable PPTX / SVG / 300 DPI PNG / PDF, and whether to reuse an existing `paper_style.yaml`?
 
 </details>
 
 ---
 
+<a id="quickstart"></a>
+
+## Quick Start (CLI & Short YAML)
+
+> For a step-by-step walkthrough and full parameter tables (in Chinese), see [docs/quick_modeling_guide.md](docs/quick_modeling_guide.md).
+
+### Setup
+
+- **Pure 2D Vector Figures**: Requires only Python `3.10+` (verified end-to-end on Windows + CPython `3.12`)—**no Blender required**. Install optional RDKit via `pip install -e ".[chemistry]"` for arbitrary SMILES; without it, 67 built-in molecules and explicit `atoms`/`bonds` still work offline.
+- **3D Cycles Rendering**: Requires Blender `4.3+` or `scidrawing install-runtime bpy` (CPU-only laptops supported).
+- **Browser & Office**: Exporting PDF, 300–600 DPI PNG, and external SVG panels in PPTX requires local Chrome or Edge. Generating `.pptx` files **does not require PowerPoint to be installed**.
+
+```powershell
+# 1. Create a virtual environment and install locked dependencies
+py -3.12 -m venv .venv
+.venv/Scripts/python.exe -m pip install -r requirements-lock.txt
+.venv/Scripts/python.exe -m pip install -e . --no-deps
+
+# 2. Check available local runtimes (or install isolated bpy if Blender is not installed)
+.venv/Scripts/scidrawing.exe probe
+# .venv/Scripts/scidrawing.exe install-runtime bpy
+```
+
+> Backwards-compatible CLI aliases `sci-fig` and `sci-fig-mcp` remain available, and the Python package import name stays `sci_fig`.
+
+### Everyday Commands
+
+```powershell
+# 1. Open free canvas: text-free baseplate + circular photos + bilingual native PPTX/SVG (no Blender)
+.venv/Scripts/scidrawing.exe flow build examples/open_workflow_hybrid/flow.yaml --out build/open_hybrid --quality final
+
+# 2. Standalone review: audit any finished PPTX / PNG / SVG with zero YAML
+.venv/Scripts/scidrawing.exe review build/open_hybrid/figure_editable.pptx --journal nature_double
+
+# 3. Optional pure-2D built-in primitive: compile a mechanism figure (no Blender; zero bitmaps)
+.venv/Scripts/scidrawing.exe flow build examples/editorial_2d/02_battery_sei_solvation_loupe.yaml --out build/sei_2d --quality final
+
+# 2. 3D asset preview: quarter-cutaway porous core-shell particle (512×512 transparent PNG, ~1.66 s warm)
+.venv/Scripts/scidrawing.exe asset build examples/showcase_v3/03_shell.yaml --out build/particle
+
+# 3. Local parameter tweak: thicken shell, rotate azimuth, export 1024×1024 final transparent PNG
+.venv/Scripts/scidrawing.exe asset build examples/showcase_v3/03_shell.yaml --out build/particle --set shell.thickness=0.16 --set azimuth=33 --quality final
+
+# 4. 3D workflow edit: change only step-2 atmosphere label (4/4 3D scenes hit cache: 0 re-renders)
+.venv/Scripts/scidrawing.exe flow build examples/showcase_v3/flow.yaml --out build/process --quality final
+.venv/Scripts/scidrawing.exe flow build examples/showcase_v3/flow.yaml --out build/process --set "2.condition=Ar / H₂" --quality final
+
+# 5. Whole-paper multi-figure build with shared style and overview board:
+# .venv/Scripts/scidrawing.exe paper build paper.yaml --out build/paper --quality final
+
+# 6. Reproduce all 15 cross-discipline 3D/2D journal figures locally:
+.venv/Scripts/python.exe examples/disciplines_v3/build_discipline_plots.py
+.venv/Scripts/python.exe examples/disciplines_v3/render_all_disciplines.py
+```
+
+### Minimal YAML Examples
+
+**Single transparent 3D asset (`asset build`):**
+
+```yaml
+model: core_shell_particle
+title: Porous oxide@C
+style: soft_3d
+core:
+  material: porous_oxide
+  radius: 0.66
+  porosity: 0.26
+  color: "#DE8142"
+shell:
+  material: translucent_carbon
+  thickness: 0.11
+  opacity: 0.83
+  color: "#224662"
+cutaway: quarter
+azimuth: 18
+elevation: 25
+seed: 43
+background: transparent
+```
+
+**Multi-panel journal figure with 3D device, circular crystal loupe, and native band diagram (`flow build`):**
+
+```yaml
+title: Perovskite optoelectronic device
+style: soft_3d
+layout: hero_loupe_band
+journal_style: advanced_materials
+steps:
+  - name: n–i–p perovskite solar cell
+    callouts:
+      - {label: Au, anchor: [-1.225, -0.825, 0.86], side: left}
+      - {label: γ-CsPbI_3, anchor: [-1.225, -0.825, 0.46], side: left}
+    asset:
+      model: layered_device
+      layers:
+        - {id: ITO, thickness: 0.16, color: "#8BB2C4", material: brushed_metal}
+        - {id: CsPbI3, thickness: 0.32, color: "#4B5E71", material: polycrystalline_solid}
+        - {id: Au, thickness: 0.16, color: "#C6A34B", material: brushed_metal}
+  - name: γ-CsPbI_3 lattice
+    chrome: loupe
+    zoom_box: [0.48, 0.46, 0.58, 0.55]
+    asset: {model: crystal, cif: ../../data/cspbi3_gamma_cod4127359.cif, polyhedra: {center: Pb, ligand: I, coordination: 6, max_bond_A: 3.4}}
+  - name: Band alignment
+    asset:
+      model: band_diagram
+      layers:
+        - {name: ITO, kind: metal, ef: -4.7, color: "#2B7A9E"}
+        - {name: CsPbI_3, kind: semiconductor, cb: -3.78, vb: -5.50, color: "#B8381E", highlight: true, eg_label: 1.72 eV}
+```
+
+---
+
+<a id="paper-style"></a>
+
+## Pick a Look and Reuse It Across a Paper
+
+Which view shows the pore openings most clearly? Activate the virtual environment and run the first command. Open `build/views/contact_sheet.jpg` to compare four views with the same geometry and seed.
+
+```powershell
+scidrawing asset explore examples/showcase_v3/03_shell.yaml --vary view --out build/views
+scidrawing asset pick build/views C --quality preview --out build/shell
+scidrawing asset pick build/views C --quality preview --set shell.thickness=0.18 --out build/shell
+scidrawing asset history build/shell
+scidrawing asset revert build/shell r001
+scidrawing asset pick build/views C --quality final --out build/final --save-style build/paper_style.yaml
+```
+
+This example picks C, changes the shell thickness to 0.18, and compares both versions in `build/shell/compare_latest.jpg`. The revert restores the first version. The last command renders C at final quality and saves its style.
+
+Pass `--paper-style build/paper_style.yaml` to the next build (explicit colors stay prioritized), or orchestrate all figures in a manuscript via `scidrawing paper build`. Flows also support `flow explore --vary layout|palette|lighting|finish|journal_style`. For an existing reference image, run `scidrawing analyze-ref ref.png --paper-style-out build/paper_style.yaml` and review its CVD warnings. See the [modeling guide](docs/quick_modeling_guide.md#paper-style) for more options.
+
+---
+
+---
+
+<a id="capabilities"></a>
+
+## Core Capabilities
+
+1. **Open asset ingestion + `free_canvas` layered compositor**. [`open_assets.py`](sci_fig/backends/open_assets.py) and [`open_canvas.py`](sci_fig/compositor/open_canvas.py) ingest workspace-checked PNG/JPG/TIFF/WebP (`image`/`photo` with `crop_uv` and `clip: circle/oval/rounded`), external 3D meshes (`.glb`/`.gltf`/`.obj`/`.stl`), CIF structures, and vector `plot_svg`, layered by `z_index` with multiline text, translucent rounded boxes, halos, curved dashed/bidirectional arrows, rings, and scale bars.
+2. **Zero-YAML standalone review (`scidrawing review` / `review_external_figure`)**. [`external_review.py`](sci_fig/validation/external_review.py) audits any external PNG/JPG/TIFF/SVG/PPTX for effective PPI, font consistency, minimum type size, aspect distortion, CVD separation, and flattened-slide risks.
+3. **Bilingual Latin + CJK chemical typography**. Supports 13 publication fonts and native `<a:latin>` / `<a:ea>` PPTX font pairing (e.g., `Times New Roman` + `SimSun`) plus live SVG `<tspan>` sub/superscripts.
+4. **Optional quick building blocks (18 models + 42 native 2D primitives + 67 offline molecules)**. Ready whenever standard labware, core-shell particles, layered devices, band/energy diagrams, or pastel 2D mechanisms fit—freely mixable with external assets.
+5. **15 layouts × 7 journal styles × 6 paper style presets**. Includes `free_canvas`, `free_grid`, `mechanism_canvas`, `continuous_process`, and 8 journal multi-panel layouts, outputting self-contained SHA-256 project bundles.
+6. **Agent Skills & MCP server out of the box**. Ships **11 modular [Agent Skills](skills/)** and **24 sandboxed tools via [`scidrawing-mcp`](sci_fig/mcp/server.py)**.
+
+---
+
+<a id="optional-builtins"></a>
+
+## Optional Built-in Quick Primitives & Reference Galleries
+
+> Everything below is preserved as **optional quick building blocks** and visual regression benchmarks (**15 pure-2D vector samples**, **15 cross-discipline 3D/2D templates**, base assets, and full IR flagships). They are never mandatory—for custom instruments, micrographs, or bespoke scenes, start with the open routes above.
+
 <a id="editorial-2d"></a>
 
-## Pure 2D Editorial Vector Gallery (No Blender · Zero Bitmaps)
+### Pure 2D Editorial Vector Primitives Gallery (No Blender · Zero Bitmaps)
 
 For clean top-journal 2D mechanism diagrams, interface comparisons, and AI4Science architectures, `SciDrawing` ships **42 native 2D vector primitives** (including 12 Nature editorial pastel primitives), **67 offline built-in molecules** (skeletal and ball-and-stick with zero external dependencies, plus optional RDKit for arbitrary SMILES), and **4 calibrated journal pastel palettes** (`nature`, `jacs`, `joule`, `advanced_materials`).
 
@@ -280,149 +490,18 @@ Some older browsers, Illustrator builds, and Office versions opened exported SVG
 
 ---
 
-<a id="quickstart"></a>
-
-## Quick Start (CLI & Short YAML)
-
-> For a step-by-step walkthrough and full parameter tables (in Chinese), see [docs/quick_modeling_guide.md](docs/quick_modeling_guide.md).
-
-### Setup
-
-- **Pure 2D Vector Figures**: Requires only Python `3.10+` (verified end-to-end on Windows + CPython `3.12`)—**no Blender required**. Install optional RDKit via `pip install -e ".[chemistry]"` for arbitrary SMILES; without it, 67 built-in molecules and explicit `atoms`/`bonds` still work offline.
-- **3D Cycles Rendering**: Requires Blender `4.3+` or `scidrawing install-runtime bpy` (CPU-only laptops supported).
-- **Browser & Office**: Exporting PDF, 300–600 DPI PNG, and external SVG panels in PPTX requires local Chrome or Edge. Generating `.pptx` files **does not require PowerPoint to be installed**.
-
-```powershell
-# 1. Create a virtual environment and install locked dependencies
-py -3.12 -m venv .venv
-.venv/Scripts/python.exe -m pip install -r requirements-lock.txt
-.venv/Scripts/python.exe -m pip install -e . --no-deps
-
-# 2. Check available local runtimes (or install isolated bpy if Blender is not installed)
-.venv/Scripts/scidrawing.exe probe
-# .venv/Scripts/scidrawing.exe install-runtime bpy
-```
-
-> Backwards-compatible CLI aliases `sci-fig` and `sci-fig-mcp` remain available, and the Python package import name stays `sci_fig`.
-
-### Everyday Commands
-
-```powershell
-# 1. Pure 2D: compile a single editorial mechanism figure (no Blender; emits SVG / PPTX / PNG / PDF)
-.venv/Scripts/scidrawing.exe flow build examples/editorial_2d/02_battery_sei_solvation_loupe.yaml --out build/sei_2d --quality final
-
-# 2. 3D asset preview: quarter-cutaway porous core-shell particle (512×512 transparent PNG, ~1.66 s warm)
-.venv/Scripts/scidrawing.exe asset build examples/showcase_v3/03_shell.yaml --out build/particle
-
-# 3. Local parameter tweak: thicken shell, rotate azimuth, export 1024×1024 final transparent PNG
-.venv/Scripts/scidrawing.exe asset build examples/showcase_v3/03_shell.yaml --out build/particle --set shell.thickness=0.16 --set azimuth=33 --quality final
-
-# 4. 3D workflow edit: change only step-2 atmosphere label (4/4 3D scenes hit cache: 0 re-renders)
-.venv/Scripts/scidrawing.exe flow build examples/showcase_v3/flow.yaml --out build/process --quality final
-.venv/Scripts/scidrawing.exe flow build examples/showcase_v3/flow.yaml --out build/process --set "2.condition=Ar / H₂" --quality final
-
-# 5. Whole-paper multi-figure build with shared style and overview board:
-# .venv/Scripts/scidrawing.exe paper build paper.yaml --out build/paper --quality final
-
-# 6. Reproduce all 15 cross-discipline 3D/2D journal figures locally:
-.venv/Scripts/python.exe examples/disciplines_v3/build_discipline_plots.py
-.venv/Scripts/python.exe examples/disciplines_v3/render_all_disciplines.py
-```
-
-### Minimal YAML Examples
-
-**Single transparent 3D asset (`asset build`):**
-
-```yaml
-model: core_shell_particle
-title: Porous oxide@C
-style: soft_3d
-core:
-  material: porous_oxide
-  radius: 0.66
-  porosity: 0.26
-  color: "#DE8142"
-shell:
-  material: translucent_carbon
-  thickness: 0.11
-  opacity: 0.83
-  color: "#224662"
-cutaway: quarter
-azimuth: 18
-elevation: 25
-seed: 43
-background: transparent
-```
-
-**Multi-panel journal figure with 3D device, circular crystal loupe, and native band diagram (`flow build`):**
-
-```yaml
-title: Perovskite optoelectronic device
-style: soft_3d
-layout: hero_loupe_band
-journal_style: advanced_materials
-steps:
-  - name: n–i–p perovskite solar cell
-    callouts:
-      - {label: Au, anchor: [-1.225, -0.825, 0.86], side: left}
-      - {label: γ-CsPbI_3, anchor: [-1.225, -0.825, 0.46], side: left}
-    asset:
-      model: layered_device
-      layers:
-        - {id: ITO, thickness: 0.16, color: "#8BB2C4", material: brushed_metal}
-        - {id: CsPbI3, thickness: 0.32, color: "#4B5E71", material: polycrystalline_solid}
-        - {id: Au, thickness: 0.16, color: "#C6A34B", material: brushed_metal}
-  - name: γ-CsPbI_3 lattice
-    chrome: loupe
-    zoom_box: [0.48, 0.46, 0.58, 0.55]
-    asset: {model: crystal, cif: ../../data/cspbi3_gamma_cod4127359.cif, polyhedra: {center: Pb, ligand: I, coordination: 6, max_bond_A: 3.4}}
-  - name: Band alignment
-    asset:
-      model: band_diagram
-      layers:
-        - {name: ITO, kind: metal, ef: -4.7, color: "#2B7A9E"}
-        - {name: CsPbI_3, kind: semiconductor, cb: -3.78, vb: -5.50, color: "#B8381E", highlight: true, eg_label: 1.72 eV}
-```
-
----
-
-<a id="paper-style"></a>
-
-## Pick a Look and Reuse It Across a Paper
-
-Which view shows the pore openings most clearly? Activate the virtual environment and run the first command. Open `build/views/contact_sheet.jpg` to compare four views with the same geometry and seed.
-
-```powershell
-scidrawing asset explore examples/showcase_v3/03_shell.yaml --vary view --out build/views
-scidrawing asset pick build/views C --quality preview --out build/shell
-scidrawing asset pick build/views C --quality preview --set shell.thickness=0.18 --out build/shell
-scidrawing asset history build/shell
-scidrawing asset revert build/shell r001
-scidrawing asset pick build/views C --quality final --out build/final --save-style build/paper_style.yaml
-```
-
-This example picks C, changes the shell thickness to 0.18, and compares both versions in `build/shell/compare_latest.jpg`. The revert restores the first version. The last command renders C at final quality and saves its style.
-
-Pass `--paper-style build/paper_style.yaml` to the next build (explicit colors stay prioritized), or orchestrate all figures in a manuscript via `scidrawing paper build`. Flows also support `flow explore --vary layout|palette|lighting|finish|journal_style`. For an existing reference image, run `scidrawing analyze-ref ref.png --paper-style-out build/paper_style.yaml` and review its CVD warnings. See the [modeling guide](docs/quick_modeling_guide.md#paper-style) for more options.
-
----
-
-<a id="capabilities"></a>
-
-## What It Does
-
-1. **One engine behind AI agents, short YAML, and full Figure IR**. [`asset_specs.py`](sci_fig/asset_specs.py) and [`flow_specs.py`](sci_fig/flow_specs.py) compile short YAML directly into `Figure IR v1.1.0`. Start fast through an agent or YAML, and drop down to full IR whenever you need manual coordinates or custom geometry extensions.
-2. **18 models + 42 native 2D primitives + 67 offline molecules**. Covers 12 3D/hybrid lab, material, device, and bio models alongside native 2D `band_diagram`, `energy_diagram`, `catalytic_cycle`, `molecule`, `schematic_scene` (12 Nature editorial pastel primitives + 6 shaded 2D composites + 18 mechanism primitives), and audited `plot_svg`. Switch any spec across `flat`, `scientific_2.5d`, `soft_3d`, `realistic_3d`, and `cover`.
-3. **15 layouts × 7 journal styles × 6 paper style presets**. Includes 8 journal multi-panel layouts, 3 general grids, and 4 flexible mechanism/process canvases (`free_canvas`, `free_grid`, `mechanism_canvas`, `continuous_process`) with DAG branching, reversible arrows, and grouped zones, paired with `nature`, `science`, `advanced_materials`, `jacs`, `joule`, `minimal`, and `editorial_card`.
-4. **3D-to-2D occlusion, callout anti-collision, and circular loupes**. Ion transport overlays use Blender ray casting for depth visibility. Projected `callouts` separate overlapping labels and clamp within panel bounds. `chrome: loupe` and `circular_loupe` connect zoom callouts via clean outer-arc tangents.
-5. **Self-contained output directories for later rebuilds**. Referenced CIFs and `plot_svg` files are copied by SHA-256 into `data/` inside the output directory with rewritten `asset_spec.json` / `flow_spec.json` and revision history—move the folder anywhere and rebuild cleanly.
-6. **Pre-submission checks, Agent Skills, and MCP server**. Includes `inspect_render` dual-background inspection, `critique_figure` (L1–L5 scientific, CVD/contrast, collision, effective PPI, and physical font-size gates), **11 modular [Agent Skills](skills/)**, and **24 sandboxed tools via [`scidrawing-mcp`](sci_fig/mcp/server.py)**.
-
 ---
 
 <a id="disciplines"></a>
 
-## 15 cross-discipline 3D/2D templates
+## 15 Cross-Discipline 3D/2D Templates (Optional Built-in Presets)
+
+<p align="center">
+  <img src="assets/gallery/disciplines/disciplines_gallery_preview.jpg" alt="Overview of 15 cross-discipline journal-style scientific figures rendered by SciDrawing" width="96%" />
+</p>
+<p align="center">
+  <sub><strong>15 Cross-Discipline 3D/2D Journal Figures</strong>: all 15 rendered locally on Blender 4.3.2 Cycles CPU with PowerPoint COM edit/save/reopen verification.</sub>
+</p>
 
 The original eight figures below were rendered locally from short `flow.yaml` specs on Blender 4.3.2 Cycles (CPU-only). Every figure passed visual inspection and a real Windows PowerPoint COM roundtrip test (open → move a 3D picture → edit a native textbox → save copy → reopen and verify, with source SHA-256 untouched: **8/8 PASS for the original baseline**). Click any preview to view full size.
 
