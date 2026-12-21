@@ -182,6 +182,13 @@ Some older browsers, Illustrator builds, and Office versions opened exported SVG
 </table>
 
 <p align="center">
+  <strong>09 · Cell signaling &amp; targeted LNP endocytosis (Phase 37 flagship)</strong><br/>
+  <a href="assets/gallery/editorial_2d/09_cell_signaling_lnp_endocytosis.jpg">
+    <img src="assets/gallery/editorial_2d/09_cell_signaling_lnp_endocytosis.jpg" alt="Cell signaling and targeted LNP endocytosis" width="96%" />
+  </a>
+</p>
+
+<p align="center">
   <img src="assets/gallery/editorial_2d/editorial_2d_gallery_preview.jpg" alt="Overview of all 15 pure 2D Nature editorial vector templates" width="96%" />
 </p>
 

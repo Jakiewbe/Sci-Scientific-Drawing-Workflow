@@ -188,6 +188,13 @@
 </table>
 
 <p align="center">
+  <strong>09 · 细胞信号与靶向 LNP 内吞（Phase 37 重点图）</strong><br/>
+  <a href="assets/gallery/editorial_2d/09_cell_signaling_lnp_endocytosis.jpg">
+    <img src="assets/gallery/editorial_2d/09_cell_signaling_lnp_endocytosis.jpg" alt="细胞信号与靶向 LNP 内吞" width="96%" />
+  </a>
+</p>
+
+<p align="center">
   <img src="assets/gallery/editorial_2d/editorial_2d_gallery_preview.jpg"
        alt="15 套纯 2D 样板" width="96%" />
 </p>
