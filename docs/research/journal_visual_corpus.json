@@ -1,0 +1,1095 @@
+{
+  "schema": "phase36-europepmc-figure-corpus-v2",
+  "retrieved_at_utc": "2026-12-21T04:39:17.617001+00:00",
+  "api": "Europe PMC REST search API (lite metadata)",
+  "filter": "OPEN_ACCESS:y AND PUB_YEAR:[2021 TO 2025]",
+  "figure_feature_filter": "title/metadata corpus statistics only; figure-panel geometry rules come from the visual inspection cohort and official publisher guides",
+  "bucket_count": 10,
+  "successful_buckets": 10,
+  "requested_rows": 2500,
+  "returned_rows": 2500,
+  "year_distribution": {
+    "2022": 4,
+    "2023": 43,
+    "2024": 244,
+    "2025": 2209
+  },
+  "top_journals": [
+    [
+      "Nat Commun",
+      241
+    ],
+    [
+      "Sci Rep",
+      183
+    ],
+    [
+      "Chem Sci",
+      79
+    ],
+    [
+      "Nanomaterials (Basel)",
+      74
+    ],
+    [
+      "Materials (Basel)",
+      73
+    ],
+    [
+      "RSC Adv",
+      69
+    ],
+    [
+      "Micromachines (Basel)",
+      66
+    ],
+    [
+      "Int J Nanomedicine",
+      64
+    ],
+    [
+      "Sci Adv",
+      63
+    ],
+    [
+      "ACS Omega",
+      62
+    ],
+    [
+      "Adv Sci (Weinh)",
+      61
+    ],
+    [
+      "Sensors (Basel)",
+      48
+    ],
+    [
+      "Molecules",
+      42
+    ],
+    [
+      "J Am Chem Soc",
+      35
+    ],
+    [
+      "Nano Lett",
+      34
+    ],
+    [
+      "Angew Chem Int Ed Engl",
+      30
+    ],
+    [
+      "ACS Nano",
+      30
+    ],
+    [
+      "Proc Natl Acad Sci U S A",
+      30
+    ],
+    [
+      "Membranes (Basel)",
+      30
+    ],
+    [
+      "ACS Appl Mater Interfaces",
+      29
+    ]
+  ],
+  "title_signal_counts": {
+    "bio_or_delivery": 379,
+    "mechanism_or_pathway": 94,
+    "structure_or_crystal": 79,
+    "interface_or_multiscale": 71,
+    "device_or_architecture": 157
+  },
+  "errors": [],
+  "buckets": {
+    "materials": {
+      "query": "OPEN_ACCESS:y AND PUB_YEAR:[2021 TO 2025] AND (electrocatalysis OR \"solid-state battery\" OR perovskite)",
+      "urls": [
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28electrocatalysis+OR+%22solid-state+battery%22+OR+perovskite%29&format=json&pageSize=100&resultType=lite&cursorMark=%2A",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28electrocatalysis+OR+%22solid-state+battery%22+OR+perovskite%29&format=json&pageSize=100&resultType=lite&cursorMark=AoIIQC42dCg1MjY3MDI5Mw%3D%3D",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28electrocatalysis+OR+%22solid-state+battery%22+OR+perovskite%29&format=json&pageSize=50&resultType=lite&cursorMark=AoIIQCiByyg1MzkxMDA3Mw%3D%3D"
+      ],
+      "returned": 250,
+      "api_hit_count": 20344,
+      "title_signal_counts": {
+        "bio_or_delivery": 11,
+        "mechanism_or_pathway": 8,
+        "structure_or_crystal": 14,
+        "interface_or_multiscale": 20,
+        "device_or_architecture": 7
+      },
+      "sample_works": [
+        {
+          "id": "41374110",
+          "doi": "10.3390/ma18235267",
+          "pmcid": "PMC12693468",
+          "year": 2025,
+          "journal": "Materials (Basel)",
+          "title": "Editorial for Special Issue \"Materials Frontiers for Solid Oxide Fuel Cells (SOFCs): Structure-Performance Correlation\"."
+        },
+        {
+          "id": "PMC12585730",
+          "doi": null,
+          "pmcid": "PMC12585730",
+          "year": 2025,
+          "journal": "Struct Dyn",
+          "title": "Hydride ions in Group II Metal (A = Ca, Sr, Ba) Titanate Oxyhydrides"
+        },
+        {
+          "id": "41311903",
+          "doi": "10.1021/cbmi.5c00158",
+          "pmcid": "PMC12648418",
+          "year": 2025,
+          "journal": "Chem Biomed Imaging",
+          "title": "Decoding Performance-Limiting Local Descriptors in Complex Energy Materials."
+        },
+        {
+          "id": "41000124",
+          "doi": "10.1039/d5sc05965h",
+          "pmcid": "PMC12459291",
+          "year": 2025,
+          "journal": "Chem Sci",
+          "title": "Perovskite oxides for electrocatalytic nitrogen/carbon fixation."
+        },
+        {
+          "id": "40137646",
+          "doi": "10.3390/nano15060472",
+          "pmcid": "PMC11944381",
+          "year": 2025,
+          "journal": "Nanomaterials (Basel)",
+          "title": "Recent Advances in Nanostructured Perovskite Oxide Synthesis and Application for Electrocatalysis."
+        },
+        {
+          "id": "40512346",
+          "doi": "10.1007/s40820-025-01799-w",
+          "pmcid": "PMC12165947",
+          "year": 2025,
+          "journal": "Nanomicro Lett",
+          "title": "Engineering Bifunctional Catalytic Microenvironments for Durable and High-Energy-Density Metal-Air Batteries."
+        },
+        {
+          "id": "41158546",
+          "doi": "10.1039/d5sc06605k",
+          "pmcid": "PMC12558090",
+          "year": 2025,
+          "journal": "Chem Sci",
+          "title": "Reconstruction chemistry of electrocatalysts under working conditions."
+        },
+        {
+          "id": "40479076",
+          "doi": "10.1126/sciadv.adw1461",
+          "pmcid": "PMC12143384",
+          "year": 2025,
+          "journal": "Sci Adv",
+          "title": "Liquid metal-induced low-temperature synthesis of tunable high-entropy oxides."
+        },
+        {
+          "id": "39472575",
+          "doi": "10.1038/s41467-024-53578-7",
+          "pmcid": "PMC11522418",
+          "year": 2024,
+          "journal": "Nat Commun",
+          "title": "Prediction of perovskite oxygen vacancies for oxygen electrocatalysis at different temperatures."
+        },
+        {
+          "id": "40854195",
+          "doi": "10.1021/acs.accounts.5c00428",
+          "pmcid": "PMC12445012",
+          "year": 2025,
+          "journal": "Acc Chem Res",
+          "title": "Shaping Oxidation Catalysis of Multivalent Mixed Oxides by Dedicated Hydrogen Pretreatment."
+        }
+      ]
+    },
+    "chemistry": {
+      "query": "OPEN_ACCESS:y AND PUB_YEAR:[2021 TO 2025] AND (photoredox OR \"catalytic cycle\" OR \"reaction mechanism\")",
+      "urls": [
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28photoredox+OR+%22catalytic+cycle%22+OR+%22reaction+mechanism%22%29&format=json&pageSize=100&resultType=lite&cursorMark=%2A",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28photoredox+OR+%22catalytic+cycle%22+OR+%22reaction+mechanism%22%29&format=json&pageSize=100&resultType=lite&cursorMark=AoIIQE7VxCg1MjcyOTAxMA%3D%3D",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28photoredox+OR+%22catalytic+cycle%22+OR+%22reaction+mechanism%22%29&format=json&pageSize=50&resultType=lite&cursorMark=AoIIQDQ6sig1Mzk5Mzg3MQ%3D%3D"
+      ],
+      "returned": 250,
+      "api_hit_count": 30479,
+      "title_signal_counts": {
+        "mechanism_or_pathway": 12,
+        "structure_or_crystal": 4,
+        "bio_or_delivery": 1,
+        "interface_or_multiscale": 1
+      },
+      "sample_works": [
+        {
+          "id": "40548887",
+          "doi": "10.1002/advs.202415936",
+          "pmcid": "PMC12462969",
+          "year": 2025,
+          "journal": "Adv Sci (Weinh)",
+          "title": "C(sp&lt;sup&gt;3&lt;/sup&gt;)─S Bond Formation via the Synergy of Oxidative With Reductive Photocatalysts Through Photoredox and Dual Hydrogen Atom Transfer Processes."
+        },
+        {
+          "id": "41366205",
+          "doi": "10.1038/s41467-025-65926-2",
+          "pmcid": "PMC12689638",
+          "year": 2025,
+          "journal": "Nat Commun",
+          "title": "Bidentate mixed-ligand strategy in dinuclear gold photoredox catalysis."
+        },
+        {
+          "id": "40488345",
+          "doi": "10.1002/advs.202507490",
+          "pmcid": "PMC12376653",
+          "year": 2025,
+          "journal": "Adv Sci (Weinh)",
+          "title": "CO&lt;sub&gt;2&lt;/sub&gt;-DBU-Triggered Photoredox-Catalyzed Direct α-C-H Alkylation of Alcohols."
+        },
+        {
+          "id": "40949869",
+          "doi": "10.1039/d5ra04650e",
+          "pmcid": "PMC12427611",
+          "year": 2025,
+          "journal": "RSC Adv",
+          "title": "Nickel-photoredox catalysis: merging photons with metal catalysts for organic synthesis."
+        },
+        {
+          "id": "40325915",
+          "doi": "10.1002/anie.202507572",
+          "pmcid": "PMC12258681",
+          "year": 2025,
+          "journal": "Angew Chem Int Ed Engl",
+          "title": "Organophotoredox-Catalyzed Postfunctionalization of Poly(methacrylate) Derivatives via Radical-Polar Crossover Phosphonylation."
+        },
+        {
+          "id": "41089452",
+          "doi": "10.1039/d5sc06916e",
+          "pmcid": "PMC12517050",
+          "year": 2025,
+          "journal": "Chem Sci",
+          "title": "Photocatalytic synthesis of homoallylic amines &lt;i&gt;via&lt;/i&gt; nucleophilic addition of nickel allyl complexes to imines."
+        },
+        {
+          "id": "40401104",
+          "doi": "10.1021/acscatal.5c00891",
+          "pmcid": "PMC12090220",
+          "year": 2025,
+          "journal": "ACS Catal",
+          "title": "Photoredox/Nickel-Catalyzed Diastereoselective Allylation of Aldehydes with Morita-Baylis-Hillman Adducts."
+        },
+        {
+          "id": "40052898",
+          "doi": "10.1002/anie.202503249",
+          "pmcid": "PMC12087839",
+          "year": 2025,
+          "journal": "Angew Chem Int Ed Engl",
+          "title": "Ion-Pair Hydrogen Atom Transfer Catalysis Enables Cr-Catalyzed Allylation of Ketones Using Hydrocarbon Alkenes."
+        },
+        {
+          "id": "40852455",
+          "doi": "10.1039/d5sc05057j",
+          "pmcid": "PMC12366832",
+          "year": 2025,
+          "journal": "Chem Sci",
+          "title": "Photoredox-catalyzed cyclopropanation of allenes towards vinyl-cyclopropanes."
+        },
+        {
+          "id": "41450631",
+          "doi": "10.1021/jacsau.5c01211",
+          "pmcid": "PMC12728606",
+          "year": 2025,
+          "journal": "JACS Au",
+          "title": "Chloroalkylation of Unactivated Alkenes via a Cobalt-Mediated Radical Ligand Transfer (RLT) Photoredox Catalysis Platform."
+        }
+      ]
+    },
+    "biology": {
+      "query": "OPEN_ACCESS:y AND PUB_YEAR:[2021 TO 2025] AND (\"cell signaling\" OR \"lipid nanoparticle\" OR endocytosis)",
+      "urls": [
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22cell+signaling%22+OR+%22lipid+nanoparticle%22+OR+endocytosis%29&format=json&pageSize=100&resultType=lite&cursorMark=%2A",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22cell+signaling%22+OR+%22lipid+nanoparticle%22+OR+endocytosis%29&format=json&pageSize=100&resultType=lite&cursorMark=AoIIQBxAgCg1MzczMTQxNQ%3D%3D",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22cell+signaling%22+OR+%22lipid+nanoparticle%22+OR+endocytosis%29&format=json&pageSize=50&resultType=lite&cursorMark=AoIIQA9Enig1Mjg1OTkwMw%3D%3D"
+      ],
+      "returned": 250,
+      "api_hit_count": 226351,
+      "title_signal_counts": {
+        "bio_or_delivery": 123,
+        "device_or_architecture": 9,
+        "mechanism_or_pathway": 8,
+        "interface_or_multiscale": 1
+      },
+      "sample_works": [
+        {
+          "id": "41476462",
+          "doi": "10.1021/acsomega.5c08873",
+          "pmcid": "PMC12750267",
+          "year": 2025,
+          "journal": "ACS Omega",
+          "title": "Lipid Armor Loaded with Doxylamine and Gemfibrozil for Glioblastoma Therapy: Particle Engineering and Multidimensional Two-Dimensional/Three-Dimensional Antitumor Efficacy."
+        },
+        {
+          "id": "41359858",
+          "doi": "10.1073/pnas.2527314122",
+          "pmcid": "PMC12718377",
+          "year": 2025,
+          "journal": "Proc Natl Acad Sci U S A",
+          "title": "Restoring fertility with a lipid nanoparticle-mRNA platform: A new era in male germline therapy."
+        },
+        {
+          "id": "41430089",
+          "doi": "10.1038/s41598-025-32407-x",
+          "pmcid": "PMC12749190",
+          "year": 2025,
+          "journal": "Sci Rep",
+          "title": "Delivery of lipid nanoparticles containing small interfering RNA targeting transmembrane serine protease 4 in a human gastric cancer model using nude mice."
+        },
+        {
+          "id": "41276828",
+          "doi": "10.1186/s12951-025-03836-7",
+          "pmcid": "PMC12752309",
+          "year": 2025,
+          "journal": "J Nanobiotechnology",
+          "title": "Size control of lipid nanoparticles via simulation-based design of a microfluidic chip and its effect on mRNA delivery in vitro and in vivo."
+        },
+        {
+          "id": "41256914",
+          "doi": "10.1016/j.ijpx.2025.100428",
+          "pmcid": "PMC12621563",
+          "year": 2025,
+          "journal": "Int J Pharm X",
+          "title": "Engineered extracellular vesicles demonstrate altered endocytosis and biodistribution and have superior oral siRNA delivery efficiency compared to lipid nanoparticles."
+        },
+        {
+          "id": "40352243",
+          "doi": "10.52225/narra.v5i1.2217",
+          "pmcid": "PMC12059878",
+          "year": 2025,
+          "journal": "Narra J",
+          "title": "Design of lipid nanoparticle (LNP) containing genetic material CRISPR/Cas9 for familial hypercholesterolemia."
+        },
+        {
+          "id": "41175371",
+          "doi": "10.1016/j.xpro.2025.104174",
+          "pmcid": "PMC12615739",
+          "year": 2025,
+          "journal": "STAR Protoc",
+          "title": "Protocol for mitochondria lipid encapsulation using a dual-tube system for mitochondria transfer therapy."
+        },
+        {
+          "id": "41304817",
+          "doi": "10.3390/pharmaceutics17111480",
+          "pmcid": "PMC12655768",
+          "year": 2025,
+          "journal": "Pharmaceutics",
+          "title": "Nanoparticle-Mediated Targeted Drug Delivery Systems."
+        },
+        {
+          "id": "41089727",
+          "doi": "10.1016/j.mtbio.2025.102360",
+          "pmcid": "PMC12517100",
+          "year": 2025,
+          "journal": "Mater Today Bio",
+          "title": "Tomatine as a versatile adjuvant boosts mRNA vaccine responses."
+        },
+        {
+          "id": "40906807",
+          "doi": "10.1073/pnas.2426094122",
+          "pmcid": "PMC12435252",
+          "year": 2025,
+          "journal": "Proc Natl Acad Sci U S A",
+          "title": "A general genome editing strategy using CRISPR lipid nanoparticle spherical nucleic acids."
+        }
+      ]
+    },
+    "medicine": {
+      "query": "OPEN_ACCESS:y AND PUB_YEAR:[2021 TO 2025] AND (\"tumor microenvironment\" OR CRISPR OR nanomedicine)",
+      "urls": [
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22tumor+microenvironment%22+OR+CRISPR+OR+nanomedicine%29&format=json&pageSize=100&resultType=lite&cursorMark=%2A",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22tumor+microenvironment%22+OR+CRISPR+OR+nanomedicine%29&format=json&pageSize=100&resultType=lite&cursorMark=AoIIQFxNQCg1MzkyMDMzMQ%3D%3D",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22tumor+microenvironment%22+OR+CRISPR+OR+nanomedicine%29&format=json&pageSize=50&resultType=lite&cursorMark=AoIIQE3RBig1NDMzMDI5Nw%3D%3D"
+      ],
+      "returned": 250,
+      "api_hit_count": 237016,
+      "title_signal_counts": {
+        "bio_or_delivery": 126,
+        "mechanism_or_pathway": 6,
+        "device_or_architecture": 4
+      },
+      "sample_works": [
+        {
+          "id": "41465368",
+          "doi": "10.3390/ijms262411941",
+          "pmcid": "PMC12732791",
+          "year": 2025,
+          "journal": "Int J Mol Sci",
+          "title": "Nanomedicine for Cancer and Autoimmune Immunotherapy."
+        },
+        {
+          "id": "41705179",
+          "doi": "10.34172/bi.33124",
+          "pmcid": "PMC12907506",
+          "year": 2025,
+          "journal": "Bioimpacts",
+          "title": "Immune-modulatory biomimetic nanoparticles: Advances in design, mechanisms, and nanomedicine applications."
+        },
+        {
+          "id": "40654356",
+          "doi": "10.1016/j.apsb.2025.05.027",
+          "pmcid": "PMC12254757",
+          "year": 2025,
+          "journal": "Acta Pharm Sin B",
+          "title": "Editorial of the special column on nanomedicines for tumor microenvironment modulation."
+        },
+        {
+          "id": "41311395",
+          "doi": "10.1016/j.apsb.2025.10.015",
+          "pmcid": "PMC12647995",
+          "year": 2025,
+          "journal": "Acta Pharm Sin B",
+          "title": "From single-thread delivery to cascading therapy: The promise of nanoCRISPR in solid tumors."
+        },
+        {
+          "id": "40457437",
+          "doi": "10.1186/s12943-025-02357-z",
+          "pmcid": "PMC12131435",
+          "year": 2025,
+          "journal": "Mol Cancer",
+          "title": "Precision nanomedicine: navigating the tumor microenvironment for enhanced cancer immunotherapy and targeted drug delivery."
+        },
+        {
+          "id": "41379246",
+          "doi": "10.1007/s12672-025-04088-5",
+          "pmcid": "PMC12804575",
+          "year": 2025,
+          "journal": "Discov Oncol",
+          "title": "Omics-enhanced nanomedicine: integrating multi-omics for precision cancer diagnosis and therapy."
+        },
+        {
+          "id": "41516128",
+          "doi": "10.3390/ijms27010248",
+          "pmcid": "PMC12785744",
+          "year": 2025,
+          "journal": "Int J Mol Sci",
+          "title": "Hybrid Nanocarriers for Cancer Therapy: Advancements in Co-Delivery of Gene Therapy and Immunotherapy."
+        },
+        {
+          "id": "41113763",
+          "doi": "10.37349/etat.2025.1002339",
+          "pmcid": "PMC12531643",
+          "year": 2025,
+          "journal": "Explor Target Antitumor Ther",
+          "title": "Engineered nanocarriers for targeted lung cancer therapy: mechanistic innovations and recent clinical progress."
+        },
+        {
+          "id": "41169751",
+          "doi": "10.2147/ijn.s553945",
+          "pmcid": "PMC12571003",
+          "year": 2025,
+          "journal": "Int J Nanomedicine",
+          "title": "Metal-Organic Frameworks as Advanced Gene Delivery Vectors: Mechanisms, Functionalization, and Biomedical Applications."
+        },
+        {
+          "id": "41255463",
+          "doi": "10.2147/ijn.s546415",
+          "pmcid": "PMC12620582",
+          "year": 2025,
+          "journal": "Int J Nanomedicine",
+          "title": "Subcellular Organelle-Targeted Drug Delivery of Photodynamic Therapy and Gas-Photodynamic Combination Therapy."
+        }
+      ]
+    },
+    "physics": {
+      "query": "OPEN_ACCESS:y AND PUB_YEAR:[2021 TO 2025] AND (exciton OR \"quantum material\" OR topological)",
+      "urls": [
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28exciton+OR+%22quantum+material%22+OR+topological%29&format=json&pageSize=100&resultType=lite&cursorMark=%2A",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28exciton+OR+%22quantum+material%22+OR+topological%29&format=json&pageSize=100&resultType=lite&cursorMark=AoIIQC62Xyg1MjU5MTA3NQ%3D%3D",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28exciton+OR+%22quantum+material%22+OR+topological%29&format=json&pageSize=50&resultType=lite&cursorMark=AoIIQCEIiSg1MDQ3MzIwMQ%3D%3D"
+      ],
+      "returned": 250,
+      "api_hit_count": 73829,
+      "title_signal_counts": {
+        "mechanism_or_pathway": 21,
+        "structure_or_crystal": 8,
+        "interface_or_multiscale": 6,
+        "device_or_architecture": 2,
+        "bio_or_delivery": 1
+      },
+      "sample_works": [
+        {
+          "id": "41390448",
+          "doi": "10.1038/s41467-025-66276-9",
+          "pmcid": "PMC12749365",
+          "year": 2025,
+          "journal": "Nat Commun",
+          "title": "Topologically enhanced exciton transport."
+        },
+        {
+          "id": "41469531",
+          "doi": "10.1038/s41467-025-68025-4",
+          "pmcid": "PMC12868741",
+          "year": 2025,
+          "journal": "Nat Commun",
+          "title": "Topological exciton-polaritons with negative coupling."
+        },
+        {
+          "id": "41190865",
+          "doi": "10.1021/acs.jpclett.5c02390",
+          "pmcid": "PMC12621251",
+          "year": 2025,
+          "journal": "J Phys Chem Lett",
+          "title": "Mini Review: Synergizing Driven Quantum Dynamics, AI, and Quantum Computing for Next-Gen Materials Science."
+        },
+        {
+          "id": "41246503",
+          "doi": "10.1515/nanoph-2025-0001",
+          "pmcid": "PMC12617732",
+          "year": 2025,
+          "journal": "Nanophotonics",
+          "title": "Polaritonic quantum matter."
+        },
+        {
+          "id": "41404395",
+          "doi": "10.1515/nanoph-2025-0492",
+          "pmcid": "PMC12704406",
+          "year": 2025,
+          "journal": "Nanophotonics",
+          "title": "Orbital frontiers: harnessing higher modes in photonic simulators."
+        },
+        {
+          "id": "41152251",
+          "doi": "10.1038/s41467-025-64520-w",
+          "pmcid": "PMC12569382",
+          "year": 2025,
+          "journal": "Nat Commun",
+          "title": "Link between cascade phenomenon and correlated Chern insulators in magic-angle twisted bilayer graphene."
+        },
+        {
+          "id": "40595683",
+          "doi": "10.1038/s41467-025-61120-6",
+          "pmcid": "PMC12217364",
+          "year": 2025,
+          "journal": "Nat Commun",
+          "title": "Perovskite topological exciton-polariton disclination laser at room temperature."
+        },
+        {
+          "id": "40906760",
+          "doi": "10.1021/acsnano.5c08005",
+          "pmcid": "PMC12445006",
+          "year": 2025,
+          "journal": "ACS Nano",
+          "title": "Observation of the Charge Density Wave Excitonic Order Parameter in Topological Insulator Monolayer WTe&lt;sub&gt;2&lt;/sub&gt;."
+        },
+        {
+          "id": "40389414",
+          "doi": "10.1038/s41467-025-59257-5",
+          "pmcid": "PMC12089288",
+          "year": 2025,
+          "journal": "Nat Commun",
+          "title": "Excitonic topology and quantum geometry in organic semiconductors."
+        },
+        {
+          "id": "40294261",
+          "doi": "10.1073/pnas.2422667122",
+          "pmcid": "PMC12067287",
+          "year": 2025,
+          "journal": "Proc Natl Acad Sci U S A",
+          "title": "Possible evidence of excitonic condensation in a topological insulator."
+        }
+      ]
+    },
+    "nanoscience": {
+      "query": "OPEN_ACCESS:y AND PUB_YEAR:[2021 TO 2025] AND (nanofluidic OR \"porous membrane\" OR \"2D material\")",
+      "urls": [
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28nanofluidic+OR+%22porous+membrane%22+OR+%222D+material%22%29&format=json&pageSize=100&resultType=lite&cursorMark=%2A",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28nanofluidic+OR+%22porous+membrane%22+OR+%222D+material%22%29&format=json&pageSize=100&resultType=lite&cursorMark=AoIIQARCTyg1MDkyNDcxNA%3D%3D",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28nanofluidic+OR+%22porous+membrane%22+OR+%222D+material%22%29&format=json&pageSize=50&resultType=lite&cursorMark=AoIIP%2BcPjCg1MDkzODQ2NA%3D%3D"
+      ],
+      "returned": 250,
+      "api_hit_count": 8930,
+      "title_signal_counts": {
+        "bio_or_delivery": 35,
+        "interface_or_multiscale": 13,
+        "structure_or_crystal": 27,
+        "device_or_architecture": 32,
+        "mechanism_or_pathway": 9
+      },
+      "sample_works": [
+        {
+          "id": "41000120",
+          "doi": "10.1039/d5sc04964d",
+          "pmcid": "PMC12459381",
+          "year": 2025,
+          "journal": "Chem Sci",
+          "title": "Tailoring flexibility of nanofluidic membranes for efficient separation of gases with similar kinetic diameters."
+        },
+        {
+          "id": "41281467",
+          "doi": "10.37349/etat.2025.1002349",
+          "pmcid": "PMC12635440",
+          "year": 2025,
+          "journal": "Explor Target Antitumor Ther",
+          "title": "Smart nanofluidic systems powered by DNA origami for targeted intracellular delivery: a newer approach."
+        },
+        {
+          "id": "41354646",
+          "doi": "10.1038/s41467-025-66937-9",
+          "pmcid": "PMC12783675",
+          "year": 2025,
+          "journal": "Nat Commun",
+          "title": "A nanofluidic oscillating neuron."
+        },
+        {
+          "id": "39504376",
+          "doi": "10.1126/sciadv.adr1531",
+          "pmcid": "PMC11540034",
+          "year": 2024,
+          "journal": "Sci Adv",
+          "title": "Synaptic-like plasticity in 2D nanofluidic memristor from competitive bicationic transport."
+        },
+        {
+          "id": "40961209",
+          "doi": "10.1126/sciadv.adw7882",
+          "pmcid": "PMC12442878",
+          "year": 2025,
+          "journal": "Sci Adv",
+          "title": "Selective ion transport of nonlinear resistive switching by hierarchical nanometer-to-angstrom channels for nanofluidic transistors."
+        },
+        {
+          "id": "41149569",
+          "doi": "10.3390/nano15201601",
+          "pmcid": "PMC12567002",
+          "year": 2025,
+          "journal": "Nanomaterials (Basel)",
+          "title": "Gas-Water Two-Phase Flow Mechanisms in Deep Tight Gas Reservoirs: Insights from Nanofluidics."
+        },
+        {
+          "id": "40995138",
+          "doi": "10.1016/j.bbrep.2025.102248",
+          "pmcid": "PMC12455114",
+          "year": 2025,
+          "journal": "Biochem Biophys Rep",
+          "title": "Effects of Mg&lt;sup&gt;2+&lt;/sup&gt; and ATP on YOYO-1 labeling of genomic DNA in single molecule experiments."
+        },
+        {
+          "id": "41258780",
+          "doi": "10.1021/acs.jpclett.5c03327",
+          "pmcid": "PMC12670490",
+          "year": 2025,
+          "journal": "J Phys Chem Lett",
+          "title": "Multiple Negative Differential Resistances in Nanofluidic Conical Pores: A Phenomenological Model."
+        },
+        {
+          "id": "41171852",
+          "doi": "10.1073/pnas.2506204122",
+          "pmcid": "PMC12595438",
+          "year": 2025,
+          "journal": "Proc Natl Acad Sci U S A",
+          "title": "Nanofluidic logic based on chiral skyrmion flows."
+        },
+        {
+          "id": "40764516",
+          "doi": "10.1038/s41467-025-62602-3",
+          "pmcid": "PMC12325981",
+          "year": 2025,
+          "journal": "Nat Commun",
+          "title": "Deep-learning-enabled online mass spectrometry of the reaction product of a single catalyst nanoparticle."
+        }
+      ]
+    },
+    "engineering": {
+      "query": "OPEN_ACCESS:y AND PUB_YEAR:[2021 TO 2025] AND (\"wearable sensor\" OR \"chemical vapor deposition\" OR MEMS)",
+      "urls": [
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22wearable+sensor%22+OR+%22chemical+vapor+deposition%22+OR+MEMS%29&format=json&pageSize=100&resultType=lite&cursorMark=%2A",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22wearable+sensor%22+OR+%22chemical+vapor+deposition%22+OR+MEMS%29&format=json&pageSize=100&resultType=lite&cursorMark=AoIIQEZoACg1NDMzMDU4NQ%3D%3D",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22wearable+sensor%22+OR+%22chemical+vapor+deposition%22+OR+MEMS%29&format=json&pageSize=50&resultType=lite&cursorMark=AoIIQDWoHyg1NDIyNDc3Ng%3D%3D"
+      ],
+      "returned": 250,
+      "api_hit_count": 26884,
+      "title_signal_counts": {
+        "device_or_architecture": 57,
+        "mechanism_or_pathway": 6,
+        "interface_or_multiscale": 2,
+        "structure_or_crystal": 5,
+        "bio_or_delivery": 1
+      },
+      "sample_works": [
+        {
+          "id": "41011961",
+          "doi": "10.3390/mi16091072",
+          "pmcid": "PMC12471941",
+          "year": 2025,
+          "journal": "Micromachines (Basel)",
+          "title": "Hybrid Actuation MEMS Micromirror with Decoupled Piezoelectric Fast Axis and Electromagnetic Slow Axis for Crosstalk Suppression."
+        },
+        {
+          "id": "41156364",
+          "doi": "10.3390/mi16101117",
+          "pmcid": "PMC12565878",
+          "year": 2025,
+          "journal": "Micromachines (Basel)",
+          "title": "Design and Preparation of Compact 3-Bit Reconfigurable RF MEMS Attenuators for Millimeter-Wave Bands."
+        },
+        {
+          "id": "41136392",
+          "doi": "10.1038/s41378-025-00995-3",
+          "pmcid": "PMC12552455",
+          "year": 2025,
+          "journal": "Microsyst Nanoeng",
+          "title": "III-Nitride MEMS drum resonators on flexible metal substrates."
+        },
+        {
+          "id": "40807698",
+          "doi": "10.3390/s25154532",
+          "pmcid": "PMC12349303",
+          "year": 2025,
+          "journal": "Sensors (Basel)",
+          "title": "Single-Thermocouple Suspended Microfluidic Thermal Sensor with Improved Heat Retention for the Development of Multifunctional Biomedical Detection."
+        },
+        {
+          "id": "41597828",
+          "doi": "10.3390/mi17010048",
+          "pmcid": "PMC12844346",
+          "year": 2025,
+          "journal": "Micromachines (Basel)",
+          "title": "CMOS-Compatible Micro Photovoltaic Generator with Post-Processing Enhanced Optical Absorption."
+        },
+        {
+          "id": "40877355",
+          "doi": "10.1038/s41598-025-15659-5",
+          "pmcid": "PMC12394653",
+          "year": 2025,
+          "journal": "Sci Rep",
+          "title": "Experimentally validated finite element model for mechanical and fracture characteristics of SiCN thin films under different loads."
+        },
+        {
+          "id": "40047570",
+          "doi": "10.3390/mi16020135",
+          "pmcid": "PMC11857828",
+          "year": 2025,
+          "journal": "Micromachines (Basel)",
+          "title": "Near-Infrared Spectral MEMS Gas Sensor for Multi-Component Food Gas Detection."
+        },
+        {
+          "id": "40901578",
+          "doi": "10.1021/cbe.5c00027",
+          "pmcid": "PMC12400122",
+          "year": 2025,
+          "journal": "Chem Bio Eng",
+          "title": "Advancing Wearable VOC Sensors: A Roadmap for Sustainable Agriculture and Real-Time Plant Health Monitoring."
+        },
+        {
+          "id": "41390336",
+          "doi": "10.1038/s41467-025-66456-7",
+          "pmcid": "PMC12722708",
+          "year": 2025,
+          "journal": "Nat Commun",
+          "title": "Inch-scale ultrahard diamond wafer with 200 GPa hardness via high-frequency pulsed local non-equilibrium growth."
+        },
+        {
+          "id": "39771860",
+          "doi": "10.3390/s24248125",
+          "pmcid": "PMC11679118",
+          "year": 2024,
+          "journal": "Sensors (Basel)",
+          "title": "Research Progress of MEMS Gas Sensors: A Comprehensive Review of Sensing Materials."
+        }
+      ]
+    },
+    "ai4science": {
+      "query": "OPEN_ACCESS:y AND PUB_YEAR:[2021 TO 2025] AND (\"self-driving laboratory\" OR \"machine learning\" AND materials)",
+      "urls": [
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22self-driving+laboratory%22+OR+%22machine+learning%22+AND+materials%29&format=json&pageSize=100&resultType=lite&cursorMark=%2A",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22self-driving+laboratory%22+OR+%22machine+learning%22+AND+materials%29&format=json&pageSize=100&resultType=lite&cursorMark=AoIIQDqG0yg1NDQ4MjIxMQ%3D%3D",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22self-driving+laboratory%22+OR+%22machine+learning%22+AND+materials%29&format=json&pageSize=50&resultType=lite&cursorMark=AoIIQDZnOCg1NDM2NTUxNg%3D%3D"
+      ],
+      "returned": 250,
+      "api_hit_count": 140239,
+      "title_signal_counts": {
+        "bio_or_delivery": 9,
+        "interface_or_multiscale": 4,
+        "device_or_architecture": 4,
+        "mechanism_or_pathway": 5,
+        "structure_or_crystal": 6
+      },
+      "sample_works": [
+        {
+          "id": "41083548",
+          "doi": "10.1038/s41467-025-64127-1",
+          "pmcid": "PMC12518858",
+          "year": 2025,
+          "journal": "Nat Commun",
+          "title": "Reac-Discovery: an artificial intelligence-driven platform for continuous-flow catalytic reactor discovery and optimization."
+        },
+        {
+          "id": "42751223",
+          "doi": "10.1039/d5py00123d",
+          "pmcid": "PMC13580201",
+          "year": 2025,
+          "journal": "Polym Chem",
+          "title": "Self-driving laboratory platform for many-objective self-optimisation of polymer nanoparticle synthesis with cloud-integrated machine learning and orthogonal online analytics."
+        },
+        {
+          "id": "40757732",
+          "doi": "10.1002/bit.70038",
+          "pmcid": "PMC12503018",
+          "year": 2025,
+          "journal": "Biotechnol Bioeng",
+          "title": "Optimized Machine Learning for Autonomous Enzymatic Reaction Intensification in a Self-Driving Lab."
+        },
+        {
+          "id": "40278472",
+          "doi": "10.3390/nano15080607",
+          "pmcid": "PMC12029605",
+          "year": 2025,
+          "journal": "Nanomaterials (Basel)",
+          "title": "Recent Developments in Automated Reactors for Plasmonic Nanoparticles."
+        },
+        {
+          "id": "41515737",
+          "doi": "10.3390/ma19010068",
+          "pmcid": "PMC12787196",
+          "year": 2025,
+          "journal": "Materials (Basel)",
+          "title": "Study on the Application of Machine Learning of Melt Pool Geometries in Silicon Steel Fabricated by Powder Bed Fusion."
+        },
+        {
+          "id": "41374319",
+          "doi": "10.3390/ma18235288",
+          "pmcid": "PMC12692900",
+          "year": 2025,
+          "journal": "Materials (Basel)",
+          "title": "Correction: Yuan et al. Machine Learning Prediction Models to Evaluate the Strength of Recycled Aggregate Concrete. &lt;i&gt;Materials&lt;/i&gt; 2022, &lt;i&gt;15&lt;/i&gt;, 2823."
+        },
+        {
+          "id": "41269342",
+          "doi": "10.1007/s10856-025-06964-6",
+          "pmcid": "PMC12638324",
+          "year": 2025,
+          "journal": "J Mater Sci Mater Med",
+          "title": "Machine learning-based fabrication of phytogenic NiO nanoparticles for anticancer activity in HepG2 Cell Culture."
+        },
+        {
+          "id": "PMC12768672",
+          "doi": null,
+          "pmcid": "PMC12768672",
+          "year": 2025,
+          "journal": "Int J Technol Assess Health Care",
+          "title": "PP69 Cost Calculator For Health Technology Assessments In Intensive Care Units: Application Of Machine Learning"
+        },
+        {
+          "id": "41268729",
+          "doi": "10.1002/advs.202517851",
+          "pmcid": "PMC12752558",
+          "year": 2025,
+          "journal": "Adv Sci (Weinh)",
+          "title": "Intelligent Sensing: The Emerging Integration of Machine Learning and Soft Sensors Based on Hydrogels and Ionogels."
+        },
+        {
+          "id": "41375092",
+          "doi": "10.3390/molecules30234494",
+          "pmcid": "PMC12693329",
+          "year": 2025,
+          "journal": "Molecules",
+          "title": "Fullerene-Supported Single-Atom Catalysts for Electrocatalytic Water Splitting: Progress, Challenges, and Machine Learning Perspectives."
+        }
+      ]
+    },
+    "environment": {
+      "query": "OPEN_ACCESS:y AND PUB_YEAR:[2021 TO 2025] AND (\"carbon capture\" OR \"nitrogen cycle\" OR \"membrane separation\")",
+      "urls": [
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22carbon+capture%22+OR+%22nitrogen+cycle%22+OR+%22membrane+separation%22%29&format=json&pageSize=100&resultType=lite&cursorMark=%2A",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22carbon+capture%22+OR+%22nitrogen+cycle%22+OR+%22membrane+separation%22%29&format=json&pageSize=100&resultType=lite&cursorMark=AoIIQABmoyg1Mjg3NTA5OQ%3D%3D",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22carbon+capture%22+OR+%22nitrogen+cycle%22+OR+%22membrane+separation%22%29&format=json&pageSize=50&resultType=lite&cursorMark=AoIIP%2Bep2ig1Mjg0MjEyMA%3D%3D"
+      ],
+      "returned": 250,
+      "api_hit_count": 12801,
+      "title_signal_counts": {
+        "device_or_architecture": 29,
+        "bio_or_delivery": 29,
+        "mechanism_or_pathway": 14,
+        "interface_or_multiscale": 4,
+        "structure_or_crystal": 10
+      },
+      "sample_works": [
+        {
+          "id": "41126891",
+          "doi": "10.1016/j.isci.2025.113608",
+          "pmcid": "PMC12538103",
+          "year": 2025,
+          "journal": "iScience",
+          "title": "Prospects of CCUS technology under resource utilization and environmental risks."
+        },
+        {
+          "id": "41441075",
+          "doi": "10.3390/membranes15120372",
+          "pmcid": "PMC12735048",
+          "year": 2025,
+          "journal": "Membranes (Basel)",
+          "title": "High-Performance Zeolite Membranes and Natural Gas Upgrading."
+        },
+        {
+          "id": "41441083",
+          "doi": "10.3390/membranes15120380",
+          "pmcid": "PMC12734491",
+          "year": 2025,
+          "journal": "Membranes (Basel)",
+          "title": "Exploring the Potentials of Membrane Gas Separation for CO Concentration After Plasma Catalytic CO&lt;sub&gt;2&lt;/sub&gt; Splitting."
+        },
+        {
+          "id": "40710745",
+          "doi": "10.3390/membranes15070205",
+          "pmcid": "PMC12299323",
+          "year": 2025,
+          "journal": "Membranes (Basel)",
+          "title": "Membrane Technologies for Bioengineering Microalgae: Sustainable Applications in Biomass Production, Carbon Capture, and Industrial Wastewater Valorization."
+        },
+        {
+          "id": "41244429",
+          "doi": "10.1021/acsomega.5c06557",
+          "pmcid": "PMC12613120",
+          "year": 2025,
+          "journal": "ACS Omega",
+          "title": "Recent Advances in Hydrate-Based CO&lt;sub&gt;2&lt;/sub&gt; Capture: Energy Consumption, Cost Analysis, Policy Perspectives, and Machine Learning-Driven Simulation of CO&lt;sub&gt;2&lt;/sub&gt; Hydrate Formation."
+        },
+        {
+          "id": "40977065",
+          "doi": "10.1002/anie.202516048",
+          "pmcid": "PMC12582003",
+          "year": 2025,
+          "journal": "Angew Chem Int Ed Engl",
+          "title": "Facile Synthesis of 20-nm-Thick ZIF-67 Films for Hydrogen Sieving Using β-Co(OH)&lt;sub&gt;2&lt;/sub&gt; Precursor Nanosheets."
+        },
+        {
+          "id": "39483854",
+          "doi": "10.3389/fchem.2024.1448881",
+          "pmcid": "PMC11524834",
+          "year": 2024,
+          "journal": "Front Chem",
+          "title": "CO<sub>2</sub> capture technology based on gas hydrate method: a review."
+        },
+        {
+          "id": "41285760",
+          "doi": "10.1038/s41467-025-65332-8",
+          "pmcid": "PMC12644598",
+          "year": 2025,
+          "journal": "Nat Commun",
+          "title": "Long-term electrochemical carbon capture from diverse CO&lt;sub&gt;2&lt;/sub&gt; sources with a recirculation mode."
+        },
+        {
+          "id": "41358130",
+          "doi": "10.1021/acsomega.5c06457",
+          "pmcid": "PMC12676295",
+          "year": 2025,
+          "journal": "ACS Omega",
+          "title": "Integrated Process Simulation and Economic Evaluation of Onboard CO&lt;sub&gt;2&lt;/sub&gt; Capture Using Optimized Amine Blends."
+        },
+        {
+          "id": "39839215",
+          "doi": "10.1007/s40868-024-00161-w",
+          "pmcid": "PMC11748293",
+          "year": 2025,
+          "journal": "Mar Syst Ocean Technol",
+          "title": "Advancements and challenges of onboard carbon capture and storage technologies for the maritime industry: a comprehensive review."
+        }
+      ]
+    },
+    "energy": {
+      "query": "OPEN_ACCESS:y AND PUB_YEAR:[2021 TO 2025] AND (\"CO2 reduction\" OR \"solar cell\" OR \"zinc-ion battery\")",
+      "urls": [
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22CO2+reduction%22+OR+%22solar+cell%22+OR+%22zinc-ion+battery%22%29&format=json&pageSize=100&resultType=lite&cursorMark=%2A",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22CO2+reduction%22+OR+%22solar+cell%22+OR+%22zinc-ion+battery%22%29&format=json&pageSize=100&resultType=lite&cursorMark=AoIIQBJfvSg1MjYzMjUyMQ%3D%3D",
+        "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=OPEN_ACCESS%3Ay+AND+PUB_YEAR%3A%5B2021+TO+2025%5D+AND+%28%22CO2+reduction%22+OR+%22solar+cell%22+OR+%22zinc-ion+battery%22%29&format=json&pageSize=50&resultType=lite&cursorMark=AoIIQAdJByg1MzIwNTk2OQ%3D%3D"
+      ],
+      "returned": 250,
+      "api_hit_count": 13143,
+      "title_signal_counts": {
+        "bio_or_delivery": 43,
+        "mechanism_or_pathway": 5,
+        "device_or_architecture": 13,
+        "interface_or_multiscale": 20,
+        "structure_or_crystal": 5
+      },
+      "sample_works": [
+        {
+          "id": "40641305",
+          "doi": "10.1002/smtd.202500197",
+          "pmcid": "PMC12536403",
+          "year": 2025,
+          "journal": "Small Methods",
+          "title": "Electrochemical Engineering of Emerging 2D Materials beyond Graphene: Progress and Prospects."
+        },
+        {
+          "id": "40353191",
+          "doi": "10.1039/d5sc01110h",
+          "pmcid": "PMC12062834",
+          "year": 2025,
+          "journal": "Chem Sci",
+          "title": "Tuning intermediate binding enables selective electroreduction of carbon dioxide to carbon monoxide on a copper-indium catalyst."
+        },
+        {
+          "id": "40433026",
+          "doi": "10.1039/d5ra02328a",
+          "pmcid": "PMC12107349",
+          "year": 2025,
+          "journal": "RSC Adv",
+          "title": "Unveiling 2D Rb&lt;sub&gt;3&lt;/sub&gt;Bi&lt;sub&gt;2&lt;/sub&gt;I&lt;sub&gt;6&lt;/sub&gt;Cl&lt;sub&gt;3&lt;/sub&gt; and Rb&lt;sub&gt;3&lt;/sub&gt;Bi&lt;sub&gt;2&lt;/sub&gt;I&lt;sub&gt;3&lt;/sub&gt;Cl&lt;sub&gt;6&lt;/sub&gt; perovskites for optoelectronic, solar cell and photocatalytic applications."
+        },
+        {
+          "id": "39967392",
+          "doi": "10.1002/smll.202409122",
+          "pmcid": "PMC11947507",
+          "year": 2025,
+          "journal": "Small",
+          "title": "A Hyperstable Aqueous Zinc-Ion Battery Based on Mo&lt;sub&gt;1.74&lt;/sub&gt;CT&lt;sub&gt;z&lt;/sub&gt; MXene."
+        },
+        {
+          "id": "41036486",
+          "doi": "10.1021/aps.5c00004",
+          "pmcid": "PMC12481723",
+          "year": 2025,
+          "journal": "Artif Photosynth",
+          "title": "Axiomatic Design for Analysis and Noniterative Engineering of Photoelectrochemical Cells for CO&lt;sub&gt;2&lt;/sub&gt; Conversion at High Photon to Product Yield."
+        },
+        {
+          "id": "40074988",
+          "doi": "10.1007/s40820-025-01688-2",
+          "pmcid": "PMC11904044",
+          "year": 2025,
+          "journal": "Nanomicro Lett",
+          "title": "Highly Active Oxygen Evolution Integrating with Highly Selective CO&lt;sub&gt;2&lt;/sub&gt;-to-CO Reduction."
+        },
+        {
+          "id": "41360782",
+          "doi": "10.1038/s41467-025-66808-3",
+          "pmcid": "PMC12775133",
+          "year": 2025,
+          "journal": "Nat Commun",
+          "title": "In-situ grafting of cobalt phthalocyanine on gas diffusion electrodes enables ampere-level CO&lt;sub&gt;2&lt;/sub&gt; reduction."
+        },
+        {
+          "id": "41030216",
+          "doi": "10.1002/smtd.202501273",
+          "pmcid": "PMC12641370",
+          "year": 2025,
+          "journal": "Small Methods",
+          "title": "Combined In Situ EQCM-Raman Study of Zn Storage Mechanism in Polyaniline for Zinc-Ion Battery."
+        },
+        {
+          "id": "40469659",
+          "doi": "10.1098/rsos.241986",
+          "pmcid": "PMC12133348",
+          "year": 2025,
+          "journal": "R Soc Open Sci",
+          "title": "Unravelling interdisciplinary interactions and researcher migration across the evolution of perovskite solar cell research through comprehensive bibliometrics."
+        },
+        {
+          "id": "40808159",
+          "doi": "10.3390/polym17152110",
+          "pmcid": "PMC12349100",
+          "year": 2025,
+          "journal": "Polymers (Basel)",
+          "title": "Development of a Reflective Electrochromic Zinc-Ion Battery Device for Infrared Emissivity Control Using Self-Doped Polyaniline Films."
+        }
+      ]
+    }
+  }
+}

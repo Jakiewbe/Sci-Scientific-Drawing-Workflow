@@ -1,0 +1,43 @@
+title: Coupled environmental carbon and nitrogen transformation
+style: flat
+layout: mechanism_canvas
+journal_style: nature
+canvas: [183, 122]
+steps:
+  - id: main
+    x: 0.01
+    y: 0.01
+    w: 0.98
+    h: 0.98
+    chrome: none
+    label_position: none
+    asset:
+      model: schematic_scene
+      items:
+        - {kind: text_callout, x: 0.01, y: 0.02, w: 0.04, h: 0.05, text: "a", font_pt: 8.5, bold: true, align: left}
+        - {kind: fade_band, x: 0.04, y: 0.05, w: 0.92, h: 0.21, color: "#E6F3FB", title: "Atmosphere", title_color: "#0369A1"}
+        - {kind: fade_band, x: 0.04, y: 0.28, w: 0.92, h: 0.21, color: "#E9F6EE", title: "Aqueous interface", title_color: "#0F766E"}
+        - {kind: fade_band, x: 0.04, y: 0.51, w: 0.92, h: 0.21, color: "#FBEFE6", title: "Mineral / soil phase", title_color: "#B45309"}
+
+        - {kind: molecule_inline, x: 0.08, y: 0.09, w: 0.14, h: 0.12, smiles: "O=C=O", display: ball_stick}
+        - {kind: text_callout, x: 0.23, y: 0.12, w: 0.14, h: 0.06, text: "CO₂ uptake", font_pt: 6.2, bold: true, color: "#0369A1"}
+        - {kind: molecule_inline, x: 0.44, y: 0.09, w: 0.14, h: 0.12, smiles: "N#N", display: ball_stick}
+        - {kind: text_callout, x: 0.59, y: 0.12, w: 0.14, h: 0.06, text: "N₂ fixation", font_pt: 6.2, bold: true, color: "#0369A1"}
+
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.15, 0.22], [0.15, 0.31]], color: "#0369A1", stroke_width: 0.26, arrow: true}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.51, 0.22], [0.51, 0.31]], color: "#0F766E", stroke_width: 0.26, arrow: true}
+
+        - {kind: pipeline_module, x: 0.07, y: 0.32, w: 0.18, h: 0.12, kind_style: badge, color: "#BAE6FD", title: "HCO₃⁻ / CO₃²⁻"}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.255, 0.38], [0.395, 0.38]], color: "#0F766E", stroke_width: 0.26, dashed: true, arrow: true, label: "Coupled C–N"}
+        - {kind: molecule_inline, x: 0.41, y: 0.32, w: 0.18, h: 0.13, smiles: "N", display: ball_stick}
+        - {kind: text_callout, x: 0.60, y: 0.35, w: 0.18, h: 0.06, text: "NH₄⁺ / NH₃ pool", font_pt: 6.2, bold: true, color: "#0F766E"}
+
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.16, 0.45], [0.16, 0.55]], color: "#B45309", stroke_width: 0.26, arrow: true}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.50, 0.45], [0.50, 0.55]], color: "#B45309", stroke_width: 0.26, arrow: true}
+
+        - {kind: pipeline_module, x: 0.07, y: 0.56, w: 0.20, h: 0.12, kind_style: container, color: "#FDE68A", title: "Carbonate storage", title_position: center}
+        - {kind: pipeline_module, x: 0.40, y: 0.56, w: 0.22, h: 0.12, kind_style: container, color: "#FDE68A", title: "Nitrification (NO₃⁻)", title_position: center}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.625, 0.62], [0.75, 0.62]], color: "#B45309", stroke_width: 0.26, dashed: true, arrow: true, label: "Remediation"}
+
+        - {kind: bullet_summary, x: 0.04, y: 0.76, w: 0.54, h: 0.22, title: "Scope & evidence boundary", title_color: "#0F766E", bullet_color: "#0369A1", bullets: ["Gas–liquid–mineral compartments are schematic", "Dashed arrows mark proposed coupled flux pathways"]}
+        - {kind: legend_bar, x: 0.62, y: 0.80, w: 0.34, h: 0.12, entries: [{label: "Carbon", color: "#0369A1"}, {label: "Nitrogen", color: "#0F766E"}, {label: "Mineral", color: "#B45309"}]}

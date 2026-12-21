@@ -1,0 +1,48 @@
+title: Dynamic covalent and supramolecular self-healing polymer network
+style: flat
+layout: mechanism_canvas
+journal_style: nature
+canvas: [183, 120]
+steps:
+  - id: main
+    x: 0.01
+    y: 0.01
+    w: 0.98
+    h: 0.98
+    chrome: none
+    label_position: none
+    asset:
+      model: schematic_scene
+      items:
+        - {kind: text_callout, x: 0.01, y: 0.02, w: 0.04, h: 0.05, text: "a", font_pt: 8.5, bold: true, align: left}
+        - {kind: titled_frame, x: 0.04, y: 0.06, w: 0.24, h: 0.48, title: "1. Monomer precursors", color: "#475569"}
+        - {kind: molecule_inline, x: 0.08, y: 0.14, w: 0.16, h: 0.16, smiles: "O=C(O)c1ccccc1", display: skeletal}
+        - {kind: text_callout, x: 0.06, y: 0.30, w: 0.20, h: 0.04, text: "Aromatic acid monomer", font_pt: 6.0, color: "#334155"}
+        - {kind: molecule_inline, x: 0.09, y: 0.35, w: 0.14, h: 0.12, smiles: "c1ccncc1", display: skeletal}
+        - {kind: text_callout, x: 0.06, y: 0.47, w: 0.20, h: 0.04, text: "Heterocycle linker", font_pt: 6.0, color: "#334155"}
+
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.285, 0.30], [0.345, 0.30]], color: "#0369A1", stroke_width: 0.28, arrow: true, label: "Assembly"}
+
+        - {kind: titled_frame, x: 0.35, y: 0.06, w: 0.31, h: 0.48, title: "2. Reversible crosslinked network", color: "#0369A1"}
+        - {kind: pipeline_module, x: 0.38, y: 0.15, w: 0.11, h: 0.10, kind_style: badge, color: "#BAE6FD", title: "C=N"}
+        - {kind: pipeline_module, x: 0.52, y: 0.15, w: 0.11, h: 0.10, kind_style: badge, color: "#BBF7D0", title: "H-bond"}
+        - {kind: pipeline_module, x: 0.38, y: 0.35, w: 0.11, h: 0.10, kind_style: badge, color: "#BBF7D0", title: "H-bond"}
+        - {kind: pipeline_module, x: 0.52, y: 0.35, w: 0.11, h: 0.10, kind_style: badge, color: "#BAE6FD", title: "C=N"}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.49, 0.20], [0.52, 0.20]], color: "#0369A1", stroke_width: 0.24}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.435, 0.25], [0.435, 0.35]], color: "#0F766E", stroke_width: 0.24, dashed: true}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.575, 0.25], [0.575, 0.35]], color: "#0F766E", stroke_width: 0.24, dashed: true}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.49, 0.40], [0.52, 0.40]], color: "#0369A1", stroke_width: 0.24}
+        - {kind: text_callout, x: 0.37, y: 0.47, w: 0.27, h: 0.05, text: "Dual covalent + H-bond junctions", font_pt: 6.0, color: "#0369A1"}
+
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.665, 0.30], [0.725, 0.30]], color: "#B45309", stroke_width: 0.28, arrow: true, label: "Heat / pH"}
+
+        - {kind: titled_frame, x: 0.73, y: 0.06, w: 0.23, h: 0.48, title: "3. Healing & recycle", color: "#B45309"}
+        - {kind: pipeline_module, x: 0.76, y: 0.16, w: 0.17, h: 0.12, kind_style: container, color: "#FEF3C7", title: "Bond exchange", subtitle: "Crack closure", title_position: center}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.845, 0.29], [0.845, 0.35]], color: "#B45309", stroke_width: 0.26, arrow: true}
+        - {kind: pipeline_module, x: 0.76, y: 0.36, w: 0.17, h: 0.12, kind_style: badge, color: "#DCFCE7", title: "Recovered", subtitle: ">95% modulus"}
+
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.845, 0.55], [0.845, 0.63], [0.16, 0.63], [0.16, 0.55]], color: "#0F766E", stroke_width: 0.26, dashed: true, arrow: true}
+        - {kind: text_callout, x: 0.30, y: 0.635, w: 0.42, h: 0.045, text: "Closed-loop chemical depolymerization", font_pt: 6.0, bold: true, color: "#0F766E"}
+
+        - {kind: bullet_summary, x: 0.05, y: 0.70, w: 0.55, h: 0.26, title: "Design principles", title_color: "#0369A1", bullet_color: "#0F766E", bullets: ["Sacrificial H-bonds dissipate mechanical stress", "Dynamic imine exchange enables thermal self-healing", "Mild acid triggers closed-loop monomer recovery"]}
+        - {kind: legend_bar, x: 0.64, y: 0.76, w: 0.32, h: 0.14, entries: [{label: "Imine C=N", color: "#38BDF8"}, {label: "H-bond", color: "#34D399"}, {label: "Stimulus", color: "#F59E0B"}]}

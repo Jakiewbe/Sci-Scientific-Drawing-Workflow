@@ -61,6 +61,7 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase33", "test_phase33_journal_2d_aesthetics.py", False, "native dual-end gradients, continuous process tracks and scientific composite primitives"),
     ("phase34", "test_phase34_nature_editorial_2d.py", False, "Nature editorial pastel primitives, native SVG/PPTX parity and label positions"),
     ("phase35", "test_phase35_release_readiness.py", False, "release samples, workflow banners, facts-checked docs and native vector guards"),
+    ("phase36", "test_phase36_corpus_and_30_examples.py", False, "15 editorial vectors, 15 discipline flows, corpus evidence and SVG containment"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
 

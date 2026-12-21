@@ -8,6 +8,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 from sci_fig.flow_specs import build_flow
 
+EXPECTED_FLOW_COUNT = 15
+
 
 def _make_grid(items, out_path: Path, cols: int, max_width: int = 1024) -> None:
     if not items:
@@ -54,6 +56,8 @@ def main():
         result = build_flow(flow, flow.parent, quality="final", samples=16)
         results.append((name, result.get("compile_ms")))
         items.append((name, flow.parent / "figure_300dpi.png"))
+    if len(results) != EXPECTED_FLOW_COUNT:
+        raise RuntimeError(f"expected {EXPECTED_FLOW_COUNT} discipline flows, found {len(results)}")
     _make_grid(items[:4], root / "disciplines_part1_preview.jpg", cols=2, max_width=1024)
     _make_grid(items[4:], root / "disciplines_part2_preview.jpg", cols=2, max_width=1024)
     _make_grid(items, root / "disciplines_gallery_preview.jpg", cols=2, max_width=1024)

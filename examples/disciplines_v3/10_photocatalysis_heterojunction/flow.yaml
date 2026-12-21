@@ -1,0 +1,54 @@
+title: Photocatalytic core-shell heterojunction
+layout: hero_loupe_band
+journal_style: jacs
+steps:
+- name: Core-shell photocatalyst
+  subtitle: Z-scheme interface and shell passivation
+  asset:
+    model: core_shell_particle
+    title: Core-shell photocatalyst
+    core:
+      material: oxide
+      color: '#4B6B8A'
+      radius: 0.52
+    shell:
+      material: polymer
+      color: '#E6A94E'
+      thickness: 0.16
+      opacity: 0.6
+- name: CIF lattice loupe
+  subtitle: Illustrative lattice coordination
+  asset:
+    model: crystal
+    title: Heterojunction lattice
+    cif: ../../../sci_fig/lif.cif
+    supercell:
+    - 2
+    - 2
+    - 1
+    polyhedra:
+      center: Li
+      ligand: F
+      coordination: 6
+      max_bond_A: 2.3
+    element_colors:
+      Li: '#5DAA85'
+      F: '#C87878'
+- name: Z-scheme bands
+  asset:
+    model: band_diagram
+    title: Z-scheme band alignment
+    layers:
+    - name: Oxide A
+      kind: semiconductor
+      cb: -3.9
+      vb: -6.8
+      color: '#2B8AB8'
+    - name: Oxide B
+      kind: semiconductor
+      cb: -4.4
+      vb: -7.2
+      color: '#C87828'
+      highlight: true
+    y_label: Energy (eV)
+

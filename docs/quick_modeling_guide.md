@@ -164,7 +164,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
   - `callouts`：在步骤中声明 `label`、`anchor: [x, y, z]` 与 `side: left|right`，自动投影 3D→2D 并执行引线避让与边界夹紧。
   - `chrome: loupe` + `zoom_box: [u0, v0, u1, v1]`：为局部放大子图渲染圆形放大镜与外弧视锥连接线。
 
-![八学科期刊级多面板示例](../examples/disciplines_v3/disciplines_gallery_preview.jpg)
+![15 套期刊级多面板示例](../examples/disciplines_v3/disciplines_gallery_preview.jpg)
 
 ```yaml
 title: Layered device and band alignment
@@ -196,7 +196,7 @@ steps:
         - {name: Active, kind: semiconductor, cb: -3.8, vb: -5.5, color: "#B8381E", highlight: true}
 ```
 
-运行以下命令即可一次性重建全部 8 个学科完整示例（每组含独立透明图、可编辑 SVG/PPTX、300 DPI PNG 与 PDF）：
+运行以下命令即可一次性重建全部 15 个学科完整示例（每组含独立透明图、可编辑 SVG/PPTX、300 DPI PNG 与 PDF）：
 
 ```powershell
 .venv/Scripts/python.exe examples/disciplines_v3/build_discipline_plots.py
@@ -340,16 +340,23 @@ Nature 风格默认使用纯白画布、90–98% 明度粉彩分区、55–75% �
 
 ## AI Agent 开箱流程
 
-把科学主张、证据边界、目标期刊和 2D/3D 路由交给 Agent。先读取 `sci-fig://skills/figure-grill-interview`，最多进行 5 轮高信息量追问，再调用 `list_models`、`flow_build`、`flow_explore`、`inspect_render`、`flow_pick` 和 `critique_figure`。
+把科学主张、证据边界、目标期刊和 2D/3D 路由交给 Agent。先读取 `sci-fig://skills/figure-grill-interview`，最多追问 5 轮。
+用 `list_models` 选模型，用 `flow_build` 或 `flow_explore` 出图，再用 `inspect_render` 检查。
+单个素材用 `asset_pick` 选稿，流程图用 `flow_pick` 选稿，最后用 `critique_figure` 审图。
 
 ```json
 {"mcpServers":{"scidrawing":{"command":"scidrawing-mcp","args":["--workspace","<path>"]}}}
 ```
 
-纯 2D 路径不需要 Blender。三套入仓样板可直接复现：
+纯 2D 路径不需要 Blender。15 套入仓样板可直接复现：
 
 ```powershell
 .venv/Scripts/python.exe examples/editorial_2d/build_editorial_2d.py --out build/editorial_2d
 ```
 
 源码位于 `examples/editorial_2d/`。样板包含电催化挑战对比、电池 SEI 溶剂化放大镜和 AI4Science 多模态流程。每套输出原生 SVG、PPTX，并执行 `nature_double` 审查。
+
+
+## Phase 36 样板库
+
+纯 2D 样板位于 `examples/editorial_2d/`，构建脚本支持 `--only 04,09`。3D/混排样板位于 `examples/disciplines_v3/09_*` 至 `15_*`，外部 `plot_*.svg` 只使用目录内相对路径。调研脚本会把 OpenAlex 的真实返回数写入 JSON，接口受限时保持 `INCONCLUSIVE`。

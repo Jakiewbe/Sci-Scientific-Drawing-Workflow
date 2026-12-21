@@ -1,0 +1,29 @@
+title: CRISPR-Cas9 recognition and cleavage mechanism
+style: flat
+layout: mechanism_canvas
+journal_style: nature
+canvas: [183, 118]
+steps:
+  - id: main
+    x: 0.01
+    y: 0.01
+    w: 0.98
+    h: 0.98
+    chrome: none
+    label_position: none
+    asset:
+      model: schematic_scene
+      items:
+        - {kind: text_callout, x: 0.01, y: 0.02, w: 0.04, h: 0.05, text: "a", font_pt: 8.5, bold: true, align: left}
+        - {kind: fade_band, x: 0.04, y: 0.05, w: 0.92, h: 0.42, color: "#F1F7FD", title: "Programmable DNA interrogation & cleavage", title_color: "#0369A1"}
+        - {kind: pipeline_module, x: 0.06, y: 0.16, w: 0.18, h: 0.22, kind_style: node, title: "1. sgRNA–Cas9", subtitle: "Ribonucleoprotein"}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.245, 0.27], [0.285, 0.27]], color: "#0369A1", stroke_width: 0.28, arrow: true}
+        - {kind: pipeline_module, x: 0.29, y: 0.16, w: 0.18, h: 0.22, kind_style: node, title: "2. PAM scan", subtitle: "5'-NGG recognition"}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.475, 0.27], [0.515, 0.27]], color: "#0369A1", stroke_width: 0.28, arrow: true}
+        - {kind: pipeline_module, x: 0.52, y: 0.16, w: 0.19, h: 0.22, kind_style: container, color: "#DBEAFE", title: "3. R-loop zipper", subtitle: "20-nt seed pairing", title_position: center}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.715, 0.27], [0.755, 0.27]], color: "#B83B5E", stroke_width: 0.28, arrow: true}
+        - {kind: pipeline_module, x: 0.76, y: 0.16, w: 0.18, h: 0.22, kind_style: badge, color: "#FDE68A", title: "4. DSB & repair", subtitle: "HNH / RuvC cut"}
+
+        - {kind: text_callout, x: 0.01, y: 0.52, w: 0.04, h: 0.05, text: "b", font_pt: 8.5, bold: true, align: left}
+        - {kind: reaction_profile_mini, x: 0.05, y: 0.55, w: 0.55, h: 0.36, levels: ["PAM bind", "Seed zip", "R-loop", "Cleavage"], heights: [0.72, 0.54, 0.38, 0.18], color: "#0369A1", font_pt: 6.2, y_label: "ΔG"}
+        - {kind: bullet_summary, x: 0.64, y: 0.55, w: 0.32, h: 0.38, title: "Specificity gates", title_color: "#9F1239", bullet_color: "#0369A1", bullets: ["PAM contact licenses unwinding", "Seed mismatches stall R-loop", "HNH/RuvC cut triggers NHEJ/HDR"]}

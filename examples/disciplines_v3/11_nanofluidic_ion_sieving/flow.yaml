@@ -1,0 +1,31 @@
+title: 2D heteromembrane nanofluidic ion sieving
+layout: science_banner_split
+journal_style: science
+steps:
+- name: Heterogeneous separation membrane
+  subtitle: Honeycomb top layer over wrinkled nanosheets
+  asset:
+    model: separation_membrane
+    title: Heterogeneous ion-sieving membrane
+    zoom: 1.3
+    pore_radius: 0.09
+    pore_rows: 4
+    pore_cols: 6
+    contaminants: 8
+    water_count: 22
+- name: Wrinkled nanosheet channel
+  asset:
+    model: nanosheet
+    title: Interlayer nanofluidic channel
+    zoom: 1.05
+    layers: 4
+    loading: 12
+    color: '#31556D'
+    alt_color: '#4F948F'
+- name: Ion selectivity curve
+  asset:
+    model: plot_svg
+    title: Ion rejection and flux
+    svg_file: plot_ion_selectivity.svg
+    plotting_tool: sci-fig-svg
+

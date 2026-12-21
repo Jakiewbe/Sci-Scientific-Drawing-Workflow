@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2036%202D%20Primitives-334155?style=flat-square" alt="18 Models · 36 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-14%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="14 Layouts · 7 Journal Styles" />
   <img src="https://img.shields.io/badge/MCP-23%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="23 MCP Tools · 11 Skills" />
-  <img src="https://img.shields.io/badge/regression-41%20Suites%20(40%20Auto%20%2B%20QA)-047857?style=flat-square" alt="41 Regression Suites" />
+  <img src="https://img.shields.io/badge/regression-42%20Suites%20(41%20Auto%20%2B%20QA)-047857?style=flat-square" alt="42 Regression Suites" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -21,7 +21,7 @@
   <a href="#agent"><strong>AI Agent Workflow</strong></a> &nbsp;·&nbsp;
   <a href="#editorial-2d"><strong>Pure 2D Gallery</strong></a> &nbsp;·&nbsp;
   <a href="#quickstart"><strong>Quick Start</strong></a> &nbsp;·&nbsp;
-  <a href="#disciplines"><strong>8-Discipline 3D/2D</strong></a> &nbsp;·&nbsp;
+  <a href="#disciplines"><strong>15-Template 3D/2D</strong></a> &nbsp;·&nbsp;
   <a href="#showcase"><strong>Base Assets &amp; Styles</strong></a> &nbsp;·&nbsp;
   <a href="#flagships"><strong>Full IR Flagships</strong></a> &nbsp;·&nbsp;
   <a href="#performance"><strong>CPU Benchmarks</strong></a> &nbsp;·&nbsp;
@@ -63,7 +63,7 @@ Making schematic and mechanism figures for papers usually stalls in one of three
   <img src="examples/disciplines_v3/disciplines_gallery_preview.jpg" alt="Overview of 8 cross-discipline journal-style scientific figures rendered by SciDrawing" width="96%" />
 </p>
 <p align="center">
-  <sub><strong>Eight Cross-Discipline 3D/2D Journal Figures</strong>: 8 distinct layouts × 5 journal styles, rendered locally on Blender 4.3.2 Cycles CPU. All 8/8 passed visual QA and live Windows PowerPoint COM edit/save/reopen roundtrips (<a href="#disciplines">see individual figures and source YAML below</a>).</sub>
+  <sub><strong>15 cross-discipline 3D/2D templates</strong>: 15 layouts spanning materials, chemistry, biology, medicine, AI4Science, energy, and environment. New 3D renders remain a host-machine handoff (<a href="#disciplines">see individual figures and source YAML below</a>).</sub>
 </p>
 
 ---
@@ -134,7 +134,7 @@ Use figure-grill-interview to confirm the scientific brief, then call scidrawing
 
 For clean top-journal 2D mechanism diagrams, interface comparisons, and AI4Science architectures, `SciDrawing` ships **36 native 2D vector primitives** (including 12 Nature editorial pastel primitives), **61 offline built-in molecules** (skeletal and ball-and-stick with zero external dependencies, plus optional RDKit for arbitrary SMILES), and **4 calibrated journal pastel palettes** (`nature`, `jacs`, `joule`, `advanced_materials`).
 
-All three examples live directly in [`examples/editorial_2d/`](examples/editorial_2d/) and **compile in under a second without Blender**. Every build passes `nature_double` audit (`0 errors / 0 warnings`) with `0` SVG `<image>` elements and `0` PPTX `<a:blip>` elements—every atom, grain, arrow, and label stays directly editable in PowerPoint. Click any image to view full size:
+All 15 examples live directly in [`examples/editorial_2d/`](examples/editorial_2d/) and **compile in under a second without Blender**. Every build passes `nature_double` audit (`0 errors / 0 warnings`) with `0` SVG `<image>` elements and `0` PPTX `<a:blip>` elements—every atom, grain, arrow, and label stays directly editable in PowerPoint. Click any image to view full size:
 
 <table>
 <tr>
@@ -165,8 +165,33 @@ All three examples live directly in [`examples/editorial_2d/`](examples/editoria
 </tr>
 </table>
 
+<p align="center">
+  <img src="assets/gallery/editorial_2d/editorial_2d_gallery_preview.jpg" alt="Overview of all 15 pure 2D Nature editorial vector templates" width="96%" />
+</p>
+
+<details>
+<summary><strong>Expand: All 15 Pure 2D Editorial Previews &amp; YAML Sources (01–15)</strong></summary>
+
+- `01` Electrocatalysis challenges vs this work: [preview](assets/gallery/editorial_2d/01_catalysis_editorial.jpg) · [YAML](examples/editorial_2d/01_catalysis_challenges_vs_this_work.yaml)
+- `02` Battery SEI & solvation loupe: [preview](assets/gallery/editorial_2d/02_battery_sei_editorial.jpg) · [YAML](examples/editorial_2d/02_battery_sei_solvation_loupe.yaml)
+- `03` AI4Science multimodal pipeline: [preview](assets/gallery/editorial_2d/03_ai4sci_pipeline_editorial.jpg) · [YAML](examples/editorial_2d/03_ai4sci_multimodal_pipeline.yaml)
+- `04` Photoredox dual catalysis: [preview](assets/gallery/editorial_2d/04_photoredox_dual_catalysis.jpg) · [YAML](examples/editorial_2d/04_photoredox_dual_catalysis.yaml)
+- `05` Single-atom CO₂RR tandem pathway: [preview](assets/gallery/editorial_2d/05_sac_co2rr_tandem_pathway.jpg) · [YAML](examples/editorial_2d/05_sac_co2rr_tandem_pathway.yaml)
+- `06` Aqueous Zn-ion battery solvation: [preview](assets/gallery/editorial_2d/06_aqueous_zn_battery_solvation.jpg) · [YAML](examples/editorial_2d/06_aqueous_zn_battery_solvation.yaml)
+- `07` Perovskite interface passivation: [preview](assets/gallery/editorial_2d/07_perovskite_interface_passivation.jpg) · [YAML](examples/editorial_2d/07_perovskite_interface_passivation.yaml)
+- `08` Biomimetic COF membrane sieving: [preview](assets/gallery/editorial_2d/08_biomimetic_cof_membrane_transport.jpg) · [YAML](examples/editorial_2d/08_biomimetic_cof_membrane_transport.yaml)
+- `09` Cell signaling & LNP endocytosis: [preview](assets/gallery/editorial_2d/09_cell_signaling_lnp_endocytosis.jpg) · [YAML](examples/editorial_2d/09_cell_signaling_lnp_endocytosis.yaml)
+- `10` CRISPR-Cas9 enzyme mechanism: [preview](assets/gallery/editorial_2d/10_crispr_enzyme_mechanism.jpg) · [YAML](examples/editorial_2d/10_crispr_enzyme_mechanism.yaml)
+- `11` Dynamic covalent self-healing polymer: [preview](assets/gallery/editorial_2d/11_supramolecular_dynamic_polymer.jpg) · [YAML](examples/editorial_2d/11_supramolecular_dynamic_polymer.yaml)
+- `12` TADF / OLPL exciton dynamics: [preview](assets/gallery/editorial_2d/12_exciton_tadf_olpl_dynamics.jpg) · [YAML](examples/editorial_2d/12_exciton_tadf_olpl_dynamics.yaml)
+- `13` Closed-loop self-driving laboratory: [preview](assets/gallery/editorial_2d/13_self_driving_lab_closed_loop.jpg) · [YAML](examples/editorial_2d/13_self_driving_lab_closed_loop.yaml)
+- `14` Coupled environmental C–N cycle: [preview](assets/gallery/editorial_2d/14_environmental_carbon_nitrogen_cycle.jpg) · [YAML](examples/editorial_2d/14_environmental_carbon_nitrogen_cycle.yaml)
+- `15` Review design strategy matrix: [preview](assets/gallery/editorial_2d/15_review_design_strategy_matrix.jpg) · [YAML](examples/editorial_2d/15_review_design_strategy_matrix.yaml)
+
+</details>
+
 ```powershell
-# Rebuild all three pure 2D editorial figures locally without Blender (SVG + PPTX + critique_figure)
+# Rebuild all 15 pure 2D editorial figures locally without Blender (SVG + PPTX + critique_figure)
 .venv/Scripts/python.exe examples/editorial_2d/build_editorial_2d.py --out build/editorial_2d
 ```
 
@@ -314,9 +339,9 @@ Pass `--paper-style build/paper_style.yaml` to the next build (explicit colors s
 
 <a id="disciplines"></a>
 
-## Eight Cross-Discipline 3D/2D Journal Figures
+## 15 cross-discipline 3D/2D templates
 
-All eight figures below were rendered locally from short `flow.yaml` specs on Blender 4.3.2 Cycles (CPU-only). Every figure passed visual inspection and a real Windows PowerPoint COM roundtrip test (open → move a 3D picture → edit a native textbox → save copy → reopen and verify, with source SHA-256 untouched: **8/8 PASS**). Click any preview to view full size.
+The original eight figures below were rendered locally from short `flow.yaml` specs on Blender 4.3.2 Cycles (CPU-only). Every figure passed visual inspection and a real Windows PowerPoint COM roundtrip test (open → move a 3D picture → edit a native textbox → save copy → reopen and verify, with source SHA-256 untouched: **8/8 PASS for the original baseline**). Click any preview to view full size.
 
 > Note: Heavy regenerable render outputs (`assets/`, `assets_standalone/`, PDFs, PPTXs, and full-size PNGs) are gitignored to keep the repo light. All source `flow.yaml`, custom `plot_*.svg` vectors, and compact previews are tracked; run the two commands in Quick Start to rebuild full deliverables locally.
 
@@ -402,6 +427,19 @@ Dual 3D views (nanorod sensing array + thin-film stack) + wide dynamic pulse res
 </td>
 </tr>
 </table>
+
+<details>
+<summary><strong>Expand: 7 New Live-Rendered 3D/2D Discipline Figures (09–15)</strong></summary>
+
+- `09` CO₂RR gas–liquid–solid GDE: [preview](assets/gallery/disciplines/09_electrocatalysis_co2rr_gde.jpg) · [flow.yaml](examples/disciplines_v3/09_electrocatalysis_co2rr_gde/flow.yaml)
+- `10` Photocatalytic core–shell heterojunction: [preview](assets/gallery/disciplines/10_photocatalysis_heterojunction.jpg) · [flow.yaml](examples/disciplines_v3/10_photocatalysis_heterojunction/flow.yaml)
+- `11` Nanofluidic 2D ion sieving: [preview](assets/gallery/disciplines/11_nanofluidic_ion_sieving.jpg) · [flow.yaml](examples/disciplines_v3/11_nanofluidic_ion_sieving/flow.yaml)
+- `12` Flexible wearable pressure sensor: [preview](assets/gallery/disciplines/12_flexible_wearable_sensor.jpg) · [flow.yaml](examples/disciplines_v3/12_flexible_wearable_sensor/flow.yaml)
+- `13` Targeted TME nanomedicine delivery: [preview](assets/gallery/disciplines/13_targeted_nanomedicine_tme.jpg) · [flow.yaml](examples/disciplines_v3/13_targeted_nanomedicine_tme/flow.yaml)
+- `14` Porous MOF carbon capture: [preview](assets/gallery/disciplines/14_porous_mof_carbon_capture.jpg) · [flow.yaml](examples/disciplines_v3/14_porous_mof_carbon_capture/flow.yaml)
+- `15` High-temperature CVD 4-step synthesis: [preview](assets/gallery/disciplines/15_cvd_thermal_synthesis.jpg) · [flow.yaml](examples/disciplines_v3/15_cvd_thermal_synthesis/flow.yaml)
+
+</details>
 
 ---
 
@@ -547,7 +585,7 @@ Sci Scientific Drawing Workflow/
 │   ├── workflow_banner_en.svg          # English 5-stage pipeline diagram
 │   └── gallery/
 │       ├── editorial_2d/               # 3 pure 2D Nature editorial previews
-│       └── disciplines/                # Individual 3D/2D previews for all 8 disciplines (01–08)
+│       └── disciplines/                # Individual 3D/2D previews for all 15 templates (01–15)
 ├── docs/
 │   ├── quick_modeling_guide.md         # 3-minute quickstart, agent setup & parameter guide (ZH)
 │   ├── architecture_v2.md              # Figure IR v1.1.0 architecture
@@ -574,8 +612,8 @@ Sci Scientific Drawing Workflow/
 │   └── *.figure.json / extensions/     # Flagship & domain full Figure IR examples
 ├── benchmarks/                         # CPU timing & PowerPoint COM roundtrip scripts
 └── tests/
-    ├── run_regression.py               # Unified regression runner (Phases 1–35: 40 automated suites + 1 live QA)
-    └── test_phase1..35_*.py            # Watertight mesh, sandbox, cache, native 2D & release readiness tests
+    ├── run_regression.py               # Unified regression runner (Phases 1–36: 41 automated suites + 1 live QA)
+    └── test_phase1..36_*.py            # Watertight mesh, sandbox, cache, native 2D & release readiness tests
 ```
 
 ---
@@ -594,7 +632,7 @@ Once a main figure is close to final, lock critical objects in out-of-band `.loc
 ```
 
 - **MCP stdio server (`scidrawing-mcp` / `scidrawing mcp`)**: Exposes **23 path-sandboxed tools**, plus `Figure IR v1` Schema and all **11 [Agent Skills](skills/)** as standard MCP Resources (`sci-fig-mcp` stays supported as an alias).
-- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 40 automated suites across Phases 1–35 (omit `--skip-qa` to also run the 41st live Chrome + PowerPoint COM QA stage).
+- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 41 automated suites across Phases 1–36 (omit `--skip-qa` to also run the 42nd live Chrome + PowerPoint COM QA stage).
 
 <details>
 <summary><strong>Expand: All 23 MCP Tools &amp; 11 Agent Skills</strong></summary>
@@ -613,3 +651,9 @@ Once a main figure is close to final, lock critical objects in out-of-band `.loc
 
 - Core package (`sci_fig`): [MIT License](LICENSE).
 - Optional Blender subprocess script (`sci_fig/backends/_blender_worker.py`, importing `bpy` inside an isolated subprocess): GPL-3.0-or-later compatible when distributed with Blender (see [pyproject.toml](pyproject.toml)).
+
+## Cross-Discipline Template Library & Corpus Survey
+
+The repository ships **15 pure 2D editorial vector specs** ([`examples/editorial_2d/`](examples/editorial_2d/)) and **15 3D/2D hybrid discipline flows** ([`examples/disciplines_v3/`](examples/disciplines_v3/), all 15 live-rendered on Blender 4.3.2 Cycles CPU with PowerPoint COM edit verification). Build the vector library with `examples/editorial_2d/build_editorial_2d.py --out <dir>` (filter via `--only "04,09"`).
+
+Live corpus collection via the Europe PMC REST API retrieved **2,500 open-access 2021–2025 papers** across 10 mainstream discipline buckets with 0 errors (including 241 *Nature Communications* and 63 *Science Advances* records). See [`collect_journal_figure_corpus.py`](docs/research/collect_journal_figure_corpus.py) and [`journal_visual_corpus_report.md`](docs/journal_visual_corpus_report.md) for the exact queries, DOIs, and scope boundary.

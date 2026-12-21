@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2036%202D%20Primitives-334155?style=flat-square" alt="18 Models · 36 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-14%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="14 Layouts · 7 Journal Styles" />
   <img src="https://img.shields.io/badge/MCP-23%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="23 MCP Tools · 11 Skills" />
-  <img src="https://img.shields.io/badge/regression-41%20Suites%20(40%20Auto%20%2B%20QA)-047857?style=flat-square" alt="41 Regression Suites" />
+  <img src="https://img.shields.io/badge/regression-42%20Suites%20(41%20Auto%20%2B%20QA)-047857?style=flat-square" alt="42 Regression Suites" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -22,7 +22,7 @@
   <a href="#agent"><strong>AI Agent 对话出图</strong></a> &nbsp;·&nbsp;
   <a href="#editorial-2d"><strong>纯 2D 顶刊样板</strong></a> &nbsp;·&nbsp;
   <a href="#quickstart"><strong>快速上手</strong></a> &nbsp;·&nbsp;
-  <a href="#disciplines"><strong>八学科 3D/2D 实拍</strong></a> &nbsp;·&nbsp;
+  <a href="#disciplines"><strong>15 套 3D/2D 样板</strong></a> &nbsp;·&nbsp;
   <a href="#showcase"><strong>基础素材与五风格</strong></a> &nbsp;·&nbsp;
   <a href="#flagships"><strong>完整 IR 旗舰图</strong></a> &nbsp;·&nbsp;
   <a href="#performance"><strong>CPU 实测耗时</strong></a> &nbsp;·&nbsp;
@@ -61,12 +61,13 @@
 </p>
 
 <p align="center">
-  <img src="examples/disciplines_v3/disciplines_gallery_preview.jpg" alt="八学科总览" width="96%" />
+  <img src="examples/disciplines_v3/disciplines_gallery_preview.jpg"
+       alt="15 套样板总览" width="96%" />
 </p>
 
 <p align="center">
-  <sub><strong>八学科 3D/2D 期刊多面板实机总览</strong>：8 套版式 × 5 种风格，Blender 4.3.2 Cycles CPU 实渲。</sub>
-  <sub>8/8 通过视觉核验与 PowerPoint 改图重开测试（<a href="#disciplines">点此看大图与源码</a>）。</sub>
+  <sub><strong>15 套 3D/2D 期刊多面板实机总览</strong>：覆盖理、工、化、材、生、医、信息与环境能源。</sub>
+  <sub>全部 15 套经本机 Cycles CPU 实渲与 PowerPoint 核验（<a href="#disciplines">看大图与源码</a>）。</sub>
 </p>
 
 ---
@@ -139,7 +140,7 @@
 
 面向常见的顶刊纯 2D 机理图、界面对比图和 AI4Science 架构图，`SciDrawing` 内置了 **36 个原生 2D 矢量原语**（含 12 个 Nature Editorial 粉彩原语）。同时自带 **61 种离线化学分子**（无需 RDKit 即可画骨骼式与球棍式，装上 RDKit 支持任意 SMILES）以及 **4 套校准顶刊粉彩色板**（`nature`、`jacs`、`joule`、`advanced_materials`）。
 
-下面 3 套样板直接入仓在 [`examples/editorial_2d/`](examples/editorial_2d/)，**不装 Blender 也能 1 秒出图**。全部通过 `nature_double` 严格审查（`0 errors / 0 warnings`），SVG `0` 个 `<image>`、PPTX `0` 个 `<a:blip>`。在 PowerPoint 里可逐个拖改原子、晶粒、箭头和文字，点图片看大图：
+下面 15 套样板直接入仓在 [`examples/editorial_2d/`](examples/editorial_2d/)，**不装 Blender 也能 1 秒出图**。全部通过 `nature_double` 严格审查（`0 errors / 0 warnings`），SVG `0` 个 `<image>`、PPTX `0` 个 `<a:blip>`。在 PowerPoint 里可逐个拖改原子、晶粒、箭头和文字，点图片看大图：
 
 <table>
 <tr>
@@ -170,8 +171,36 @@
 </tr>
 </table>
 
+<p align="center">
+  <img src="assets/gallery/editorial_2d/editorial_2d_gallery_preview.jpg"
+       alt="15 套纯 2D 样板" width="96%" />
+</p>
+
+<details>
+<summary><strong>展开：全部 15 套纯 2D 样板预览与 YAML 源码清单（01–15）</strong></summary>
+
+| 编号 | 主题 | 实机预览 | YAML 源码 |
+| :--- | :--- | :--- | :--- |
+| 01 | 电催化挑战对比 | [JPG](assets/gallery/editorial_2d/01_catalysis_editorial.jpg)。 | [YAML](examples/editorial_2d/01_catalysis_challenges_vs_this_work.yaml) |
+| 02 | 电池 SEI 放大镜 | [JPG](assets/gallery/editorial_2d/02_battery_sei_editorial.jpg)。 | [YAML](examples/editorial_2d/02_battery_sei_solvation_loupe.yaml) |
+| 03 | AI4Science 流程 | [JPG](assets/gallery/editorial_2d/03_ai4sci_pipeline_editorial.jpg)。 | [YAML](examples/editorial_2d/03_ai4sci_multimodal_pipeline.yaml) |
+| 04 | 光氧化还原双循环 | [JPG](assets/gallery/editorial_2d/04_photoredox_dual_catalysis.jpg)。 | [YAML](examples/editorial_2d/04_photoredox_dual_catalysis.yaml) |
+| 05 | 单原子 CO₂RR 串联 | [JPG](assets/gallery/editorial_2d/05_sac_co2rr_tandem_pathway.jpg)。 | [YAML](examples/editorial_2d/05_sac_co2rr_tandem_pathway.yaml) |
+| 06 | 水系锌电池溶剂化 | [JPG](assets/gallery/editorial_2d/06_aqueous_zn_battery_solvation.jpg)。 | [YAML](examples/editorial_2d/06_aqueous_zn_battery_solvation.yaml) |
+| 07 | 钙钛矿界面钝化 | [JPG](assets/gallery/editorial_2d/07_perovskite_interface_passivation.jpg)。 | [YAML](examples/editorial_2d/07_perovskite_interface_passivation.yaml) |
+| 08 | COF 膜离子筛分 | [JPG](assets/gallery/editorial_2d/08_biomimetic_cof_membrane_transport.jpg)。 | [YAML](examples/editorial_2d/08_biomimetic_cof_membrane_transport.yaml) |
+| 09 | 细胞 LNP 内吞 | [JPG](assets/gallery/editorial_2d/09_cell_signaling_lnp_endocytosis.jpg)。 | [YAML](examples/editorial_2d/09_cell_signaling_lnp_endocytosis.yaml) |
+| 10 | CRISPR 机理 | [JPG](assets/gallery/editorial_2d/10_crispr_enzyme_mechanism.jpg)。 | [YAML](examples/editorial_2d/10_crispr_enzyme_mechanism.yaml) |
+| 11 | 自修复高分子 | [JPG](assets/gallery/editorial_2d/11_supramolecular_dynamic_polymer.jpg)。 | [YAML](examples/editorial_2d/11_supramolecular_dynamic_polymer.yaml) |
+| 12 | TADF 激子动力学 | [JPG](assets/gallery/editorial_2d/12_exciton_tadf_olpl_dynamics.jpg)。 | [YAML](examples/editorial_2d/12_exciton_tadf_olpl_dynamics.yaml) |
+| 13 | 闭环自动化实验 | [JPG](assets/gallery/editorial_2d/13_self_driving_lab_closed_loop.jpg)。 | [YAML](examples/editorial_2d/13_self_driving_lab_closed_loop.yaml) |
+| 14 | 环境碳氮循环 | [JPG](assets/gallery/editorial_2d/14_environmental_carbon_nitrogen_cycle.jpg)。 | [YAML](examples/editorial_2d/14_environmental_carbon_nitrogen_cycle.yaml) |
+| 15 | 综述设计矩阵 | [JPG](assets/gallery/editorial_2d/15_review_design_strategy_matrix.jpg)。 | [YAML](examples/editorial_2d/15_review_design_strategy_matrix.yaml) |
+
+</details>
+
 ```powershell
-# 无需 Blender，一键在本机重出全部 3 套纯 2D 顶刊样板（SVG + PPTX + critique_figure 校验）
+# 无需 Blender，一键在本机重出全部 15 套纯 2D 顶刊样板（SVG + PPTX + critique_figure 校验）
 .venv/Scripts/python.exe examples/editorial_2d/build_editorial_2d.py --out build/editorial_2d
 ```
 
@@ -320,9 +349,9 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 <a id="disciplines"></a>
 
-## 八学科 3D/2D 期刊多面板实拍（8 组实机成图）
+## 15 套 3D/2D 期刊多面板样板（新增 09–15）
 
-下面 8 张图全是用十几到二十几行的 `flow.yaml`，在本机 Blender 4.3.2 Cycles（纯 CPU）直接渲出来的。每组都逐张肉眼验过图，并拿本机桌面版 Windows PowerPoint 跑完「打开 → 挪图 → 改字 → 另存重开」测试，8/8 全部通过且原文件一字节未改。点图片看大图。
+原有 8 张图全是用十几到二十几行的 `flow.yaml`，在本机 Blender 4.3.2 Cycles（纯 CPU）直接渲出来的。每组都逐张肉眼验过图，并拿本机桌面版 Windows PowerPoint 跑完「打开 → 挪图 → 改字 → 另存重开」测试，原有 8/8 全部通过且原文件一字节未改。点图片看大图。
 
 > 说明：为了不把几百 MB 的渲染缓存塞进 Git，每组目录里的 `assets/`、`assets_standalone/`、PDF、PPTX 和高分辨率 PNG 均在 `.gitignore` 中排除。仓库只保留 `flow.yaml`、源矢量图 `plot_*.svg` 和紧凑预览图，跑上面的命令即可原样重出。
 
@@ -411,6 +440,21 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 </td>
 </tr>
 </table>
+
+<details>
+<summary><strong>展开：新增 7 套 3D/混排学科实机成图（09–15）</strong></summary>
+
+| 编号 | 学科与主题 | 实机预览 | 源配置 |
+| :--- | :--- | :--- | :--- |
+| 09 | CO₂RR 三相电极 | [JPG](assets/gallery/disciplines/09_electrocatalysis_co2rr_gde.jpg)。 | [YAML](examples/disciplines_v3/09_electrocatalysis_co2rr_gde/flow.yaml) |
+| 10 | 光催化核壳异质结 | [JPG](assets/gallery/disciplines/10_photocatalysis_heterojunction.jpg)。 | [YAML](examples/disciplines_v3/10_photocatalysis_heterojunction/flow.yaml) |
+| 11 | 纳流控 2D 异质膜 | [JPG](assets/gallery/disciplines/11_nanofluidic_ion_sieving.jpg)。 | [YAML](examples/disciplines_v3/11_nanofluidic_ion_sieving/flow.yaml) |
+| 12 | 柔性可穿戴传感 | [JPG](assets/gallery/disciplines/12_flexible_wearable_sensor.jpg)。 | [YAML](examples/disciplines_v3/12_flexible_wearable_sensor/flow.yaml) |
+| 13 | 靶向纳米递送 | [JPG](assets/gallery/disciplines/13_targeted_nanomedicine_tme.jpg)。 | [YAML](examples/disciplines_v3/13_targeted_nanomedicine_tme/flow.yaml) |
+| 14 | 多孔 MOF 碳捕集 | [JPG](assets/gallery/disciplines/14_porous_mof_carbon_capture.jpg)。 | [YAML](examples/disciplines_v3/14_porous_mof_carbon_capture/flow.yaml) |
+| 15 | 高温 CVD 合成 | [JPG](assets/gallery/disciplines/15_cvd_thermal_synthesis.jpg)。 | [YAML](examples/disciplines_v3/15_cvd_thermal_synthesis/flow.yaml) |
+
+</details>
 
 ---
 
@@ -575,15 +619,15 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 ```text
 Sci Scientific Drawing Workflow/
 ├── README.md / README_EN.md
-├── REVIEW.md                           # Phase 19–35 审查与验收清单
+├── REVIEW.md                           # Phase 19–36 审查与验收清单
 ├── pyproject.toml / requirements-lock.txt
 ├── assets/
 │   ├── hero_banner.jpg                 # 顶部门头图
 │   ├── workflow_banner.svg             # 中文五阶段工作流图
 │   ├── workflow_banner_en.svg          # 英文五阶段工作流图
 │   └── gallery/
-│       ├── editorial_2d/               # 3 套纯 2D 顶刊矢量实机预览图
-│       └── disciplines/                # 八学科 3D/2D 期刊示意图大图（01–08）
+│       ├── editorial_2d/               # 15 套纯 2D 顶刊矢量样板
+│       └── disciplines/                # 15 套 3D/2D 期刊示意图大图（01–15）
 ├── docs/
 │   ├── quick_modeling_guide.md         # 中文三分钟快速入门、Agent 接入与参数速查
 │   ├── architecture_v2.md              # Figure IR v1.1.0 架构说明
@@ -603,15 +647,15 @@ Sci Scientific Drawing Workflow/
 │   └── mcp/                            # 带路径沙箱的 stdio MCP 服务（23 工具 + 11 Skills 资源）
 ├── skills/                             # 11 个 Agent Skills（figure-grill-interview + sci-fig-workflow + 9 个领域技能）
 ├── examples/
-│   ├── editorial_2d/                   # 3 套免 Blender 纯 2D 顶刊 YAML 与一键构建脚本
-│   ├── disciplines_v3/                 # 8 个跨学科 flow.yaml、源矢量图和批量渲染脚本
+│   ├── editorial_2d/                   # 15 套免 Blender 纯 2D 顶刊 YAML 与一键构建脚本
+│   ├── disciplines_v3/                 # 15 个跨学科 flow.yaml、源矢量图和批量渲染脚本
 │   ├── showcase_v3/                    # 7 个基础模型 YAML、四步流程和实测记录
 │   ├── asset_specs/ & flows/           # 最小短配置样例
 │   └── *.figure.json / extensions/     # 旗舰与各学科完整 Figure IR 样例
 ├── benchmarks/                         # CPU 性能与 PowerPoint COM 复测脚本
 └── tests/
-    ├── run_regression.py               # 统一回归入口（Phase 1–35 共 40 项自动套件 + 1 项真机 QA）
-    └── test_phase1..35_*.py            # 几何闭合、路径沙箱、缓存、纯 2D 原生与发布守卫测试
+    ├── run_regression.py               # 统一回归入口（Phase 1–36 共 41 项自动套件 + 1 项真机 QA）
+    └── test_phase1..36_*.py            # 几何闭合、路径沙箱、缓存、纯 2D 原生与发布守卫测试
 ```
 
 ---
@@ -630,7 +674,7 @@ Sci Scientific Drawing Workflow/
 ```
 
 - **MCP 服务（`scidrawing-mcp` / `scidrawing mcp`）**：通过 stdio 暴露 **23 个带路径沙箱的工具**，并保留 `sci-fig-mcp` 兼容别名。同时把 `Figure IR v1` Schema 和 **11 个 [Agent Skills](skills/)** 作为标准 MCP Resources 暴露出来。
-- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` 可执行全部 40 项自动回归（Phase 1–35）。去掉 `--skip-qa` 会连同第 41 项真机 Chrome + PowerPoint COM QA 一并执行。
+- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` 可执行全部 41 项自动回归（Phase 1–36）。去掉 `--skip-qa` 会连同第 42 项真机 Chrome + PowerPoint COM QA 一并执行。
 
 <details>
 <summary><strong>展开：全部 23 个 MCP 工具与 11 个 Agent Skills 清单</strong></summary>
@@ -652,3 +696,9 @@ Sci Scientific Drawing Workflow/
 
 - 核心代码（`sci_fig`）：[MIT License](LICENSE)。
 - 可选 Blender 子进程脚本：`sci_fig/backends/_blender_worker.py`。它在独立子进程中导入 `bpy`，随 Blender 分发时兼容 GPL-3.0-or-later，详见 [pyproject.toml](pyproject.toml)。
+
+## 跨学科样板库与顶刊语料调研
+
+仓内现含 **15 套纯 2D 顶刊矢量样板**与 **15 套 3D/混排学科样板**（含新增 `09`–`15` 实机 Blender 渲染图）。纯 2D 可用 `examples/editorial_2d/build_editorial_2d.py --out <目录>` 构建，支持 `--only "04,09"` 过滤。
+
+宿主机已通过 Europe PMC REST API 跨 10 个学科桶收回 **2,500 篇**近五年开放获取论文元数据（0 错误）。其中 *Nature Communications* 241 篇、*Science Advances* 63 篇。统计脚本与报告见 [`docs/journal_visual_corpus_report.md`](docs/journal_visual_corpus_report.md)。

@@ -118,5 +118,5 @@
   <!-- Lossless Iteration Feedback Loop (Stage 4 -> Stage 2) -->
   <path d="M 1011 328 V 366 Q 1011 378 999 378 H 449 Q 437 378 437 366 V 336" fill="none" stroke="#0369A1" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#wf-loop-arrow)"/>
   <rect x="502" y="362" width="444" height="30" rx="15" fill="#F0F9FF" stroke="#BAE6FD" stroke-width="1"/>
-  <text x="724" y="381" text-anchor="middle" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#0369A1">无损局部迭代：pick / --set / revert · 改字 0 次 3D 重渲 · 41 项回归守护</text>
+  <text x="724" y="381" text-anchor="middle" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#0369A1">无损局部迭代：pick / --set / revert · 改字 0 次 3D 重渲 · 42 项回归守护</text>
 </svg>

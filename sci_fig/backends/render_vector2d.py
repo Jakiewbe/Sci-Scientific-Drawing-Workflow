@@ -1872,32 +1872,52 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
         n = len(grains)
         r_mm = min(w, h) * 0.44
         cx_mm, cy_mm = x + w * 0.5, y + h * 0.5
+        path_style = item.get("path_style", "none")
+        has_path = path_style in ("slow", "fast")
+        slow = path_style == "slow"
+        wpts = []
         if n >= 5:
             # Deterministic organic mosaic: 1 central polygon surrounded by (n - 1) interlocking ring polygons.
             ring_n = n - 1
             ri = r_mm * 0.44
+            angles = [-math.pi / 2 + i * math.tau / ring_n for i in range(ring_n + 1)]
+            if has_path:
+                # Keep the entry above and the exit below the horizontal diameter.
+                # Two uniform sectors span <= 90 degrees on a dense ring.
+                if ring_n == 4:
+                    angles[1], angles[2] = math.radians(-20), math.radians(100)
+                elif ring_n >= 8:
+                    exit_angle = math.radians(162)
+                    step = (exit_angle - angles[0]) / (ring_n - 2)
+                    angles = [angles[0] + i * step for i in range(ring_n - 1)] + [math.radians(216), angles[-1]]
             inner_pts = [
-                (cx_mm + ri * (0.92 + 0.14 * ((i % 2) * 2 - 1)) * math.cos(-math.pi / 2 + i * math.tau / ring_n),
-                 cy_mm + ri * (0.92 + 0.14 * ((i % 2) * 2 - 1)) * math.sin(-math.pi / 2 + i * math.tau / ring_n))
-                for i in range(ring_n)
+                (cx_mm + ri * (1.06 if i % 2 else .78) * math.cos(a),
+                 cy_mm + ri * (1.06 if i % 2 else .78) * math.sin(a))
+                for i, a in enumerate(angles[:-1])
             ]
             outer_pts = [
-                (cx_mm + r_mm * math.cos(-math.pi / 2 + i * math.tau / ring_n),
-                 cy_mm + r_mm * math.sin(-math.pi / 2 + i * math.tau / ring_n))
-                for i in range(ring_n)
+                (cx_mm + r_mm * math.cos(a), cy_mm + r_mm * math.sin(a))
+                for a in angles[:-1]
             ]
             art.polygon_mm("grain_0", *inner_pts, fill=grains[0].get("color", palette[0]), stroke="#64748B", width=.20)
             label_mm(cx_mm, cy_mm + 0.6, grains[0].get("label"), 6.0, "#1E293B", "middle", True)
             for k in range(ring_n):
                 kn = (k + 1) % ring_n
-                am = -math.pi / 2 + (k + 0.5) * math.tau / ring_n
+                am = (angles[k] + angles[k + 1]) / 2
                 mid_out = (cx_mm + r_mm * math.cos(am), cy_mm + r_mm * math.sin(am))
                 poly = [inner_pts[k], outer_pts[k], mid_out, outer_pts[kn], inner_pts[kn]]
                 g_item = grains[k + 1]
                 art.polygon_mm(f"grain_{k + 1}", *poly, fill=g_item.get("color", palette[(k + 1) % len(palette)]), stroke="#64748B", width=.20)
                 rm = r_mm * 0.71
                 label_mm(cx_mm + rm * math.cos(am), cy_mm + rm * math.sin(am) + 0.5, g_item.get("label"), 6.0, "#1E293B", "middle", True)
+            if has_path:
+                # Inbound spoke, consecutive edges of grain 0, outbound spoke.
+                start = 1 if slow else 0
+                end = -3 if slow and ring_n >= 7 else -2
+                boundary = [inner_pts[i] for i in range(start, end - 1, -1)]
+                wpts = [outer_pts[start], *boundary, outer_pts[end]]
         else:
+            spokes = []
             for i, grain in enumerate(grains):
                 a0 = -math.pi / 2 + i * math.tau / n
                 a1 = -math.pi / 2 + (i + 1) * math.tau / n
@@ -1908,32 +1928,31 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
                     for k in range(7)
                 ]
                 pts = [(cx_mm, cy_mm), *arc_pts]
+                spokes.append(arc_pts[0])
                 art.polygon_mm(f"grain_{i}", *pts, fill=grain.get("color", palette[i % len(palette)]), stroke="#64748B", width=.20)
                 label_mm(cx_mm + r_mm * 0.54 * math.cos(am), cy_mm + r_mm * 0.54 * math.sin(am) + 0.5,
                          grain.get("label"), 6.0, "#1E293B", "middle", True)
+            if has_path:
+                # Every full spoke has the same length. Shorten only the fast inlet.
+                entry = spokes[0] if slow else (cx_mm, cy_mm - .60 * r_mm)
+                wpts = [entry, (cx_mm, cy_mm), spokes[-1 if slow else 2]]
         if item.get("clip_circle", True):
             art.circle_mm("mosaic_outline", cx_mm, cy_mm, r_mm, None, "#334155", width=.28)
-        path_style = item.get("path_style", "none")
-        if path_style == "slow":
-            wpts = [
-                (cx_mm + r_mm * 0.52, cy_mm - r_mm * 0.84),
-                (cx_mm + r_mm * 0.16, cy_mm - r_mm * 0.30),
-                (cx_mm - r_mm * 0.24, cy_mm + r_mm * 0.06),
-                (cx_mm + r_mm * 0.18, cy_mm + r_mm * 0.42),
-                (cx_mm - r_mm * 0.52, cy_mm + r_mm * 0.84),
-            ]
-            for j in range(len(wpts) - 1):
-                lines.append((*wpts[j], *wpts[j + 1], "#1E293B", .28, True, j == len(wpts) - 2))
-            label_mm(cx_mm + r_mm * 0.60, cy_mm - r_mm * 0.98, "Slow Li⁺", 6.0, "#1E293B", "middle", True)
-        elif path_style == "fast":
-            wpts = [
-                (cx_mm + r_mm * 0.48, cy_mm - r_mm * 0.86),
-                (cx_mm + r_mm * 0.12, cy_mm - r_mm * 0.14),
-                (cx_mm - r_mm * 0.38, cy_mm + r_mm * 0.82),
-            ]
-            for j in range(len(wpts) - 1):
-                lines.append((*wpts[j], *wpts[j + 1], "#1E293B", .30, True, j == len(wpts) - 2))
-            label_mm(cx_mm + r_mm * 0.56, cy_mm - r_mm * 0.98, "Fast Li⁺", 6.0, "#1E293B", "middle", True)
+        if wpts:
+            for j, (p, q) in enumerate(zip(wpts, wpts[1:])):
+                lines.append((*p, *q, "#1E293B", .40 if slow else .42, True, j == len(wpts) - 2))
+            caption = "Slow Li⁺" if slow else "Fast Li⁺"
+            half_width = measure_text_width_mm(caption, 6.0, bold=True) / 2
+            # Allow for the glyph width and the 6 pt SVG baseline at the top edge.
+            clearance = max(1.16 * r_mm, r_mm + 1.3)
+            dx = min((.84 if slow else .72) * r_mm, max(0., w / 2 - half_width - .25))
+            dy = max(1.02 * r_mm, math.sqrt(clearance ** 2 - dx ** 2))
+            dy = min(dy, max(0., h / 2 - 2.0))
+            anchor = "middle"
+            if math.hypot(dx, dy) < clearance - 1e-6:
+                # On compact tiles, align the caption to the upper right margin.
+                dx, anchor = max(0., w / 2 - .25), "end"
+            label_mm(cx_mm + dx, cy_mm - dy, caption, 6.0, "#1E293B", anchor, True)
     elif kind == "solvation_cluster":
         ligands = item.get("ligands") or [{"label": "EC"}, {"label": "DMC"}, {"label": "FEC"}]
         r_halo = min(w, h) * 0.46
@@ -2024,7 +2043,7 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
         bullets = item.get("bullets", [])
         start_y = y + (8.2 if has_title else 3.2)
         avail = max(4.0, (y + h - 2.0) - start_y)
-        step = avail / max(1, len(bullets))
+        step = max(3.6, avail / max(1, len(bullets)))
         bcol = item.get("bullet_color", color)
         for i, bullet in enumerate(bullets):
             py_mm = start_y + i * step

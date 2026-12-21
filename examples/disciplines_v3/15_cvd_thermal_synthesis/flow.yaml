@@ -1,0 +1,49 @@
+title: CVD thermal synthesis sequence
+layout: serpentine_2x2
+journal_style: nature
+steps:
+- name: Precursor beaker
+  condition: Volatile precursor feed
+  arrow: solid
+  asset:
+    model: beaker
+    title: Precursor solution
+    zoom: 1.15
+    liquid_color: '#5CA7C2'
+    dropper: true
+    particles: 18
+- name: Tube furnace
+  condition: High-temperature gas phase
+  arrow: solid
+  asset:
+    model: tube_furnace
+    title: CVD furnace
+    zoom: 1.1
+    coils: 14
+    direction: right
+- name: Wrinkled nanosheet
+  condition: Surface nucleation
+  arrow: solid
+  asset:
+    model: nanosheet
+    title: Wrinkled nanosheet film
+    zoom: 1.08
+    layers: 3
+    loading: 20
+    color: '#31556D'
+    alt_color: '#4F948F'
+- name: Core-shell product
+  condition: Annealed heterostructure
+  asset:
+    model: core_shell_particle
+    title: Annealed core-shell product
+    core:
+      material: oxide
+      color: '#D47B4C'
+      porosity: 0.2
+    shell:
+      material: translucent_carbon
+      color: '#2B485E'
+      thickness: 0.12
+      opacity: 0.72
+

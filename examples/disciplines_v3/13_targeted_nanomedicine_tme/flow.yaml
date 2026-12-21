@@ -1,0 +1,41 @@
+title: Targeted nanomedicine in tumor microenvironment
+layout: top_flow_bottom_plot
+journal_style: editorial_card
+steps:
+- name: Targeted nanocarrier
+  subtitle: Ligand-decorated cargo particle
+  asset:
+    model: nanocarrier
+    title: Targeted nanocarrier
+    cargo: drug_beads
+    cargo_color: '#D65A6A'
+    ligand_color: '#2A9D8F'
+    ligands: 20
+    core:
+      material: oxide
+      color: '#E8EEF2'
+      radius: 0.54
+    shell:
+      material: polymer
+      color: '#9FC2D4'
+      thickness: 0.16
+      opacity: 0.64
+- name: Tumor-cell uptake
+  subtitle: Membrane invagination and endosomal release
+  asset:
+    model: cell_membrane
+    title: Tumor-cell membrane uptake
+    zoom: 1.2
+    organic_style: true
+    endocytosis_pit: true
+    n_lipids: 16
+    n_rows: 9
+    head_color: '#E6B386'
+    tail_color: '#B57C52'
+- name: Targeting and release curve
+  asset:
+    model: plot_svg
+    title: Release in tumor microenvironment
+    svg_file: plot_tme_release.svg
+    plotting_tool: sci-fig-svg
+

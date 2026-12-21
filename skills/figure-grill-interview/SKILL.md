@@ -60,3 +60,9 @@ Figure Brief → explore（最多四至六个候选） → inspect_render（白�
 - 可用原语包括 `fade_band`、`soft_cluster`、`atomic_slab`、`circular_loupe`、`voronoi_mosaic`、`solvation_cluster`、`titled_frame`、`tensor_grid`、`pipeline_module`、`bullet_summary`、`divider_line` 和 `legend_bar`。它们同时输出原生 SVG 与可编辑 PPTX。
 - `voronoi_mosaic`、`solvation_cluster` 和 `atomic_slab` 只使用确定性几何。假说路径继续使用虚线并标明证据等级。
 - 交付前核查 SVG 无 `<image>`、PPTX 无 `<a:blip>`，并检查 `audit_figure_project` 在 `custom`、`nature_double` 下为零错误。
+
+### Phase 36 跨学科扩充
+
+- 2D 机理图把实测曲线、结构示意和推测路径分开。推测连接必须使用虚线并在标签中写明 `hypothetical` 或等价证据边界。
+- 3D/混排图先锁定白底、镜头和语义色，再安排剖切与放大镜。外部 `plot_*.svg` 只允许仓内相对路径，构建前检查安全净化、字号和路径越界。
+- 调研统计必须引用落盘脚本和 JSON 的实际返回数。API 受限时写 `INCONCLUSIVE`，不得用目标篇数替代实际样本量。

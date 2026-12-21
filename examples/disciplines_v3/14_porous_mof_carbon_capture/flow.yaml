@@ -1,0 +1,38 @@
+title: Porous MOF carbon capture
+layout: asymmetric_right_hero
+journal_style: joule
+steps:
+- name: MOF porous microbead
+  subtitle: Hierarchical pores and adsorbate access
+  asset:
+    model: porous_sphere
+    title: Porous MOF microbead
+    zoom: 1.1
+    color: '#3E8790'
+    porosity: 0.45
+    cutaway: quarter
+- name: CIF pore lattice
+  subtitle: Coordinated cage and window
+  asset:
+    model: crystal
+    title: MOF cage lattice
+    cif: ../../../sci_fig/lif.cif
+    supercell:
+    - 2
+    - 2
+    - 1
+    polyhedra:
+      center: Li
+      ligand: F
+      coordination: 6
+      max_bond_A: 2.3
+    element_colors:
+      Li: '#D38B35'
+      F: '#31556D'
+- name: CO2 uptake kinetics
+  asset:
+    model: plot_svg
+    title: Carbon capture kinetics
+    svg_file: plot_mof_uptake.svg
+    plotting_tool: sci-fig-svg
+

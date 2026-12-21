@@ -263,11 +263,68 @@ def build_sensor_response(out_path: Path) -> None:
     out_path.write_text(ET.tostring(root, encoding="unicode"), encoding="utf-8")
 
 
+def build_phase36_plot(out_path: Path, title: str, x_label: str, y_label: str,
+                       series: list[tuple[str, str, list[float]]]) -> None:
+    """Emit a compact, deterministic SVG plot for the Phase 36 mixed figures."""
+    W, H = 520.0, 154.0
+    x0, y0, x1, y1 = 54.0, 28.0, 502.0, 116.0
+    root = _el("svg", {"viewBox": f"0 0 {W:g} {H:g}", "width": f"{W:g}px", "height": f"{H:g}px"})
+    max_len = max(len(values) for _, _, values in series)
+    ymax = max(max(values) for _, _, values in series) * 1.14 or 1.0
+    def px(i: int) -> float:
+        return x0 + i / max(1, max_len - 1) * (x1 - x0)
+    def py(v: float) -> float:
+        return y1 - v / ymax * (y1 - y0)
+    for gv in (0.0, ymax * .5, ymax):
+        yy = py(gv)
+        root.append(_el("line", {"x1": x0, "y1": f"{yy:.2f}", "x2": x1, "y2": f"{yy:.2f}",
+                                 "stroke": "#E2E8F0", "stroke-width": 0.7, "stroke-dasharray": "3 3"}))
+        root.append(_el("text", {"x": x0 - 6, "y": f"{yy + 3:.1f}", "text-anchor": "end",
+                                 "font-family": "Arial", "font-size": 8.2, "fill": "#475569"}, f"{gv:.1f}"))
+    for i in range(max_len):
+        xx = px(i)
+        root.append(_el("line", {"x1": f"{xx:.2f}", "y1": y1, "x2": f"{xx:.2f}", "y2": y1 + 3.5,
+                                 "stroke": "#334155", "stroke-width": 0.9}))
+        root.append(_el("text", {"x": f"{xx:.1f}", "y": y1 + 14, "text-anchor": "middle",
+                                 "font-family": "Arial", "font-size": 8.0, "fill": "#334155"}, str(i + 1)))
+    for idx, (label, stroke, values) in enumerate(series):
+        pts = [(px(i), py(v)) for i, v in enumerate(values)]
+        root.append(_el("path", {"d": _smooth_path(pts), "fill": "none", "stroke": stroke,
+                                 "stroke-width": 2.1 if idx == 0 else 1.6,
+                                 "stroke-dasharray": "5 3" if idx else "none"}))
+        lx = x1 - (len(series) - idx) * 116.0
+        root.append(_el("line", {"x1": lx, "y1": 13, "x2": lx + 18, "y2": 13,
+                                 "stroke": stroke, "stroke-width": 2.1 if idx == 0 else 1.6,
+                                 "stroke-dasharray": "5 3" if idx else "none"}))
+        root.append(_el("text", {"x": lx + 23, "y": 16, "font-family": "Arial", "font-size": 8.2,
+                                 "font-weight": "bold" if idx == 0 else "normal", "fill": "#334155"}, label))
+    _axes(root, x0, y0, x1, y1)
+    root.append(_el("text", {"x": (x0 + x1) * .5, "y": H - 7, "text-anchor": "middle",
+                             "font-family": "Arial", "font-size": 8.4, "fill": "#334155"}, x_label))
+    root.append(_el("text", {"x": 14, "y": (y0 + y1) * .5, "text-anchor": "middle",
+                             "transform": f"rotate(-90 14 {(y0 + y1) * .5:.1f})",
+                             "font-family": "Arial", "font-size": 8.4, "fill": "#334155"}, y_label))
+    root.append(_el("text", {"x": x0, "y": 16, "font-family": "Arial", "font-size": 8.8,
+                             "font-weight": "bold", "fill": "#1E293B"}, title))
+    out_path.write_text(ET.tostring(root, encoding="unicode"), encoding="utf-8")
+
+
 def main() -> None:
     root = Path(__file__).resolve().parent
     build_lnp_kinetics(root / "04_biomedical_lnp_delivery" / "plot_lnp_kinetics.svg")
     build_membrane_bars(root / "05_environmental_membrane" / "plot_membrane_perf.svg")
     build_sensor_response(root / "08_mems_thinfilm_sensor" / "plot_sensor_response.svg")
+    phase36 = {
+        "09_electrocatalysis_co2rr_gde/plot_co2rr_free_energy.svg": ("CO2RR free energy", "reaction coordinate", "ΔG (eV)", [("CO2RR", "#2B8AB8", [0.1, 0.62, 0.28, 0.05])]),
+        "11_nanofluidic_ion_sieving/plot_ion_selectivity.svg": ("Ion selectivity", "ion radius", "rejection (%)", [("2D membrane", "#2B8AB8", [92, 86, 70, 44]), ("control", "#64748B", [68, 62, 55, 48])]),
+        "12_flexible_wearable_sensor/plot_wearable_response.svg": ("Pressure response", "cycle", "ΔR/R₀ (%)", [("nanostructured", "#C87828", [3, 14, 8, 18, 10, 21]), ("control", "#64748B", [2, 8, 5, 9, 6, 10])]),
+        "13_targeted_nanomedicine_tme/plot_tme_release.svg": ("Tumor release", "time (h)", "released (%)", [("targeted", "#C84B7A", [4, 18, 45, 68, 84]), ("control", "#64748B", [3, 10, 22, 35, 50])]),
+        "14_porous_mof_carbon_capture/plot_mof_uptake.svg": ("CO2 uptake", "pressure", "uptake (mmol g⁻¹)", [("MOF", "#3E8790", [0.1, 0.8, 1.6, 2.1, 2.4]), ("reference", "#64748B", [0.1, 0.5, 0.9, 1.2, 1.4])]),
+    }
+    for rel, (title, xlabel, ylabel, series) in phase36.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        build_phase36_plot(path, title, xlabel, ylabel, series)
     print("[ok] generated 3 polished discipline vector SVG plots")
 
 

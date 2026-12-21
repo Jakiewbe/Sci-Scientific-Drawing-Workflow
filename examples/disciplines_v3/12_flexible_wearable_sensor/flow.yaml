@@ -1,0 +1,47 @@
+title: Flexible wearable pressure sensor
+layout: dual_3d_wide_plot
+journal_style: advanced_materials
+steps:
+- name: Multilayer flexible device
+  subtitle: Elastomer / electrode / sensing layer
+  asset:
+    model: layered_device
+    title: Flexible sensor stack
+    layers:
+    - id: Elastomer
+      thickness: 0.22
+      color: '#9AC0D4'
+      material: satin_polymer
+    - id: Electrode
+      thickness: 0.1
+      color: '#D38B35'
+      material: brushed_metal
+    - id: Piezoresistive film
+      thickness: 0.24
+      color: '#4F948F'
+      material: active_particle
+      microstructure: particle_bed
+    - id: Encapsulation
+      thickness: 0.18
+      color: '#DCEFF7'
+      material: satin_polymer
+- name: Nanorod microstructure
+  asset:
+    model: nanorod_array
+    title: Nanorod sensing array
+    grid:
+    - 5
+    - 4
+    shape: nanorod
+    radius: 0.07
+    spacing: 0.3
+    height: 0.5
+    color: '#D38B35'
+    base_color: '#465D70'
+- name: Dynamic sensing response
+  asset:
+    model: plot_svg
+    title: Pressure response and recovery
+    svg_file: plot_wearable_response.svg
+    plotting_tool: sci-fig-svg
+

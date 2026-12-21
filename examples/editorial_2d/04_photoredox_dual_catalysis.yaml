@@ -1,0 +1,44 @@
+title: Photoredox dual catalysis cycle
+style: flat
+layout: mechanism_canvas
+journal_style: jacs
+canvas: [183, 122]
+steps:
+  - id: main
+    x: 0.01
+    y: 0.01
+    w: 0.98
+    h: 0.98
+    chrome: none
+    label_position: none
+    asset:
+      model: schematic_scene
+      items:
+        - {kind: text_callout, x: 0.01, y: 0.02, w: 0.04, h: 0.05, text: "a", font_pt: 8.5, bold: true, align: left}
+        - {kind: titled_frame, x: 0.04, y: 0.05, w: 0.40, h: 0.48, title: "Photoredox cycle", color: "#2B6CB0"}
+        - {kind: photon_wave, x: 0.06, y: 0.14, w: 0.09, h: 0.10, color: "#D97706"}
+        - {kind: text_callout, x: 0.06, y: 0.24, w: 0.09, h: 0.05, text: "hν (450 nm)", font_pt: 6.0, bold: true, color: "#D97706"}
+        - {kind: pipeline_module, x: 0.17, y: 0.12, w: 0.11, h: 0.09, kind_style: badge, color: "#93C5FD", title: "PC"}
+        - {kind: pipeline_module, x: 0.30, y: 0.23, w: 0.11, h: 0.09, kind_style: badge, color: "#FDE68A", title: "PC*"}
+        - {kind: pipeline_module, x: 0.17, y: 0.39, w: 0.13, h: 0.09, kind_style: badge, color: "#BFDBFE", title: "PC•−"}
+        - {kind: transfer_arc, x: 0.22, y: 0.12, w: 0.16, h: 0.14, x1: 0.28, y1: 0.15, x2: 0.35, y2: 0.22, bend: -5, label: "exc.", font_pt: 6.0, color: "#D97706"}
+        - {kind: transfer_arc, x: 0.24, y: 0.30, w: 0.16, h: 0.14, x1: 0.35, y1: 0.33, x2: 0.30, y2: 0.43, bend: -5, label: "SET", font_pt: 6.0, color: "#2B6CB0"}
+        - {kind: transfer_arc, x: 0.09, y: 0.18, w: 0.12, h: 0.26, x1: 0.17, y1: 0.42, x2: 0.17, y2: 0.19, bend: -6, label: "ox.", font_pt: 6.0, color: "#334155"}
+
+        - {kind: transfer_arc, x: 0.43, y: 0.20, w: 0.14, h: 0.12, x1: 0.44, y1: 0.27, x2: 0.56, y2: 0.27, bend: -5, label: "e− transfer", font_pt: 6.0, color: "#2B6CB0"}
+        - {kind: transfer_arc, x: 0.43, y: 0.34, w: 0.14, h: 0.12, x1: 0.56, y1: 0.41, x2: 0.44, y2: 0.41, bend: -5, label: "HAT / SET", font_pt: 6.0, color: "#B83B5E"}
+
+        - {kind: titled_frame, x: 0.56, y: 0.05, w: 0.40, h: 0.48, title: "Catalytic bond-forming cycle", color: "#B83B5E"}
+        - {kind: molecule_inline, x: 0.59, y: 0.11, w: 0.14, h: 0.15, smiles: "O=C(O)c1ccccc1", display: skeletal}
+        - {kind: text_callout, x: 0.59, y: 0.26, w: 0.14, h: 0.05, text: "Benzoic acid", font_pt: 6.0, color: "#475569"}
+        - {kind: molecule_inline, x: 0.80, y: 0.11, w: 0.14, h: 0.15, smiles: "Oc1ccccc1", display: skeletal}
+        - {kind: text_callout, x: 0.80, y: 0.26, w: 0.14, h: 0.05, text: "Coupled product", font_pt: 6.0, color: "#475569"}
+        - {kind: pipeline_module, x: 0.69, y: 0.37, w: 0.14, h: 0.10, kind_style: badge, color: "#FECDD3", title: "Ni(II) / HAT"}
+        - {kind: transfer_arc, x: 0.70, y: 0.12, w: 0.13, h: 0.10, x1: 0.73, y1: 0.17, x2: 0.80, y2: 0.17, bend: -4, label: "C–C", font_pt: 6.0, color: "#B83B5E"}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.66, 0.31], [0.66, 0.42], [0.685, 0.42]], color: "#64748B", stroke_width: 0.24, arrow: true}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.835, 0.42], [0.87, 0.42], [0.87, 0.32]], color: "#64748B", stroke_width: 0.24, arrow: true}
+
+        - {kind: text_callout, x: 0.01, y: 0.56, w: 0.04, h: 0.05, text: "b", font_pt: 8.5, bold: true, align: left}
+        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.04, 0.56], [0.96, 0.56]], color: "#E2E8F0", stroke_width: 0.22}
+        - {kind: reaction_profile_mini, x: 0.05, y: 0.61, w: 0.56, h: 0.33, levels: ["Sub. + PC", "PC* + Rad.", "Ni(III) int.", "Product"], heights: [0.35, 0.80, 0.58, 0.18], color: "#2B6CB0", font_pt: 6.2, y_label: "ΔG"}
+        - {kind: bullet_summary, x: 0.65, y: 0.61, w: 0.31, h: 0.33, title: "Mechanistic highlights", title_color: "#B83B5E", bullet_color: "#2B6CB0", bullets: ["Visible-light PC* drives SET", "Closed redox-neutral turnover", "Cross-coupled radical capture"]}
