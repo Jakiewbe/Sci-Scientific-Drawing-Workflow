@@ -2,36 +2,25 @@ title: Exciton dynamics in TADF and OLPL emitters
 style: flat
 layout: mechanism_canvas
 journal_style: jacs
-canvas: [183, 120]
+canvas:
+- 183
+- 120
 steps:
-  - id: main
-    x: 0.01
-    y: 0.01
-    w: 0.98
-    h: 0.98
-    chrome: none
-    label_position: none
-    asset:
-      model: schematic_scene
-      items:
-        - {kind: text_callout, x: 0.01, y: 0.02, w: 0.04, h: 0.05, text: "a", font_pt: 8.5, bold: true, align: left}
-        - {kind: titled_frame, x: 0.04, y: 0.05, w: 0.60, h: 0.60, title: "Singlet–triplet exciton upconversion (TADF)", color: "#2B6CB0"}
-        - {kind: pipeline_module, x: 0.08, y: 0.15, w: 0.16, h: 0.10, kind_style: badge, color: "#BAE6FD", title: "S₁ (CT)", subtitle: "2.82 eV"}
-        - {kind: pipeline_module, x: 0.42, y: 0.21, w: 0.16, h: 0.10, kind_style: badge, color: "#FDE68A", title: "T₁ (LE/CT)", subtitle: "2.74 eV"}
-        - {kind: pipeline_module, x: 0.08, y: 0.50, w: 0.48, h: 0.09, kind_style: container, color: "#E2E8F0", title: "S₀ ground state (0.00 eV)", title_position: center}
-        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.13, 0.495], [0.13, 0.255]], color: "#2B6CB0", stroke_width: 0.28, arrow: true}
-        - {kind: text_callout, x: 0.055, y: 0.35, w: 0.07, h: 0.05, text: "Abs.", font_pt: 6.0, bold: true, color: "#2B6CB0"}
-        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.20, 0.255], [0.20, 0.495]], color: "#B83B5E", stroke_width: 0.28, arrow: true}
-        - {kind: text_callout, x: 0.205, y: 0.35, w: 0.12, h: 0.05, text: "Delayed FL", font_pt: 6.0, bold: true, color: "#B83B5E", align: left}
-        - {kind: transfer_arc, x: 0.24, y: 0.12, w: 0.18, h: 0.12, x1: 0.245, y1: 0.19, x2: 0.415, y2: 0.23, bend: -5, label: "ISC", font_pt: 6.2, color: "#B45309"}
-        - {kind: transfer_arc, x: 0.24, y: 0.25, w: 0.18, h: 0.13, x1: 0.415, y1: 0.29, x2: 0.245, y2: 0.24, bend: 6, label: "RISC (kBT)", font_pt: 6.2, color: "#2B6CB0"}
-        - {kind: text_callout, x: 0.34, y: 0.38, w: 0.26, h: 0.07, text: "Small ΔEST = 0.08 eV\nenables thermal RISC", font_pt: 6.1, bold: true, color: "#2B6CB0"}
-
-        - {kind: text_callout, x: 0.66, y: 0.02, w: 0.04, h: 0.05, text: "b", font_pt: 8.5, bold: true, align: left}
-        - {kind: titled_frame, x: 0.68, y: 0.05, w: 0.28, h: 0.60, title: "Delayed emission", color: "#B83B5E"}
-        - {kind: photon_wave, x: 0.72, y: 0.14, w: 0.20, h: 0.12, color: "#B83B5E"}
-        - {kind: text_callout, x: 0.70, y: 0.28, w: 0.24, h: 0.07, text: "100% IQE harvesting\n(prompt + TADF)", font_pt: 6.1, bold: true, color: "#B83B5E"}
-        - {kind: bullet_summary, x: 0.70, y: 0.37, w: 0.24, h: 0.25, title: "Key rates", title_color: "#1E293B", bullet_color: "#B83B5E", bullets: ["Fast kRISC > 10⁶ s⁻¹", "Suppressed T₁ decay"]}
-
-        - {kind: reaction_profile_mini, x: 0.05, y: 0.69, w: 0.58, h: 0.26, levels: ["S₀", "S₁ (CT)", "T₁", "Delayed S₀"], heights: [0.16, 0.80, 0.70, 0.16], color: "#2B6CB0", font_pt: 6.1, y_label: "E"}
-        - {kind: bullet_summary, x: 0.68, y: 0.69, w: 0.28, h: 0.27, title: "Emitter design", title_color: "#2B6CB0", bullet_color: "#2B6CB0", bullets: ["Twisted D–A lowers ΔEST", "Rigid host blocks non-radiative loss"]}
+- id: main
+  x: 0.01
+  y: 0.01
+  w: 0.98
+  h: 0.98
+  chrome: none
+  label_position: none
+  asset:
+    model: schematic_scene
+    items:
+    - {kind: text_callout, x: 0.05, y: 0.034, w: 0.9, h: 0.042, text: Thermally activated delayed fluorescence, font_pt: 10, bold: true, color: '#233B52'}
+    - {kind: band_block_2d, x: 0.044, y: 0.15, w: 0.576, h: 0.7, layers: [{name: Singlet, cb: 2.82, vb: 0, color: '#147984'}, {name: Triplet, cb: 2.74, vb: 0, color: '#AF495A'}], transitions: [{from: 0, to: 0, color: '#B86927'}, {from: 0, to: 1, source: cb, color: '#AF495A'}, {from: 1, to: 0, source: cb, color: '#147984'}]}
+    - {kind: text_callout, x: 0.19, y: 0.185, w: 0.28, h: 0.042, text: ISC, font_pt: 7, bold: true, color: '#AF495A'}
+    - {kind: text_callout, x: 0.195, y: 0.33, w: 0.28, h: 0.042, text: RISC, font_pt: 7, bold: true, color: '#147984'}
+    - {kind: text_callout, x: 0.064, y: 0.889, w: 0.54, h: 0.042, text: Excited-state energies relative to S₀ (eV), font_pt: 7, bold: false, color: '#233B52'}
+    - {kind: photon_wave, x: 0.707, y: 0.255, w: 0.188, h: 0.17, color: '#B86927'}
+    - {kind: text_callout, x: 0.666, y: 0.436, w: 0.28, h: 0.042, text: Delayed fluorescence, font_pt: 8.5, bold: true, color: '#147984'}
+    - {kind: bullet_summary, x: 0.646, y: 0.557, w: 0.33, h: 0.29, title: Thermal upconversion, title_color: '#233B52', bullets: [Illustrative ΔE = 0.08 eV, Triplet → singlet via RISC, Radiative return to S₀]}

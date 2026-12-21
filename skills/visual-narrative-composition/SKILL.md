@@ -68,3 +68,6 @@ preserves an electrolyte outline. These figures supply no evidence for a new cla
   Treat pore, lattice and shell details as schematic without measured scale.
 - A plot panel is evidence-bearing only when its source SVG is traceable.
   Layout-test curves remain illustrative and must be labeled as such.
+
+## Open route compatibility
+Reference coordinates and built-in primitives are optional. Prefer the author's real assets and open routes, including `free_canvas`, external images or meshes, CJK font pairing, and `review_external_figure`.

@@ -94,6 +94,22 @@ def _build_node_parts(
     p = node.get("params", {})
     seed = int(node.get("seed", 42))
 
+    if gen == "external_mesh":
+        from sci_fig.backends.open_assets import read_asset
+        meshes, lo, hi = read_asset("mesh", p, base_dir)[2]
+        result = []
+        for i, mesh in enumerate(meshes):
+            if p.get("auto_center", True):
+                mesh.apply_translation(-(lo + hi) / 2)
+            if p.get("normalize_scale", True):
+                mesh.apply_scale(2 / max(hi - lo))
+            name = f"mesh_{i}"
+            if not p.get("preserve_materials", True) or "material_override" in p:
+                mesh = _make_pbr_mesh(mesh, name, p.get("material_override", "#9BAFC2"))
+            mat = getattr(mesh.visual, "material", None)
+            result.append((name, mesh, getattr(mat, "alphaMode", None) == "BLEND"))
+        return result
+
     if isinstance(gen, str) and gen.startswith("ext:"):
         from sci_fig.backends.extension_runner import run_extension_script
 

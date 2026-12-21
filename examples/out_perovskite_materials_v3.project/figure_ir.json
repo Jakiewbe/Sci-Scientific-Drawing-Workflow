@@ -614,19 +614,22 @@
     "user_overrides": {},
     "render_cache": {
       "grp_device": {
-        "hash": "fd214624b776b726",
-        "png_rel_path": "assets/grp_device_fd214624b776b726.png",
+        "hash": "ccb73c35d40b4bf3",
+        "png_rel_path": "assets/grp_device_ccb73c35d40b4bf3.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
           "render_res": [
             1056,
             1152
           ],
-          "render_samples": 48,
+          "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 35079.89,
-          "render_peak_rss_mb": 1256.84,
+          "render_elapsed_ms": 26726.8,
+          "render_peak_rss_mb": 1258.65,
           "probe_uvs": {
             "anc_au": [
               0.30867,
@@ -664,6 +667,8 @@
           "mesh_vertices": 2404,
           "mesh_faces": 4440,
           "mesh_has_transparent_materials": true,
+          "mesh_geometry_hash": "13145ac905925076",
+          "mesh_geometry_cache_hit": false,
           "probe_world_coords": {
             "anc_au": [
               -0.35,
@@ -699,19 +704,22 @@
         }
       },
       "grp_crystal": {
-        "hash": "3517b9b6416c330c",
-        "png_rel_path": "assets/grp_crystal_3517b9b6416c330c.png",
+        "hash": "b2c504cb8f2ce269",
+        "png_rel_path": "assets/grp_crystal_b2c504cb8f2ce269.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
           "render_res": [
             800,
             800
           ],
-          "render_samples": 48,
+          "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 24631.25,
-          "render_peak_rss_mb": 821.14,
+          "render_elapsed_ms": 18228.94,
+          "render_peak_rss_mb": 840.32,
           "probe_uvs": {
             "anc_oct": [
               0.76274,
@@ -739,6 +747,8 @@
           "mesh_vertices": 8986,
           "mesh_faces": 18784,
           "mesh_has_transparent_materials": true,
+          "mesh_geometry_hash": "bb56ce0eaf9f97bf",
+          "mesh_geometry_cache_hit": false,
           "probe_world_coords": {
             "anc_oct": [
               0.65,

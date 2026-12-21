@@ -620,6 +620,9 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
             ldata.size_y = size_y
         lobj = bpy.data.objects.new(name, ldata)
         scene.collection.objects.link(lobj)
+        if (ld or {}).get("rig") == "journal_softbox":
+            view = Vector(job["camera"]["eye"]) - Vector(job["camera"]["target"])
+            loc = Matrix.Rotation(math.atan2(view.y,view.x),3,"Z") @ Vector(loc)
         lobj.location = Vector(loc)
         lobj.rotation_euler = (Vector((0.0, 0.0, 0.4)) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
         # Keep softbox lights invisible to primary camera rays so they never clip into transparent PNG borders
@@ -667,11 +670,15 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
             continue
         mn = mat.name.lower()
         settings = glb_settings.get(mat.name.partition("__")[0], {})
+        if settings.get("external_mesh"):
+            continue  # Imported materials must not trigger name-based laboratory shaders.
         prefix, _, suffix = mn.partition("__")
         slot = next((v for k, v in ((ld or {}).get("materials") or {}).items()
                      if "preset" in v and k.lower() in (mn, prefix, suffix)), None)
         physical = settings.get("part_materials", {}).get(suffix) or (slot or settings).get("resolved_material")
         if physical:
+            if (ld or {}).get("rig") == "journal_softbox" and physical["preset"] == "lipid_shell":
+                physical = dict(physical, bsdf=dict(physical["bsdf"], subsurface=.075, subsurface_scale=.026))
             _physical_material(mat, physical, settings.get("seed", 0))
             continue
         if "beaker_glass" in mn:
@@ -811,7 +818,79 @@ def render_job(job: Dict[str, Any]) -> Dict[str, Any]:
 
     native_meta = _build_native_scene(job["native_scene"]) if job.get("native_scene") else {}
 
-    if job.get("shadow_catcher_z") is not None:
+    if (ld or {}).get("section_bevel"):
+        for obj in scene.objects:
+            if obj.type == "MESH" and any(mat and mat.name.partition("__")[2] in ("matrix","cladding")
+                                          for mat in obj.data.materials):
+                bevel = obj.modifiers.new("Section highlight", "BEVEL")
+                bevel.limit_method = "ANGLE"
+                bevel.angle_limit = math.radians(44)
+                bevel.width = ld["section_bevel"]
+                bevel.segments = 2
+                bevel.use_clamp_overlap = True
+
+    if (ld or {}).get("ground_shadow"):
+        bpy.context.view_layer.update()
+        corners = [o.matrix_world @ Vector(p) for o in scene.objects if o.type == "MESH" and not o.hide_render
+                   for p in o.bound_box]
+        cx, cy = [(min(axis)+max(axis))/2 for axis in list(zip(*corners))[:2]]
+        radius = max(math.hypot(p.x-cx,p.y-cy) for p in corners)
+        bpy.ops.mesh.primitive_circle_add(vertices=96, radius=2.6*radius, fill_type="NGON",
+                                          location=(cx, cy, min(p.z for p in corners)-.002))
+        ground = bpy.context.active_object
+        ground.name = "Journal contact shadow"
+        ground.is_shadow_catcher = True
+        mat = bpy.data.materials.new("White matte receiver")
+        mat.use_nodes = True
+        tree = mat.node_tree
+        diffuse = tree.nodes.new("ShaderNodeBsdfDiffuse")
+        diffuse.inputs["Color"].default_value = (1.,1.,1.,1.)
+        tree.links.new(diffuse.outputs[0], tree.nodes.get("Material Output").inputs["Surface"])
+        ground.data.materials.append(mat)
+        # Isolate the Cycles catcher pass. Soften only the shadow, preserving
+        # the subject's original coverage, including glass and fine ligands.
+        scene.view_layers[0].cycles.use_pass_shadow_catcher = True
+        if not scene.use_nodes:
+            scene.use_nodes = True
+            scene.node_tree.nodes.clear()
+            tree = scene.node_tree
+            layers = tree.nodes.new("CompositorNodeRLayers")
+            composite = tree.nodes.new("CompositorNodeComposite")
+            subject = layers.outputs["Image"]
+        else:
+            subject = combine.outputs["Image"]
+        tree = scene.node_tree
+        link = tree.links.new
+        blur = tree.nodes.new("CompositorNodeBlur")
+        blur.filter_type = "GAUSS"
+        blur.size_x = blur.size_y = max(2, round(min(res)*.009))
+        link(layers.outputs["Shadow Catcher"],blur.inputs[0])
+        luminance = tree.nodes.new("CompositorNodeRGBToBW")
+        link(blur.outputs[0],luminance.inputs[0])
+        opacity = tree.nodes.new("CompositorNodeMapRange")
+        opacity.use_clamp = True
+        for idx, v in enumerate((.32, .975, .31, 0.),1):
+            opacity.inputs[idx].default_value = v
+        link(luminance.outputs[0],opacity.inputs[0])
+        mask = tree.nodes.new("CompositorNodeEllipseMask")
+        mask.mask_width, mask.mask_height = .95, .95*res[1]/res[0]
+        mask.inputs["Value"].default_value = 1.
+        feather = tree.nodes.new("CompositorNodeBlur")
+        feather.filter_type = "GAUSS"
+        feather.size_x = feather.size_y = round(min(res)*.09)
+        link(mask.outputs[0],feather.inputs[0])
+        blend = tree.nodes.new("CompositorNodeMath")
+        blend.operation = "MULTIPLY"
+        link(opacity.outputs[0],blend.inputs[0])
+        link(feather.outputs[0],blend.inputs[1])
+        shadow = tree.nodes.new("CompositorNodeSetAlpha")
+        shadow.inputs[0].default_value = (.018,.028,.048,1.)
+        link(blend.outputs[0],shadow.inputs[1])
+        over = tree.nodes.new("CompositorNodeAlphaOver")
+        link(shadow.outputs[0],over.inputs[1])
+        link(subject,over.inputs[2])
+        link(over.outputs[0],composite.inputs[0])
+    elif job.get("shadow_catcher_z") is not None:
         center_x = center_y = 0.
         radius = 1.55
         if native_meta:

@@ -1,3 +1,5 @@
+style: editorial_3d
+lookdev_preset: journal_studio
 title: Flexible wearable pressure sensor
 layout: dual_3d_wide_plot
 journal_style: advanced_materials
@@ -14,17 +16,44 @@ steps:
       material: satin_polymer
     - id: Electrode
       thickness: 0.1
-      color: '#D38B35'
+      color: '#D78435'
       material: brushed_metal
     - id: Piezoresistive film
       thickness: 0.24
-      color: '#4F948F'
+      color: '#379A91'
       material: active_particle
       microstructure: particle_bed
     - id: Encapsulation
       thickness: 0.18
       color: '#DCEFF7'
       material: satin_polymer
+    ground_shadow: true
+    zoom: 1.02
+  callouts:
+  - label: Encapsulation
+    anchor:
+    - -1.2
+    - -0.8
+    - 0.65
+    side: left
+  - label: Sensing film
+    anchor:
+    - -1.2
+    - -0.8
+    - 0.44
+    side: left
+  - label: Electrode
+    anchor:
+    - -1.2
+    - -0.8
+    - 0.27
+    side: left
+  - label: Elastomer
+    anchor:
+    - -1.2
+    - -0.8
+    - 0.1
+    side: left
 - name: Nanorod microstructure
   asset:
     model: nanorod_array
@@ -36,12 +65,26 @@ steps:
     radius: 0.07
     spacing: 0.3
     height: 0.5
-    color: '#D38B35'
-    base_color: '#465D70'
-- name: Dynamic sensing response
+    color: '#D78435'
+    base_color: '#3B647E'
+    ground_shadow: true
+    zoom: 1.025
+  callouts:
+  - label: Nanorods
+    anchor:
+    - 0.55
+    - -0.35
+    - 0.48
+    side: right
+  - label: Substrate
+    anchor:
+    - 0.67
+    - -0.42
+    - 0.0
+    side: right
+- name: Dynamic sensing response (illustrative)
   asset:
     model: plot_svg
     title: Pressure response and recovery
     svg_file: plot_wearable_response.svg
     plotting_tool: sci-fig-svg
-

@@ -6,7 +6,7 @@ description: Enforce publication-grade typography, font floors, chemical formula
 # Typography & Chemical Notation Skill (L2/L4)
 
 ## Hard Rules (Enforced by Engine)
-- **Strict 2-font whitelist (`DISALLOWED_FONT_FAMILY`)**: Only `"Arial"` (default) and `"Times New Roman"` are permitted across SVG, PPTX, and PDF outputs. Set `meta.font_family` (figure-wide) or `layout.nodes[].style.font_family` (per-node override, e.g. `Times New Roman` on `formula_box` inside an `Arial` figure) in IR `1.1.0`. Never emit fallback stacks such as `"Arial, Helvetica, sans-serif"`.
+- **Publication font whitelist (`DISALLOWED_FONT_FAMILY`)**: Use a supported publication font from the configured whitelist. Pair `meta.font_family: Times New Roman` with `meta.cjk_font_family: SimSun` for Chinese thesis typography. The SVG font stack and PPTX `<a:latin>` plus `<a:ea>` remain editable. Illegal fonts are rejected without silent fallback.
 - **Font size floor**: Engine hard floor is `6.0 pt` (`constraints.hard.min_font_pt >= 6.0`); recommended `7.0 pt` for callouts/sublabels, `7.5 pt` bold for panel titles, `9.5–10.0 pt` bold for figure titles. (Some journals like Nature permit down to `5.0 pt`, but `sci-fig` keeps `6.0 pt` as its stricter legibility floor.)
 - **Zero overlap**: Keep panel titles concise (<= 22 characters) so PowerPoint and SVG stay single-line with zero wrapping collisions.
 
@@ -22,3 +22,6 @@ Use explicit markup in `scientific_entities[].formula` and `layout.annotations[]
 - 7 pt bold callout text is normal-size text (not large text >= 14 pt bold): maintain **WCAG 2.2 AA `>= 4.5:1`** contrast against white `#FFFFFF` background (contrast `< 2.0:1` is rejected as an error; `2.0–4.5:1` raises a contrast warning).
 - Keep object and text colours separate when needed: `annotation.semantic_color_key` colours the leader/dot and object identity, while optional `annotation.text_color` (`#RRGGBB`) darkens only the label text so the same scientific object can stay light while its callout passes `>= 4.5:1`.
 - Verify all text shapes remain native editable text in PPTX (never rasterized).
+
+## Open route compatibility
+Reference coordinates and built-in primitives are optional. Prefer the author's real assets and open routes, including `free_canvas`, external images or meshes, CJK font pairing, and `review_external_figure`.

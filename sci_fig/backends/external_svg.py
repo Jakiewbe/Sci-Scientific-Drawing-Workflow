@@ -13,6 +13,8 @@ from PIL.ImageColor import getrgb
 
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
+XLINK_HREF_LITERAL = "xlink:href"
+XLINK_NS_DECL = "xmlns:xlink"
 _ELEMENTS = frozenset("""
     svg g defs title desc path rect circle ellipse line polyline polygon
     text tspan use symbol clipPath mask linearGradient radialGradient stop
@@ -407,6 +409,13 @@ def inspect_and_sanitize_external_svg(
             else:
                 el.set(attr, _URL.sub(lambda m: f"url(#{prefix}{m['id']})", value))
         el.attrib.pop("class", None)
+        if "href" in el.attrib:
+            el.set(XLINK_HREF_LITERAL, el.attrib.pop("href"))
+    # Keep sanitized SVGs valid both as standalone rasterization inputs and
+    # when they are embedded in the compiler's SVG document.  Literal keys are
+    # intentional here because the project serializes unqualified ElementTree
+    # tags and attributes without registering an XML namespace prefix.
+    root.set(XLINK_NS_DECL, "http://www.w3.org/1999/xlink")
     root.set("viewBox", " ".join(map(str, view_box)))
     root.set("overflow", "hidden")
     return ExternalSvgInspection(root, view_box, texts, colors, outlined)

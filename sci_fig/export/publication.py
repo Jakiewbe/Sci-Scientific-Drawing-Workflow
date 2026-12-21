@@ -117,7 +117,7 @@ def _run_chrome_pdf(chrome: Path, svg_text: str, width_mm: float, height_mm: flo
             f"--print-to-pdf={pdf_path.resolve()}",
             html_path.resolve().as_uri(),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec)
+        res = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout_sec)
         if res.returncode != 0 or not pdf_path.is_file() or pdf_path.stat().st_size < 100:
             raise RuntimeError(f"EXPORT_PDF_FAILED chrome exit={res.returncode}: {res.stderr[-500:]}")
         return pdf_path.read_bytes()
@@ -132,9 +132,13 @@ def _run_chrome_raster(
     timeout_sec: int = 90,
     *,
     transparent: bool = False,
+    minimum_pixels: bool = False,
 ) -> Image.Image:
-    pw = max(1, int(round(width_mm * dpi / 25.4)))
-    ph = max(1, int(round(height_mm * dpi / 25.4)))
+    # Preserve the historical pixel grid for existing figures. Layered canvases
+    # use a minimum pixel budget so the column-width review never loses a pixel.
+    pixels = math.ceil if minimum_pixels else round
+    pw = max(1, pixels(width_mm * dpi / 25.4))
+    ph = max(1, pixels(height_mm * dpi / 25.4))
     mp = (pw * ph) / 1_000_000.0
     if mp > MAX_EXPORT_MEGAPIXELS:
         raise ValueError(
@@ -168,7 +172,7 @@ def _run_chrome_raster(
             f"--screenshot={raw_png.resolve()}",
             html_path.resolve().as_uri(),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec)
+        res = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout_sec)
         if res.returncode != 0 or not raw_png.is_file():
             raise RuntimeError(f"EXPORT_RASTER_FAILED chrome exit={res.returncode}: {res.stderr[-500:]}")
         with Image.open(raw_png) as im:
@@ -325,13 +329,14 @@ def export_figure_project(
         if isinstance(ir_data, dict) and not allow_draft:
             modality = ir_data.get("visual_direction", {}).get("modality", "hybrid_3d")
             if modality in ("hybrid_3d", "full_3d"):
-                from sci_fig.ir.validator import is_vector_group
+                from sci_fig.ir.validator import is_image_group, is_vector_group
 
                 obj_map_exp = {o["object_id"]: o for o in ir_data.get("geometry_nodes", []) if isinstance(o, dict) and "object_id" in o}
                 active_3d_gids = {
                     g["group_id"]
                     for g in ir_data.get("scene_groups", [])
                     if isinstance(g, dict) and "group_id" in g and not is_vector_group(g, obj_map_exp)
+                    and not is_image_group(g, obj_map_exp)
                 }
                 rcache = ir_data.get("edit_state", {}).get("render_cache", {})
                 if isinstance(rcache, dict):
@@ -378,7 +383,8 @@ def export_figure_project(
             }
 
         if "png" in norm_formats or "tiff" in norm_formats:
-            im = _run_chrome_raster(chrome, svg_text, width_mm, height_mm, dpi)
+            im = _run_chrome_raster(chrome, svg_text, width_mm, height_mm, dpi,
+                                    minimum_pixels="overlays" in (ir_data or {}).get("layout", {}))
             tol_mm = 25.4 / float(dpi) + 1e-4
             if "png" in norm_formats:
                 png_bytes = _encode_clean_png(im, dpi)

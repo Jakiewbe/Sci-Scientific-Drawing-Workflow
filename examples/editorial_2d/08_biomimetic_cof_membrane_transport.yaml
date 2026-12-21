@@ -2,31 +2,31 @@ title: Biomimetic COF membrane ion sieving
 style: flat
 layout: mechanism_canvas
 journal_style: nature
-canvas: [183, 120]
+canvas:
+- 183
+- 120
 steps:
-  - id: main
-    x: 0.01
-    y: 0.01
-    w: 0.98
-    h: 0.98
-    chrome: none
-    label_position: none
-    asset:
-      model: schematic_scene
-      items:
-        - {kind: text_callout, x: 0.01, y: 0.02, w: 0.04, h: 0.05, text: "a", font_pt: 8.5, bold: true, align: left}
-        - {kind: titled_frame, x: 0.04, y: 0.05, w: 0.44, h: 0.88, title: "Hydrated feed & COF nanopore", color: "#2B8AB8"}
-        - {kind: solvation_cluster, x: 0.11, y: 0.12, w: 0.30, h: 0.31, ion_label: "Mg²⁺", ion_color: "#FCA5A5", halo_color: "#FEE2E2", ligands: [{label: "H₂O", color: "#BAE6FD"}, {label: "H₂O", color: "#BAE6FD"}, {label: "H₂O", color: "#BAE6FD"}, {label: "H₂O", color: "#BAE6FD"}, {label: "H₂O", color: "#BAE6FD"}]}
-        - {kind: text_callout, x: 0.08, y: 0.43, w: 0.36, h: 0.05, text: "Bulky hydrated Mg²⁺ (8.6 Å) rejected", font_pt: 6.0, bold: true, color: "#B91C1C"}
-        - {kind: membrane_strip, x: 0.08, y: 0.51, w: 0.36, h: 0.16, color: "#CBD5E1"}
-        - {kind: text_callout, x: 0.08, y: 0.69, w: 0.36, h: 0.05, text: "Aligned 1D COF nanochannels (~6.0 Å)", font_pt: 6.1, bold: true, color: "#1E293B"}
-        - {kind: ion_badge, x: 0.17, y: 0.77, w: 0.08, h: 0.09, label: "Li⁺", color: "#2B8AB8"}
-        - {kind: ion_badge, x: 0.28, y: 0.77, w: 0.08, h: 0.09, label: "Li⁺", color: "#2B8AB8"}
-        - {kind: text_callout, x: 0.08, y: 0.87, w: 0.36, h: 0.04, text: "Permeate: selective monovalent flux", font_pt: 6.0, color: "#2B8AB8"}
-
-        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.485, 0.36], [0.565, 0.36]], color: "#2B8AB8", stroke_width: 0.30, arrow: true, label: "Zoom"}
-
-        - {kind: text_callout, x: 0.53, y: 0.02, w: 0.04, h: 0.05, text: "b", font_pt: 8.5, bold: true, align: left}
-        - {kind: circular_loupe, x: 0.58, y: 0.06, w: 0.36, h: 0.48, title: "Partial dehydration inside pore", title_position: bottom, scale_label: "6.0 Å", border_color: "#2B8AB8", fill_color: "#F0F9FF", target_x: 0.38, target_y: 0.58}
-        - {kind: ion_badge, x: 0.72, y: 0.15, w: 0.08, h: 0.09, label: "Li⁺", color: "#2B8AB8"}
-        - {kind: bullet_summary, x: 0.58, y: 0.60, w: 0.38, h: 0.33, title: "Selectivity rules", title_color: "#2B8AB8", bullet_color: "#2B8AB8", bullets: ["Steric cutoff blocks hydrated Mg²⁺", "Polar carbonyl walls ease Li⁺ entry", "High Li⁺/Mg²⁺ permeability ratio"]}
+- id: main
+  x: 0.01
+  y: 0.01
+  w: 0.98
+  h: 0.98
+  chrome: none
+  label_position: none
+  asset:
+    model: schematic_scene
+    items:
+    - {kind: text_callout, x: 0.01, y: 0.02, w: 0.04, h: 0.05, text: a, font_pt: 8.5, bold: true, align: left}
+    - {kind: solvation_cluster, x: 0.11, y: 0.12, w: 0.3, h: 0.31, ion_label: Mg²⁺, ion_color: '#FCA5A5', halo_color: '#FEE2E2', ligands: [{label: H₂O, color: '#BAE6FD'}, {label: H₂O, color: '#BAE6FD'}, {label: H₂O, color: '#BAE6FD'}, {label: H₂O, color: '#BAE6FD'}, {label: H₂O, color: '#BAE6FD'}]}
+    - {kind: text_callout, x: 0.08, y: 0.43, w: 0.36, h: 0.05, text: Bulky hydrated Mg²⁺ (8.6 Å) rejected, font_pt: 6.0, bold: true, color: '#B91C1C'}
+    - {kind: text_callout, x: 0.08, y: 0.69, w: 0.36, h: 0.05, text: Aligned 1D COF nanochannels (~6.0 Å), font_pt: 6.1, bold: true, color: '#1E293B'}
+    - {kind: text_callout, x: 0.08, y: 0.87, w: 0.36, h: 0.04, text: 'Permeate: selective monovalent flux', font_pt: 6.0, color: '#2B8AB8'}
+    - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.485, 0.36], [0.565, 0.36]], color: '#2B8AB8', stroke_width: 0.3, arrow: true, label: Zoom}
+    - {kind: text_callout, x: 0.53, y: 0.02, w: 0.04, h: 0.05, text: b, font_pt: 8.5, bold: true, align: left}
+    - {kind: circular_loupe, x: 0.58, y: 0.06, w: 0.36, h: 0.48, title: Partial dehydration inside pore, title_position: bottom, scale_label: 6.0 Å, border_color: '#2B8AB8', fill_color: '#F0F9FF', target_x: 0.38, target_y: 0.58}
+    - {kind: bullet_summary, x: 0.58, y: 0.6, w: 0.38, h: 0.33, title: Selectivity rules, title_color: '#2B8AB8', bullet_color: '#2B8AB8', bullets: [Steric cutoff blocks hydrated Mg²⁺, Polar carbonyl walls ease Li⁺ entry, High Li⁺/Mg²⁺ permeability ratio]}
+    - {kind: text_callout, x: 0.12, y: 0.043, w: 0.28, h: 0.042, text: Hydration and ion sieving, font_pt: 8, bold: true, color: '#233B52'}
+    - {kind: porous_membrane_2d, x: 0.053, y: 0.46, w: 0.414, h: 0.28, pore_cols: 7, pore_rows: 3, color: '#2B8AB8'}
+    - {kind: solvation_cluster, x: 0.664, y: 0.103, w: 0.192, h: 0.22, ligands: [&id001 {label: H₂O}, *id001, *id001]}
+    - {kind: ribbon_arrow, x: 0, y: 0, w: 1, h: 1, x1: 0.26, y1: 0.75, x2: 0.26, y2: 0.82, bend: 0, width_mm: 1.9, color: '#2B8AB8', end_color: '#233B52'}
+    - {kind: text_callout, x: 0.12, y: 0.826, w: 0.28, h: 0.042, text: Li⁺, font_pt: 7, bold: true, color: '#233B52'}

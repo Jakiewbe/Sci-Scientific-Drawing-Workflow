@@ -39,7 +39,7 @@ _EXPECTED_TOOLS = {
     "export",
     "asset_build", "asset_explore", "asset_pick", "asset_history", "asset_revert",
     "flow_build", "flow_explore", "flow_pick", "flow_history", "flow_revert",
-    "paper_build", "list_models", "inspect_render", "critique_figure",
+    "paper_build", "list_models", "inspect_render", "critique_figure", "review_external_figure",
 }
 
 _EXPECTED_SKILLS = {

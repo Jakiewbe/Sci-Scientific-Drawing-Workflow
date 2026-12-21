@@ -41,6 +41,13 @@ ASSET_MATERIALS = {
     "rna_cargo": dict(roughness=.34, metallic=.0, transmission=.08, alpha=.92, emission_strength=.08),
     "ligand_tip": dict(roughness=.28, metallic=.02, coat=.18, alpha=.98),
 }
+# Only applied by editorial_3d. Keep legacy preset dictionaries and version stable.
+JOURNAL_FINISHES = {
+    "active_particle": dict(roughness=.41, coat=.21, bump_strength=.085),
+    "carbon_coat": dict(roughness=.30, coat=.38, bump_strength=.046),
+    "oxide_matrix": dict(roughness=.46, bump_strength=.065),
+    "lipid_shell": dict(coat=.24, roughness=.28, transmission=.32),
+}
 _ALL_PRESETS = {**MATERIAL_PRESETS, **ASSET_MATERIALS}
 
 _RANGES = {

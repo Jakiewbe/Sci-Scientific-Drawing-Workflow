@@ -378,19 +378,22 @@
     "user_overrides": {},
     "render_cache": {
       "grp_site_3d": {
-        "hash": "152b9cc0b28a7877",
-        "png_rel_path": "assets/grp_site_3d_152b9cc0b28a7877.png",
+        "hash": "b7b8c59f0d2ff949",
+        "png_rel_path": "assets/grp_site_3d_b7b8c59f0d2ff949.png",
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
           "render_res": [
             1152,
             1032
           ],
-          "render_samples": 48,
+          "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 20655.07,
-          "render_peak_rss_mb": 1256.32,
+          "render_elapsed_ms": 18582.82,
+          "render_peak_rss_mb": 1258.07,
           "probe_uvs": {
             "anc_co2": [
               0.17578,
@@ -423,6 +426,8 @@
           "mesh_vertices": 25782,
           "mesh_faces": 51488,
           "mesh_has_transparent_materials": false,
+          "mesh_geometry_hash": "945fca997bee2dba",
+          "mesh_geometry_cache_hit": false,
           "probe_world_coords": {
             "anc_co2": [
               -1.16,

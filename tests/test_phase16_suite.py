@@ -22,6 +22,7 @@ from sci_fig.backends.lookdev import resolve_lookdev
 from sci_fig.compositor.compiler import compile_figure_v1
 from sci_fig.ir.validator import validate_ir_v1
 from sci_fig.layout.narrative import plan_narrative_layout
+from sci_fig.validation.critique import audit_figure_project
 
 
 def source(name="foil_interface"):
@@ -35,6 +36,11 @@ def plan(ir):
 def pixels(blob):
     with Image.open(io.BytesIO(blob)) as image:
         return np.array(image.convert("RGBA"))
+
+
+def image_href(element):
+    """Read an SVG image reference after XML namespace expansion."""
+    return element.get("href") or element.get("{http://www.w3.org/1999/xlink}href")
 
 
 class MaterialsTests(unittest.TestCase):
@@ -107,7 +113,7 @@ class MaterialsTests(unittest.TestCase):
             self.assertNotEqual(first["anchor_canvas_mm"]["a_2"], second["anchor_canvas_mm"]["a_2"])
             svg = ET.parse(dest / "figure_editable.svg")
             crop = svg.find(".//*[@id='crop_detail']")
-            data = pixels(base64.b64decode(crop.get("href").split(",")[1]))
+            data = pixels(base64.b64decode(image_href(crop).split(",")[1]))
             self.assertEqual(data.shape, (608, 662, 4))
             self.assertEqual(data[0, 0].tolist(), [80, 248, 190, 255])
             slide = Presentation(dest / "figure_editable.pptx").slides[0]
@@ -135,7 +141,7 @@ class MaterialsTests(unittest.TestCase):
                 render_group_fn=fake_draft_render, base_dir=EXAMPLES,
             )
             svg = ET.parse(project / "figure_editable.svg")
-            images = {im.get("id"): pixels(base64.b64decode(im.get("href").split(",")[1]))
+            images = {im.get("id"): pixels(base64.b64decode(image_href(im).split(",")[1]))
                       for im in svg.findall(".//{*}image")}
             # Draft scales 1840x1520 -> 920x760; crop box must match the scaled source pixels.
             self.assertEqual(images["asset_grp_interlayer"].shape, (760, 920, 4))
@@ -151,7 +157,7 @@ class MaterialsTests(unittest.TestCase):
         # Independent, fixed pixel readings from the published 1840 x 1520 example.
         project = EXAMPLES / "out_foil_interface.project"
         svg = ET.parse(project / "figure_editable.svg")
-        images = {im.get("id"): pixels(base64.b64decode(im.get("href").split(",")[1]))
+        images = {im.get("id"): pixels(base64.b64decode(image_href(im).split(",")[1]))
                   for im in svg.findall(".//{*}image")}
         self.assertEqual(images["asset_grp_interlayer"].shape, (1520, 1840, 4))
         expected = images["asset_grp_interlayer"][730:1315, 1058:1720]
@@ -164,6 +170,32 @@ class MaterialsTests(unittest.TestCase):
         dot = shapes["dot_label_a_2"]
         self.assertAlmostEqual((dot.left + dot.width/2)/36000, 165.25, delta=.03)
         self.assertAlmostEqual((dot.top + dot.height/2)/36000, 31.79, delta=.03)
+
+    def test_illustrator_svg_uses_xlink_image_references(self):
+        def chart(group, objects, entities, evidence, colors, path):
+            image = np.zeros((1520, 1840, 4), dtype=np.uint8)
+            image[..., 3] = 255
+            Image.fromarray(image).save(path)
+            return {}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "illustrator_compat.project"
+            compile_figure_v1(source(), project, render_group_fn=chart, base_dir=EXAMPLES)
+            raw = (project / "figure_editable.svg").read_text(encoding="utf-8")
+            self.assertIn('xmlns:xlink="http://www.w3.org/1999/xlink"', raw)
+            self.assertNotIn("ns0:", raw)
+            self.assertNotRegex(raw, r'<image\b[^>]*(?<!xlink:)href="data:')
+            root = ET.fromstring(raw)
+            images = list(root.iter("{http://www.w3.org/2000/svg}image"))
+            self.assertTrue(images)
+            for image in images:
+                self.assertIsNone(image.get("href"))
+                href = image.get("{http://www.w3.org/1999/xlink}href")
+                self.assertIsNotNone(href)
+                self.assertTrue(href.startswith("data:image/png;base64,"))
+                pixels(base64.b64decode(href.split(",", 1)[1]))
+            audit = audit_figure_project(project, journal_preset="nature_double", base_dir=EXAMPLES)
+            self.assertNotIn("SVG_XML_INVALID", {issue["code"] for issue in audit["issues"]})
 
 
 if __name__ == "__main__":

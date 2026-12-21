@@ -75,6 +75,12 @@ class TasteWorkflow(unittest.TestCase):
                     continue
                 with self.subTest(name=name, model=model):
                     extra = {"smiles": "O=C=O"} if model == "molecule" else ({"items": [{"kind": "photon_wave"}]} if model == "schematic_scene" else {})
+                    if model in ("photo", "image"):
+                        Image.new("RGB", (128, 96), "white").save(self.root/"test.png")
+                        extra = {"image_file": "test.png"}
+                    elif model == "mesh":
+                        (self.root/"test.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+                        extra = {"mesh_file": "test.obj", "style": "soft_3d"}
                     ir = asset_to_ir(dict(model=model, paper_style=name, **extra), self.asset, data_dir=self.root)
                     self.assertEqual(validate_ir_v1(ir, self.root), [])
         for invalid in (dict(extra=1), dict(schema_version=1), dict(palette={"primary": "red"}),
@@ -162,7 +168,7 @@ class TasteWorkflow(unittest.TestCase):
     def test_analyze_and_styles_cli(self):
         styles = self.cli("styles", "list", exe="scidrawing")
         self.assertEqual(styles["paper_styles"], BUILTIN_PAPER_STYLES)
-        self.assertEqual([len(styles[k]) for k in ("styles", "finishes", "lighting")], [5, 5, 4])
+        self.assertEqual([len(styles[k]) for k in ("styles", "finishes", "lighting")], [6, 5, 4])
         style, brief = self.root/"paper.yaml", self.root/"brief.json"
         self.cli("analyze-ref", SHOW/"gallery_preview.jpg", "--out", brief, "--paper-style-out", style,
                  "--style", "soft_3d", "--journal-style", "science")

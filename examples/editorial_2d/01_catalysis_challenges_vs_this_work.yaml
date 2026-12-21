@@ -16,293 +16,37 @@ steps:
   asset:
     model: schematic_scene
     items:
-    - kind: text_callout
-      x: 0.0
-      y: 0.01
-      w: 0.04
-      h: 0.06
-      text: a
-      font_pt: 8.5
-      bold: true
-      align: left
-      color: '#111827'
-    - kind: molecule_inline
-      smiles: O=C(O)c1ccccc1
-      display: skeletal
-      x: 0.05
-      y: 0.04
-      w: 0.16
-      h: 0.18
-    - kind: text_callout
-      x: 0.04
-      y: 0.22
-      w: 0.18
-      h: 0.05
-      text: Biomass feedstocks
-      font_pt: 6.2
-      color: '#1E293B'
-    - kind: divider_line
-      x: 0.0
-      y: 0.0
-      w: 1.0
-      h: 1.0
-      x1: 0.22
-      y1: 0.14
-      x2: 0.31
-      y2: 0.14
-      color: '#1E293B'
-      stroke_width: 0.32
-      arrow: true
-      label: Biorefinery
-    - kind: soft_cluster
-      x: 0.32
-      y: 0.01
-      w: 0.2
-      h: 0.27
-      color: '#FBF2DF'
-      border_color: '#E6A94E'
-      label: Aromatic aldehydes
-      sublabel: Biomass-derived
-    - kind: molecule_inline
-      smiles: CC=O
-      display: skeletal
-      x: 0.36
-      y: 0.04
-      w: 0.12
-      h: 0.11
-    - kind: divider_line
-      x: 0.0
-      y: 0.0
-      w: 1.0
-      h: 1.0
-      x1: 0.53
-      y1: 0.14
-      x2: 0.69
-      y2: 0.14
-      color: '#1E293B'
-      stroke_width: 0.32
-      arrow: true
-      label: Electrocatalytic H_2
-    - kind: soft_cluster
-      x: 0.7
-      y: 0.01
-      w: 0.2
-      h: 0.27
-      color: '#E6F4FB'
-      border_color: '#6BAED6'
-      label: Aromatic alcohols
-      sublabel: Valorized products
-    - kind: molecule_inline
-      smiles: Oc1ccccc1
-      display: skeletal
-      x: 0.74
-      y: 0.04
-      w: 0.12
-      h: 0.11
-    - kind: divider_line
-      x: 0.0
-      y: 0.0
-      w: 1.0
-      h: 1.0
-      x1: 0.02
-      y1: 0.3
-      x2: 0.98
-      y2: 0.3
-      color: '#E2E8F0'
-      stroke_width: 0.2
-    - kind: text_callout
-      x: 0.0
-      y: 0.31
-      w: 0.04
-      h: 0.06
-      text: b
-      font_pt: 8.5
-      bold: true
-      align: left
-      color: '#111827'
-    - kind: fade_band
-      x: 0.03
-      y: 0.32
-      w: 0.95
-      h: 0.29
-      color: '#FBF2DF'
-      direction: top
-    - kind: molecule_inline
-      smiles: O
-      display: ball_stick
-      x: 0.05
-      y: 0.34
-      w: 0.09
-      h: 0.1
-    - kind: text_callout
-      x: 0.04
-      y: 0.44
-      w: 0.12
-      h: 0.05
-      text: H_2O dissoc.
-      font_pt: 6.0
-      color: '#1E293B'
-    - kind: transfer_arc
-      x: 0.0
-      y: 0.0
-      w: 1.0
-      h: 1.0
-      x1: 0.14
-      y1: 0.47
-      x2: 0.27
-      y2: 0.44
-      bend: -4.0
-      color: '#1E293B'
-      label: Low H*
-    - kind: molecule_inline
-      smiles: CC=O
-      display: skeletal
-      x: 0.26
-      y: 0.35
-      w: 0.13
-      h: 0.12
-    - kind: transfer_arc
-      x: 0.0
-      y: 0.0
-      w: 1.0
-      h: 1.0
-      x1: 0.38
-      y1: 0.46
-      x2: 0.54
-      y2: 0.46
-      bend: -4.5
-      color: '#E6A94E'
-      label: Strong ads.
-    - kind: molecule_inline
-      smiles: Oc1ccccc1
-      display: skeletal
-      x: 0.54
-      y: 0.35
-      w: 0.14
-      h: 0.12
-    - kind: atomic_slab
-      x: 0.03
-      y: 0.5
-      w: 0.67
-      h: 0.11
-      rows: 3
-      cols: 18
-      atom_color: '#E6A94E'
-    - kind: bullet_summary
-      x: 0.72
-      y: 0.34
-      w: 0.25
-      h: 0.26
-      title: Challenges
-      title_color: '#E6A94E'
-      bullet_color: '#E6A94E'
-      bullets:
-      - Low surface H* coverage
-      - Strong substrate adsorption
-      - Undesirable C–C dimers
-    - kind: text_callout
-      x: 0.0
-      y: 0.63
-      w: 0.04
-      h: 0.06
-      text: c
-      font_pt: 8.5
-      bold: true
-      align: left
-      color: '#111827'
-    - kind: fade_band
-      x: 0.03
-      y: 0.64
-      w: 0.95
-      h: 0.28
-      color: '#E6F4FB'
-      direction: top
-    - kind: molecule_inline
-      smiles: O
-      display: ball_stick
-      x: 0.05
-      y: 0.66
-      w: 0.09
-      h: 0.1
-    - kind: transfer_arc
-      x: 0.0
-      y: 0.0
-      w: 1.0
-      h: 1.0
-      x1: 0.14
-      y1: 0.78
-      x2: 0.27
-      y2: 0.75
-      bend: -4.0
-      color: '#1E293B'
-      label: High H*
-    - kind: molecule_inline
-      smiles: CC=O
-      display: skeletal
-      x: 0.26
-      y: 0.67
-      w: 0.13
-      h: 0.12
-    - kind: transfer_arc
-      x: 0.0
-      y: 0.0
-      w: 1.0
-      h: 1.0
-      x1: 0.38
-      y1: 0.77
-      x2: 0.54
-      y2: 0.77
-      bend: -4.5
-      color: '#6BAED6'
-      label: Moderate ads.
-    - kind: molecule_inline
-      smiles: O=C(O)c1ccccc1
-      display: skeletal
-      x: 0.53
-      y: 0.66
-      w: 0.15
-      h: 0.13
-    - kind: atomic_slab
-      x: 0.03
-      y: 0.81
-      w: 0.67
-      h: 0.11
-      rows: 3
-      cols: 18
-      atom_color: '#E6A94E'
-      dopant_sites:
-      - 2
-      - 6
-      - 10
-      - 14
-      dopant_color: '#5DB39A'
-    - kind: bullet_summary
-      x: 0.72
-      y: 0.66
-      w: 0.25
-      h: 0.25
-      title: This work (Mo-Cu)
-      title_color: '#6BAED6'
-      bullet_color: '#6BAED6'
-      bullets:
-      - High surface H* coverage
-      - Moderate Lewis adsorption
-      - Selective C=O hydrogenation
-    - kind: legend_bar
-      x: 0.03
-      y: 0.93
-      w: 0.55
-      h: 0.06
-      entries:
-      - label: Cu
-        color: '#E6A94E'
-        shape: circle
-      - label: Mo
-        color: '#5DB39A'
-        shape: circle
-      - label: O
-        color: '#E4867D'
-        shape: circle
-      - label: H
-        color: '#CBD5E1'
-        shape: circle
+    - {kind: text_callout, x: 0.0, y: 0.01, w: 0.04, h: 0.06, text: a, font_pt: 8.5, bold: true, align: left, color: '#111827'}
+    - {kind: molecule_inline, smiles: O=C(O)c1ccccc1, display: skeletal, x: 0.05, y: 0.04, w: 0.16, h: 0.18}
+    - {kind: text_callout, x: 0.04, y: 0.22, w: 0.18, h: 0.05, text: Biomass feedstocks, font_pt: 6.2, color: '#1E293B'}
+    - {kind: ribbon_arrow, x: 0, y: 0, w: 1, h: 1, x1: 0.22, y1: 0.14, x2: 0.31, y2: 0.14, color: '#6BAED6', label: Biorefinery, bend: 0, width_mm: 1.9, end_color: '#233B52'}
+    - {kind: soft_cluster, x: 0.32, y: 0.01, w: 0.2, h: 0.27, color: '#FBF2DF', border_color: none, label: Aromatic aldehydes, sublabel: Biomass-derived}
+    - {kind: molecule_inline, smiles: O=Cc1ccccc1, display: skeletal, x: 0.36, y: 0.04, w: 0.12, h: 0.11}
+    - {kind: ribbon_arrow, x: 0, y: 0, w: 1, h: 1, x1: 0.53, y1: 0.14, x2: 0.69, y2: 0.14, color: '#6BAED6', label: Hydrogenation, bend: 0, width_mm: 1.9, end_color: '#233B52'}
+    - {kind: soft_cluster, x: 0.7, y: 0.01, w: 0.2, h: 0.27, color: '#E6F4FB', border_color: none, label: Aromatic alcohols, sublabel: Valorized products}
+    - {kind: molecule_inline, smiles: OCc1ccccc1, display: skeletal, x: 0.74, y: 0.04, w: 0.12, h: 0.11}
+    - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, x1: 0.02, y1: 0.3, x2: 0.98, y2: 0.3, color: '#E2E8F0', stroke_width: 0.2}
+    - {kind: text_callout, x: 0.0, y: 0.31, w: 0.04, h: 0.06, text: b, font_pt: 8.5, bold: true, align: left, color: '#111827'}
+    - {kind: fade_band, x: 0.03, y: 0.32, w: 0.95, h: 0.29, color: '#FBF2DF', direction: top}
+    - {kind: molecule_inline, smiles: O, display: ball_stick, x: 0.05, y: 0.34, w: 0.09, h: 0.1}
+    - {kind: text_callout, x: 0.04, y: 0.44, w: 0.12, h: 0.05, text: H_2O dissoc., font_pt: 6.0, color: '#1E293B'}
+    - {kind: transfer_arc, x: 0.0, y: 0.0, w: 1.0, h: 1.0, x1: 0.14, y1: 0.47, x2: 0.27, y2: 0.44, bend: -4.0, color: '#1E293B', label: Low H*}
+    - {kind: molecule_inline, smiles: O=Cc1ccccc1, display: skeletal, x: 0.26, y: 0.35, w: 0.13, h: 0.12}
+    - {kind: transfer_arc, x: 0.0, y: 0.0, w: 1.0, h: 1.0, x1: 0.38, y1: 0.46, x2: 0.54, y2: 0.46, bend: -4.5, color: '#E6A94E', label: Strong ads.}
+    - {kind: molecule_inline, smiles: OCc1ccccc1, display: skeletal, x: 0.54, y: 0.35, w: 0.14, h: 0.12}
+    - {kind: atomic_slab, x: 0.03, y: 0.5, w: 0.67, h: 0.11, rows: 3, cols: 23, atom_color: '#E6A94E'}
+    - {kind: bullet_summary, x: 0.72, y: 0.34, w: 0.25, h: 0.26, title: Challenges, title_color: '#E6A94E', bullet_color: '#E6A94E', bullets: [Low surface H* coverage, Strong substrate adsorption, Undesirable C–C dimers]}
+    - {kind: text_callout, x: 0.0, y: 0.63, w: 0.04, h: 0.06, text: c, font_pt: 8.5, bold: true, align: left, color: '#111827'}
+    - {kind: fade_band, x: 0.03, y: 0.64, w: 0.95, h: 0.28, color: '#E6F4FB', direction: top}
+    - {kind: molecule_inline, smiles: O, display: ball_stick, x: 0.05, y: 0.66, w: 0.09, h: 0.1}
+    - {kind: transfer_arc, x: 0.0, y: 0.0, w: 1.0, h: 1.0, x1: 0.14, y1: 0.78, x2: 0.27, y2: 0.75, bend: -4.0, color: '#1E293B', label: High H*}
+    - {kind: molecule_inline, smiles: O=Cc1ccccc1, display: skeletal, x: 0.26, y: 0.67, w: 0.13, h: 0.12}
+    - {kind: transfer_arc, x: 0.0, y: 0.0, w: 1.0, h: 1.0, x1: 0.38, y1: 0.77, x2: 0.54, y2: 0.77, bend: -4.5, color: '#6BAED6', label: Moderate ads.}
+    - {kind: molecule_inline, smiles: OCc1ccccc1, display: skeletal, x: 0.53, y: 0.66, w: 0.15, h: 0.13}
+    - {kind: atomic_slab, x: 0.03, y: 0.81, w: 0.67, h: 0.11, rows: 3, cols: 23, atom_color: '#E6A94E', dopant_sites: [2, 6, 10, 14], dopant_color: '#5DB39A'}
+    - {kind: bullet_summary, x: 0.72, y: 0.66, w: 0.25, h: 0.25, title: This work (Mo-Cu), title_color: '#6BAED6', bullet_color: '#6BAED6', bullets: [High surface H* coverage, Moderate Lewis adsorption, Selective C=O hydrogenation]}
+    - {kind: legend_bar, x: 0.03, y: 0.93, w: 0.55, h: 0.06, entries: [{label: Cu, color: '#E6A94E', shape: circle}, {label: Mo, color: '#5DB39A', shape: circle}, {label: O, color: '#E4867D', shape: circle}, {label: H, color: '#CBD5E1', shape: circle}]}
+    - {kind: divider_line, x: 0, y: 0, w: 1, h: 1, x1: 0.325, y1: 0.45499999999999996, x2: 0.325, y2: 0.51, dashed: true, color: '#728A98', stroke_width: 0.18}
+    - {kind: divider_line, x: 0, y: 0, w: 1, h: 1, x1: 0.6100000000000001, y1: 0.45499999999999996, x2: 0.6100000000000001, y2: 0.51, dashed: true, color: '#728A98', stroke_width: 0.18}
+    - {kind: divider_line, x: 0, y: 0, w: 1, h: 1, x1: 0.325, y1: 0.775, x2: 0.325, y2: 0.82, dashed: true, color: '#728A98', stroke_width: 0.18}
+    - {kind: divider_line, x: 0, y: 0, w: 1, h: 1, x1: 0.605, y1: 0.765, x2: 0.605, y2: 0.82, dashed: true, color: '#728A98', stroke_width: 0.18}

@@ -24,6 +24,7 @@ LOOKDEV_PRESETS: Tuple[str, ...] = (
     "stylized_matte",
     "editorial_bio",
     "molecular_satin",
+    "journal_studio",
 )
 
 LIGHTING_RIGS: Tuple[str, ...] = (
@@ -32,11 +33,24 @@ LIGHTING_RIGS: Tuple[str, ...] = (
     "top_flat",
     "gradient_world",
     "studio_dome",
+    "journal_softbox",
 )
 
 _HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 _PRESET_CONFIG: Dict[str, Dict[str, Any]] = {
+    "journal_studio": {
+        "rig": "journal_softbox",
+        "exposure": 0.26,
+        "world_color": "#EBF3FB",
+        "world_strength": 0.48,
+        "view_transform": "AgX",
+        "look": "AgX - Medium High Contrast",
+        "material_defaults": {
+            "roughness_bias": 0.0, "bump_strength": 0.035, "bump_scale": 22.0,
+            "rim_sheen": 0.24, "subsurface_weight": 0.0, "coat_weight": 0.22,
+        },
+    },
     "studio_soft": {
         "rig": "three_softbox",
         "exposure": 0.15,
@@ -212,6 +226,7 @@ _ALLOWED_LOOKDEV_KEYS = frozenset({
     "rim_sheen",
     "subsurface_weight",
     "materials",
+    "ground_shadow",
     # Keep backwards compatibility with existing descriptive Phase 1-6 soft strings
     "lighting",
     "shadow",
@@ -274,6 +289,8 @@ def validate_lookdev_and_lighting(
                     v = lookdev[num_k]
                     if not _is_finite_num(v) or not (lo <= float(v) <= hi):
                         errs.append(f"LOOKDEV_INVALID {context}.{num_k}={v!r} must be finite in [{lo}, {hi}]")
+            if "ground_shadow" in lookdev and type(lookdev["ground_shadow"]) is not bool:
+                errs.append(f"LOOKDEV_INVALID {context}.ground_shadow must be boolean")
             wc = lookdev.get("world_color")
             if wc is not None and (not isinstance(wc, str) or not _HEX_RE.match(wc)):
                 errs.append(f"LOOKDEV_INVALID {context}.world_color={wc!r} must be #RRGGBB")
@@ -352,6 +369,7 @@ def is_active_lookdev(
         "rim_sheen",
         "subsurface_weight",
         "materials",
+        "ground_shadow",
     }
     structured_lt = {
         "rig",
@@ -366,6 +384,8 @@ def is_active_lookdev(
     }
     if isinstance(visual_direction_lookdev, dict):
         active_ld = {k for k in structured_ld if visual_direction_lookdev.get(k) is not None}
+        if not visual_direction_lookdev.get("ground_shadow"):
+            active_ld.discard("ground_shadow")
         if active_ld and not (active_ld == {"preset"} and visual_direction_lookdev.get("preset") == "studio_soft"):
             return True
     if isinstance(group_lighting, dict):
@@ -407,9 +427,11 @@ def resolve_lookdev(
     """Resolve deterministic Blender lookdev & lighting job payload, or None for legacy default."""
     # A flow can contain two identically named mesh parts with different
     # finishes. Keep their resolved material slots local to the render group.
-    if isinstance(group_lighting, dict) and "materials" in group_lighting:
-        visual_direction_lookdev = {**(visual_direction_lookdev or {}),
-                                    "materials": group_lighting["materials"]}
+    if isinstance(group_lighting, dict):
+        overrides = {k: group_lighting[k] for k in ("materials","ground_shadow") if k in group_lighting}
+        if "lookdev_preset" in group_lighting:
+            overrides["preset"] = group_lighting["lookdev_preset"]
+        visual_direction_lookdev = {**(visual_direction_lookdev or {}), **overrides}
     if not is_active_lookdev(visual_direction_lookdev, group_lighting):
         return None
     ld = visual_direction_lookdev if isinstance(visual_direction_lookdev, dict) else {}
@@ -509,6 +531,33 @@ def resolve_lookdev(
         }
         if base.get("flat_angle_deg") is not None:
             payload["flat_angle_deg"] = float(base["flat_angle_deg"])
+        if ld.get("ground_shadow"):
+            payload["ground_shadow"] = True
+        return payload
+
+    if rig == "journal_softbox":
+        key_scale = float(lt.get("key_scale") if lt.get("key_scale") is not None else 1.45)
+        fill_ratio = float(lt.get("fill_ratio") if lt.get("fill_ratio") is not None else .34)
+        rim_ratio = float(lt.get("rim_ratio") if lt.get("rim_ratio") is not None else .85)
+        key_az = float(lt.get("key_azimuth_deg") if lt.get("key_azimuth_deg") is not None else 42.0)
+        key_el = float(lt.get("key_elevation_deg") if lt.get("key_elevation_deg") is not None else 48.0)
+        key_e = 210.0 * key_scale
+        lights = [
+            {"name": "KeyLight", "location": _spherical_pos(8.4, key_az, key_el), "energy": round(key_e, 3), "size": 2.6, "color": [1.0, .975, .935]},
+            {"name": "FillLight", "location": _spherical_pos(7.0, key_az - 108.0, 22.0), "energy": round(key_e * fill_ratio, 3), "size": 5.2, "color": [.85, .93, 1.0]},
+            {"name": "RimLight", "location": _spherical_pos(7.4, key_az + 148.0, 42.0), "energy": round(key_e * rim_ratio, 3), "size": 2.2, "color": [.96, .99, 1.0]},
+            {"name": "TopRibbon", "location": [-2.8, 3.8, 6.2], "energy": round(key_e * .72, 3), "size": 6.8, "size_y": 1.3, "color": [.98, .99, 1.0]},
+        ]
+        payload = {
+            "preset": preset_name, "rig": rig, "exposure": round(exposure, 4),
+            "world_color_rgb": _hex_to_rgb01(world_hex), "world_strength": round(world_strength, 4),
+            "world_gradient": [{"pos": pos, "rgb": _hex_to_rgb01(tint)} for pos,tint in
+                               ((0., "#E5EBF2"), (.5, "#BCCBD9"), (.74, "#EBF3FB"), (1., "#FFFFFF"))],
+            "view_transform": base["view_transform"], "look": base["look"], "lights": lights,
+            "material_defaults": {k: round(float(v), 5) for k, v in mat_defs.items()},
+            "materials": _resolve_slots(ld), "ground_shadow": bool(ld.get("ground_shadow", False)),
+            "journal_version": 3, "section_bevel": lt.get("section_bevel", 0.),
+        }
         return payload
 
     if rig == "rim_dominant":
@@ -567,6 +616,7 @@ def resolve_lookdev(
         "lights": lights,
         "material_defaults": {k: round(float(v), 5) for k, v in mat_defs.items()},
         "materials": _resolve_slots(ld),
+        **({"ground_shadow": True} if ld.get("ground_shadow") else {}),
     }
     if base.get("flat_angle_deg") is not None:
         payload_std["flat_angle_deg"] = float(base["flat_angle_deg"])

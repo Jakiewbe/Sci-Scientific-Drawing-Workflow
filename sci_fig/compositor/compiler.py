@@ -81,7 +81,9 @@ from sci_fig.compositor.layout_guard import (
     outside_canvas,
 )
 from sci_fig.ir.ssot import EVIDENCE_BADGE_STYLE, effective_node_evidence_tier, resolve_ssot_layout
-from sci_fig.ir.validator import is_vector_group as _is_vector_group, validate_ir_v1
+from sci_fig.ir.validator import is_image_group, is_vector_group as _is_vector_group, validate_ir_v1
+from sci_fig.compositor.chem_text import with_figure_typography
+from sci_fig.compositor.open_canvas import Picture, mark_bounds, svg_mark, pptx_mark
 from sci_fig.projection import apply_object_transform, project_anchor_to_uv, project_point_3d_to_uv
 
 
@@ -426,7 +428,8 @@ def _select_group_render_backend(
     sphere_count: Optional[int] = None,
 ) -> str:
     group_pref = _resolve_group_preferred_backend(group, obj_map, preferred_backend)
-    if group_requires_blender_native(group, obj_map) or has_material_presets(lookdev_cfg):
+    if (group_requires_blender_native(group, obj_map) or has_material_presets(lookdev_cfg)
+            or (lookdev_cfg or {}).get("ground_shadow") or (lookdev_cfg or {}).get("rig") == "journal_softbox"):
         if group_pref not in ("auto", "blender"):
             raise ValueError(f"BACKEND_UNSUPPORTED_FEATURE '{group_pref}' cannot render Blender features in {group['group_id']}")
         render = caps.get("render", {})
@@ -546,6 +549,8 @@ def make_default_render_fn(
         glb_settings = {}
         for oid in glb_ids:
             obj = obj_map[oid]
+            if obj["generator"] == "external_mesh":
+                glb_settings[oid] = {"external_mesh": True}
             if "material_preset" in obj or obj.get("modifiers"):
                 settings = {"modifiers": obj.get("modifiers", []), "seed": obj.get("seed", 0)}
                 if "material_preset" in obj:
@@ -755,9 +760,13 @@ def _build_node_chrome_map(
             cam_ar: Optional[float] = None
             crop = None
             gid = node.get("ref_id")
+            image_params = None
             is_vec_grp = global_mod in VECTOR_MODALITIES
             if gid and gid in group_map:
                 is_vec_grp = _is_vector_group(group_map[gid], obj_map, global_mod)
+                if is_image_group(group_map[gid], obj_map):
+                    image_params = obj_map[group_map[gid]["member_object_ids"][0]]["params"]
+                    is_vec_grp = True
                 res = group_map[gid].get("camera", {}).get("resolution")
                 if not is_vec_grp and isinstance(res, list) and len(res) == 2 and float(res[1]) > 0:
                     cam_ar = float(res[0]) / float(res[1])
@@ -771,7 +780,7 @@ def _build_node_chrome_map(
                     cam_ar = (x1-x0) / (y1-y0)
                     crop = ((x0, y0, x1, y1), (w, h))
             out[node["node_id"]] = resolve_node_chrome(
-                node, style_profile, step_num, tier, camera_aspect=cam_ar, is_vector=is_vec_grp
+                node, style_profile, step_num, tier, camera_aspect=cam_ar, is_vector=is_vec_grp, image_params=image_params
             )
             if crop:
                 out[node["node_id"]]["crop"] = crop
@@ -944,8 +953,8 @@ def _svg_path_d(pts: List[Tuple[float, float]], smooth: bool = True) -> str:
     return " ".join(segs)
 
 
-def _ensure_svg_arrow_marker(defs: ET.Element, color_hex: str, seen: Dict[str, str]) -> str:
-    key = color_hex.lower()
+def _ensure_svg_arrow_marker(defs: ET.Element, color_hex: str, seen: Dict[str, str], size: float = 1) -> str:
+    key = color_hex.lower() + ("" if size == 1 else "_" + str(size).replace(".", "_"))
     if key in seen:
         return seen[key]
     mid = f"ov_arrow_{key.lstrip('#')}"
@@ -957,8 +966,8 @@ def _ensure_svg_arrow_marker(defs: ET.Element, color_hex: str, seen: Dict[str, s
             "viewBox": "0 0 10 10",
             "refX": "8.2",
             "refY": "5",
-            "markerWidth": "4.8",
-            "markerHeight": "4.8",
+            "markerWidth": str(4.8 * size),
+            "markerHeight": str(4.8 * size),
             "orient": "auto-start-reverse",
         },
     )
@@ -1308,17 +1317,24 @@ def check_effective_ir_layout_hard_constraints(
         _annotation_label(tx, ty, ox, ann, fig_font, eff["meta"]["canvas_mm"], text_bboxes, bounds_errors)
         font_sizes_seen.append(7.0)
 
+    for item in eff["layout"].get("overlays", []):
+        if item.get("text") or item.get("label"):
+            text_bboxes.append((item["id"], mark_bounds(item, fig_font)))
+            font_sizes_seen.append(item.get("font_size_pt", 9))
     min_font_req = float(eff["constraints"]["hard"].get("min_font_pt", 7.0))
     has_internal_vector_text = any(
         gn.get("generator") in ("schematic_scene", "band_alignment", "energy_profile", "catalytic_cycle", "molecule_2d", "external_svg")
         for gn in eff.get("geometry_nodes", [])
     )
     eff_fonts = font_sizes_seen if (font_sizes_seen or not has_internal_vector_text) else [min_font_req]
+    if not eff_fonts and any(o["generator"] == "external_image" for o in obj_map.values()):
+        min_font_req = 0.0  # An unlabelled image has no font size to check.
     return bounds_errors + check_layout_hard_constraints(
         text_bboxes, conn_label_bboxes, card_bboxes, badge_bboxes, leader_segments, eff_fonts, min_font_req
     )
 
 
+@with_figure_typography
 def compile_figure_v1(
     ir: Dict[str, Any],
     project_dir: Path,
@@ -1344,6 +1360,17 @@ def compile_figure_v1(
 
     work_ir = copy.deepcopy(ir)
 
+    # Pin direct-IR external assets into the destination project as well as the
+    # short YAML path. This makes a build independent of the caller's base_dir.
+    project_dir.mkdir(parents=True, exist_ok=True)
+    from sci_fig.validation.render_audit import resolve_project_assets_dir
+    assets_dir = resolve_project_assets_dir(project_dir)
+    if assets_dir is None:
+        raise ValueError("Unsafe project assets directory")
+    assets_dir.mkdir(exist_ok=True)
+    from sci_fig.backends.open_assets import pin_project_inputs
+    resolve_base = pin_project_inputs(work_ir, Path(resolve_base), project_dir, assets_dir)
+
     # 2. Validate out-of-band locks (deferred disk write until Step 8!), apply overrides, resolve SSOT, re-validate
     eff_locked, pending_lock_digests = validate_locks_and_apply_overrides(
         work_ir, project_dir, explicit_unlocks=explicit_unlocks
@@ -1357,10 +1384,6 @@ def compile_figure_v1(
     if eff_errs:
         raise ValueError("Effective Figure IR v1 validation failed:\n" + "\n".join(eff_errs))
 
-    project_dir.mkdir(parents=True, exist_ok=True)
-    assets_dir = project_dir / "assets"
-    assets_dir.mkdir(exist_ok=True)
-
     modality = eff["visual_direction"]["modality"]
     colors = eff["visual_direction"]["color_semantics"]
     entity_map = {e["id"]: e for e in eff["scientific_entities"]}
@@ -1369,6 +1392,12 @@ def compile_figure_v1(
     group_map = {g["group_id"]: g for g in eff["scene_groups"]}
     node_map = {n["node_id"]: n for n in eff["layout"]["nodes"]}
     ext_map = {e["ext_id"]: e for e in eff.get("extensions", [])}
+    # Include every imported buffer/texture in both render and geometry cache keys,
+    # even for direct IR with no declared mesh_sha256.
+    for obj in obj_map.values():
+        if obj["generator"] == "external_mesh":
+            from sci_fig.backends.open_assets import read_asset
+            obj["_mesh_input_digest"] = read_asset("mesh", obj["params"], resolve_base)[4]
     rp_in = dict(render_params or {})
     eff_quality = str(rp_in.get("quality") or "publication").strip().lower()
     if eff_quality not in RENDER_QUALITY_PRESETS:
@@ -1454,7 +1483,9 @@ def compile_figure_v1(
     geometry_cached_groups: List[str] = []
     group_pngs: Dict[str, Path] = {}
 
-    if modality in RASTER_3D_MODALITIES:
+    if modality in RASTER_3D_MODALITIES and any(
+        not is_image_group(g, obj_map) and not _is_vector_group(g, obj_map, modality) for g in eff["scene_groups"]
+    ):
         raw_samples = rp_in.get("samples")
         eff_samples = int(raw_samples) if raw_samples is not None else int(RENDER_QUALITY_PRESETS[eff_quality]["default_samples"])
         # Preserve legacy publication cache hashes verbatim; include quality key explicitly for draft
@@ -1484,7 +1515,7 @@ def compile_figure_v1(
         )
         for grp in eff["scene_groups"]:
             gid = grp["group_id"]
-            if _is_vector_group(grp, obj_map, modality):
+            if is_image_group(grp, obj_map) or _is_vector_group(grp, obj_map, modality):
                 continue
             resolved_ld = resolve_lookdev(vd_lookdev, grp.get("lighting"))
             if render_group_fn is None:
@@ -1598,7 +1629,13 @@ def compile_figure_v1(
     W, H = float(eff["meta"]["canvas_mm"]["width"]), float(eff["meta"]["canvas_mm"]["height"])
     svg = ET.Element(
         "svg",
-        {"xmlns": "http://www.w3.org/2000/svg", "width": f"{W}mm", "height": f"{H}mm", "viewBox": f"0 0 {W} {H}"},
+        {
+            "xmlns": "http://www.w3.org/2000/svg",
+            "xmlns:xlink": "http://www.w3.org/1999/xlink",
+            "width": f"{W}mm",
+            "height": f"{H}mm",
+            "viewBox": f"0 0 {W} {H}",
+        },
     )
     defs = ET.SubElement(svg, "defs")
     marker = ET.SubElement(
@@ -1658,7 +1695,20 @@ def compile_figure_v1(
             append_svg_rich_text(g_labels, x + 2.0, y + 4.0, node["label"], 7.5, font_sizes_seen, fill="#334155", anchor="start", weight="bold", font_family=nfont)
             text_bboxes.append((f"{nid}_panel_lbl", estimate_text_bbox_mm(x + 2.0, y + 4.0, node["label"], 7.5, anchor="start", font_family=nfont)))
 
-    for node in eff["layout"]["nodes"]:
+    nodes = eff["layout"]["nodes"]
+    marks = eff["layout"].get("overlays", [])
+    layered = "overlays" in eff["layout"] or any(is_image_group(g, obj_map) for g in group_map.values())
+    paint_order = nodes + marks
+    if layered or any("z_index" in n for n in nodes):
+        paint_order = [n for i, n in sorted(enumerate(paint_order), key=lambda pair: pair[1].get("z_index", pair[0]))]
+    pictures = {}
+    svg_arrow_markers = {}
+    layers = g_panels, g_assets, g_badges, g_labels
+    for node in paint_order:
+        g_panels, g_assets, g_badges, g_labels = layers
+        if "type" in node:
+            svg_mark(node, g_assets, defs, svg_arrow_markers, fig_font, font_sizes_seen, text_bboxes, eff["meta"].get("cjk_font_family"))
+            continue
         nid = node["node_id"]
         nfont = _resolve_font_family(eff, node)
         x, y, w, h = node["x_mm"], node["y_mm"], node["w_mm"], node["h_mm"]
@@ -1667,6 +1717,10 @@ def compile_figure_v1(
             grp = group_map[gid]
             tier = effective_node_evidence_tier(node, group_map, obj_map, entity_map)
             ch = chrome_map[nid]
+            if layered:
+                stack = ET.SubElement(g_assets, "g", {"data-node": nid, "data-group": gid})
+                g_panels, g_assets, g_badges, g_labels = [
+                    ET.SubElement(stack, "g", {"data-layer": layer.get("id")}) for layer in layers]
             card_bboxes.append((nid, ch["card_bbox"]))
             nst = ch["style"]
             chrome_kind = ch["chrome"]
@@ -1696,7 +1750,7 @@ def compile_figure_v1(
             elif chrome_kind == "underline":
                 g_u = ET.SubElement(g_panels, "g", panel_attrs)
                 ET.SubElement(g_u, "line", {"x1": f"{x:.2f}", "y1": f"{y + h:.2f}", "x2": f"{x + w:.2f}", "y2": f"{y + h:.2f}", "stroke": bd_c, "stroke-width": "0.26"})
-            else:
+            elif not layered or "bg_color" in nst:
                 ET.SubElement(
                     g_panels, "rect",
                     {**panel_attrs, "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "fill": bg_c, "stroke": "none"},
@@ -1706,13 +1760,19 @@ def compile_figure_v1(
             asset_parent = g_assets
             if chrome_kind == "loupe" and ch.get("loupe_circle") is not None:
                 asset_parent = ET.SubElement(g_assets, "g", {"clip-path": f"url(#loupe_clip_{nid})"})
-            if not _is_vector_group(grp, obj_map, modality):
+            if is_image_group(grp, obj_map):
+                params = obj_map[grp["member_object_ids"][0]]["params"]
+                if chrome_kind == "loupe":
+                    params = dict(params, clip="circle")
+                pictures[nid] = Picture(params, resolve_base, ch["img_rect"], "image_"+nid, tier)
+                pictures[nid].svg(asset_parent, defs)
+            elif not _is_vector_group(grp, obj_map, modality):
                 payload = crop_pngs[nid] if nid in crop_pngs else group_pngs[gid].read_bytes()
                 b64 = base64.b64encode(payload).decode("ascii")
                 asset_id = f"crop_{nid}" if nid in crop_pngs else f"asset_{gid}"
                 ET.SubElement(
                     asset_parent, "image",
-                    {"id": asset_id, "x": f"{img_x:.2f}", "y": f"{img_y:.2f}", "width": f"{img_w:.2f}", "height": f"{img_h:.2f}", "href": f"data:image/png;base64,{b64}", "preserveAspectRatio": "xMidYMid meet"},
+                    {"id": asset_id, "x": f"{img_x:.2f}", "y": f"{img_y:.2f}", "width": f"{img_w:.2f}", "height": f"{img_h:.2f}", "xlink:href": f"data:image/png;base64,{b64}", "preserveAspectRatio": "xMidYMid meet"},
                 )
             else:
                 asset_parent.append(
@@ -1783,7 +1843,8 @@ def compile_figure_v1(
             if ch["label_position"] != "none":
                 lx, ly, sy, l_anc = ch["label_x"], ch["label_y"], ch["sublabel_y"], ch["label_anchor"]
                 if node.get("label"):
-                    append_svg_rich_text(g_labels, lx, ly, node["label"], 7.5, font_sizes_seen, anchor=l_anc, weight="bold", font_family=nfont)
+                    label = append_svg_rich_text(g_labels, lx, ly, node["label"], 7.5, font_sizes_seen, anchor=l_anc, weight="bold", font_family=nfont)
+                    label.set("id", "label_"+nid)
                     text_bboxes.append((f"{nid}_label", estimate_text_bbox_mm(lx, ly, node["label"], 7.5, anchor=l_anc, font_family=nfont)))
                 if node.get("sublabel"):
                     append_svg_rich_text(g_labels, x + w * 0.5, sy, node["sublabel"], 7.0, font_sizes_seen, fill="#475569", font_family=nfont)
@@ -1858,6 +1919,7 @@ def compile_figure_v1(
                 append_svg_rich_text(g_legend, it["text_x"], it["text_y"], it["label"], 7.0, font_sizes_seen, anchor="start", font_family=nfont)
                 text_bboxes.append((f"legend_{it['key']}", estimate_text_bbox_mm(it["text_x"], it["text_y"], it["label"], 7.0, anchor="start", font_family=nfont)))
 
+    g_panels, g_assets, g_badges, g_labels = layers
     for conn in eff["layout"]["connectors"]:
         fn = node_map[conn["from_node_id"]]
         tn = node_map[conn["to_node_id"]]
@@ -1963,16 +2025,16 @@ def compile_figure_v1(
             tx, ty, ox, ann, fig_font, eff["meta"]["canvas_mm"], text_bboxes, bounds_errors
         )
         ann_halo = bool(ann.get("halo", False))
-        append_svg_rich_text(
+        ann_text = append_svg_rich_text(
             g_ann, x_label, y_label, ann["text"], 7.0, font_sizes_seen,
             fill=text_col, anchor=al, weight="bold", font_family=fig_font,
             halo_color="#FFFFFF" if ann_halo else None, halo_width=0.9 if ann_halo else 0.0,
         )
 
+        ann_text.set("id", "ann_"+ann["annotation_id"])
     resolved_overlays = _resolve_projected_overlays(
         eff, group_map, obj_map, node_map, chrome_map, group_to_node, colors, overlay_visibility_by_group
     )
-    svg_arrow_markers: Dict[str, str] = {}
     for ov in resolved_overlays:
         oid = ov["overlay_id"]
         col = ov["color"]
@@ -2106,7 +2168,10 @@ def compile_figure_v1(
             add_pptx_rich_text(ptb.text_frame, node["label"], 7.5, font_sizes_seen, color_hex="#334155", bold=True, align=PP_ALIGN.LEFT, font_family=nfont)
 
     pptx_node_shapes: Dict[str, Any] = {}
-    for node in eff["layout"]["nodes"]:
+    for node in paint_order:
+        if "type" in node:
+            pptx_mark(node, slide, fig_font, font_sizes_seen, eff["meta"].get("cjk_font_family"))
+            continue
         nid = node["node_id"]
         nfont = _resolve_font_family(eff, node)
         x, y, w, h = node["x_mm"], node["y_mm"], node["w_mm"], node["h_mm"]
@@ -2160,7 +2225,9 @@ def compile_figure_v1(
                 ul.line.width = Pt(0.6)
 
             img_x, img_y, img_w, img_h = ch["img_rect"]
-            if not _is_vector_group(grp, obj_map, modality):
+            if nid in pictures:
+                pictures[nid].pptx(slide)
+            elif not _is_vector_group(grp, obj_map, modality):
                 source = io.BytesIO(crop_pngs[nid]) if nid in crop_pngs else str(group_pngs[gid])
                 pic = slide.shapes.add_picture(source, Mm(img_x), Mm(img_y), width=Mm(img_w), height=Mm(img_h))
                 pic.name = f"crop_{nid}" if nid in crop_pngs else f"asset_{gid}"
@@ -2521,6 +2588,8 @@ def compile_figure_v1(
         for gn in eff.get("geometry_nodes", [])
     )
     eff_fonts = font_sizes_seen if (font_sizes_seen or not has_internal_vector_text) else [min_font_req]
+    if not eff_fonts and pictures:
+        min_font_req = 0.0
     violations = bounds_errors + check_layout_hard_constraints(
         text_bboxes, conn_label_bboxes, card_bboxes, badge_bboxes, leader_segments, eff_fonts, min_font_req
     )
@@ -2567,6 +2636,6 @@ def compile_figure_v1(
         "cached_groups": cached_groups,
         "geometry_cached_groups": geometry_cached_groups,
         "anchor_canvas_mm": {k: [round(v[0], 2), round(v[1], 2)] for k, v in anchor_canvas_mm.items()},
-        "hard_constraints": {"min_font_pt_seen": min(eff_fonts), "violations": []},
+        "hard_constraints": {"min_font_pt_seen": min(eff_fonts, default=None), "violations": []},
         "compile_ms": round((time.perf_counter() - t0) * 1000.0, 2),
     }

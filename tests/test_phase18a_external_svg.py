@@ -234,6 +234,24 @@ class ExternalSvgTests(unittest.TestCase):
         self.write_xml('<svg viewBox="0 0 inf 96"/>')
         self.validate_rejected("EXTERNAL_SVG_INVALID_VIEWBOX")
 
+    def test_sanitized_svg_preserves_illustrator_xlink_references(self):
+        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        self.write_xml(
+            '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">'
+            '<defs><path id="shape" d="M0 0 L10 10"/></defs>'
+            f'<use xlink:href="#shape"/><image xlink:href="data:image/png;base64,{png}" width="1" height="1"/>'
+            '</svg>'
+        )
+        inspection = inspect_and_sanitize_external_svg(self.file, "xlink", expected_sha=self.obj["params"]["svg_sha256"])
+        serialized = ET.tostring(inspection.root, encoding="unicode")
+        self.assertIn('xmlns:xlink="http://www.w3.org/1999/xlink"', serialized)
+        self.assertIn('xlink:href="#ext_', serialized)
+        self.assertIn('xlink:href="data:image/png;base64,', serialized)
+        self.assertNotIn(' href="data:image/png;base64,', serialized)
+        parsed = ET.fromstring(serialized)
+        refs = [el.get("{http://www.w3.org/1999/xlink}href") for el in parsed.iter() if el.tag.endswith(("use", "image"))]
+        self.assertTrue(all(refs))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

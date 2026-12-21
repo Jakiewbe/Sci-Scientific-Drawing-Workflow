@@ -1,3 +1,5 @@
+style: editorial_3d
+lookdev_preset: journal_studio
 title: Targeted nanomedicine in tumor microenvironment
 layout: top_flow_bottom_plot
 journal_style: editorial_card
@@ -20,22 +22,50 @@ steps:
       color: '#9FC2D4'
       thickness: 0.16
       opacity: 0.64
+    ground_shadow: true
+    zoom: 1.08
+  callouts:
+  - label: Lipid shell
+    anchor:
+    - -0.59
+    - -0.19
+    - 0.22
+    side: left
+  - label: Cargo
+    anchor:
+    - 0.31
+    - -0.28
+    - -0.12
+    side: right
 - name: Tumor-cell uptake
   subtitle: Membrane invagination and endosomal release
   asset:
     model: cell_membrane
     title: Tumor-cell membrane uptake
-    zoom: 1.2
+    zoom: 0.83
     organic_style: true
     endocytosis_pit: true
     n_lipids: 16
     n_rows: 9
     head_color: '#E6B386'
-    tail_color: '#B57C52'
-- name: Targeting and release curve
+    tail_color: '#B67649'
+    ground_shadow: false
+  callouts:
+  - label: Bilayer
+    anchor:
+    - -0.86
+    - -0.36
+    - 0
+    side: left
+  - label: Pit
+    anchor:
+    - 0.12
+    - -0.22
+    - -0.11
+    side: right
+- name: Targeting and release curve (illustrative)
   asset:
     model: plot_svg
     title: Release in tumor microenvironment
     svg_file: plot_tme_release.svg
     plotting_tool: sci-fig-svg
-

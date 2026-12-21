@@ -52,7 +52,9 @@ try {
         $slide = $deck.Slides.Item(1)
         $text = $slide.Shapes.Item('ann_layer_au')
         $pic = $slide.Shapes.Item($pictureName)
-        if ($pic.Type -ne 13 -or $pic.HasTextFrame -ne 0) { throw 'Expected a single non-text picture shape' }
+        # Office opens the SVG representation as msoGraphic (28), its PNG fallback as msoPicture (13).
+        $initialType = [int]$pic.Type
+        if ($initialType -notin @(13, 28) -or $pic.HasTextFrame -ne 0) { throw 'Expected a single non-text picture shape' }
         $before = $text.TextFrame.TextRange.Text.Trim()
         if ($before -ne 'Au') { throw "Unexpected layer label $before" }
         $left = [double]$pic.Left
@@ -77,7 +79,9 @@ try {
             before = $before
             after = $text.TextFrame.TextRange.Text.Trim()
             picture_name = $pic.Name
+            initial_type = $initialType
             picture_type = [int]$pic.Type
+            has_text_frame = [int]$pic.HasTextFrame
             movement_pt = [Math]::Round(([double]$pic.Left - $left), 3)
             width_delta_pt = [Math]::Round(([double]$pic.Width - $width), 3)
             height_delta_pt = [Math]::Round(([double]$pic.Height - $height), 3)
@@ -101,7 +105,14 @@ try {
     result = json.loads((output / "roundtrip.json").read_text(encoding="utf-8-sig"))
     if source_hash != hashlib.sha256(source.read_bytes()).hexdigest():
         raise AssertionError("PowerPoint modified the source deliverable")
-    if (result["after"] != "Au contact" or result["picture_type"] != 13
+    if result["initial_type"] == 28:
+        from zipfile import ZipFile
+        with ZipFile(source) as archive:
+            slide = ET.fromstring(archive.read("ppt/slides/slide1.xml"))
+            pic = next(p for p in slide.iterfind(".//{*}pic") if p.find(".//{*}cNvPr").get("name") == EXTERNAL_PICTURE)
+            if pic.find(".//{*}svgBlip") is None:
+                raise AssertionError("msoGraphic must have the source SVG representation")
+    if (result["after"] != "Au contact" or result["picture_type"] != result["initial_type"] or result["has_text_frame"]
             or abs(result["movement_pt"] + 12) > .05
             or abs(result["width_delta_pt"]) > .05 or abs(result["height_delta_pt"]) > .05):
         raise AssertionError(result)

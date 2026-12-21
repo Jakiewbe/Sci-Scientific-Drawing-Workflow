@@ -1,3 +1,5 @@
+style: editorial_3d
+lookdev_preset: journal_studio
 title: CVD thermal synthesis sequence
 layout: serpentine_2x2
 journal_style: nature
@@ -8,30 +10,73 @@ steps:
   asset:
     model: beaker
     title: Precursor solution
-    zoom: 1.15
-    liquid_color: '#5CA7C2'
+    zoom: 1.08
+    liquid_color: '#006AAE'
     dropper: true
     particles: 18
+    ground_shadow: true
+    radius: 0.91
+  callouts:
+  - label: Dispersion
+    anchor:
+    - -0.52
+    - -0.28
+    - 0.6
+    side: left
+  - label: Glass
+    anchor:
+    - 0.67
+    - -0.18
+    - 1.25
+    side: right
 - name: Tube furnace
   condition: High-temperature gas phase
   arrow: solid
   asset:
     model: tube_furnace
     title: CVD furnace
-    zoom: 1.1
+    zoom: 1.01
     coils: 14
     direction: right
+    ground_shadow: true
+  callouts:
+  - label: Inlet
+    anchor:
+    - -1.84
+    - 0
+    - 0.09
+    side: left
+  - label: Outlet
+    anchor:
+    - 1.84
+    - 0
+    - 0.09
+    side: right
 - name: Wrinkled nanosheet
   condition: Surface nucleation
   arrow: solid
   asset:
     model: nanosheet
     title: Wrinkled nanosheet film
-    zoom: 1.08
+    zoom: 1.05
     layers: 3
     loading: 20
-    color: '#31556D'
-    alt_color: '#4F948F'
+    color: '#306482'
+    alt_color: '#379A91'
+    ground_shadow: false
+  callouts:
+  - label: Support
+    anchor:
+    - -0.83
+    - -0.51
+    - -0.26
+    side: left
+  - label: Sites
+    anchor:
+    - 0.4
+    - -0.3
+    - 0.4
+    side: right
 - name: Core-shell product
   condition: Annealed heterostructure
   asset:
@@ -39,11 +84,25 @@ steps:
     title: Annealed core-shell product
     core:
       material: oxide
-      color: '#D47B4C'
+      color: '#E3834D'
       porosity: 0.2
     shell:
       material: translucent_carbon
       color: '#2B485E'
       thickness: 0.12
       opacity: 0.72
-
+    ground_shadow: true
+    zoom: 1.045
+  callouts:
+  - label: Shell
+    anchor:
+    - -0.67
+    - -0.2
+    - 0.22
+    side: left
+  - label: Core
+    anchor:
+    - 0.32
+    - -0.24
+    - -0.16
+    side: right

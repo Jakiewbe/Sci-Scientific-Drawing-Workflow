@@ -27,3 +27,6 @@ description: Check journal column dimensions, effective raster PPI, CVD accessib
    - `figure_editable.svg` = layered hybrid SVG (`<g id="...">`), NOT equivalent to Adobe Illustrator native `.ai` engineering files.
    - `figure.project/` + `.blend`/`.glb` = complete reproducible source engineering archive.
    - `sci-fig audit` verifies static structural completeness, W3C PNG CRC/IEND integrity, effective PPI, and CSS font floors; full pixel-level rendering visibility (clip-paths, masks, occlusion) still requires visual inspection of headless Chromium SVG rasterization and PowerPoint export previews.
+
+## Open route compatibility
+Reference coordinates and built-in primitives are optional. Prefer the author's real assets and open routes, including `free_canvas`, external images or meshes, CJK font pairing, and `review_external_figure`.

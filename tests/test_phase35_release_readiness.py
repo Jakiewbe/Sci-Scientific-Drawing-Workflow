@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 if str(ROOT / "tests") not in sys.path:
     sys.path.insert(0, str(ROOT / "tests"))
 
-from sci_fig.asset_specs import MODELS, SCHEMATIC_ITEM_KINDS
+from sci_fig.asset_specs import BUILTIN_MODELS, MODELS, SCHEMATIC_ITEM_KINDS
 from sci_fig.flow_specs import FLOW_LAYOUTS, JOURNAL_STYLES, compile_flow_spec, load_flow_spec
 from sci_fig.mcp.server import _build_tool_specs
 from sci_fig.skills_catalog import list_skills
@@ -168,12 +168,13 @@ class Phase35ReleaseReadiness(unittest.TestCase):
                 self.assertIsNone(re.search(r"[\u4e00-\u9fff]", text), "English workflow banner contains CJK text")
 
     def test_document_facts_and_links(self):
-        self.assertEqual(len(MODELS), 18)
-        self.assertEqual(len(SCHEMATIC_ITEM_KINDS), 36)
-        self.assertEqual(len(FLOW_LAYOUTS), 14)
+        self.assertEqual(len(BUILTIN_MODELS), 18)
+        self.assertEqual(MODELS, {**BUILTIN_MODELS, "image": "external_image", "photo": "external_image", "mesh": "external_mesh"})
+        self.assertEqual(len(SCHEMATIC_ITEM_KINDS), 42)
+        self.assertEqual(len(FLOW_LAYOUTS), 15)
         self.assertEqual(len(JOURNAL_STYLES), 7)
         self.assertEqual(len(list_skills()), 11)
-        self.assertEqual(len(_build_tool_specs()), 23)
+        self.assertEqual(len(_build_tool_specs()), 24)
         self.assertEqual(len(regression_runner.STAGES), len({stage[0] for stage in regression_runner.STAGES}))
         self.assertIn("phase36", {stage[0] for stage in regression_runner.STAGES})
 
@@ -198,7 +199,7 @@ class Phase35ReleaseReadiness(unittest.TestCase):
             for bad in stale_patterns:
                 self.assertNotIn(bad, text, f"stale text {bad!r} in {doc.name}")
             if doc.name in ("README.md", "README_EN.md"):
-                for token in ("18%20Models", "36%202D%20Primitives", "14%20Layouts", "7%20Journal%20Styles", "23%20Tools", "11%20Skills", "42%20Suites"):
+                for token in ("18%20Models", "42%202D%20Primitives", "15%20Layouts", "7%20Journal%20Styles", "24%20Tools", "11%20Skills", "45%20Suites"):
                     self.assertIn(token, text, f"missing badge count {token} in {doc.name}")
                 for preview in ("01_catalysis_editorial.jpg", "02_battery_sei_editorial.jpg", "03_ai4sci_pipeline_editorial.jpg"):
                     self.assertIn(f'<img src="assets/gallery/editorial_2d/{preview}"', text)

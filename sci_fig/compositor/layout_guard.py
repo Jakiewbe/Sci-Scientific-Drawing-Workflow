@@ -59,7 +59,10 @@ def measure_text_width_mm(text: str, font_pt: float, font_family: str = "Arial",
     width_px = 0.0
     for segment, mode, _italic in runs:
         # Measure at 4x DPI (384 DPI) to avoid +/-0.5px integer font-size quantization jitter.
-        size_px = max(4, round(font_pt * (0.72 if mode in ("sub", "super") else 1.0) * 384.0 / 72.0))
+        # Keep horizontal advance stable for chemistry subscripts and
+        # superscripts. Their visual size changes in the renderer, while the
+        # label clearance follows the full token width.
+        size_px = max(4, round(font_pt * 384.0 / 72.0))
         font = _load_font(path, size_px)
         width_px += float(font.getlength(segment))
     return width_px * 25.4 / 384.0

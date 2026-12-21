@@ -1,3 +1,5 @@
+style: editorial_3d
+lookdev_preset: journal_studio
 title: Porous MOF carbon capture
 layout: asymmetric_right_hero
 journal_style: joule
@@ -7,12 +9,26 @@ steps:
   asset:
     model: porous_sphere
     title: Porous MOF microbead
-    zoom: 1.1
-    color: '#3E8790'
+    zoom: 1.03
+    color: '#27898A'
     porosity: 0.45
     cutaway: quarter
+    ground_shadow: true
+  callouts:
+  - label: Porous host
+    anchor:
+    - -0.55
+    - -0.4
+    - 0.21
+    side: left
+  - label: Section
+    anchor:
+    - 0.51
+    - -0.3
+    - -0.13
+    side: right
 - name: Illustrative lattice detail
-  subtitle: Illustrative LiF reference polyhedra (placeholder CIF)
+  subtitle: LiF reference only · not the MOF structure
   asset:
     model: crystal
     title: Illustrative reference lattice
@@ -27,12 +43,13 @@ steps:
       coordination: 6
       max_bond_A: 2.3
     element_colors:
-      Li: '#D38B35'
-      F: '#31556D'
-- name: CO2 uptake kinetics
+      Li: '#D78435'
+      F: '#306482'
+    ground_shadow: false
+    zoom: 1.18
+- name: CO2 uptake kinetics (illustrative)
   asset:
     model: plot_svg
     title: Carbon capture kinetics
     svg_file: plot_mof_uptake.svg
     plotting_tool: sci-fig-svg
-

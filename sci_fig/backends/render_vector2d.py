@@ -811,6 +811,21 @@ def _mol_atom_color(sym: str, params: Dict[str, Any], colors: Dict[str, str]) ->
     return ELEMENT_COLORS.get(sym, colors.get(params.get("color_key", "molecule_accent"), "#334155"))
 
 
+def _ring_for_bond(i, j, neighbors):
+    """Shortest cycle containing i-j, excluding that bond from the BFS."""
+    from collections import deque
+    queue, seen = deque([(i,)]), {i}
+    while queue:
+        chain = queue.popleft()
+        for other in sorted(neighbors[chain[-1]] - seen):
+            if other == j:
+                if len(chain) > 1:
+                    return (*chain, j)
+                continue
+            seen.add(other)
+            queue.append((*chain, other))
+
+
 def _molecule_shapes(params, colors, x, y, w, h):
     graph = resolve_molecule_graph(params)
     atoms, bonds = graph["atoms"], graph["bonds"]
@@ -818,6 +833,11 @@ def _molecule_shapes(params, colors, x, y, w, h):
     radius = min(w, h) * (0.38 if wide else 0.30)
     cy = y + h * (0.50 if wide else 0.52)
     pts = [(x + w / 2 + a["xy"][0] * radius, cy - a["xy"][1] * radius) for a in atoms]
+    if params.get("rotate_deg"):
+        a = math.radians(params["rotate_deg"])
+        cx = x+w/2
+        pts = [(cx+(u-cx)*math.cos(a)-(v-cy)*math.sin(a),
+                cy+(u-cx)*math.sin(a)+(v-cy)*math.cos(a)) for u,v in pts]
     skeletal = params.get("display", "skeletal") == "skeletal"
     marked_atoms = {i for i in params.get("highlight_atoms", []) if type(i) is int}
     marked_bonds = {i for i in params.get("highlight_bonds", []) if type(i) is int}
@@ -844,6 +864,14 @@ def _molecule_shapes(params, colors, x, y, w, h):
         order = bond["order"]
         ink = "#D97706" if index in marked_bonds else "#334155"
         width = min(0.56 if index in marked_bonds else 0.39, length * 0.11)
+        ring = _ring_for_bond(i, j, neighbors) if order == 2 else None
+        if ring:
+            cx, cy_ring = (sum(pts[v][axis] for v in ring)/len(ring) for axis in (0, 1))
+            off = math.copysign(sep, nx*(cx-x1) + ny*(cy_ring-y1))
+            lines.extend([(x1, y1, x2, y2, ink, width),
+                          (x1+nx*off+.16*dx, y1+ny*off+.16*dy,
+                           x2+nx*off-.16*dx, y2+ny*off-.16*dy, ink, width)])
+            continue
         for k in range(order):
             off = (k - (order - 1) / 2) * sep
             lines.append((x1 + nx * off, y1 + ny * off, x2 + nx * off, y2 + ny * off, ink, width))
@@ -1195,7 +1223,8 @@ def _render_svg_single_member(
                     g.append(_el("circle", {"cx": f"{hx - hor * 0.28:.2f}", "cy": f"{hy - hor * 0.28:.2f}", "r": f"{hor * 0.30:.2f}", "fill": "#FFFFFF", "fill-opacity": "0.40"}))
 
     elif gen == "molecule_2d":
-        segments, atoms = _molecule_shapes(p0, colors, x, y, w, h)
+        # Legacy Figure IR omitted display and used labelled atom circles.
+        segments, atoms = _molecule_shapes({"display": "ball_stick", **p0}, colors, x, y, w, h)
         for x1, y1, x2, y2, ink, width in segments:
             g.append(_el("line", {"x1": f"{x1:.2f}", "y1": f"{y1:.2f}", "x2": f"{x2:.2f}",
                                   "y2": f"{y2:.2f}", "stroke": ink, "stroke-width": f"{width:.2f}",
@@ -1204,7 +1233,14 @@ def _render_svg_single_member(
             g.append(_el("circle", {"cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{pad:.2f}",
                                     "data-element": symbol, "fill": fill, "stroke": stroke or "none",
                                     "stroke-width": "0.32" if stroke else "0"}))
-            append_svg_rich_text(g, px, py + font * 0.12, label, font, [], fill=ink, weight="bold", font_family=ff)
+            if "display" not in p0 and label == symbol:
+                text = _el("text", {"x": f"{px:.2f}", "y": f"{py + font*.12:.2f}", "font-family": ff,
+                                    "font-size": f"{font*.3528:.2f}", "font-weight": "bold",
+                                    "fill": ink, "text-anchor": "middle"})
+                text.text = symbol
+                g.append(text)
+            else:
+                append_svg_rich_text(g, px, py + font * 0.12, label, font, [], fill=ink, weight="bold", font_family=ff)
 
     elif gen == "crystal_cif":
         proj = _extract_cif_2d_projection(node, camera, colors, evidence_map, entity_map, base_dir)
@@ -1256,10 +1292,28 @@ class _LinearGradient:
 
 
 @dataclass(frozen=True)
+class _RadialGradient:
+    """Native radial gradient shared by SVG and DrawingML writers.
+
+    Coordinates are normalized in the painted shape.  ``fx``/``fy`` describe
+    the highlight position while ``cx``/``cy`` and ``r`` describe the radial
+    extent.  Keeping this as a value object means the PPTX path remains fully
+    editable and never falls back to a bitmap.
+    """
+    stops: tuple[tuple[float, str], ...]
+    fx: float = 0.32
+    fy: float = 0.28
+    cx: float = 0.5
+    cy: float = 0.5
+    r: float = 0.55
+    alphas: tuple[float, ...] | None = None
+
+
+@dataclass(frozen=True)
 class _VectorPart:
     name: str
     geometry: tuple[tuple[float, ...], ...]
-    fill: str | _LinearGradient | None
+    fill: str | _LinearGradient | _RadialGradient | None
     stroke: str | None
     width: float  # mm, also the SVG user unit
     alpha: float
@@ -1285,6 +1339,14 @@ class _CompositeArtwork:
             (0.52, color),
             (1.0, _darken_hex(end, .88)),
         ), vertical)
+
+    def radial(self, color, end=None, *, fx=.32, fy=.28, cx=.5, cy=.5, r=.55, alphas=None):
+        end = end or color
+        return _RadialGradient((
+            (0.0, _lighten_hex(color, .45)),
+            (0.52, color),
+            (1.0, _darken_hex(end, .78)),
+        ), fx=fx, fy=fy, cx=cx, cy=cy, r=r, alphas=alphas)
 
     def _map(self, command):
         return tuple((self.x + v * self.w) if i % 2 == 0 else (self.y + v * self.h)
@@ -1578,15 +1640,19 @@ def _stage_track(stage, x, y, w, h):
 
 def _svg_vector_parts(parent, parts, kind, uid):
     group = ET.SubElement(parent, "g", {"data-kind": kind})
-    defs = ET.SubElement(group, "defs") if any(isinstance(part.fill, _LinearGradient) for part in parts) else None
+    defs = ET.SubElement(group, "defs") if any(isinstance(part.fill, (_LinearGradient, _RadialGradient)) for part in parts) else None
     for index, part in enumerate(parts):
         fill = part.fill
-        if isinstance(fill, _LinearGradient):
+        if isinstance(fill, (_LinearGradient, _RadialGradient)):
             gid = f"ink_{uid}_{index}"
-            gradient = ET.SubElement(defs, "linearGradient", {
-                "id": gid, "x1": "0%", "y1": "0%", "x2": "0%" if fill.vertical else "100%",
-                "y2": "100%" if fill.vertical else "0%",
-            })
+            if isinstance(fill, _RadialGradient):
+                attrs = {k: f"{getattr(fill, k):.4f}" for k in ("cx", "cy", "r", "fx", "fy")}
+                gradient = ET.SubElement(defs, "radialGradient", dict(attrs, id=gid))
+            else:
+                gradient = ET.SubElement(defs, "linearGradient", {
+                    "id": gid, "x1": "0%", "y1": "0%", "x2": "0%" if fill.vertical else "100%",
+                    "y2": "100%" if fill.vertical else "0%",
+                })
             for stop_index, (offset, tint) in enumerate(fill.stops):
                 attrs = {"offset": f"{offset:.6f}", "stop-color": tint}
                 if fill.alphas is not None and stop_index < len(fill.alphas):
@@ -1639,19 +1705,25 @@ def _pptx_vector_path(shapes, part):
 
 
 def _pptx_vector_fill(shape, fill, alpha):
-    if isinstance(fill, _LinearGradient):
-        shape.fill.gradient()
-        shape.fill.gradient_angle = 270 if fill.vertical else 0
+    if isinstance(fill, (_LinearGradient, _RadialGradient)):
+        shape.fill.gradient()  # insert in schema order, before a:ln and a:effectLst
         grad = shape._element.spPr.find(qn("a:gradFill"))
-        stop_list = grad.find(qn("a:gsLst"))
-        for child in list(stop_list):
-            stop_list.remove(child)
-        for stop_index, (offset, tint) in enumerate(fill.stops):
+        grad.clear()
+        stop_list = lxml_et.SubElement(grad, qn("a:gsLst"))
+        for i, (offset, tint) in enumerate(fill.stops):
             stop = lxml_et.SubElement(stop_list, qn("a:gs"), pos=str(round(offset * 100000)))
             rgb = lxml_et.SubElement(stop, qn("a:srgbClr"), val=tint[1:].upper())
-            stop_alpha = fill.alphas[stop_index] if fill.alphas is not None and stop_index < len(fill.alphas) else alpha
-            if stop_alpha < 1.:
-                lxml_et.SubElement(rgb, qn("a:alpha"), val=str(round(stop_alpha * 100000)))
+            opacity = alpha * (fill.alphas[i] if fill.alphas is not None else 1.)
+            if opacity < 1.:
+                lxml_et.SubElement(rgb, qn("a:alpha"), val=str(round(opacity * 100000)))
+        if isinstance(fill, _RadialGradient):
+            # DrawingML has one focal rectangle, unlike SVG's independent focus and radius.
+            path = lxml_et.SubElement(grad, qn("a:path"), path="circle")
+            fx, fy = round(fill.fx*100000), round(fill.fy*100000)
+            lxml_et.SubElement(path, qn("a:fillToRect"), l=str(fx), t=str(fy),
+                               r=str(100000-fx), b=str(100000-fy))
+        else:
+            lxml_et.SubElement(grad, qn("a:lin"), ang="5400000" if fill.vertical else "0", scaled="0")
     elif fill:
         shape.fill.solid()
         shape.fill.fore_color.rgb = RGBColor(*_hex_rgb(fill))
@@ -1802,7 +1874,7 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
         r_mm = min(w * 0.48, avail_h * 0.48)
         cx_mm, cy_mm = x + w * 0.5, y + avail_h * 0.5
         bcol = _opt_hex(item.get("border_color"), _darken_hex(color, .75))
-        art.circle_mm("cluster", cx_mm, cy_mm, r_mm, color, bcol, width=.28, alpha=.45)
+        art.circle_mm("cluster", cx_mm, cy_mm, r_mm, art.radial(color), bcol, width=.12, alpha=.78)
         label_mm(cx_mm, cy_mm + r_mm * 0.58, item.get("label"), 6.0, ink, "middle", True)
         if sub:
             label_mm(cx_mm, y + h - 1.1, sub, 6.0, "#1E293B", "middle", False)
@@ -1813,7 +1885,7 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
         # Hexagonal close-packed physical spheres so atoms stay true circles in wide slabs.
         max_r_w = (w * 0.96) / (2.0 * cols + 1.0)
         max_r_h = (h * 0.94) / (2.0 + (rows - 1) * 1.732)
-        r_mm = max(0.8, min(max_r_w, max_r_h))
+        r_mm = min(max_r_w, max_r_h)
         pitch_x = 2.0 * r_mm
         pitch_y = 1.732 * r_mm
         total_w = cols * pitch_x + r_mm
@@ -1826,8 +1898,9 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
                 cx_mm = start_x + col * pitch_x + row_shift
                 cy_mm = start_y + row * pitch_y
                 fill = dopant_color if row == 0 and col in dopants else atom_color
-                art.circle_mm(f"atom_{row}_{col}", cx_mm, cy_mm, r_mm, fill, _darken_hex(fill, .76), width=.16)
-                art.circle_mm(f"highlight_{row}_{col}", cx_mm - r_mm * .28, cy_mm - r_mm * .30, r_mm * .27, "#FFFFFF", None, alpha=.52)
+                if row:
+                    fill = _darken_hex(fill, .92)
+                art.circle_mm(f"atom_{row}_{col}", cx_mm, cy_mm, r_mm, art.radial(fill), _darken_hex(fill, .88), width=.10)
     elif kind == "circular_loupe":
         title_pos = item.get("title_position", "bottom")
         has_title = bool(item.get("title"))
@@ -1836,6 +1909,8 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
         r_mm = min(w * 0.45, max(3.0, (h - top_pad - bot_pad) * 0.46))
         cx_mm = x + w * 0.5
         cy_mm = y + top_pad + (h - top_pad - bot_pad) * 0.5
+        if item.get("merge_loupe_border"):
+            cy_mm, r_mm = y+h/2, min(w,h)*.44
         bcol = _opt_hex(item.get("border_color"), "#334155")
         fcol = _opt_hex(item.get("fill_color"), "#FFFFFF")
         ray_col = bcol or "#334155"
@@ -1851,9 +1926,23 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
                 for sgn in (-1.0, 1.0):
                     ta = ang + sgn * delta
                     lines.append((tx_mm, ty_mm, cx_mm + r_mm * math.cos(ta), cy_mm + r_mm * math.sin(ta), ray_col, .24, True, False))
+                if item.get("target_box"):
+                    art.round_rect_mm("target_box", tx_mm-2, ty_mm-1.1, tx_mm+2, ty_mm+1.1,
+                                      r_mm=.4, stroke=ray_col, width=.2)
+                    for j, ray in enumerate(lines):
+                        art.circle_mm(f"tangent_{j}", *ray[2:4], .43, "#FFFFFF", ray_col, width=.16)
         if has_title:
             ty_lbl = (cy_mm - r_mm - 2.0) if title_pos == "top" else (cy_mm + r_mm + 3.2)
-            label_mm(cx_mm, ty_lbl, item.get("title"), 6.5, ink, "middle", True)
+            from sci_fig.compositor.layout_guard import estimate_text_bbox_mm, segment_intersects_bbox
+            opposite = cy_mm+r_mm+3.2 if title_pos == "top" else cy_mm-r_mm-2.
+            for baseline in (ty_lbl, opposite):
+                bb = estimate_text_bbox_mm(cx_mm, baseline, item["title"], 6.5)
+                if not any(segment_intersects_bbox(line[:4], bb) for line in lines):
+                    label_mm(cx_mm, baseline, item["title"], 6.5, ink, "middle", True)
+                    break
+            else:
+                raise ValueError("No clear loupe title position")
+
         if item.get("scale_label"):
             sy = cy_mm + r_mm * 0.12
             sx0, sx1 = cx_mm - r_mm * 0.48, cx_mm + r_mm * 0.48
@@ -1873,74 +1962,23 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
         r_mm = min(w, h) * 0.44
         cx_mm, cy_mm = x + w * 0.5, y + h * 0.5
         path_style = item.get("path_style", "none")
-        has_path = path_style in ("slow", "fast")
+        from sci_fig.backends.grain_geometry import centroid, mosaic
         slow = path_style == "slow"
-        wpts = []
-        if n >= 5:
-            # Deterministic organic mosaic: 1 central polygon surrounded by (n - 1) interlocking ring polygons.
-            ring_n = n - 1
-            ri = r_mm * 0.44
-            angles = [-math.pi / 2 + i * math.tau / ring_n for i in range(ring_n + 1)]
-            if has_path:
-                # Keep the entry above and the exit below the horizontal diameter.
-                # Two uniform sectors span <= 90 degrees on a dense ring.
-                if ring_n == 4:
-                    angles[1], angles[2] = math.radians(-20), math.radians(100)
-                elif ring_n >= 8:
-                    exit_angle = math.radians(162)
-                    step = (exit_angle - angles[0]) / (ring_n - 2)
-                    angles = [angles[0] + i * step for i in range(ring_n - 1)] + [math.radians(216), angles[-1]]
-            inner_pts = [
-                (cx_mm + ri * (1.06 if i % 2 else .78) * math.cos(a),
-                 cy_mm + ri * (1.06 if i % 2 else .78) * math.sin(a))
-                for i, a in enumerate(angles[:-1])
-            ]
-            outer_pts = [
-                (cx_mm + r_mm * math.cos(a), cy_mm + r_mm * math.sin(a))
-                for a in angles[:-1]
-            ]
-            art.polygon_mm("grain_0", *inner_pts, fill=grains[0].get("color", palette[0]), stroke="#64748B", width=.20)
-            label_mm(cx_mm, cy_mm + 0.6, grains[0].get("label"), 6.0, "#1E293B", "middle", True)
-            for k in range(ring_n):
-                kn = (k + 1) % ring_n
-                am = (angles[k] + angles[k + 1]) / 2
-                mid_out = (cx_mm + r_mm * math.cos(am), cy_mm + r_mm * math.sin(am))
-                poly = [inner_pts[k], outer_pts[k], mid_out, outer_pts[kn], inner_pts[kn]]
-                g_item = grains[k + 1]
-                art.polygon_mm(f"grain_{k + 1}", *poly, fill=g_item.get("color", palette[(k + 1) % len(palette)]), stroke="#64748B", width=.20)
-                rm = r_mm * 0.71
-                label_mm(cx_mm + rm * math.cos(am), cy_mm + rm * math.sin(am) + 0.5, g_item.get("label"), 6.0, "#1E293B", "middle", True)
-            if has_path:
-                # Inbound spoke, consecutive edges of grain 0, outbound spoke.
-                start = 1 if slow else 0
-                end = -3 if slow and ring_n >= 7 else -2
-                boundary = [inner_pts[i] for i in range(start, end - 1, -1)]
-                wpts = [outer_pts[start], *boundary, outer_pts[end]]
-        else:
-            spokes = []
-            for i, grain in enumerate(grains):
-                a0 = -math.pi / 2 + i * math.tau / n
-                a1 = -math.pi / 2 + (i + 1) * math.tau / n
-                am = (a0 + a1) / 2
-                arc_pts = [
-                    (cx_mm + r_mm * math.cos(a0 + (a1 - a0) * k / 6.0),
-                     cy_mm + r_mm * math.sin(a0 + (a1 - a0) * k / 6.0))
-                    for k in range(7)
-                ]
-                pts = [(cx_mm, cy_mm), *arc_pts]
-                spokes.append(arc_pts[0])
-                art.polygon_mm(f"grain_{i}", *pts, fill=grain.get("color", palette[i % len(palette)]), stroke="#64748B", width=.20)
-                label_mm(cx_mm + r_mm * 0.54 * math.cos(am), cy_mm + r_mm * 0.54 * math.sin(am) + 0.5,
-                         grain.get("label"), 6.0, "#1E293B", "middle", True)
-            if has_path:
-                # Every full spoke has the same length. Shorten only the fast inlet.
-                entry = spokes[0] if slow else (cx_mm, cy_mm - .60 * r_mm)
-                wpts = [entry, (cx_mm, cy_mm), spokes[-1 if slow else 2]]
-        if item.get("clip_circle", True):
+        route_color = "#D97706" if slow else "#0284C7"
+        cells, routes = mosaic(n)
+        def project(p):
+            return cx_mm+r_mm*p[0], cy_mm+r_mm*p[1]
+        for i, cell in enumerate(cells):
+            art.polygon_mm(f"grain_{i}", *map(project,cell), fill=grains[i].get("color", palette[i%len(palette)]),
+                           stroke="#64748B", width=.18)
+            gx, gy = project(centroid(cell))
+            label_mm(gx, gy+.62, grains[i]["label"], 6., "#1E293B", "middle", True)
+        wpts = list(map(project, routes[path_style]))
+        if item.get("clip_circle", True) and not item.get("merge_loupe_border"):
             art.circle_mm("mosaic_outline", cx_mm, cy_mm, r_mm, None, "#334155", width=.28)
         if wpts:
             for j, (p, q) in enumerate(zip(wpts, wpts[1:])):
-                lines.append((*p, *q, "#1E293B", .40 if slow else .42, True, j == len(wpts) - 2))
+                lines.append((*p, *q, route_color, .34 if slow else .46, slow, j == len(wpts) - 2))
             caption = "Slow Li⁺" if slow else "Fast Li⁺"
             half_width = measure_text_width_mm(caption, 6.0, bold=True) / 2
             # Allow for the glyph width and the 6 pt SVG baseline at the top edge.
@@ -1952,7 +1990,7 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
             if math.hypot(dx, dy) < clearance - 1e-6:
                 # On compact tiles, align the caption to the upper right margin.
                 dx, anchor = max(0., w / 2 - .25), "end"
-            label_mm(cx_mm + dx, cy_mm - dy, caption, 6.0, "#1E293B", anchor, True)
+            label_mm(cx_mm + dx, cy_mm - dy, caption, 6.0, route_color, anchor, True)
     elif kind == "solvation_cluster":
         ligands = item.get("ligands") or [{"label": "EC"}, {"label": "DMC"}, {"label": "FEC"}]
         r_halo = min(w, h) * 0.46
@@ -1960,7 +1998,10 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
         r_ion = r_halo * 0.24
         hcol = _opt_hex(item.get("halo_color"), "#DBEAFE")
         if hcol is not None:
-            art.circle_mm("halo", cx_mm, cy_mm, r_halo, hcol, None, alpha=.40)
+            art.circle_mm("halo", cx_mm, cy_mm, r_halo,
+                          _RadialGradient(((0.0, hcol), (0.58, hcol), (1.0, hcol)),
+                                          fx=.5, fy=.5, cx=.5, cy=.5, r=.5,
+                                          alphas=(.48, .18, 0.0)), None, alpha=1.0)
         palette = ("#FBCFE8", "#FDE68A", "#C7D2FE", "#BAE6FD", "#BBF7D0", "#FED7AA")
         orbit = r_halo * 0.65
         for i, ligand in enumerate(ligands):
@@ -1969,12 +2010,18 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
             fill = ligand.get("color", palette[i % len(palette)])
             if ligand.get("shape", "petal") == "circle":
                 rl = r_halo * 0.24
-                art.circle_mm(f"ligand_{i}", px_mm, py_mm, rl, fill, _darken_hex(fill, .76), width=.20)
+                art.circle_mm(f"ligand_{i}", px_mm, py_mm, rl, art.radial(fill), _darken_hex(fill, .88), width=.14)
             else:
                 art.rotated_oval_mm(f"ligand_{i}", px_mm, py_mm, r_halo * 0.31, r_halo * 0.15, a,
-                                    fill, _darken_hex(fill, .76), width=.20)
+                                    art.radial(fill), _darken_hex(fill, .88), width=.14)
+            # Terminate at the ligand surface so bonds never cross the lettering.
+            end = orbit - r_halo * (.24 if ligand.get("shape") == "circle" else .31)
+            art.path_mm(f"coordination_{i}", (cx_mm, cy_mm),
+                        (cx_mm+end*math.cos(a), cy_mm+end*math.sin(a)),
+                        stroke="#527890", width=.16, dashed=True)
             label_mm(px_mm, py_mm + 0.55, ligand.get("label"), 6.0, "#1E293B", "middle", True)
-        art.circle_mm("ion", cx_mm, cy_mm, r_ion, item.get("ion_color", "#CBD5E1"), "#475569", width=.22)
+        ion = item.get("ion_color", "#CBD5E1")
+        art.circle_mm("ion", cx_mm, cy_mm, r_ion, art.radial(ion), _darken_hex(ion,.85), width=.14)
         label_mm(cx_mm, cy_mm + 0.65, item.get("ion_label", "Li⁺"), 6.2, "#1E293B", "middle", True)
     elif kind == "titled_frame":
         art.round_rect_mm("frame", x, y + 1.4, x + w, y + h, r_mm=1.6,
@@ -1995,20 +2042,24 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
         gw, gh = cell * cols, cell * rows
         gx = x + (w - gw) * 0.5
         gy = y + (avail_h - gh) * 0.5
+        for k in reversed(range(1,item.get("depth",1))):
+            dx = k*min(cell*.45,1.)
+            art.polygon_mm(f"slice_{k}",(gx+dx,gy-dx),(gx+gw+dx,gy-dx),(gx+gw+dx,gy+gh-dx),(gx+dx,gy+gh-dx),
+                           fill=_lighten_hex(color,.58),stroke=color,width=.13)
         for row in range(rows):
             for col in range(cols):
-                active = ((row * 3 + col * 5 + row * col) % 7) < 3
-                fill = color if active else _lighten_hex(color, .74)
+                value = .5 + .28*math.cos((col-row)*1.25) + .22*math.sin(.9*row+.7*col)
+                fill = _lighten_hex(_darken_hex(color, .78), .88*(1-value))
                 x0, y0 = gx + col * cell, gy + row * cell
                 art.polygon_mm(f"cell_{row}_{col}", (x0, y0), (x0 + cell, y0), (x0 + cell, y0 + cell), (x0, y0 + cell),
-                               fill=fill, stroke="#334155", width=.18, alpha=.94)
+                               fill=fill, stroke="#FFFFFF", width=.09, alpha=.96)
         if has_dim:
             label_mm(x + w * 0.5, gy + gh + 3.0, item.get("dim_label"), 6.0, "#334155", "middle", False)
     elif kind == "pipeline_module":
         style = item.get("kind_style", "container")
         tpos = item.get("title_position", "bottom" if style == "container" else "center")
         if style == "container":
-            art.round_rect_mm("module", x, y, x + w, y + h, r_mm=2.0, fill=color, stroke=None, alpha=.94)
+            art.round_rect_mm("module", x, y, x + w, y + h, r_mm=1.0, fill=_LinearGradient(((0.,_lighten_hex(color,.56)),(.4,color),(1.,_darken_hex(color,.9))),True), stroke=None, alpha=.94)
             has_sub = bool(item.get("subtitle"))
             if tpos == "top":
                 ty = y + 3.8
@@ -2077,7 +2128,7 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
             shape = entry.get("shape", "circle")
             ecol = entry.get("color", "#334155")
             if shape == "circle":
-                art.circle_mm(f"legend_{i}", px_mm + 1.4, cy_mm - 0.6, 1.35, ecol, _darken_hex(ecol, .76), width=.16)
+                art.circle_mm(f"legend_{i}", px_mm + 1.4, cy_mm - 0.6, 1.35, art.radial(ecol), _darken_hex(ecol, .88), width=.10)
                 tx_off = 3.8
             elif shape == "pill":
                 art.round_rect_mm(f"legend_{i}", px_mm, cy_mm - 1.5, px_mm + 4.2, cy_mm + 0.3, r_mm=0.8, fill=ecol, stroke=None)
@@ -2086,6 +2137,197 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
                 lines.append((px_mm, cy_mm - 0.6, px_mm + 4.5, cy_mm - 0.6, ecol, .26, shape == "dashed_line", False))
                 tx_off = 5.6
             label_mm(px_mm + tx_off, cy_mm, entry.get("label"), 6.2, "#1E293B", "start", False)
+    elif kind == "lipid_bilayer_2d":
+        cols = item.get("cols", 8)
+        head, tail = item.get("head_color", "#56A6B8"), item.get("tail_color", "#88B7BF")
+        pitch = .96*w/cols
+        radius = min(.42*pitch, h*.068)
+        depth = item.get("curve_depth", 0.)
+        for i in range(cols):
+            u = (i+.5)/cols
+            px = x+.02*w+pitch*(i+.5)
+            cy = y+h*(.42+depth*math.sin(math.pi*u)**6)
+            for sign in (-1, 1):
+                py = cy+sign*.145*h
+                for k in (-1, 1):
+                    tx = px+k*radius*.45
+                    art.path_mm(f"tail_{sign}_{i}_{k}", (tx,py),
+                                (tx+radius*.4,py-sign*h*.07,tx-radius*.4,cy+sign*h*.05,tx,cy+sign*.012*h),
+                                stroke=tail, width=min(.54,radius*.42))
+                art.circle_mm(f"head_{sign}_{i}", px,py,radius,art.radial(head),_darken_hex(head,.84),width=.1)
+            if i in item.get("receptors", []):
+                for sign in (-1,1):
+                    art.path_mm(f"receptor_{i}_{sign}", (px,cy+.23*h), (px,cy-.24*h),
+                                (px+sign*pitch*.7,cy-.34*h),stroke="#704889",width=min(1.2,pitch*.32))
+    elif kind == "lnp_cutaway_2d":
+        shell, core = item.get("shell_color", "#4799AB"), item.get("core_color", "#F7DDC0")
+        ligand = item.get("ligand_color", "#9360A4")
+        cx, cy, r = x+w/2, y+h/2, min(w,h)*.39
+        stage = item.get("stage", "particle")
+        if stage == "translation":
+            art.oval("large_subunit",.42,.47,.18,.21,art.radial(shell))
+            art.oval("small_subunit",.42,.76,.14,.092,art.radial(_lighten_hex(shell,.25)))
+            art.path("intact_mrna", (.035,.61),(.12,.42,.16,.78,.28,.65),(.55,.65),
+                     (.66,.65,.77,.48,.94,.72),stroke="#BA4359",width=.78)
+            for j in range(13):
+                art.circle_mm(f"residue_{j}", x+w*(.46+.024*j), y+h*(.4-.24*math.sin(j*.16)+.025*math.cos(j*2)),
+                              min(w,h)*.023,art.radial(ligand))
+            art.path("folded_protein",(.76,.17),(.72,.32,.93,.39,.91,.21),
+                     (.90,.06,.78,.1,.79,.32),(.8,.49,.98,.28,.91,.16),
+                     (.84,.03,.74,.46,.94,.4),stroke=ligand,width=1.42)
+            label(.42,.95,"Ribosome",7.,ink)
+            label(.84,.51,"Folded protein",7.,ink)
+            label(.15,.8,"mRNA",7.,"#A03D57")
+            return art.parts, texts, lines
+        if stage in ("early","escape"):
+            limit = 2*math.pi if stage == "early" else math.tau-.86
+            for j in range(58):
+                a = .48+limit*j/58
+                rad = r*(1+.045*math.cos(5*a))
+                art.circle_mm(f"endosome_{j}",cx+rad*math.cos(a),cy+rad*math.sin(a),r*.068,art.radial(shell))
+            for k in range(3 if stage=="early" else 7):
+                a = 1.4+k*.79
+                label_mm(cx+.72*r*math.cos(a),cy+.72*r*math.sin(a)+.6,"H⁺",6.,"#A34A2D")
+            if stage == "escape":
+                art.path_mm("escaping_mrna",(cx,cy),(cx+.6*r,cy-.6*r,cx+.85*r,cy+.5*r,cx+1.22*r,cy),
+                            (cx+1.4*r,cy-.32*r,cx+1.7*r,cy+.5*r,cx+1.91*r,cy+.02*r),stroke="#BA4359",width=.65)
+            r *= .49
+        art.circle_mm("lnp_shell", cx, cy, r, art.radial(shell), _darken_hex(shell,.84), width=.16)
+        art.circle_mm("lnp_core", cx+.055*r, cy+.05*r, r*.77, art.radial(core), "#FFFFFF", width=.38)
+        count = item.get("ligand_count", 5)
+        for i in range(36):
+            a = math.tau*i/36
+            art.circle_mm(f"lipid_{i}", cx+.91*r*math.cos(a),cy+.91*r*math.sin(a),r*.067,
+                          art.radial(_lighten_hex(shell,.45)))
+        for i in range(count):
+            a = math.tau*i/count+.2
+            def at(d):
+                return cx+d*r*math.cos(a), cy+d*r*math.sin(a)
+            art.path_mm(f"ligand_{i}", at(.98), at(1.18), stroke=ligand, width=.32)
+            art.circle_mm(f"tip_{i}", *at(1.18), .083*r, art.radial(ligand))
+        strands = item.get("mrna_strands", 2)
+        for j in range(strands):
+            v = (j-(strands-1)/2)/max(1,strands)
+            points = [(cx+r*(.05+.54*math.sin(i*.27)),cy+r*(v+.15*math.sin(i*.63+j))) for i in range(26)]
+            art.path_mm(f"mrna_{j}", *points, stroke="#BA4359",width=min(.64,.055*r))
+    elif kind == "dna_helix_2d":
+        turns = item.get("turns", 2.)
+        ca, cb = item.get("strand_a_color", "#176689"), item.get("strand_b_color", "#429E99")
+        loop = item.get("r_loop_range")
+        if "cas_color" in item:
+            tint = item["cas_color"]
+            art.oval("cas9", .49, .5, .33, .46, art.radial(tint), tint, width=.18, alpha=.34)
+            art.oval("recognition_lobe", .69, .41, .15,.27, art.radial(tint), alpha=.24)
+        def ordinate(t, strand):
+            if loop and loop[0] <= t <= loop[1]:
+                u = (t-loop[0])/(loop[1]-loop[0])
+                return .5 + strand*(.17+.12*math.sin(math.pi*u))
+            phase = (t-loop[0] if loop and t < loop[0] else t-loop[1] if loop else t)
+            return .5+strand*.17*math.cos(phase*turns*math.tau)
+        n = round(12*turns)
+        for j in range(n+1):
+            t = j/n
+            a, b = ordinate(t, -1), ordinate(t, 1)
+            paired = loop and loop[0] < t < loop[1]
+            art.path(f"pair_{j}", (t,b), (t,b-.079 if paired else a),
+                     stroke="#D78C6D" if paired else "#A3C5CE", width=.48)
+        for sign, col in [(-1,ca),(1,cb)]:
+            cut = item.get("cut_site")
+            spans = [(0,cut-.009),(cut+.009,1)] if cut is not None else [(0,1)]
+            for j,(a,b) in enumerate(spans):
+                ts = [a+(b-a)*i/(n*3) for i in range(n*3+1)]
+                art.path(f"strand_{sign}_{j}", *((t,ordinate(t,sign)) for t in ts), stroke=col, width=1.02)
+            if cut is not None:
+                yy = ordinate(cut, sign)
+                art.polygon(f"cut_{sign}", (cut,yy), (cut-.014,yy+sign*.086),
+                            (cut+.014,yy+sign*.086), fill="#B83341")
+        if loop:
+            a,b = loop
+            art.path("guide_RNA", *((t, ordinate(t,1)-.079) for t in [a+(b-a)*i/40 for i in range(41)]),
+                     (b+.025,.46,b+.09,.65,b+.065,.79), (b+.035,.92,b+.1,.98,b+.14,.83),
+                     stroke="#DA6235",width=.91)
+            art.path("PAM", *((t,ordinate(t,-1)) for t in (b+.008,b+.02,b+.034,b+.046)),stroke="#D69B28",width=1.35)
+            label(b+.032,.21,"PAM",6.6,"#895514","middle",True)
+    elif kind == "polymer_network_2d":
+        rows, state = item.get("rows",4), item.get("state","intact")
+        chain = item.get("chain_color","#27758B")
+        for row in range(rows):
+            yy = .12+.76*row/(rows-1)
+            for col in range(6):
+                u = .05+.15*col
+                if state == "damaged" and col in (2,3):
+                    continue
+                dy = (-1)**(row+col)*.24/rows
+                art.path(f"chain_{row}_{col}", (u,yy),(u+.06,yy-dy,u+.09,yy+dy,u+.15,yy),
+                         stroke=chain, width=.62)
+            if row == rows-1:
+                continue
+            for col in range(1,6):
+                if state == "damaged" and col == 3:
+                    continue
+                px, py = x+w*(.05+.15*col), y+h*yy
+                mid = py+.38*h/(rows-1)
+                restored = state == "healed" and col == 3
+                shade = item.get("crosslink_color","#D37F41") if (row+col)%2 or restored else item.get("secondary_link_color","#71B7BD")
+                art.path_mm(f"bridge_{row}_{col}", (px,py),(px,2*mid-py),stroke=shade,width=.32,dashed=restored)
+                art.round_rect_mm(f"link_{row}_{col}", px-.68,mid-1.34,px+.68,mid+1.34,
+                                  r_mm=.65,fill=art.radial(shade))
+    elif kind == "band_block_2d":
+        layers = item["layers"]
+        lo, hi = min(l["vb"] for l in layers), max(l["cb"] for l in layers)
+        def energy(e):
+            return .18+.56*(hi-e)/(hi-lo)
+        for j, layer in enumerate(layers):
+            u = (j+.5)/len(layers)
+            pad = .39/len(layers)
+            col = layer.get("color","#216D88")
+            for key, side in (("cb",-1),("vb",1)):
+                v = energy(layer[key])
+                art.polygon(f"{key}_{j}", (u-pad,v),(u+pad,v),(u+pad+.016,v-.035),
+                            (u-pad+.016,v-.035),fill=_lighten_hex(col,.48))
+                art.rect(f"edge_{key}_{j}",u-pad,v,u+pad,v+.025,fill=col)
+                label(u,v+(.092 if side>0 else -.065),f"{layer[key]:.2f}",6.5,col)
+            if "defect_level" in layer:
+                v = energy(layer["defect_level"])
+                art.path(f"trap_{j}",(u-pad*.9,v),(u-pad*.25,v),stroke="#B85C39",width=.46,dashed=True)
+            label(u,.965,layer["name"],7,col,"middle",layer.get("highlight",False))
+        for j,tr in enumerate(item.get("transitions", [])):
+            a,b = tr["from"],tr["to"]
+            u,v = (a+.5)/len(layers),(b+.5)/len(layers)
+            top = tr.get("source", "vb")
+            end = tr.get("target", "cb")
+            ya, yb = energy(layers[a][top]),energy(layers[b][end])
+            shade = tr.get("color","#B55F36")
+            bend = .10 if top=="vb" or (b<a and any(k["from"]==b and k["to"]==a for k in item["transitions"])) else -.10
+            p = art._map((u,ya))
+            q = art._map((v,yb))
+            control = art._map(((u+v)/2+(.07 if a==b else 0),(ya+yb)/2+(bend if a!=b else 0)))
+            art.path_mm(f"transition_{j}",p,(*control,*control,*q),stroke=shade,width=.4)
+            angle = math.atan2(q[1]-control[1],q[0]-control[0])
+            art.polygon_mm(f"arrow_{j}",q,*[(q[0]-1.9*math.cos(angle+d),q[1]-1.9*math.sin(angle+d))
+                                             for d in (-.4,.4)],fill=shade)
+    elif kind == "ribbon_arrow":
+        p, q = (art._map((item[f"x{i}"],item[f"y{i}"])) for i in (1,2))
+        length = math.dist(p,q)
+        ux, uy = (q[0]-p[0])/length,(q[1]-p[1])/length
+        width = min(item.get("width_mm",2.2),length*.3)
+        bend = item.get("bend",0)*length
+        def point(t, offset):
+            d = 4*bend*t*(1-t)
+            slope = 4*bend*(1-2*t)/length
+            normal = offset/math.hypot(1,slope)
+            return (p[0]+ux*t*length-uy*d-(uy+ux*slope)*normal,
+                    p[1]+uy*t*length+ux*d+(ux-uy*slope)*normal)
+        base = 1-1.42*width/length
+        ts = [i*base/24 for i in range(25)]
+        stops = ((0.,color),(1.,item.get("end_color",_darken_hex(color,.7))))
+        vertical = abs(uy)>abs(ux)
+        if (uy if vertical else ux)<0:
+            stops = ((0.,stops[1][1]),(1.,color))
+        art.polygon_mm("ribbon", *(point(t,-width/2) for t in ts),point(base,-width),q,point(base,width),
+                       *(point(t,width/2) for t in reversed(ts)),fill=_LinearGradient(stops,vertical))
+        mx,my = point(.5,0)
+        label_mm(mx,my-width/2-1.6,item.get("label"),6.5,_darken_hex(color,.65),"middle",True)
     return art.parts, texts, lines
 
 
@@ -2123,7 +2365,7 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
                     ux, uy = dx / ln, dy / ln
                     ah_len, ah_hw = 1.65, 0.72
                     bx, by = x2 - ux * ah_len, y2 - uy * ah_len
-                    attrs = {"data-part": f"line_{line_index}", "x1": f"{x1:.2f}", "y1": f"{y1:.2f}",
+                    attrs = {"data-source": kind, "data-part": f"line_{line_index}", "x1": f"{x1:.2f}", "y1": f"{y1:.2f}",
                              "x2": f"{bx:.2f}", "y2": f"{by:.2f}", "stroke": stroke_color,
                              "stroke-width": f"{width:.3f}", "stroke-linecap": "round"}
                     if dashed:
@@ -2132,7 +2374,7 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
                     head_pts = f"{x2:.2f},{y2:.2f} {bx - uy * ah_hw:.2f},{by + ux * ah_hw:.2f} {bx + uy * ah_hw:.2f},{by - ux * ah_hw:.2f}"
                     g.append(_el("polygon", {"points": head_pts, "fill": stroke_color, "stroke": "none"}))
                 else:
-                    attrs = {"data-part": f"line_{line_index}", "x1": f"{x1:.2f}", "y1": f"{y1:.2f}",
+                    attrs = {"data-source": kind, "data-part": f"line_{line_index}", "x1": f"{x1:.2f}", "y1": f"{y1:.2f}",
                              "x2": f"{x2:.2f}", "y2": f"{y2:.2f}", "stroke": stroke_color,
                              "stroke-width": f"{width:.3f}", "stroke-linecap": "round"}
                     if dashed:
@@ -2929,15 +3171,18 @@ def render_pptx_vector2d(
                         _oval(hx - hr * 0.28, hy - hr * 0.28, layout["head_outer_r"] * 0.30, "#FFFFFF", None, alpha=0.40)
 
         elif gen == "molecule_2d":
-            segments, atoms = _molecule_shapes(p0, colors, mx, my, mw, mh)
+            segments, atoms = _molecule_shapes({"display": "ball_stick", **p0}, colors, mx, my, mw, mh)
             for x1, y1, x2, y2, ink, width in segments:
                 line = _line(x1, y1, x2, y2, ink, sw=width / 0.3528, round_cap=True)
                 strip_pptx_shadow(line)
             for symbol, label, px, py, pad, font, ink, fill, stroke in atoms:
                 atom_name = f"mol_atom_{node['object_id']}_{symbol}"
                 _oval(px, py, pad, fill, stroke, sw=0.9, name=atom_name)
-                textbox = slide.shapes.add_textbox(Mm(px - pad * 2), Mm(py - pad), Mm(pad * 4), Mm(pad * 2))
-                textbox.name = f"{atom_name}_label"
+                if "display" in p0:
+                    textbox = slide.shapes.add_textbox(Mm(px - pad * 2), Mm(py - pad), Mm(pad * 4), Mm(pad * 2))
+                    textbox.name = f"{atom_name}_label"
+                else:
+                    textbox = slide.shapes[-1]
                 tf = textbox.text_frame
                 tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
                 tf.word_wrap = False

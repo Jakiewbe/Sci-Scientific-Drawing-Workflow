@@ -4,12 +4,13 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/version-0.1.0-1D4ED8?style=flat-square" alt="Version 0.1.0" />
+  <img src="https://img.shields.io/badge/Open_Workflow-Free_Canvas_%C2%B7_Review-0F766E?style=flat-square" alt="Open workflow · Free canvas · Review" />
   <img src="https://img.shields.io/badge/2D_Native-Zero_Blender_%C2%B7_0_Bitmap-047857?style=flat-square" alt="Pure 2D Zero Blender · 0 Bitmap" />
   <img src="https://img.shields.io/badge/Blender_Cycles-4.3%2B%20(CPU%20verified)-0F766E?style=flat-square" alt="Blender Cycles 4.3+ CPU verified" />
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
-  <img src="https://img.shields.io/badge/layouts-14%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="14 Layouts · 7 Journal Styles" />
-  <img src="https://img.shields.io/badge/MCP-23%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="23 MCP Tools · 11 Skills" />
-  <img src="https://img.shields.io/badge/regression-43%20Suites%20(42%20Auto%20%2B%20QA)-047857?style=flat-square" alt="43 Regression Suites" />
+  <img src="https://img.shields.io/badge/layouts-15%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="15 Layouts · 7 Journal Styles" />
+  <img src="https://img.shields.io/badge/MCP-24%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="24 MCP Tools · 11 Skills" />
+  <img src="https://img.shields.io/badge/regression-45%20Suites%20(44%20Auto%20%2B%20QA)-047857?style=flat-square" alt="45 Regression Suites" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -31,11 +32,23 @@
 </p>
 
 <p align="center">
-  把论文里的机理、反应路径或器件思路直接告诉 AI Agent。经过最多 5 轮 <code>/grill-me</code> 科研访谈对齐后，直出顶刊审美的原生可编辑 <code>SVG</code> 与 <code>PPTX</code>。<br/>
+  SciDrawing 是开放式科研绘图工作流与合成、审计框架。可以直接使用外部图片、三维模型和科学数据，也可以选用原有 18 个模型与 42 个 2D 原语，或仅参考访谈和审稿规范。<br/>
   纯 2D 矢量路径免装 Blender，1 秒出图且零位图；3D Cycles / CIF 混排在普通 16 GB 无独显笔记本即可运行，改文字零三维重渲。
 </p>
 
 ---
+
+## 开放式多路线工作流
+
+复杂仪器与局部结构可先在 Blender、C4D 或其他合适工具中制作无字底图。用 `layout: free_canvas` 和 `model: image` 铺底，真实照片按需圆裁，在 `overlays` 中放置可编辑文字、曲线箭头、圆环和标尺。实物图层仍是图片。已有网格选 `mesh`，已有 CIF 或纯矢量图选 `crystal`、`plot_svg`。常规结构可直接用快速积木。自行绘制时也可只做科学访谈、证据分级和终稿检查，已有成品可直接运行 `scidrawing review figure.pptx`，不写 YAML、不编译。下方图库保留了原始演示图和可复用的构图示例。
+
+[完整示例](examples/open_workflow_hybrid/flow.yaml) 中的照片均为模拟素材，不能作为实验数据。在仓库根目录运行以下命令。
+
+```powershell
+python examples/open_workflow_hybrid/generate.py
+scidrawing flow build examples/open_workflow_hybrid/flow.yaml --out examples/open_workflow_hybrid/figure.project --quality final
+scidrawing audit examples/open_workflow_hybrid/figure.project --journal nature_double --strict
+```
 
 <a id="why"></a>
 
@@ -43,7 +56,7 @@
 
 画论文里的机理图、结构图和流程图，平时最容易卡在三个地方。自己进 Blender 或 AI 从零画太耗时间。拿文生图模型直接抽，又改不动局部，想调厚碳壳、改两个下标或换个箭头就得整张重抽，字还容易糊。拖进 PowerPoint 拼版时更头疼，全是一张死位图，挪不动也改不了字体。
 
-`SciDrawing` 把「自然语言想法」和「可编辑科研矢量/三维引擎」接成了一条确定性闭环。你可以直接和 AI Agent 对话，也可以手写 15–30 行短 YAML。底层统一编译为 `Figure IR v1.1.0`，守住四条底线：
+`SciDrawing` 把「自然语言想法」和「可编辑科研矢量/三维引擎」连接起来。已有成品可直接审阅。你可以直接和 AI Agent 对话，也可以手写 15–30 行短 YAML。需要编译时使用 `Figure IR v1.1.0`，守住四条底线：
 
 | 常见卡点 | `SciDrawing` 怎么处理 | 守住的边界 |
 | :--- | :--- | :--- |
@@ -57,7 +70,7 @@
 <a id="hero"></a>
 
 <p align="center">
-  <img src="assets/workflow_banner.svg" alt="SciDrawing 五阶段闭环工作流" width="100%" />
+  <img src="assets/workflow_banner.svg" alt="SciDrawing 可选编译流程演示" width="100%" />
 </p>
 
 <p align="center">
@@ -76,7 +89,9 @@
 
 ## 用 AI Agent 从文字直接出图（推荐用法）
 
-接入 `scidrawing-mcp` 后，你不需要手算坐标，也不用记 42 个原语的参数名。把想法用大白话说给 Claude Code、Codex、Cursor 或其他支持 stdio MCP 的 AI Agent，它会按固定闭环工作：
+接入 `scidrawing-mcp` 后，你不需要手算坐标，也不用记 42 个原语的参数名。把想法用大白话说给 Claude Code、Codex、Cursor 或其他支持 stdio MCP 的 AI Agent，它会按选定路线工作，开放素材和人工绘制路线无需强行进入编译流程：
+
+已有成品可直接走示例 B。需要新构图时，可按需使用以下工具。
 
 1. **科研访谈对齐（`figure-grill-interview`）**：读取内置技能，最多追问 5 个高信息量问题，锁定 `Figure Brief`。
 2. **模型检索与初稿生成**：调用 `list_models` 查清可用模型与原语，再用 `flow_build` 或 `flow_explore` 出初稿和四选一接触表。
@@ -98,9 +113,24 @@
 }
 ```
 
-### 第二步：直接把机理发给 Agent（两份开箱提示词）
+### 按已有素材选一条路线
 
-**示例 A · 纯 2D 顶刊机理图（免装 Blender，输出零位图 SVG + PPTX）**
+**示例 A · 写实底图、实物照与原生可编辑 PPTX**
+
+> 用我提供的无字渲染图铺底，把两张实物照裁成圆窗，保留原图和来源。按 Nature 双栏排版，西文用 Times New Roman，中文用宋体。把多行说明、化学上下标、虚线曲线箭头与比例尺做成可编辑对象。没有标定信息时先留空标尺。请交付 SVG、PPTX、PDF 和 300 DPI PNG。
+
+**示例 B · 独立体检已有成品**
+
+> 直接用 `review_external_figure` 检查我的 finished.pptx 和 figure.png。按 183 mm 双栏报告图片有效 PPI、字体、最小字号、拉伸与整页位图风险。标明哪些检查需要目视确认，保留原文件。
+
+```powershell
+scidrawing review finished.pptx --journal thesis_a4 --out review.json
+scidrawing review figure.png --target-width-mm 183 --board comparison.jpg
+```
+
+以下是两种可选的内置绘图路线。
+
+**示例 C · 纯 2D 顶刊机理图（免装 Blender，输出零位图 SVG + PPTX）**
 
 ```text
 请先读取 sci-fig://skills/figure-grill-interview，用最多 5 轮简短问题和我对齐需求，再调用 scidrawing MCP 出图。
@@ -110,7 +140,7 @@
 - 全图均为示意性主张，纯白底粉彩风格，导出原生可编辑 SVG 和 PPTX，并通过 critique_figure 零告警检查。
 ```
 
-**示例 B · 3D 器件 + CIF 晶格 + 2D 能带混排图**
+**示例 D · 3D 器件 + CIF 晶格 + 2D 能带混排图**
 
 ```text
 请先按 figure-grill-interview 和我确认信息，再调用 scidrawing MCP 生成一张 Advanced Materials 风格的多面板图：
@@ -152,7 +182,7 @@
 .venv\Scripts\python.exe examples\disciplines_v3\render_all_disciplines.py
 ```
 
-`tests/test_phase37_visual_upgrade.py` 检查双端原生渐变、6 个新增原语、Voronoi 路径连通和 `journal_studio` 配置。完整回归入口会运行 Phase 1–37 的 42 个自动套件，并可追加宿主 Chrome/PowerPoint QA。
+`tests/test_phase37_visual_upgrade.py` 检查双端原生渐变、6 个新增原语、Voronoi 路径连通和 `journal_studio` 配置。完整回归入口会运行 Phase 1–39 的 44 个自动套件，并可追加宿主 Chrome/PowerPoint QA。
 
 ### SVG 打开兼容修复
 
@@ -397,10 +427,10 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 1. **短 YAML、AI Agent 与完整 IR 共用一套引擎**。[`asset_specs.py`](sci_fig/asset_specs.py) 和 [`flow_specs.py`](sci_fig/flow_specs.py) 把短配置编译成标准 `Figure IR v1.1.0`。平时对话或写短 YAML 很快，需要手控坐标或加扩展脚本时也能切回完整 IR。
 2. **18 种模型 + 42 个原生 2D 矢量原语 + 67 种离线分子**。覆盖 12 种 3D/混合实验装置、材料形貌与生物器件模型。同时包含 `band_diagram`、`energy_diagram`、`catalytic_cycle`、`molecule`、`schematic_scene`（含 12 个 Nature Editorial 粉彩原语和 6 个渐变 2D 器件原语）与 `plot_svg`。同一份配置可在 `flat`、`scientific_2.5d`、`soft_3d`、`realistic_3d`、`cover` 五种风格间切换。
-3. **14 种版式 × 7 种期刊风格 × 6 套论文品味预设**。涵盖 8 种期刊多面板版式、3 种通用网格与 3 种自由机理画布（`free_grid`、`mechanism_canvas`、`continuous_process`）。支持 DAG 分支、回流、可逆双向箭头和分组区域底框，以及 `nature`、`science`、`advanced_materials`、`jacs`、`joule`、`minimal`、`editorial_card`。
+3. **15 种版式 × 7 种期刊风格 × 6 套论文品味预设**。涵盖 8 种期刊多面板版式、3 种通用网格与 4 种自由机理画布（`free_canvas`、`free_grid`、`mechanism_canvas`、`continuous_process`）。支持 DAG 分支、回流、可逆双向箭头和分组区域底框，以及 `nature`、`science`、`advanced_materials`、`jacs`、`joule`、`minimal`、`editorial_card`。
 4. **引线自动避让，放大镜不叠色**。3D 迁移路径用 Blender 光线投射做遮挡判断；`callouts` 投影到画布后自动避让并限制在画布内；`chrome: loupe` 与 `circular_loupe` 按外弧切线连出圆形放大镜。
 5. **输出目录自带复现包，换机器也能接着改**。构建时把 CIF 和 `plot_svg` 按 SHA-256 拷进输出目录的 `data/`，并写好 `asset_spec.json` / `flow_spec.json` 与历史修订快照。
-6. **审稿前自动体检与 Agent 生态开箱即用**。内置 `inspect_render` 双底色体检与 `critique_figure`（L1–L5 科学、色盲 CVD、碰撞、字号与分辨率门禁）。仓里自带 **11 个 [Agent Skills](skills/)** 和 **23 个 [`scidrawing-mcp`](sci_fig/mcp/server.py) 工具**。
+6. **审稿前自动体检与 Agent 生态开箱即用**。内置 `inspect_render` 双底色体检与 `critique_figure`（L1–L5 科学、色盲 CVD、碰撞、字号与分辨率门禁）。仓里自带 **11 个 [Agent Skills](skills/)** 和 **24 个 [`scidrawing-mcp`](sci_fig/mcp/server.py) 工具**。
 
 ---
 
@@ -614,7 +644,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 ```
 
 <details>
-<summary><strong>展开：全部 18 种模型、42 个 2D 原语、14 种版式与其他 Figure IR 样例</strong></summary>
+<summary><strong>展开：全部 18 种模型、42 个 2D 原语、15 种版式与其他 Figure IR 样例</strong></summary>
 
 ### 18 种模型（`AssetSpec`）
 - **实验装置与材料形貌（7 种）**：`beaker`、`tube_furnace`、`core_shell_particle`、`nanosheet`、`porous_sphere`、`crystal`、`interface`
@@ -626,10 +656,10 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 - **6 个渐变 2D 科学器件原语**：`tube_furnace_2d`、`electrochemical_cell_2d`、`layered_device_2d`、`porous_membrane_2d`、`core_shell_cutaway_2d`、`microfluidic_chip_2d`
 - **18 个机理、分子与物理符号原语**：`molecule_inline`、`reaction_profile_mini`、`transfer_arc`、`text_callout`、`photon_wave`、`electron_arrow`、`ion_badge`、`thermal_waves`、`electric_field`、`curved_flow`、`electrode_plate`、`substrate_block`、`membrane_strip`、`vessel_2d`、`nanoparticle_2d`、`energy_level_mini`、`bracket`、`callout_pill`
 
-### 14 种版式（`layout`）与 7 种期刊风格（`journal_style`）
+### 15 种版式（`layout`）与 7 种期刊风格（`journal_style`）
 - **8 种期刊多面板版式**：`hero_detail_plot`、`triptych_wide`、`hero_loupe_band`、`top_flow_bottom_plot`、`science_banner_split`、`asymmetric_right_hero`、`serpentine_2x2`、`dual_3d_wide_plot`
 - **3 种通用网格版式**：`row`、`two_rows`、`quad_grid`
-- **3 种自由机理与连续工艺画布**：`free_grid`、`mechanism_canvas`、`continuous_process`
+- **4 种自由机理与连续工艺画布**：`free_canvas`、`free_grid`、`mechanism_canvas`、`continuous_process`
 - **7 种期刊风格**：`nature`、`science`、`advanced_materials`、`jacs`、`joule`、`minimal`、`editorial_card`
 
 ### 其他领域 Figure IR 样例
@@ -721,7 +751,7 @@ Sci Scientific Drawing Workflow/
 │   ├── architecture_v2.md              # Figure IR v1.1.0 架构说明
 │   └── poc_spec.md                     # 轻量化性能目标与产品边界
 ├── sci_fig/
-│   ├── asset_specs.py / flow_specs.py  # 18 模型与 14 版式解析、路径沙箱与 IR 编译
+│   ├── asset_specs.py / flow_specs.py  # 18 模型与 15 版式解析、路径沙箱与 IR 编译
 │   ├── paper_style.py / explore.py     # 论文品味预设、四选一探索、接触表与跨图复用
 │   ├── history.py / modeling.py / cli.py # 修订历史、回退对比、缓存复用与命令行
 │   ├── lif.cif                         # 内置 LiF 晶体结构（COD 9008667）
@@ -732,7 +762,7 @@ Sci Scientific Drawing Workflow/
 │   ├── layout/                         # 叙事版式与物理毫米坐标
 │   ├── validation/                     # L1–L5 科学、色盲/对比度、render_audit 与 critique 门禁
 │   ├── design/                         # 参考图视觉风格定量提取（reference_analyzer.py）
-│   └── mcp/                            # 带路径沙箱的 stdio MCP 服务（23 工具 + 11 Skills 资源）
+│   └── mcp/                            # 带路径沙箱的 stdio MCP 服务（24 工具 + 11 Skills 资源）
 ├── skills/                             # 11 个 Agent Skills（figure-grill-interview + sci-fig-workflow + 9 个领域技能）
 ├── examples/
 │   ├── editorial_2d/                   # 15 套免 Blender 纯 2D 顶刊 YAML 与一键构建脚本
@@ -742,7 +772,7 @@ Sci Scientific Drawing Workflow/
 │   └── *.figure.json / extensions/     # 旗舰与各学科完整 Figure IR 样例
 ├── benchmarks/                         # CPU 性能与 PowerPoint COM 复测脚本
 └── tests/
-    ├── run_regression.py               # 统一回归入口（Phase 1–37 共 42 项自动套件 + 1 项真机 QA）
+    ├── run_regression.py               # 统一回归入口（Phase 1–39 共 44 项自动套件 + 1 项真机 QA）
     └── test_phase1..37_*.py            # 几何闭合、路径沙箱、缓存、纯 2D 原生与发布守卫测试
 ```
 
@@ -761,18 +791,18 @@ Sci Scientific Drawing Workflow/
 .venv/Scripts/scidrawing.exe unlock build/perovskite.project --object-id obj_device
 ```
 
-- **MCP 服务（`scidrawing-mcp` / `scidrawing mcp`）**：通过 stdio 暴露 **23 个带路径沙箱的工具**，并保留 `sci-fig-mcp` 兼容别名。同时把 `Figure IR v1` Schema 和 **11 个 [Agent Skills](skills/)** 作为标准 MCP Resources 暴露出来。
-- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` 可执行全部 42 项自动回归（Phase 1–37）。去掉 `--skip-qa` 会再执行 1 项真机 Chrome + PowerPoint COM QA，共 43 个阶段。
+- **MCP 服务（`scidrawing-mcp` / `scidrawing mcp`）**：通过 stdio 暴露 **24 个带路径沙箱的工具**，并保留 `sci-fig-mcp` 兼容别名。同时把 `Figure IR v1` Schema 和 **11 个 [Agent Skills](skills/)** 作为标准 MCP Resources 暴露出来。
+- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` 可执行全部 44 项自动回归（Phase 1–39）。去掉 `--skip-qa` 会再执行 1 项真机 Chrome + PowerPoint COM QA，共 45 个阶段。
 
 <details>
-<summary><strong>展开：全部 23 个 MCP 工具与 11 个 Agent Skills 清单</strong></summary>
+<summary><strong>展开：全部 24 个 MCP 工具与 11 个 Agent Skills 清单</strong></summary>
 
-- **23 个 MCP 工具**：
+- **24 个 MCP 工具**：
   - 高阶建模与探索（11 个）：`asset_build`、`asset_explore`、`asset_pick`、`asset_history`、`asset_revert`。以及 `flow_build`、`flow_explore`、`flow_pick`、`flow_history`、`flow_revert`、`paper_build`。
-  - 发现、体检与审稿（3 个）：`list_models`、`inspect_render`、`critique_figure`。
+  - 发现、体检与审稿（4 个）：`review_external_figure`、`list_models`、`inspect_render`、`critique_figure`。
   - 底层 Figure IR、锁定与导出（9 个）：`probe`、`validate`、`build`、`edit`、`lock`、`unlock`、`audit`、`analyze-ref`、`export`。
 - **11 个 Agent Skills**：
-  - 入口与闭环：`figure-grill-interview`、`sci-fig-workflow`、`figure-critique-compliance`、`publication-compliance`。
+  - 入口与审阅：`figure-grill-interview`、`sci-fig-workflow`、`figure-critique-compliance`、`publication-compliance`。
   - 领域与视觉：`reference-analysis`、`scientific-semantics`、`semantic-color-lookdev`、`typography-chem-notation`。
   - 构图与专精：`visual-narrative-composition`、`biomedical-delivery-figures`、`optoelectronic-device-figures`。
 

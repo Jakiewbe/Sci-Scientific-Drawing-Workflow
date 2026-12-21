@@ -23,7 +23,7 @@ from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
-from sci_fig.compositor.chem_text import ALLOWED_FONT_FAMILIES
+from sci_fig.compositor.chem_text import ALLOWED_FONT_FAMILIES, CJK_FONT_FAMILIES, strip_rich_markup
 from sci_fig.compositor.chrome import resolve_node_style
 from sci_fig.compositor.layout_guard import estimate_text_bbox_mm, outside_canvas
 from sci_fig.validation.render_audit import resolve_project_assets_dir, validate_png_bytes
@@ -621,8 +621,12 @@ def _extract_pptx_run_font_name(para, run) -> Optional[str]:
 def _is_allowed_font_family(raw: Optional[str]) -> bool:
     if not raw or not str(raw).strip():
         return False
-    cleaned = str(raw).strip().strip("'\"")
-    return cleaned in ALLOWED_FONT_FAMILIES
+    generic = {"serif", "sans-serif", "monospace", "system-ui", "cursive", "fantasy"}
+    families = [part.strip().strip("'\"") for part in str(raw).split(",") if part.strip()]
+    if families and families[-1].lower() in generic:
+        families.pop()
+    return (len(families) in (1, 2) and families[0] in ALLOWED_FONT_FAMILIES
+            and (len(families) == 1 or families[1] in CJK_FONT_FAMILIES))
 
 
 def _extract_pptx_run_font_pt(para, run) -> Optional[float]:
@@ -680,6 +684,50 @@ def audit_publication_compliance(
             "layer": "L5_PUBLICATION", "code": code, "severity": severity,
             "target_id": oid, "message": message, "suggested_patch": {},
         })
+
+    images = {o["object_id"]: o for o in ir.get("geometry_nodes", []) if o["generator"] == "external_image"}
+    image_ppi = {}
+    native_svg, native_pptx, expected_native = {}, {}, {}
+    layout = ir["layout"]
+    layered = bool(images or "overlays" in layout)
+    no_text_requested = bool(images and len(images) == len(ir["geometry_nodes"])
+                             and not any(m.get("text") or m.get("label") for m in layout.get("overlays", []))
+                             and not layout.get("annotations")
+                             and all(n["kind"] == "scene_group" and n.get("style", {}).get("label_position") == "none"
+                                     for n in layout["nodes"]))
+    if layered:
+        for panel in layout["nodes"]:
+            if panel["kind"] != "scene_group":
+                continue
+            nid = panel["node_id"]
+            for oid in groups.get(panel.get("ref_id"), []):
+                if oid not in images:
+                    continue
+                obj = images[oid]
+                source_kind = obj["params"].get("source_kind", "external_figure")
+                ent = entities.get(obj["entity_id"], {})
+                ev = evidence.get(ent.get("evidence_ref"), {})
+                if source_kind not in ("photo", "microscope") and "data_derived" in (
+                    obj["evidence_type"], ent.get("evidence_type"), ev.get("tier")
+                ):
+                    external_issue("IMAGE_EVIDENCE_OVERCLAIM", oid, f"{source_kind} cannot be data_derived")
+                image_ppi["image_"+nid] = {"source_kind": source_kind}
+            if panel.get("label") and resolve_node_style(panel, ir["meta"].get("style_profile", "legacy_card"))["label_position"] != "none":
+                expected_native["label_"+nid] = strip_rich_markup(panel["label"])
+        for ann in layout.get("annotations", []):
+            expected_native["ann_"+ann["annotation_id"]] = strip_rich_markup(ann["text"])
+            expected_native["leader_"+ann["annotation_id"]] = "divider"
+        for mark in layout.get("overlays", []):
+            if mark["type"] != "text":
+                expected_native[mark["id"]] = mark["type"]
+            if mark.get("text") or mark.get("label"):
+                if mark.get("bg_color") or mark.get("border_color"):
+                    if (mark.get("bg_color") and mark.get("bg_opacity", 1)) or (mark.get("border_color") and mark.get("border_width_pt", .5)):
+                        expected_native[mark["id"]+"_bg"] = "box"
+                from sci_fig.compositor.open_canvas import _text_layout
+                text, _, _ = _text_layout(mark, ir["meta"].get("font_family", "Arial"))
+                key = mark["id"] if mark["type"] == "text" else mark["id"]+"_text"
+                expected_native[key] = strip_rich_markup(text)
 
     for oid, node in external_nodes.items():
         params = node["params"]
@@ -894,9 +942,21 @@ def audit_publication_compliance(
                         place_external_svg(expected, dict(params, preserve_aspect=False), (0, 0, placed_w, placed_h))
 
                         def content_signature(element):
+                            attrs = {}
+                            for key, value in element.attrib.items():
+                                # ElementTree expands xlink attributes when it parses
+                                # the final document, while the sanitized in-memory
+                                # asset intentionally keeps the literal prefix for
+                                # serialization without a registered namespace.
+                                if key == "{http://www.w3.org/1999/xlink}href":
+                                    key = "xlink:href"
+                                if key == "xmlns:xlink":
+                                    continue
+                                if element in (child, expected.root) and key in {"x", "y", "width", "height"}:
+                                    continue
+                                attrs[key] = value
                             return (
-                                _local_tag(element.tag), {k: v for k, v in element.attrib.items()
-                                                          if element is not child and element is not expected.root or k not in {"x", "y", "width", "height"}},
+                                _local_tag(element.tag), attrs,
                                 element.text, tuple((content_signature(c), c.tail) for c in element),
                             )
 
@@ -952,6 +1012,10 @@ def audit_publication_compliance(
                         )
                         if t_chunks:
                             all_visible_texts.extend(t_chunks)
+                            if el.get("id") in expected_native:
+                                native_svg[el.get("id")] = (el.text or "") + "".join(
+                                    ("\n" if sp.get("x") and (sp.get("y") or sp.get("dy")) else "")
+                                    + "".join(sp.itertext()) + (sp.tail or "") for sp in el)
                             if el in plain_labels and el.get("x") and el.get("y"):
                                 tx_u = _parse_svg_user_length(el.get("x"), pct_ref=vb_w, allow_signed=True)
                                 ty_u = _parse_svg_user_length(el.get("y"), pct_ref=vb_h, allow_signed=True)
@@ -976,7 +1040,8 @@ def audit_publication_compliance(
                             for ff in t_fams:
                                 ff_clean = ff.strip().strip("'\"")
                                 if ff_clean:
-                                    svg_font_families.add(ff_clean)
+                                    svg_font_families.update(f.strip().strip("'\"") for f in ff.split(",")
+                                                             if f.strip().strip("'\"") in ALLOWED_FONT_FAMILIES)
                                 if not _is_allowed_font_family(ff):
                                     disallowed_fonts.add(f"SVG:{ff or '<missing>'}")
                             if active_layer in layer_visible_primitives:
@@ -1020,17 +1085,21 @@ def audit_publication_compliance(
                                     eff_ppi = min(px_sz[0] / iw_in, px_sz[1] / ih_in)
                                     observed_ppi_sources += 1
                                     min_eff_ppi = eff_ppi if min_eff_ppi is None else min(min_eff_ppi, eff_ppi)
+                                    if img_id in image_ppi:
+                                        image_ppi[img_id].update(svg_ppi=round(eff_ppi, 2), pixels=list(px_sz),
+                                            required_pixels=[math.ceil(v*spec["min_dpi"]) for v in (iw_in, ih_in)])
                                     if eff_ppi < spec["min_dpi"] - 1e-6:
                                         issues.append(
                                             {
                                                 "layer": "L5_PUBLICATION",
                                                 "code": "EFFECTIVE_PPI_BELOW_FLOOR",
-                                                "severity": "error",
+                                                "severity": "warning" if img_id in image_ppi else "error",
                                                 "target_id": img_id,
                                                 "message": (
                                                     f"SVG embedded image '{img_id}' ({px_sz[0]}x{px_sz[1]} px rendered at "
                                                     f"{rend_w_mm:.1f}x{rend_h_mm:.1f} mm) yields {eff_ppi:.1f} ppi < "
-                                                    f"'{journal_preset}' minimum ({spec['min_dpi']} ppi)."
+                                                    f"'{journal_preset}' minimum ({spec['min_dpi']} ppi). "
+                                                    f"Supply at least {math.ceil(iw_in*spec['min_dpi'])}x{math.ceil(ih_in*spec['min_dpi'])} px."
                                                 ),
                                                 "suggested_patch": {"target_id": img_id, "hint": "Increase rendered resolution or reduce print width"},
                                             }
@@ -1039,6 +1108,16 @@ def audit_publication_compliance(
                             el, tag, has_fill, has_stroke, cur_linecap, cur_fill_rule,
                             (a * sx_mm, b * sy_mm, c * sx_mm, d * sy_mm), vb_w, vb_h, vb_diag,
                         ):
+                            if el.get("id") in expected_native:
+                                expected_kind = expected_native[el.get("id")]
+                                if tag == "rect":
+                                    native_svg[el.get("id")] = "box"
+                                elif tag == "ellipse":
+                                    native_svg[el.get("id")] = "ring"
+                                elif tag == "path":
+                                    native_svg[el.get("id")] = "arrow" if el.get("marker-end") else "divider"
+                                elif tag == "line":
+                                    native_svg[el.get("id")] = "scale_bar" if expected_kind == "scale_bar" else ("arrow" if el.get("marker-end") else "divider")
                             if active_layer in layer_visible_primitives:
                                 layer_visible_primitives[active_layer] += 1
                         return
@@ -1050,6 +1129,8 @@ def audit_publication_compliance(
                         next_layer = active_layer
                         if el is root and _local_tag(child.tag) == "g" and child.get("id") in layer_visible_primitives:
                             next_layer = child.get("id")
+                        if layered and child.get("data-layer") in layer_visible_primitives:
+                            next_layer = child.get("data-layer")
                         _walk_svg(child, cur_mat, next_layer, cur_font_user, next_paint, cur_linecap, cur_fill_rule, cur_ff)
 
                 _walk_svg(root, (1.0, 0.0, 0.0, 1.0), None, _SVG_INITIAL_FONT_USER, ("black", "none", 1.0, 1.0, 1.0), "butt", "nonzero")
@@ -1077,6 +1158,8 @@ def audit_publication_compliance(
                 ):
                     empty_layers = [lid for lid in empty_layers if lid != "layer_labels"]
                 _scene_group_nodes = [n for n in _layout_nodes if n.get("kind") == "scene_group"]
+                if layered and all(resolve_node_style(n, _sp)["chrome"] == "none" for n in _scene_group_nodes):
+                    empty_layers = [lid for lid in empty_layers if lid != "layer_panels"]
                 _no_badges_requested = bool(_scene_group_nodes) and all(
                     resolve_node_style(n, _sp).get("numbering") == "none"
                     and resolve_node_style(n, _sp).get("evidence_display") == "none"
@@ -1088,7 +1171,9 @@ def audit_publication_compliance(
                     and not _is_svg_element_hidden(layer_els["layer_badges"])
                 ):
                     empty_layers = [lid for lid in empty_layers if lid != "layer_badges"]
-                if missing_layers or empty_layers or len(all_visible_texts) == 0:
+                if no_text_requested:
+                    empty_layers = [lid for lid in empty_layers if lid != "layer_labels"]
+                if missing_layers or empty_layers or (not no_text_requested and not all_visible_texts):
                     issues.append(
                         {
                             "layer": "L5_PUBLICATION",
@@ -1150,6 +1235,19 @@ def audit_publication_compliance(
             prs = Presentation(str(pptx_path))
             if len(prs.slides) > 0:
                 for sh, acc_sx, acc_sy in _iter_pptx_shapes(prs.slides[0].shapes):
+                    if sh.name in expected_native:
+                        expected_kind = expected_native[sh.name]
+                        if sh.shape_type == MSO_SHAPE_TYPE.LINE:
+                            native_pptx[sh.name] = "scale_bar" if expected_kind == "scale_bar" else ("arrow" if sh._element.find(".//{*}tailEnd") is not None else "divider")
+                        elif sh.shape_type == MSO_SHAPE_TYPE.FREEFORM:
+                            if sh._element.find(".//{*}tailEnd") is not None:
+                                native_pptx[sh.name] = "arrow"
+                        elif sh.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE:
+                            geom = sh._element.find(".//{*}prstGeom")
+                            if geom is not None:
+                                native_pptx[sh.name] = {"ellipse": "ring", "rect": "box", "roundRect": "box"}.get(geom.get("prst"))
+                        elif sh.has_text_frame and sh.text_frame.paragraphs:
+                            native_pptx[sh.name] = sh.text_frame.text
                     if sh.shape_type == MSO_SHAPE_TYPE.PICTURE:
                         try:
                             blob = sh.image.blob
@@ -1180,6 +1278,8 @@ def audit_publication_compliance(
                                     f"Invalid visible picture dimensions ({vis_px_w}x{vis_px_h} px in {w_in:.3f}x{h_in:.3f} in)"
                                 )
                             eff_ppi = min(vis_px_w / w_in, vis_px_h / h_in)
+                            if sh.name in image_ppi:
+                                image_ppi[sh.name]["pptx_ppi"] = round(eff_ppi, 2)
                             for oid in external_pictures:
                                 if sh.name == f"external_svg:{oid}:whole_panel_movable" and declared_png:
                                     external_pictures[oid].append(eff_ppi)
@@ -1190,12 +1290,14 @@ def audit_publication_compliance(
                                     {
                                         "layer": "L5_PUBLICATION",
                                         "code": "EFFECTIVE_PPI_BELOW_FLOOR",
-                                        "severity": "error",
+                                        "severity": "warning" if sh.name in image_ppi else "error",
                                         "target_id": sh.name or "pptx_picture",
                                         "message": (
                                             f"PPTX picture '{sh.name}' ({vis_px_w:.0f}x{vis_px_h:.0f} visible px placed at "
                                             f"{w_in * 25.4:.1f}x{h_in * 25.4:.1f} mm) yields {eff_ppi:.1f} ppi < "
-                                            f"'{journal_preset}' minimum ({spec['min_dpi']} ppi)."
+                                            f"'{journal_preset}' minimum ({spec['min_dpi']} ppi). "
+                                            f"Supply at least {math.ceil(w_in*px_w/vis_px_w*spec['min_dpi'])}x"
+                                            f"{math.ceil(h_in*px_h/vis_px_h*spec['min_dpi'])} px."
                                         ),
                                         "suggested_patch": {"target_id": sh.name, "hint": "Increase rendered resolution or reduce picture/crop scale"},
                                     }
@@ -1224,13 +1326,19 @@ def audit_publication_compliance(
                                 if not _is_allowed_font_family(fn_val):
                                     disallowed_fonts.add(f"PPTX:{fn_val or '<missing>'}")
                                 rpr = run._r.find(f"{_A_NS}rPr")
+                                ea = rpr.find(f"{_A_NS}ea") if rpr is not None else None
+                                if ea is not None and ea.get("typeface"):
+                                    family = ea.get("typeface")
+                                    pptx_font_families.add(family)
+                                    if family not in ALLOWED_FONT_FAMILIES:
+                                        disallowed_fonts.add(f"PPTX:{family}")
                                 baseline = int(rpr.get("baseline", "0")) if (rpr is not None and rpr.get("baseline")) else 0
                                 if baseline != 0:
                                     continue
                                 pt_val = _extract_pptx_run_font_pt(para, run)
                                 if pt_val is not None:
                                     pptx_min_font_pt = pt_val if pptx_min_font_pt is None else min(pptx_min_font_pt, pt_val)
-            if pptx_text_shapes == 0:
+            if pptx_text_shapes == 0 and not no_text_requested:
                 issues.append(
                     {
                         "layer": "L5_PUBLICATION",
@@ -1360,8 +1468,10 @@ def audit_publication_compliance(
 
     # Optional Phase 7 publication export manifest check (if `exports/export_manifest.json` exists)
     export_manifest_path = project_dir / "exports" / "export_manifest.json"
+    if layered and (project_dir/"export_manifest.json").is_file():
+        export_manifest_path = project_dir/"export_manifest.json"
     export_checked = False
-    if export_manifest_path.is_file():
+    if export_manifest_path.is_file() and export_manifest_path.resolve().is_relative_to(project_dir.resolve()):
         export_checked = True
         try:
             import hashlib as _hashlib
@@ -1398,7 +1508,9 @@ def audit_publication_compliance(
                 if not isinstance(fmt_v, dict):
                     continue
                 fname = fmt_v.get("filename")
-                if fname and not (project_dir / "exports" / fname).is_file():
+                if fname and (Path(fname).name != fname or ":" in fname or
+                              not (export_manifest_path.parent / fname).resolve().is_relative_to(project_dir.resolve())
+                              or not (export_manifest_path.parent / fname).is_file()):
                     issues.append(
                         {
                             "layer": "L5_PUBLICATION",
@@ -1446,7 +1558,17 @@ def audit_publication_compliance(
         else:
             external_issue("EXTERNAL_SVG_PPTX_PICTURE_MISSING", oid, "Expected one named PNG picture per placement at the required effective PPI.")
 
+    for name, item in image_ppi.items():
+        if "svg_ppi" not in item or "pptx_ppi" not in item:
+            external_issue("EXTERNAL_IMAGE_MISSING", name, "Missing or invalid embedded SVG/PPTX picture")
+        else:
+            item["effective_ppi"] = min(item["svg_ppi"], item["pptx_ppi"])
+    for name, value in expected_native.items():
+        for fmt, found in (("SVG", native_svg), ("PPTX", native_pptx)):
+            if found.get(name) != value:
+                external_issue("NATIVE_ELEMENT_MISSING", name, f"{fmt} native element missing or changed: {name}")
     metrics = {
+        "external_images": image_ppi, "native_elements_expected": len(expected_native),
         "journal_preset": journal_preset,
         "canvas_mm": [w_mm, h_mm],
         "dpi": dpi,

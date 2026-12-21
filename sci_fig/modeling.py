@@ -44,15 +44,23 @@ def transparent_panel(svg_path, rect, size, gid, overlay_ids):
         if layer.get("id") in ("layer_background","layer_panels","layer_labels","layer_legend",
                                "layer_connectors","layer_badges"):
             root.remove(layer)
+        elif layer.get("id") == "layer_3d_or_2d_assets" and any(c.get("data-group") for c in layer):
+            for child in list(layer):
+                if child.get("data-group") != gid:
+                    layer.remove(child)
+                else:
+                    for part in list(child):
+                        if part.get("data-layer") != "layer_3d_or_2d_assets":
+                            child.remove(part)
         elif overlay_ids and layer.get("id") in ("layer_annotations", "layer_3d_or_2d_assets"):
             for child in list(layer):
                 name = child.get("id", "")
                 if name != "asset_"+gid and not any(name.startswith("overlay_"+oid+"_") for oid in overlay_ids):
                     layer.remove(child)
     root.set("viewBox", " ".join(map(str,rect)))
-    mm = size*25.4/300
-    for attr in ("width","height"):
-        root.set(attr, f"{mm}mm")
+    width, height = (dim*25.4/300 for dim in size)
+    root.set("width", f"{width}mm")
+    root.set("height", f"{height}mm")
     svg = ET.tostring(root, encoding="unicode")
     # Include the exact cropped SVG, dimensions and visibility paths. This
     # avoids launching Chrome for every unchanged overlay during a flow edit.
@@ -63,13 +71,18 @@ def transparent_panel(svg_path, rect, size, gid, overlay_ids):
     chrome = find_chrome_bin()
     if not chrome:
         raise RuntimeError("Chrome or Edge is required for transparent vector export")
-    image = _run_chrome_raster(chrome, svg, mm, mm, 300, transparent=True)
+    image = _run_chrome_raster(chrome, svg, width, height, 300, transparent=True)
     atomic_commit_files({cache:png(image)}, lock_dir=svg_path.parent)
     return image
 
 
 def panel_image(ir, out, group, size):
+    size = (size, size) if isinstance(size, int) else tuple(size)
     gid = group["group_id"]
+    obj = next(n for n in ir["geometry_nodes"] if n["object_id"] == group["member_object_ids"][0])
+    if obj["generator"] == "external_image":
+        from sci_fig.backends.open_assets import read_asset
+        return read_asset("image", obj["params"], out)[2]
     entry = ir["edit_state"]["render_cache"].get(gid)
     overlay = [o["overlay_id"] for o in ir["layout"].get("projected_overlays", []) if o["group_id"]==gid]
     if entry and not overlay:
@@ -80,7 +93,7 @@ def panel_image(ir, out, group, size):
         node = next(n for n in ir["layout"]["nodes"] if n["ref_id"]==gid)
         rect = _build_node_chrome_map(ir, {g["group_id"]:g for g in ir["scene_groups"]}, {n["object_id"]:n for n in ir["geometry_nodes"]}, {e["id"]:e for e in ir["scientific_entities"]})[node["node_id"]]["img_rect"]
         result = transparent_panel(out/"figure_editable.svg",rect,size,gid,overlay)
-    if result.size != (size,size) or result.getchannel("A").getextrema()[0] != 0 or not result.getbbox():
+    if result.size != size or result.getchannel("A").getextrema()[0] != 0 or not result.getbbox():
         raise ValueError(f"Invalid transparent output for {gid}: {result.size}")
     return result
 
@@ -133,7 +146,11 @@ def build_asset(path: Path, out: Path, quality=None, style=None, changes=(), sam
     result = compile_spec(ir,out,quality,samples)
     size = 512 if quality=="preview" else 1024
     image = panel_image(ir,out,ir["scene_groups"][0],size)
-    preview = image.resize((512,512),Image.Resampling.LANCZOS)
+    preview = image.copy()
+    preview.thumbnail((512, 512), Image.Resampling.LANCZOS)
+    for key in ("image_file", "mesh_file"):
+        if key in spec:
+            spec[key] = ir["geometry_nodes"][0]["params"][key]
     staged = {out/"asset.png":png(image),out/"asset_preview.png":png(preview)}
     if "cif" in spec or spec["model"] in ("crystal","crystal_cif"):
         spec["cif"] = ir["evidence"][0]["data_file"]

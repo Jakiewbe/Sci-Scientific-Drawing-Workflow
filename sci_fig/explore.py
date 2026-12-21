@@ -147,6 +147,12 @@ def _snapshot(work, folder, kind, spec, panel, original):
               folder/"original.png": original}
     assets = [spec] if kind == "asset" else [step["asset"] for step in spec["steps"]]
     for asset in assets:
+        for asset_kind in ("image", "mesh"):
+            if asset_kind + "_file" in asset:
+                from sci_fig.backends.open_assets import read_asset, resource_files
+                path, raw, _, resources, _ = read_asset(asset_kind, asset, work)
+                for rel, payload in resource_files(path, raw, resources).items():
+                    staged[folder/path.parent/rel] = payload
         for key in ("cif", "svg_file"):
             if key in asset:
                 path = resolve_spec_path(asset[key], work/"spec.json", allowed_suffixes=(".cif", ".svg"), kind=key)

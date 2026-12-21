@@ -62,6 +62,12 @@ class PaperConsistency(unittest.TestCase):
                 continue
             with self.subTest(model=model):
                 extra = {"smiles": "O=C=O"} if model == "molecule" else ({"items": [{"kind": "photon_wave"}]} if model == "schematic_scene" else {})
+                if model in ("photo", "image"):
+                    Image.new("RGB", (128, 96), "white").save(self.root/"test.png")
+                    extra = {"image_file": "test.png"}
+                elif model == "mesh":
+                    (self.root/"test.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+                    extra = {"mesh_file": "test.obj", "style": "soft_3d"}
                 spec = {"model": model, "paper_style": "nature_cool", **extra}
                 ir = asset_to_ir(spec, self.source, data_dir=self.root)
                 self.assertEqual(validate_ir_v1(ir, self.root), [])
@@ -369,8 +375,8 @@ class PaperConsistency(unittest.TestCase):
         )
         self.assertEqual(mix_connector["style"], "dashed_arrow")
 
-        # Verify narrow 3-layer band_alignment stays at baseline (zero y-axis/badge/neighbor regression),
-        # while the 56mm 5-layer CsPbI3 panel applies the 2.0mm left nudge clear of h+.
+        # Measure SVG against the reference positions, then check PPTX against the same visible labels.
+        svg_centers = {}
         import xml.etree.ElementTree as ET
         from sci_fig.backends.physics_plots import render_svg_band_alignment
         for width_mm, layers, expected_x in (
@@ -396,6 +402,7 @@ class PaperConsistency(unittest.TestCase):
             render_svg_band_alignment(band_parent, {"layers": layers, "show_transport": True}, {}, 0.0, 0.0, width_mm, 42.0)
             target_lbl = "−8.2" if width_mm == 25.6 else "−5.5"
             xs = sorted(float(el.get("x")) for el in band_parent.iter("text") if "".join(el.itertext()).strip() == target_lbl)
+            svg_centers[width_mm] = xs
             self.assertAlmostEqual(xs[0], expected_x, delta=0.05, msg=f"width={width_mm}")
             if width_mm == 25.6:
                 self.assertEqual(len(xs), 2)
@@ -435,10 +442,9 @@ class PaperConsistency(unittest.TestCase):
                     centers.append((shape.left + shape.width * 0.5) / 914400.0 * 25.4)
             self.assertGreaterEqual(len(centers), 1, msg=f"PPTX target label missing width={width_mm}")
             slot = (width_mm - 11.2 - 2.4) / len(layers)
-            expected_center = 11.2 + 0.5 * slot
-            if width_mm == 56.0:
-                expected_center = 11.2 + 2.5 * slot - 2.0
-            self.assertAlmostEqual(min(centers), expected_center, delta=0.08, msg=f"PPTX width={width_mm}")
+            self.assertEqual(len(centers), len(svg_centers[width_mm]))
+            for actual, expected_center in zip(sorted(centers), svg_centers[width_mm]):
+                self.assertAlmostEqual(actual, expected_center, delta=0.08, msg=f"PPTX width={width_mm}")
             if width_mm == 25.6:
                 self.assertEqual(len(centers), 2)
                 self.assertAlmostEqual(max(centers) - min(centers), slot, delta=0.08)

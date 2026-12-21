@@ -1,3 +1,5 @@
+style: editorial_3d
+lookdev_preset: journal_studio
 title: 2D heteromembrane nanofluidic ion sieving
 layout: science_banner_split
 journal_style: science
@@ -13,6 +15,41 @@ steps:
     pore_cols: 6
     contaminants: 8
     water_count: 22
+    ground_shadow: true
+    azimuth: 12
+    layers:
+    - id: support
+      thickness: 0.28
+      color: '#406284'
+    - id: active
+      thickness: 0.12
+      color: '#179CA4'
+  callouts:
+  - label: Selective layer
+    anchor:
+    - -1.19
+    - -0.7
+    - 0.22
+    side: left
+  - label: Support
+    anchor:
+    - -1.19
+    - -0.7
+    - 0.06
+    side: left
+  - label: Pore mouth
+    anchor:
+    - 0.91
+    - -0.5
+    - 0.31
+    side: right
+  - label: Permeate
+    anchor:
+    - 0.65
+    - 0
+    - -0.28
+    side: right
+  panel_aspect: 1.42
 - name: Wrinkled nanosheet channel
   asset:
     model: nanosheet
@@ -20,12 +57,25 @@ steps:
     zoom: 1.05
     layers: 4
     loading: 12
-    color: '#31556D'
-    alt_color: '#4F948F'
-- name: Ion selectivity curve
+    color: '#306482'
+    alt_color: '#379A91'
+    ground_shadow: false
+  callouts:
+  - label: Sheet stack
+    anchor:
+    - -0.8
+    - -0.44
+    - 0.3
+    side: left
+  - label: Channel
+    anchor:
+    - 0.67
+    - -0.5
+    - 0.05
+    side: right
+- name: Ion selectivity curve (illustrative)
   asset:
     model: plot_svg
     title: Ion rejection and flux
     svg_file: plot_ion_selectivity.svg
     plotting_tool: sci-fig-svg
-

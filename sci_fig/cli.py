@@ -32,6 +32,7 @@ from sci_fig.layout.narrative import plan_narrative_layout
 from sci_fig.mcp.sandbox import SandboxError
 from sci_fig.mcp.server import run_mcp_server
 from sci_fig.validation.critique import audit_figure_project
+from sci_fig.validation.external_review import review_external_figure
 from sci_fig.validation.publication_audit import JOURNAL_PRESETS
 from sci_fig.asset_specs import STYLE_PRESETS
 from sci_fig.paper_style import (BUILTIN_PAPER_STYLES, FINISH_PRESETS, JOURNAL_STYLES, LIGHTING_MOODS,
@@ -225,6 +226,14 @@ def main(argv=None) -> int:
     p_aud.add_argument("--base-dir", type=Path, default=None, help="Base directory for resolving relative scientific data files")
     p_aud.add_argument("--out", type=Path, default=None, help="Optional path to save JSON critique report")
     p_aud.add_argument("--strict", action="store_true", help="Exit non-zero on warnings as well as errors")
+    p_aud.add_argument("--strict-aesthetic", action="store_true", help="Include Phase 37 aesthetic checks in the hard verdict")
+
+    p_rev = sub.add_parser("review", help="Review an external PNG, SVG or PPTX without YAML or compilation")
+    p_rev.add_argument("figure_file", type=Path)
+    p_rev.add_argument("--journal", default="nature_double", choices=[*sorted(JOURNAL_PRESETS.keys()), "thesis_a4", "slide_16x9"])
+    p_rev.add_argument("--target-width-mm", type=float, default=None)
+    p_rev.add_argument("--out", type=Path, default=None)
+    p_rev.add_argument("--board", type=Path, help="Optional white/gray raster comparison JPEG")
 
     p_ref = sub.add_parser("analyze-ref", help="Extract quantitative design grammar from a reference figure image")
     p_ref.add_argument("image_path", type=Path)
@@ -545,7 +554,8 @@ def main(argv=None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-        report = audit_figure_project(args.project_dir, journal_preset=args.journal, base_dir=args.base_dir)
+        report = audit_figure_project(args.project_dir, journal_preset=args.journal, base_dir=args.base_dir,
+                                      strict_aesthetic=args.strict_aesthetic)
         payload = json.dumps(report, indent=2, ensure_ascii=False)
         if args.out is not None:
             atomic_write_text(args.out, payload)
@@ -555,6 +565,31 @@ def main(argv=None) -> int:
         if args.strict and report["overall_status"] == "WARN":
             return 1
         return 0
+
+    if args.cmd == "review":
+        try:
+            paths = [p.resolve() for p in (args.figure_file, args.board, args.out) if p is not None]
+            if len(set(paths)) != len(paths):
+                parser.error("Review input, report and board must use separate paths")
+            if args.board:
+                from sci_fig.validation.external_review import RASTERS
+                if args.figure_file.suffix.lower() not in RASTERS or args.board.suffix.lower() not in (".jpg", ".jpeg"):
+                    parser.error("--board requires a raster input and a JPEG destination")
+            report = review_external_figure(args.figure_file, journal=args.journal, target_width_mm=args.target_width_mm)
+            if args.board and report["status"] != "FAIL":
+                from tempfile import TemporaryDirectory
+                from sci_fig.validation.render_audit import inspect_render_image
+                with TemporaryDirectory() as temp:
+                    inspect_render_image(args.figure_file, Path(temp))
+                    args.board.write_bytes((Path(temp)/"inspect_render.jpg").read_bytes())
+            payload = json.dumps(report, indent=2, ensure_ascii=False)
+            if args.out is not None:
+                atomic_write_text(args.out, payload)
+            print(payload)
+            return 0 if report["status"] == "PASS" else 1
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
 
     if args.cmd == "analyze-ref":
         if args.paper_style_out and (args.paper_style_out.resolve() == args.image_path.resolve()

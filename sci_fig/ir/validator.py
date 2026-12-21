@@ -47,8 +47,13 @@ from sci_fig.ir.ssot import (
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema_v1.json"
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DATA_DERIVED_GENERATORS = frozenset({"crystal_cif", "external_svg"})
+DATA_DERIVED_GENERATORS = frozenset({"crystal_cif", "external_svg", "external_image"})
 PURE_VECTOR_2D_GENERATORS = frozenset({"interface_section", "band_alignment", "energy_profile", "catalytic_cycle", "molecule_2d", "schematic_scene", "external_svg"})
+
+
+def is_image_group(group, obj_map):
+    ids = group.get("member_object_ids", [])
+    return len(ids) == 1 and obj_map.get(ids[0], {}).get("generator") == "external_image"
 
 
 def is_vector_group(
@@ -63,7 +68,9 @@ def is_vector_group(
     if not members or not all(oid in obj_map for oid in members):
         return False
     return all(
-        (obj_map[oid].get("generator") in PURE_VECTOR_2D_GENERATORS)
+        (obj_map[oid].get("generator") in PURE_VECTOR_2D_GENERATORS
+         and not (obj_map[oid].get("generator") == "molecule_2d"
+                  and obj_map[oid].get("preferred_geometry_backend") == "python_mesh"))
         or (obj_map[oid].get("preferred_render_backend") == "vector2d")
         for oid in members
     )
@@ -90,7 +97,7 @@ SUPPORTED_GENERATORS = frozenset(
         "band_alignment",
         "energy_profile",
         "catalytic_cycle",
-        "external_svg",
+        "external_svg", "external_image", "external_mesh",
     }
 )
 _FORMULA_STOPWORDS = frozenset({"A", "I", "In", "At", "As", "No", "He", "Be", "Am", "Or", "So", "By", "To", "Of", "On", "Up"})
@@ -346,6 +353,7 @@ def validate_ir_v1(
     evidence_map = {e["id"]: e for e in ir.get("evidence", [])}
 
     verified_raw_evidence = set()
+    image_entities = {o["entity_id"] for o in ir["geometry_nodes"] if o["generator"] == "external_image"}
     # 1. Entity <-> Evidence integrity + SHA-256 binding for data_derived
     for ent in ir.get("scientific_entities", []):
         eid = ent["id"]
@@ -365,7 +373,14 @@ def validate_ir_v1(
                     if not df:
                         errors.append(f"EVIDENCE data_derived '{ev_ref}' MUST specify data_file")
                     else:
-                        resolved = resolve_scientific_data_file(df, base_dir=base_dir)
+                        if eid in image_entities:
+                            from sci_fig.backends.open_assets import IMAGE_TYPES, resolve_asset
+                            try:
+                                resolved = resolve_asset(base_dir, df, IMAGE_TYPES)
+                            except (OSError, ValueError):
+                                resolved = None
+                        else:
+                            resolved = resolve_scientific_data_file(df, base_dir=base_dir)
                         if resolved is None:
                             errors.append(
                                 f"EVIDENCE data_file invalid, outside workspace, disallowed extension, or missing for '{ev_ref}': {df}"
@@ -396,6 +411,8 @@ def validate_ir_v1(
             errors.append("VERSION_FEATURE_GATE meta.style_profile requires ir_version '1.1.0'")
         if "font_family" in ir.get("meta", {}):
             errors.append("VERSION_FEATURE_GATE meta.font_family requires ir_version '1.1.0'")
+        if "cjk_font_family" in ir.get("meta", {}):
+            errors.append("VERSION_FEATURE_GATE meta.cjk_font_family requires ir_version '1.1.0'")
         if "modality_overrides" in ir.get("layout", {}):
             errors.append("VERSION_FEATURE_GATE layout.modality_overrides requires ir_version '1.1.0'")
         if "extensions" in ir:
@@ -415,6 +432,37 @@ def validate_ir_v1(
     ):
         errors.append("VERSION_FEATURE_GATE lookdev material presets require ir_version '1.1.0'")
 
+    if ir["layout"].get("overlays") and ir_ver != "1.1.0":
+        errors.append("VERSION_FEATURE_GATE overlays require ir_version 1.1.0")
+    overlay_ids = {n["node_id"] for n in ir["layout"]["nodes"]}
+    for n in ir["layout"]["nodes"]:
+        overlay_ids.update(prefix+n["node_id"] for prefix in ("image_", "label_", "panel_", "clip_image_"))
+    canvas = ir["meta"]["canvas_mm"]
+    for item in ir["layout"].get("overlays", []):
+        ids = {item["id"]}
+        if item["type"] != "text" and (item.get("text") or item.get("label")):
+            ids.add(item["id"]+"_text")
+        if item.get("bg_color") or item.get("border_color"):
+            ids.add(item["id"]+"_bg")
+        if ids & overlay_ids:
+            errors.append("DUPLICATE_ID repeated canvas overlay")
+        overlay_ids.update(ids)
+        for axis, dim, size in (("x", "width", "w"), ("y", "height", "h")):
+            v = item[axis+"_mm"]
+            if not (0 <= v <= canvas[dim] and 0 <= item.get(axis+"2_mm", v+(item.get(size+"_mm", 0) if item["type"] == "box" else 0)) <= canvas[dim]):
+                errors.append(f"OVERLAY_INVALID {item['id']} outside canvas")
+        if item["type"] == "ring" and any(
+                item.get("r"+axis+"_mm", 0) > min(item[axis+"_mm"], canvas[dim]-item[axis+"_mm"])
+                for axis, dim in (("x", "width"), ("y", "height"))):
+            errors.append(f"OVERLAY_INVALID {item['id']} ring outside canvas")
+        if item["type"] == "arrow" and item.get("bend_mm") is not None and not math.isfinite(float(item["bend_mm"])):
+            errors.append(f"OVERLAY_INVALID {item['id']} bend_mm must be finite")
+        if item["type"] == "ring" and (item.get("rx_mm", 0) <= 0 or item.get("ry_mm", 0) <= 0):
+            errors.append(f"OVERLAY_INVALID {item['id']} ring radii must be positive")
+        if item["type"] == "scale_bar" and item.get("y2_mm") != item["y_mm"]:
+            errors.append(f"OVERLAY_INVALID {item['id']} scale_bar must be horizontal")
+        if item["type"] == "scale_bar" and (item.get("x2_mm", 0) <= item.get("x_mm", 0)):
+            errors.append(f"OVERLAY_INVALID {item['id']} scale_bar length must be positive")
     ext_map: Dict[str, Dict[str, Any]] = {}
     for ext in ir.get("extensions", []):
         eid = ext["ext_id"]
@@ -476,6 +524,30 @@ def validate_ir_v1(
                 errors.append(f"VERSION_FEATURE_GATE crystal polyhedra on node '{oid}' require ir_version '1.1.0'")
             if not poly_errors and params["polyhedra"]["color_key"] not in ir["visual_direction"]["color_semantics"]:
                 errors.append(f"CRYSTAL_POLYHEDRA_INVALID node '{oid}' references unknown color_key")
+        if node["generator"] in ("external_image", "external_mesh"):
+            from sci_fig.backends.open_assets import read_asset
+            kind = node["generator"].split("_")[1]
+            if ir_ver != "1.1.0":
+                errors.append(f"VERSION_FEATURE_GATE external_{kind} requires ir_version '1.1.0'")
+            try:
+                _, raw, _, _, _ = read_asset(kind, params, base_dir)
+                if kind == "image":
+                    crop = params.get("crop_uv")
+                    if crop is not None and (len(crop) != 4 or not (0 <= crop[0] < crop[2] <= 1 and 0 <= crop[1] < crop[3] <= 1)):
+                        errors.append(f"CROP_INVALID external_image '{oid}' crop_uv must satisfy 0<=u0<u1<=1 and 0<=v0<v1<=1")
+                    entity = entity_map.get(node["entity_id"], {})
+                    evidence = evidence_map.get(entity.get("evidence_ref"), {})
+                    if "data_derived" in (node["evidence_type"], entity.get("evidence_type"), evidence.get("tier")):
+                        if params.get("source_kind") not in ("photo", "microscope"):
+                            errors.append(f"EVIDENCE external_image '{oid}' cannot claim data_derived")
+                        if (entity.get("evidence_ref") not in verified_raw_evidence
+                                or not hashlib.sha256(raw).hexdigest().startswith(evidence.get("sha256", "").lower())):
+                            errors.append(f"EVIDENCE external_image '{oid}' must match verified image data")
+                elif (ir["visual_direction"]["modality"] in ("vector_2d", "2.5d")
+                      or node.get("preferred_render_backend") == "vector2d"):
+                    errors.append("BACKEND_UNSUPPORTED_FEATURE external_mesh requires 3D")
+            except (ValueError, OSError) as exc:
+                errors.append(f"EXTERNAL_ASSET_INVALID '{oid}': {exc}")
         if node["generator"] == "external_svg":
             if ir_ver != "1.1.0":
                 errors.append(f"VERSION_FEATURE_GATE external_svg node '{oid}' requires ir_version '1.1.0'")
@@ -625,6 +697,8 @@ def validate_ir_v1(
         members = g.get("member_object_ids", [])
         if not members:
             errors.append(f"SCENE_GROUP '{gid}' has no member_object_ids")
+        if len(members) != 1 and any(obj_map.get(o, {}).get("generator") == "external_image" for o in members):
+            errors.append("EXTERNAL_IMAGE requires a separate scene group")
         if any(obj_map.get(oid, {}).get("generator") == "external_svg" for oid in members):
             if not all(obj_map.get(oid, {}).get("generator") in PURE_VECTOR_2D_GENERATORS for oid in members):
                 errors.append(f"BACKEND_UNSUPPORTED_FEATURE external SVG requires vector members in scene_group '{gid}'")
@@ -676,6 +750,14 @@ def validate_ir_v1(
                 if (cx * cx + cy * cy + cz * cz) ** 0.5 / vnorm < 1e-6:
                     errors.append(f"CAMERA_DEGENERATE scene_group '{gid}' camera view direction is parallel to camera.up")
         errors.extend(validate_lookdev_and_lighting(None, g.get("lighting"), f"scene_groups[{gid}].lighting"))
+        lighting = g.get("lighting") or {}
+        if "ground_shadow" in lighting or "lookdev_preset" in lighting:
+            errors.extend(validate_lookdev_and_lighting(
+                {"preset": lighting.get("lookdev_preset"), "ground_shadow": lighting.get("ground_shadow", False)},
+                None, f"scene_groups[{gid}].lighting"))
+        if "section_bevel" in lighting and (type(lighting["section_bevel"]) not in (int,float)
+                                             or not 0 <= lighting["section_bevel"] <= .08):
+            errors.append(f"LOOKDEV_INVALID {gid}.section_bevel")
         if "materials" in g.get("lighting", {}):
             if ir_ver != "1.1.0":
                 errors.append("VERSION_FEATURE_GATE group materials require ir_version '1.1.0'")

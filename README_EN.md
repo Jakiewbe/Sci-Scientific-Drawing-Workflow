@@ -3,12 +3,13 @@
 </p>
 <p align="center">
   <img src="https://img.shields.io/badge/version-0.1.0-1D4ED8?style=flat-square" alt="Version 0.1.0" />
+  <img src="https://img.shields.io/badge/Open_Workflow-Free_Canvas_%C2%B7_Review-0F766E?style=flat-square" alt="Open workflow · Free canvas · Review" />
   <img src="https://img.shields.io/badge/2D_Native-Zero_Blender_%C2%B7_0_Bitmap-047857?style=flat-square" alt="Pure 2D Zero Blender · 0 Bitmap" />
   <img src="https://img.shields.io/badge/Blender_Cycles-4.3%2B%20(CPU%20verified)-0F766E?style=flat-square" alt="Blender Cycles 4.3+ CPU verified" />
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
-  <img src="https://img.shields.io/badge/layouts-14%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="14 Layouts · 7 Journal Styles" />
-  <img src="https://img.shields.io/badge/MCP-23%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="23 MCP Tools · 11 Skills" />
-  <img src="https://img.shields.io/badge/regression-43%20Suites%20(42%20Auto%20%2B%20QA)-047857?style=flat-square" alt="43 Regression Suites" />
+  <img src="https://img.shields.io/badge/layouts-15%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="15 Layouts · 7 Journal Styles" />
+  <img src="https://img.shields.io/badge/MCP-24%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="24 MCP Tools · 11 Skills" />
+  <img src="https://img.shields.io/badge/regression-45%20Suites%20(44%20Auto%20%2B%20QA)-047857?style=flat-square" alt="45 Regression Suites" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -30,7 +31,7 @@
 </p>
 
 <p align="center">
-  Describe your scientific mechanism, reaction pathway, or device concept in plain language to an AI agent. After up to five focused <code>/grill-me</code> alignment turns, SciDrawing compiles publication-grade native editable <code>SVG</code> and <code>PPTX</code>.<br/>
+  SciDrawing combines external artwork, scientific data and optional building blocks on an editable canvas. You can also review a finished figure directly.<br/>
   Pure 2D vector figures run in under a second with zero Blender and zero bitmaps. 3D Cycles / CIF hybrids run on an ordinary 16 GB CPU-only laptop, with zero 3D re-renders when editing text.
 </p>
 
@@ -38,11 +39,24 @@
 
 <a id="why"></a>
 
+## Choose the route that fits your material
+
+1. Combine a text-free rendering and photographs on `layout: free_canvas`. Use `crop_uv`, `clip: circle` and native `overlays`. The [runnable composite](examples/open_workflow_hybrid/flow.yaml) uses simulated samples, with a demonstration scale only.
+2. Bring in meshes, CIF structures or vector plots with `mesh`, `crystal` or `plot_svg`.
+3. Choose any of the 18 optional models or 42 vector primitives when they fit the scientific structure.
+4. Review existing artwork in place. No YAML, compilation or interview is required.
+
+```powershell
+scidrawing flow build examples/open_workflow_hybrid/flow.yaml --out examples/open_workflow_hybrid/figure.project --quality final
+scidrawing review finished.pptx --journal thesis_a4 --out review.json
+scidrawing review figure.png --target-width-mm 183 --board comparison.jpg
+```
+
 ## Why SciDrawing Exists
 
 Making schematic and mechanism figures for papers usually stalls in one of three places. Modeling from scratch in Blender or Illustrator takes too long. Text-to-image generators break on local revisions—thickening a shell or fixing two subscripts forces a full redraw, and small text degrades. Dropping raster pictures into PowerPoint leaves one flat bitmap where nothing moves and fonts cannot be changed.
 
-`SciDrawing` connects plain-language research ideas to a deterministic, editable scientific illustration engine. You can work through an AI agent or author 15–30 lines of short YAML. Both compile cleanly into `Figure IR v1.1.0` under four hard boundaries:
+`SciDrawing` connects plain-language research ideas to a deterministic, editable scientific illustration engine. You can work through an AI agent or author 15–30 lines of short YAML. When you choose to compile, the engine uses `Figure IR v1.1.0` under four hard boundaries:
 
 | Everyday Bottleneck | How `SciDrawing` Handles It | Hard Boundaries |
 | :--- | :--- | :--- |
@@ -72,7 +86,9 @@ Making schematic and mechanism figures for papers usually stalls in one of three
 
 ## From Research Language to Editable Figures via AI Agent (Recommended)
 
-Once `scidrawing-mcp` is connected, you do not need to calculate coordinates or memorize 42 vector primitive names. Send your mechanism description to Claude Code, Codex, Cursor, or any stdio MCP client, and the agent runs a closed loop:
+Once `scidrawing-mcp` is connected, you do not need to calculate coordinates or memorize 42 vector primitive names. Send your mechanism description to Claude Code, Codex, Cursor, or any stdio MCP client, and the agent follows the selected route. Existing external artwork can go directly to review without YAML or compilation:
+
+For a new composition, choose any of the following steps. For review alone, skip to Example B.
 
 1. **Scientific alignment (`figure-grill-interview`)**: Loads the bundled interview skill, asks up to 5 high-signal questions, and locks a `Figure Brief`.
 2. **Model discovery & draft generation**: Calls `list_models` to inspect supported models and primitives, then builds a draft or 4-up contact sheet via `flow_build` / `flow_explore`.
@@ -94,9 +110,19 @@ Add this entry to your MCP client configuration (replace `<your-workspace>` with
 }
 ```
 
-### Step 2: Paste a Mechanism Prompt to Your Agent
+### Choose a starting prompt
 
-**Example A · Pure 2D Nature-Style Mechanism Figure (Zero Blender, Zero Bitmaps)**
+**Example A · Realistic rendering, photographs and native PowerPoint labels**
+
+> Place my text-free rendering behind two circular sample photos. Keep their original sources. Pair Times New Roman with SimSun. Use editable multiline notes, chemistry subscripts and curved arrows. Add a scale bar only if the image is calibrated. Deliver editable SVG and PPTX plus PDF and a 300 DPI PNG.
+
+**Example B · Review a finished figure**
+
+> Run `review_external_figure` on finished.pptx and figure.png for a 183 mm column. Report image PPI, distortion, font consistency, minimum type size and flattened slides. Flag any checks that still need visual inspection. Leave the original files untouched.
+
+The next two prompts illustrate optional built-in workflows.
+
+**Example C · Pure 2D Nature-Style Mechanism Figure (Zero Blender, Zero Bitmaps)**
 
 ```text
 First read sci-fig://skills/figure-grill-interview and align with me in at most 5 concise questions, then build the figure through the scidrawing MCP server.
@@ -106,7 +132,7 @@ I need a Nature double-column pure 2D mechanism comparison for lithium-metal SEI
 - Schematic claims only, clean white-ground pastel editorial palette, native editable SVG and PPTX, zero critique_figure errors or warnings.
 ```
 
-**Example B · 3D Device + Real CIF Lattice + Native 2D Band Alignment**
+**Example D · 3D Device + Real CIF Lattice + Native 2D Band Alignment**
 
 ```text
 Use figure-grill-interview to confirm the scientific brief, then call scidrawing MCP to build an Advanced Materials multi-panel figure:
@@ -146,7 +172,7 @@ This upgrade covers all 15 pure-2D editorial figures and all 15 3D/2D discipline
 .venv\Scripts\python.exe examples\disciplines_v3\render_all_disciplines.py
 ```
 
-`tests/test_phase37_visual_upgrade.py` checks native gradients on both output sides, the six new primitives, connected Voronoi paths, and the `journal_studio` configuration. The unified regression entry runs 42 automated suites across Phases 1–37 and can add the live Chrome/PowerPoint QA stage.
+`tests/test_phase37_visual_upgrade.py` checks native gradients on both output sides, the six new primitives, connected Voronoi paths, and the `journal_studio` configuration. The unified regression entry runs 44 automated suites across Phases 1–39 and can add the live Chrome/PowerPoint QA stage.
 
 ### SVG opening compatibility fix
 
@@ -387,10 +413,10 @@ Pass `--paper-style build/paper_style.yaml` to the next build (explicit colors s
 
 1. **One engine behind AI agents, short YAML, and full Figure IR**. [`asset_specs.py`](sci_fig/asset_specs.py) and [`flow_specs.py`](sci_fig/flow_specs.py) compile short YAML directly into `Figure IR v1.1.0`. Start fast through an agent or YAML, and drop down to full IR whenever you need manual coordinates or custom geometry extensions.
 2. **18 models + 42 native 2D primitives + 67 offline molecules**. Covers 12 3D/hybrid lab, material, device, and bio models alongside native 2D `band_diagram`, `energy_diagram`, `catalytic_cycle`, `molecule`, `schematic_scene` (12 Nature editorial pastel primitives + 6 shaded 2D composites + 18 mechanism primitives), and audited `plot_svg`. Switch any spec across `flat`, `scientific_2.5d`, `soft_3d`, `realistic_3d`, and `cover`.
-3. **14 layouts × 7 journal styles × 6 paper style presets**. Includes 8 journal multi-panel layouts, 3 general grids, and 3 flexible mechanism/process canvases (`free_grid`, `mechanism_canvas`, `continuous_process`) with DAG branching, reversible arrows, and grouped zones, paired with `nature`, `science`, `advanced_materials`, `jacs`, `joule`, `minimal`, and `editorial_card`.
+3. **15 layouts × 7 journal styles × 6 paper style presets**. Includes 8 journal multi-panel layouts, 3 general grids, and 4 flexible mechanism/process canvases (`free_canvas`, `free_grid`, `mechanism_canvas`, `continuous_process`) with DAG branching, reversible arrows, and grouped zones, paired with `nature`, `science`, `advanced_materials`, `jacs`, `joule`, `minimal`, and `editorial_card`.
 4. **3D-to-2D occlusion, callout anti-collision, and circular loupes**. Ion transport overlays use Blender ray casting for depth visibility. Projected `callouts` separate overlapping labels and clamp within panel bounds. `chrome: loupe` and `circular_loupe` connect zoom callouts via clean outer-arc tangents.
 5. **Self-contained output directories for later rebuilds**. Referenced CIFs and `plot_svg` files are copied by SHA-256 into `data/` inside the output directory with rewritten `asset_spec.json` / `flow_spec.json` and revision history—move the folder anywhere and rebuild cleanly.
-6. **Pre-submission checks, Agent Skills, and MCP server**. Includes `inspect_render` dual-background inspection, `critique_figure` (L1–L5 scientific, CVD/contrast, collision, effective PPI, and physical font-size gates), **11 modular [Agent Skills](skills/)**, and **23 sandboxed tools via [`scidrawing-mcp`](sci_fig/mcp/server.py)**.
+6. **Pre-submission checks, Agent Skills, and MCP server**. Includes `inspect_render` dual-background inspection, `critique_figure` (L1–L5 scientific, CVD/contrast, collision, effective PPI, and physical font-size gates), **11 modular [Agent Skills](skills/)**, and **24 sandboxed tools via [`scidrawing-mcp`](sci_fig/mcp/server.py)**.
 
 ---
 
@@ -587,7 +613,7 @@ When you want explicit coordinate control, custom geometry extensions, or zero-w
 ```
 
 <details>
-<summary><strong>Expand: All 18 Models, 42 2D Primitives, 14 Layouts &amp; Additional Figure IR Examples</strong></summary>
+<summary><strong>Expand: All 18 Models, 42 2D Primitives, 15 Layouts &amp; Additional Figure IR Examples</strong></summary>
 
 ### 18 Models (`AssetSpec`)
 - **Lab & Materials Morphology (7)**: `beaker`, `tube_furnace`, `core_shell_particle`, `nanosheet`, `porous_sphere`, `crystal`, `interface`
@@ -599,10 +625,10 @@ When you want explicit coordinate control, custom geometry extensions, or zero-w
 - **6 Shaded 2D Scientific Composites**: `tube_furnace_2d`, `electrochemical_cell_2d`, `layered_device_2d`, `porous_membrane_2d`, `core_shell_cutaway_2d`, `microfluidic_chip_2d`
 - **18 Mechanism, Molecular & Physical Primitives**: `molecule_inline`, `reaction_profile_mini`, `transfer_arc`, `text_callout`, `photon_wave`, `electron_arrow`, `ion_badge`, `thermal_waves`, `electric_field`, `curved_flow`, `electrode_plate`, `substrate_block`, `membrane_strip`, `vessel_2d`, `nanoparticle_2d`, `energy_level_mini`, `bracket`, `callout_pill`
 
-### 14 Layouts & 7 Journal Styles
+### 15 Layouts & 7 Journal Styles
 - **8 Journal Multi-Panel Layouts**: `hero_detail_plot`, `triptych_wide`, `hero_loupe_band`, `top_flow_bottom_plot`, `science_banner_split`, `asymmetric_right_hero`, `serpentine_2x2`, `dual_3d_wide_plot`
 - **3 General Grid Layouts**: `row`, `two_rows`, `quad_grid`
-- **3 Free Mechanism & Continuous Canvases**: `free_grid`, `mechanism_canvas`, `continuous_process`
+- **4 Free Mechanism & Continuous Canvases**: `free_canvas`, `free_grid`, `mechanism_canvas`, `continuous_process`
 - **7 Journal Styles**: `nature`, `science`, `advanced_materials`, `jacs`, `joule`, `minimal`, `editorial_card`
 
 ### Additional Figure IR Examples
@@ -679,7 +705,7 @@ Sci Scientific Drawing Workflow/
 │   ├── architecture_v2.md              # Figure IR v1.1.0 architecture
 │   └── poc_spec.md                     # Product positioning & CPU performance baseline
 ├── sci_fig/
-│   ├── asset_specs.py / flow_specs.py  # 18 models & 14 layouts, path containment & IR lowering
+│   ├── asset_specs.py / flow_specs.py  # 18 models & 15 layouts, path containment & IR lowering
 │   ├── paper_style.py / explore.py     # Paper style presets, 4-up exploration & cross-figure reuse
 │   ├── history.py / modeling.py / cli.py # Revision history, revert comparisons, caching & CLI
 │   ├── lif.cif                         # Bundled default LiF CIF (COD 9008667)
@@ -690,7 +716,7 @@ Sci Scientific Drawing Workflow/
 │   ├── layout/                         # Narrative layout & physical-mm presets
 │   ├── validation/                     # L1–L5 scientific, CVD/contrast, render_audit & critique gates
 │   ├── design/                         # Reference figure visual grammar analyzer
-│   └── mcp/                            # Path-sandboxed stdio MCP server (23 tools + 11 Skill resources)
+│   └── mcp/                            # Path-sandboxed stdio MCP server (24 tools + 11 Skill resources)
 ├── skills/                             # 11 modular Agent Skills (figure-grill-interview + sci-fig-workflow + 9 domain skills)
 ├── examples/
 │   ├── editorial_2d/                   # 15 zero-Blender pure 2D editorial YAMLs & build script
@@ -700,7 +726,7 @@ Sci Scientific Drawing Workflow/
 │   └── *.figure.json / extensions/     # Flagship & domain full Figure IR examples
 ├── benchmarks/                         # CPU timing & PowerPoint COM roundtrip scripts
 └── tests/
-    ├── run_regression.py               # Unified regression runner (Phases 1–37: 42 automated suites + 1 live QA)
+    ├── run_regression.py               # Unified regression runner (Phases 1–39: 44 automated suites + 1 live QA)
     └── test_phase1..37_*.py            # Watertight mesh, sandbox, cache, native 2D & release readiness tests
 ```
 
@@ -719,15 +745,15 @@ Once a main figure is close to final, lock critical objects in out-of-band `.loc
 .venv/Scripts/scidrawing.exe unlock build/perovskite.project --object-id obj_device
 ```
 
-- **MCP stdio server (`scidrawing-mcp` / `scidrawing mcp`)**: Exposes **23 path-sandboxed tools**, plus `Figure IR v1` Schema and all **11 [Agent Skills](skills/)** as standard MCP Resources (`sci-fig-mcp` stays supported as an alias).
-- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 42 automated suites across Phases 1–37. Omitting `--skip-qa` adds one live Chrome + PowerPoint COM QA stage, for 43 stages total.
+- **MCP stdio server (`scidrawing-mcp` / `scidrawing mcp`)**: Exposes **24 path-sandboxed tools**, plus `Figure IR v1` Schema and all **11 [Agent Skills](skills/)** as standard MCP Resources (`sci-fig-mcp` stays supported as an alias).
+- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 44 automated suites across Phases 1–39. Omitting `--skip-qa` adds one live Chrome + PowerPoint COM QA stage, for 45 stages total.
 
 <details>
-<summary><strong>Expand: All 23 MCP Tools &amp; 11 Agent Skills</strong></summary>
+<summary><strong>Expand: All 24 MCP Tools &amp; 11 Agent Skills</strong></summary>
 
-- **23 MCP Tools**:
+- **24 MCP Tools**:
   - High-level modeling & exploration (11): `asset_build`, `asset_explore`, `asset_pick`, `asset_history`, `asset_revert`, `flow_build`, `flow_explore`, `flow_pick`, `flow_history`, `flow_revert`, `paper_build`
-  - Discovery, inspection & critique (3): `list_models`, `inspect_render`, `critique_figure`
+  - Discovery, inspection & critique (4): `review_external_figure`, `list_models`, `inspect_render`, `critique_figure`
   - Low-level Figure IR, locks & export (9): `probe`, `validate`, `build`, `edit`, `lock`, `unlock`, `audit`, `analyze-ref`, `export`
 - **11 Agent Skills**: `figure-grill-interview`, `sci-fig-workflow`, `figure-critique-compliance`, `publication-compliance`, `reference-analysis`, `scientific-semantics`, `semantic-color-lookdev`, `typography-chem-notation`, `visual-narrative-composition`, `biomedical-delivery-figures`, `optoelectronic-device-figures`
 

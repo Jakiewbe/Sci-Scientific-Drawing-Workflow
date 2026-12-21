@@ -1,16 +1,47 @@
+style: editorial_3d
+lookdev_preset: journal_studio
 title: Heterogeneous catalyst synthesis
-style: realistic_3d
 layout: triptych_wide
 journal_style: nature
 steps:
-  - name: Ar / H_2 thermal reduction
-    condition: Pyrolysis & single-atom dispersion
-    arrow: solid
-    asset: {model: tube_furnace, title: High-temperature reduction, zoom: 1.16, coils: 16, direction: right}
-  - name: N-doped graphene catalyst
-    condition: Dispersed Ni sites on carbon sheets
-    arrow: dashed
-    asset: {model: nanosheet, title: Metal sites on graphene, zoom: 1.15, loading: 42, layers: 3, color: '#31556D', metal_color: '#E7A846'}
-  - name: CO_2 electrocatalytic cycle
-    subtitle: Ni–N_4/C active-site pathway
-    asset: {model: catalytic_cycle, title: CO_2 reduction cycle, steps: [{label: "*", adsorbate: bare, incoming: CO_2 + H^+ + e^−, step_note: RDS, highlight_arc: true}, {label: "*COOH", adsorbate: cooh, highlight: true, incoming: H^+ + e^−, outgoing: H_2O}, {label: "*CO", adsorbate: co, outgoing: CO ↑}]}
+- name: Ar / H_2 thermal reduction
+  condition: Pyrolysis & single-atom dispersion
+  arrow: solid
+  asset:
+    model: tube_furnace
+    title: High-temperature reduction
+    zoom: 1.01
+    coils: 16
+    direction: right
+    ground_shadow: true
+- name: N-doped graphene catalyst
+  condition: Dispersed Ni sites on carbon sheets
+  arrow: dashed
+  asset:
+    model: nanosheet
+    title: Metal sites on graphene
+    zoom: 1.05
+    loading: 42
+    layers: 3
+    color: '#306482'
+    metal_color: '#E7A846'
+    ground_shadow: false
+- name: CO_2 electrocatalytic cycle
+  subtitle: Ni–N_4/C active-site pathway
+  asset:
+    model: catalytic_cycle
+    title: CO_2 reduction cycle
+    steps:
+    - label: '*'
+      adsorbate: bare
+      incoming: CO_2 + H^+ + e^−
+      step_note: RDS
+      highlight_arc: true
+    - label: '*COOH'
+      adsorbate: cooh
+      highlight: true
+      incoming: H^+ + e^−
+      outgoing: H_2O
+    - label: '*CO'
+      adsorbate: co
+      outgoing: CO ↑

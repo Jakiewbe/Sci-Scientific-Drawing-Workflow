@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import re
+from contextvars import ContextVar
+from functools import wraps
 from typing import List, Optional, Tuple
 from xml.etree import ElementTree as ET
 
@@ -10,12 +12,48 @@ from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Pt
 
-ALLOWED_FONT_FAMILIES: Tuple[str, ...] = ("Arial", "Times New Roman")
+ALLOWED_FONT_FAMILIES: Tuple[str, ...] = (
+    "Arial", "Helvetica", "Times New Roman", "Calibri", "DejaVu Sans", "DejaVu Serif",
+    "SimSun", "Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Noto Serif CJK SC",
+    "Songti SC", "PingFang SC",
+)
+CJK_FONT_FAMILIES: Tuple[str, ...] = (
+    "SimSun", "Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Noto Serif CJK SC",
+    "Songti SC", "PingFang SC",
+)
 DEFAULT_FONT_FAMILY: str = "Arial"
+DEFAULT_CJK_FONT_FAMILY: str = "SimSun"
+
+
+_figure_cjk = ContextVar("figure_cjk", default=None)
+
+
+def with_figure_typography(compile_fn):
+    """Apply the figure pair to every rich label, including backend-generated labels."""
+    @wraps(compile_fn)
+    def compile_with_fonts(ir, *args, **kwargs):
+        meta = ir.get("meta") if isinstance(ir, dict) else None
+        token = _figure_cjk.set(meta.get("cjk_font_family") if isinstance(meta, dict) else None)
+        try:
+            return compile_fn(ir, *args, **kwargs)
+        finally:
+            _figure_cjk.reset(token)
+    return compile_with_fonts
+
+
+def normalize_cjk_font_family(font_family: Optional[str]) -> str:
+    if font_family is None or not str(font_family).strip():
+        return DEFAULT_CJK_FONT_FAMILY
+    cleaned = str(font_family).strip().strip("'\"")
+    if cleaned not in CJK_FONT_FAMILIES:
+        raise ValueError(
+            f"DISALLOWED_FONT_FAMILY cjk_font_family={font_family!r}; allowed values are {list(CJK_FONT_FAMILIES)}"
+        )
+    return cleaned
 
 
 def normalize_font_family(font_family: Optional[str]) -> str:
-    """Enforce the global publication font whitelist (`Arial` or `Times New Roman` only)."""
+    """Enforce the global publication font whitelist (Latin and East Asian families)."""
     if font_family is None or not str(font_family).strip():
         return DEFAULT_FONT_FAMILY
     cleaned = str(font_family).strip().strip("'\"")
@@ -141,8 +179,12 @@ def append_svg_rich_text(
     transform: Optional[str] = None,
     halo_color: Optional[str] = None,
     halo_width: float = 0.0,
+    cjk_font_family: Optional[str] = None,
+    line_spacing: float = 1.15,
 ) -> ET.Element:
     ff = normalize_font_family(font_family)
+    cjk_font_family = cjk_font_family or _figure_cjk.get()
+    cjk = normalize_cjk_font_family(cjk_font_family) if cjk_font_family else None
     font_tracker.append(float(font_pt))
     t = ET.SubElement(
         parent,
@@ -150,7 +192,7 @@ def append_svg_rich_text(
         {
             "x": f"{x:.2f}",
             "y": f"{y:.2f}",
-            "font-family": ff,
+            "font-family": f"'{ff}', '{cjk}', serif" if cjk else ff,
             "font-size": f"{font_pt * 0.3528:.2f}",
             "font-weight": weight,
             "fill": fill,
@@ -162,22 +204,24 @@ def append_svg_rich_text(
     if halo_color and halo_width > 0:
         t.attrib.update({"paint-order": "stroke", "stroke": halo_color,
                          "stroke-width": str(halo_width), "stroke-linejoin": "round"})
-    for seg, mode, italic in parse_rich_runs(text):
-        if mode == "normal":
-            sp = ET.SubElement(t, "tspan")
-            sp.text = seg
-        else:
-            sp = ET.SubElement(
-                t,
-                "tspan",
-                {
+    lines = str(text).split("\n")
+    for line_i, line in enumerate(lines):
+        runs = parse_rich_runs(line)
+        for run_i, (seg, mode, italic) in enumerate(runs):
+            attrs = {}
+            if line_i and run_i == 0:
+                attrs.update(x=f"{x:.2f}", y=f"{y + line_i * font_pt * 25.4 / 72 * line_spacing:.2f}")
+            if mode == "normal":
+                sp = ET.SubElement(t, "tspan", attrs)
+                sp.text = seg
+            else:
+                sp = ET.SubElement(t, "tspan", {**attrs,
                     "font-size": f"{font_pt * 0.3528 * 0.72:.2f}",
                     "baseline-shift": "sub" if mode == "sub" else "super",
-                },
-            )
-            sp.text = seg
-        if italic:
-            sp.set("font-style", "italic")
+                })
+                sp.text = seg
+            if italic:
+                sp.set("font-style", "italic")
     return t
 
 
@@ -192,32 +236,55 @@ def add_pptx_rich_text(
     first_para: bool = True,
     font_family: str = DEFAULT_FONT_FAMILY,
     halo: bool = False,
+    cjk_font_family: Optional[str] = None,
+    line_spacing: Optional[float] = None,
 ) -> None:
     ff = normalize_font_family(font_family)
+    cjk_font_family = cjk_font_family or _figure_cjk.get()
+    cjk = normalize_cjk_font_family(cjk_font_family) if cjk_font_family else None
     font_tracker.append(float(font_pt))
+    lines = str(text).split("\n")
     p = text_frame.paragraphs[0] if first_para else text_frame.add_paragraph()
     p.alignment = align
     rgb = RGBColor(*hex_to_rgb(color_hex))
-    for seg, mode, italic in parse_rich_runs(text):
-        run = p.add_run()
-        run.text = seg
-        run.font.name = ff
-        run.font.size = Pt(font_pt)
-        run.font.bold = bold
-        run.font.color.rgb = rgb
-        if italic:
-            run.font.italic = True
-        if halo:
-            # DrawingML glow sits behind the glyphs, unlike a centered outline.
-            props = run._r.get_or_add_rPr()
-            effects = OxmlElement("a:effectLst")
-            props.insert_element_before(effects, "a:latin")
-            glow = OxmlElement("a:glow")
-            glow.set("rad", str(int(Pt(0.85))))
-            white = OxmlElement("a:srgbClr")
-            white.set("val", "FFFFFF")
-            glow.append(white)
-            effects.append(glow)
-        if mode in ("sub", "super"):
-            rPr = run._r.get_or_add_rPr()
-            rPr.set("baseline", "-25000" if mode == "sub" else "30000")
+    for line_i, line in enumerate(lines):
+        if line_i:
+            p = text_frame.add_paragraph()
+            p.alignment = align
+        if line_spacing is not None:
+            p.line_spacing = Pt(font_pt * line_spacing)
+            p.space_before = p.space_after = Pt(0)
+        for seg, mode, italic in parse_rich_runs(line):
+            run = p.add_run()
+            run.text = seg
+            run.font.name = ff
+            if cjk:
+                rpr = run._r.get_or_add_rPr()
+                latin = rpr.find("{http://schemas.openxmlformats.org/drawingml/2006/main}latin")
+                if latin is None:
+                    latin = OxmlElement("a:latin")
+                    rpr.append(latin)
+                latin.set("typeface", ff)
+                ea = rpr.find("{http://schemas.openxmlformats.org/drawingml/2006/main}ea")
+                if ea is None:
+                    ea = OxmlElement("a:ea")
+                    rpr.append(ea)
+                ea.set("typeface", cjk)
+            run.font.size = Pt(font_pt)
+            run.font.bold = bold
+            run.font.color.rgb = rgb
+            if italic:
+                run.font.italic = True
+            if halo:
+                props = run._r.get_or_add_rPr()
+                effects = OxmlElement("a:effectLst")
+                props.insert_element_before(effects, "a:latin")
+                glow = OxmlElement("a:glow")
+                glow.set("rad", str(int(Pt(0.85))))
+                white = OxmlElement("a:srgbClr")
+                white.set("val", "FFFFFF")
+                glow.append(white)
+                effects.append(glow)
+            if mode in ("sub", "super"):
+                rPr = run._r.get_or_add_rPr()
+                rPr.set("baseline", "-25000" if mode == "sub" else "30000")

@@ -1,3 +1,5 @@
+style: editorial_3d
+lookdev_preset: journal_studio
 title: Photocatalytic core-shell heterojunction
 layout: hero_loupe_band
 journal_style: jacs
@@ -16,6 +18,21 @@ steps:
       color: '#E6A94E'
       thickness: 0.16
       opacity: 0.6
+    ground_shadow: true
+    zoom: 1.08
+  callouts:
+  - label: Passivation
+    anchor:
+    - -0.56
+    - -0.1
+    - 0.29
+    side: left
+  - label: Absorber
+    anchor:
+    - -0.34
+    - -0.34
+    - -0.16
+    side: left
 - name: CIF lattice loupe
   subtitle: Illustrative lattice coordination
   asset:
@@ -34,6 +51,8 @@ steps:
     element_colors:
       Li: '#5DAA85'
       F: '#C87878'
+    ground_shadow: false
+    zoom: 1.06
 - name: Z-scheme bands
   asset:
     model: band_diagram
@@ -51,4 +70,3 @@ steps:
       color: '#C87828'
       highlight: true
     y_label: Energy (eV)
-

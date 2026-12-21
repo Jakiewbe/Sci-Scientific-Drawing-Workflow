@@ -3,13 +3,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
-import sys
 from pathlib import Path
 from zipfile import ZipFile
 from xml.etree import ElementTree as ET
 
-from sci_fig.flow_specs import compile_flow_spec, load_flow_spec
+from sci_fig.flow_specs import build_flow
 from sci_fig.validation.critique import audit_figure_project
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,23 +48,7 @@ def main() -> int:
         spec = EXAMPLES / f"{name}.yaml"
         target = args.out / name
         target.mkdir(parents=True, exist_ok=True)
-        command = [
-            sys.executable,
-            "-m",
-            "sci_fig.cli",
-            "flow",
-            "build",
-            str(spec),
-            "--out",
-            str(target),
-            "--quality",
-            "final",
-        ]
-        cli = subprocess.run(command, cwd=ROOT, check=False)
-        if cli.returncode:
-            # The CLI also requests Chrome PDF/PNG export. When Chrome is
-            # unavailable, still compile the native SVG and PPTX cleanly.
-            compile_flow_spec(load_flow_spec(spec), spec, target, "final", None, (), None, None)
+        build_flow(spec, target, quality="final")
         report = audit_figure_project(target, journal_preset="nature_double", base_dir=args.out)
         reports[name] = report
         summary = report.get("summary") or {}
@@ -81,7 +63,8 @@ def main() -> int:
         svg_imgs = len(svg_root.findall(".//{http://www.w3.org/2000/svg}image"))
         with ZipFile(target / "figure_editable.pptx") as deck:
             slide_xml = b"\n".join(deck.read(n) for n in deck.namelist() if n.startswith("ppt/slides/"))
-        if svg_imgs != 0 or b"<a:blip" in slide_xml:
+            media = [n for n in deck.namelist() if n.startswith("ppt/media/")]
+        if svg_imgs != 0 or b"<a:blip" in slide_xml or media:
             raise RuntimeError(f"{name} violated zero-bitmap vector invariant (svg_images={svg_imgs})")
     print(json.dumps(reports, ensure_ascii=False, indent=2, default=str))
     return 0

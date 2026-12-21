@@ -1,3 +1,5 @@
+style: editorial_3d
+lookdev_preset: journal_studio
 title: CO2RR gas-liquid-solid electrode
 layout: hero_detail_plot
 journal_style: nature
@@ -7,7 +9,7 @@ steps:
   asset:
     model: layered_device
     title: GDE cross-section
-    zoom: 1.1
+    zoom: 1.02
     layers:
     - id: Gas diffusion
       thickness: 0.18
@@ -15,7 +17,7 @@ steps:
       material: brushed_metal
     - id: Catalyst
       thickness: 0.24
-      color: '#D38B35'
+      color: '#D78435'
       material: active_particle
       microstructure: particle_bed
     - id: Ionomer
@@ -26,6 +28,32 @@ steps:
       thickness: 0.26
       color: '#DCEFF7'
       material: matte_ceramic
+    ground_shadow: true
+  callouts:
+  - label: Electrolyte
+    anchor:
+    - -1.2
+    - -0.8
+    - 0.7
+    side: left
+  - label: Ionomer
+    anchor:
+    - -1.2
+    - -0.8
+    - 0.5
+    side: left
+  - label: Catalyst
+    anchor:
+    - -1.2
+    - -0.8
+    - 0.32
+    side: left
+  - label: Gas diffusion
+    anchor:
+    - -1.2
+    - -0.8
+    - 0.085
+    side: left
 - name: Active-site cutaway
   subtitle: Core-shell site with CO2 adsorption
   asset:
@@ -33,17 +61,31 @@ steps:
     title: Nanostructured active site
     core:
       material: porous_oxide
-      color: '#D38B35'
+      color: '#D78435'
       porosity: 0.25
     shell:
       material: translucent_carbon
-      color: '#31556D'
+      color: '#306482'
       thickness: 0.14
       opacity: 0.7
-- name: Free-energy staircase
+    ground_shadow: true
+    zoom: 1.045
+  callouts:
+  - label: Carbon shell
+    anchor:
+    - -0.68
+    - -0.2
+    - 0.2
+    side: left
+  - label: Oxide core
+    anchor:
+    - 0.33
+    - -0.34
+    - -0.18
+    side: right
+- name: Free-energy staircase (illustrative)
   asset:
     model: plot_svg
     title: CO2RR free-energy profile
     svg_file: plot_co2rr_free_energy.svg
     plotting_tool: sci-fig-svg
-

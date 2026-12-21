@@ -20,12 +20,52 @@ from sci_fig.compositor.compiler import (
     _offset_connector_endpoints,
     _port_coords,
 )
-from sci_fig.compositor.layout_guard import measure_text_width_mm, segment_intersects_bbox
+from sci_fig.compositor.layout_guard import measure_text_width_mm, outside_canvas, segment_intersects_bbox
+from sci_fig.compositor.open_canvas import mark_bounds
 from sci_fig.ir.ssot import resolve_ssot_layout
 from sci_fig.ir.validator import validate_ir_v1
 from sci_fig.validation.color_audit import audit_color_semantics
 from sci_fig.validation.publication_audit import audit_publication_compliance
 from sci_fig.validation.render_audit import audit_rendered_assets
+
+
+def _audit_aesthetic_upgrade(ir: Dict[str, Any], project_dir: Path) -> List[Dict[str, Any]]:
+    """Advisory visual checks for the Phase 37 deliverables.
+
+    The checks intentionally consume the emitted SVG and recorded raster metrics so
+    they remain inspectable and do not alter legacy semantic/layout verdicts.
+    """
+    issues: List[Dict[str, Any]] = []
+    svg_path = project_dir / "figure_editable.svg"
+    if svg_path.is_file():
+        try:
+            import xml.etree.ElementTree as ET
+            root = ET.parse(svg_path).getroot()
+            ns = "{http://www.w3.org/2000/svg}"
+            texts = []
+            for el in root.iter(ns + "text"):
+                try:
+                    x, y = float(el.get("x", 0)), float(el.get("y", 0))
+                except ValueError:
+                    continue
+                text = "".join(el.itertext()).strip()
+                if text:
+                    texts.append((x, y, text))
+            for line in root.iter(ns + "line"):
+                if line.get("data-source") not in ("circular_loupe", "divider_line"):
+                    continue
+                try:
+                    seg = tuple(float(line.get(k, 0)) for k in ("x1", "y1", "x2", "y2"))
+                except ValueError:
+                    continue
+                if any(segment_intersects_bbox(seg, (x - 2.0, y - 2.0, x + 2.0, y + 2.0)) for x, y, _ in texts):
+                    issues.append({"layer": "L5_AESTHETIC", "code": "AESTHETIC_LINE_TEXT_CROSS",
+                                   "severity": "warning", "target_id": line.get("data-part", "line"),
+                                   "message": "Emitted loupe/divider line intersects a text clearance box."})
+                    break
+        except Exception:
+            pass
+    return issues
 
 
 def _is_num(v: Any) -> bool:
@@ -44,6 +84,11 @@ def _audit_layout_bounds(ir: Dict[str, Any]) -> List[Dict[str, Any]]:
     if not _is_num(w_raw) or not _is_num(h_raw):
         return issues
     w, h = float(w_raw), float(h_raw)
+    for item in ir.get("layout", {}).get("overlays", []):
+        if (item.get("text") or item.get("label")) and outside_canvas(mark_bounds(item, ir["meta"].get("font_family", "Arial")), w, h):
+            issues.append({"layer": "L4_LAYOUT", "code": "OVERLAY_TEXT_OUT_OF_CANVAS", "severity": "error",
+                           "target_id": item["id"], "message": "Text exceeds the canvas at print size.",
+                           "suggested_patch": {"hint": "Move the text inward or shorten the label"}})
     for n in ir.get("layout", {}).get("nodes", []):
         nid = str(n.get("node_id", "<unknown>"))
         vals = (n.get("x_mm"), n.get("y_mm"), n.get("w_mm"), n.get("h_mm"))
@@ -185,6 +230,7 @@ def audit_figure_project(
     project_dir: Path,
     journal_preset: str = "custom",
     base_dir: Optional[Path] = None,
+    strict_aesthetic: bool = False,
 ) -> Dict[str, Any]:
     """Run complete L1-L5 deterministic audit on a compiled figure.project/ directory.
 
@@ -322,6 +368,9 @@ def audit_figure_project(
     # L4: Effective layout canvas bounds
     issues.extend(_audit_layout_bounds(eff_ir))
     issues.extend(_audit_composition(eff_ir))
+    aesthetic = _audit_aesthetic_upgrade(eff_ir, project_dir)
+    if strict_aesthetic:
+        issues.extend(aesthetic)
 
     # L5: Publication compliance, ACTUAL deliverable effective PPI, rendered font floor & SVG/PPTX integrity
     pub_issues, pub_metrics = audit_publication_compliance(
@@ -351,6 +400,7 @@ def audit_figure_project(
             "color": color_metrics,
             "render": render_metrics,
             "publication": pub_metrics,
+            "aesthetic": {"advisories": len(aesthetic), "strict": bool(strict_aesthetic)},
         },
         "issues": issues,
     }

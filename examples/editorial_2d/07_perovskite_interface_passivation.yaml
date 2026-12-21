@@ -2,38 +2,29 @@ title: Perovskite interface passivation and carrier dynamics
 style: flat
 layout: mechanism_canvas
 journal_style: advanced_materials
-canvas: [183, 122]
+canvas:
+- 183
+- 122
 steps:
-  - id: main
-    x: 0.01
-    y: 0.01
-    w: 0.98
-    h: 0.98
-    chrome: none
-    label_position: none
-    asset:
-      model: schematic_scene
-      items:
-        - {kind: text_callout, x: 0.01, y: 0.02, w: 0.04, h: 0.05, text: "a", font_pt: 8.5, bold: true, align: left}
-        - {kind: titled_frame, x: 0.04, y: 0.05, w: 0.92, h: 0.46, title: "Buried & top interface passivation architecture", color: "#334155"}
-        - {kind: pipeline_module, x: 0.08, y: 0.12, w: 0.56, h: 0.07, kind_style: container, color: "#E0E7FF", title: "Spiro-OMeTAD HTL / Au", title_position: center}
-        - {kind: pipeline_module, x: 0.08, y: 0.20, w: 0.56, h: 0.06, kind_style: container, color: "#CCFBF1", title: "Lewis-base passivating interlayer", title_position: center}
-        - {kind: pipeline_module, x: 0.08, y: 0.27, w: 0.56, h: 0.12, kind_style: container, color: "#FEF3C7", title: "γ-CsPbI₃ / FAPbI₃ absorber", subtitle: "Under-coordinated Pb²⁺ & I⁻ vacancies healed", title_position: center}
-        - {kind: pipeline_module, x: 0.08, y: 0.40, w: 0.56, h: 0.08, kind_style: container, color: "#DBEAFE", title: "SnO₂ ETL / ITO glass", title_position: center}
-        - {kind: molecule_inline, x: 0.70, y: 0.12, w: 0.20, h: 0.17, smiles: "c1ccncc1", display: skeletal}
-        - {kind: text_callout, x: 0.67, y: 0.30, w: 0.26, h: 0.07, text: "Pyridine Lewis base\ncoordinates surface Pb²⁺", font_pt: 6.1, bold: true, color: "#0F766E"}
-        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.70, 0.23], [0.645, 0.23]], color: "#0F766E", stroke_width: 0.26, arrow: true}
-        - {kind: photon_wave, x: 0.73, y: 0.39, w: 0.14, h: 0.09, color: "#D97706"}
-
-        - {kind: text_callout, x: 0.01, y: 0.54, w: 0.04, h: 0.05, text: "b", font_pt: 8.5, bold: true, align: left}
-        - {kind: titled_frame, x: 0.04, y: 0.56, w: 0.52, h: 0.39, title: "Carrier extraction & trap suppression", color: "#2B6CB0"}
-        - {kind: pipeline_module, x: 0.07, y: 0.64, w: 0.13, h: 0.10, kind_style: badge, color: "#DBEAFE", title: "SnO₂ CB", subtitle: "-4.1 eV"}
-        - {kind: pipeline_module, x: 0.24, y: 0.62, w: 0.14, h: 0.10, kind_style: badge, color: "#FEF3C7", title: "Perov. CB", subtitle: "-3.8 eV"}
-        - {kind: pipeline_module, x: 0.24, y: 0.80, w: 0.14, h: 0.10, kind_style: badge, color: "#FEF3C7", title: "Perov. VB", subtitle: "-5.5 eV"}
-        - {kind: pipeline_module, x: 0.41, y: 0.78, w: 0.13, h: 0.10, kind_style: badge, color: "#E0E7FF", title: "HTL HOMO", subtitle: "-5.2 eV"}
-        - {kind: transfer_arc, x: 0.16, y: 0.61, w: 0.12, h: 0.12, x1: 0.24, y1: 0.67, x2: 0.20, y2: 0.69, bend: -3, label: "e⁻", font_pt: 6.0, color: "#2B6CB0"}
-        - {kind: transfer_arc, x: 0.34, y: 0.78, w: 0.12, h: 0.12, x1: 0.38, y1: 0.85, x2: 0.41, y2: 0.83, bend: 3, label: "h⁺", font_pt: 6.0, color: "#0F766E"}
-        - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.31, 0.795], [0.31, 0.725]], color: "#D97706", stroke_width: 0.26, arrow: true}
-        - {kind: text_callout, x: 0.32, y: 0.74, w: 0.06, h: 0.04, text: "hν", font_pt: 6.0, bold: true, color: "#D97706", align: left}
-
-        - {kind: bullet_summary, x: 0.60, y: 0.58, w: 0.36, h: 0.36, title: "Measured & schematic gains", title_color: "#1E293B", bullet_color: "#0F766E", bullets: ["Passivates shallow & deep traps", "Suppresses interfacial recombination", "Boosts Voc & operational stability"]}
+- id: main
+  x: 0.01
+  y: 0.01
+  w: 0.98
+  h: 0.98
+  chrome: none
+  label_position: none
+  asset:
+    model: schematic_scene
+    items:
+    - {kind: text_callout, x: 0.05, y: 0.034, w: 0.9, h: 0.042, text: Lewis-base coordination at a perovskite interface, font_pt: 10, bold: true, color: '#233B52'}
+    - {kind: text_callout, x: 0.11, y: 0.121, w: 0.28, h: 0.042, text: Under-coordinated Pb²⁺, font_pt: 8, bold: true, color: '#AF495A'}
+    - {kind: text_callout, x: 0.61, y: 0.121, w: 0.28, h: 0.042, text: Pyridine-bound Pb²⁺, font_pt: 8, bold: true, color: '#147984'}
+    - {kind: ribbon_arrow, x: 0, y: 0, w: 1, h: 1, x1: 0.412, y1: 0.298, x2: 0.588, y2: 0.298, bend: 0, width_mm: 1.9, color: '#147984', end_color: '#233B52', label: Coordination}
+    - {kind: molecule_inline, x: 0.676, y: 0.16, w: 0.148, h: 0.163, display: skeletal, smiles: c1ccncc1, rotate_deg: -90}
+    - {kind: atomic_slab, x: 0.07, y: 0.35, w: 0.36, h: 0.162, atom_color: '#A1BCCD', dopant_color: '#DBA058', dopant_sites: [2, 6, 10], rows: 3, cols: 13}
+    - {kind: atomic_slab, x: 0.57, y: 0.35, w: 0.36, h: 0.162, atom_color: '#A1BCCD', dopant_color: '#DBA058', dopant_sites: [2, 6, 10], rows: 3, cols: 13}
+    - {kind: divider_line, x: 0, y: 0, w: 1, h: 1, x1: 0.75, y1: 0.31, x2: 0.75, y2: 0.365, color: '#147984', dashed: true}
+    - {kind: text_callout, x: 0.11, y: 0.241, w: 0.28, h: 0.042, text: Surface trap, font_pt: 7, bold: true, color: '#AF495A'}
+    - {kind: divider_line, x: 0, y: 0, w: 1, h: 1, x1: 0.25, y1: 0.295, x2: 0.25, y2: 0.365, color: '#AF495A', dashed: true}
+    - {kind: band_block_2d, x: 0.044, y: 0.55, w: 0.565, h: 0.408, layers: [{name: SnO₂, cb: -4.1, vb: -7.8, color: '#147984'}, {name: Perovskite, cb: -3.8, vb: -5.5, color: '#B86927', highlight: true, defect_level: -4.75}, {name: HTL, cb: -2.2, vb: -5.2, color: '#233B52'}], transitions: [{from: 1, to: 1, color: '#B86927'}, {from: 1, to: 0, source: cb, color: '#147984'}, {from: 1, to: 2, target: vb, color: '#AF495A'}]}
+    - {kind: bullet_summary, x: 0.65, y: 0.6, w: 0.33, h: 0.3, title: Interfacial carrier transfer, title_color: '#147984', bullet_color: '#B86927', bullets: [N lone pair coordinates Pb²⁺, Fewer traps can limit recombination, Illustrative energies in eV vs vacuum]}

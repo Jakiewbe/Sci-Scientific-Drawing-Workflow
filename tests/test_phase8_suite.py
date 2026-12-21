@@ -1,5 +1,5 @@
 """Phase 8 regression & oracle suite:
-- P8.1: Strict Arial / Times New Roman typography SSOT, mixed per-node font override, and SVG/PPTX audit rejection of disallowed fonts
+- P8.1: Publication typography SSOT, mixed per-node font override, and SVG/PPTX audit rejection of disallowed fonts
 - P8.2: Aspect-aware fill framing (3D non-square camera + 2D wide panel) & real Blender Cycles non-square anchor oracle
 - P8.3: 2D/3D modality layout decoupling (`layout.modality_overrides`), user_overrides precedence, and modality-aware presets
 - P8.4: Science inline headers + Times New Roman strict audit, vertical straight arrows, frameless Nature legend, no double 2.5D membrane shadow
@@ -38,10 +38,15 @@ def _load_example(name: str) -> dict:
 
 
 def test_p81_font_whitelist_ssot_and_disallowed_font_audit_gate() -> None:
-    assert ALLOWED_FONT_FAMILIES == ("Arial", "Times New Roman")
+    assert set(ALLOWED_FONT_FAMILIES) == {
+        "Arial", "Times New Roman", "Helvetica", "Calibri", "DejaVu Sans", "DejaVu Serif",
+        "SimSun", "Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Noto Serif CJK SC", "Songti SC", "PingFang SC",
+    }
+    for family in ALLOWED_FONT_FAMILIES:
+        assert normalize_font_family(family) == family
     assert normalize_font_family("Arial") == "Arial"
     assert normalize_font_family("Times New Roman") == "Times New Roman"
-    for bad in ("Helvetica", "Arial, Helvetica, sans-serif", "Segoe UI", "Calibri", "DejaVu Sans"):
+    for bad in ("Comic Sans MS", "Arial, Helvetica, sans-serif", "Segoe UI", "Impact", "Papyrus"):
         try:
             normalize_font_family(bad)
             raise AssertionError(f"Expected DISALLOWED_FONT_FAMILY for {bad!r}")
@@ -56,7 +61,7 @@ def test_p81_font_whitelist_ssot_and_disallowed_font_audit_gate() -> None:
     assert any("VERSION_FEATURE_GATE" in e for e in errs_v10), errs_v10
 
     ir_bad_ff = _load_example("targeted_lnp_mechanism")
-    ir_bad_ff["meta"]["font_family"] = "Helvetica"
+    ir_bad_ff["meta"]["font_family"] = "Comic Sans MS"
     errs_bad = validate_ir_v1(ir_bad_ff, base_dir=EXAMPLES)
     assert any("SCHEMA" in e for e in errs_bad), errs_bad
 
@@ -88,7 +93,7 @@ def test_p81_font_whitelist_ssot_and_disallowed_font_audit_gate() -> None:
         prs = Presentation(str(pptx_p))
         for sh in prs.slides[0].shapes:
             if sh.has_text_frame and sh.text_frame.text.strip():
-                sh.text_frame.paragraphs[0].runs[0].font.name = "Calibri"
+                sh.text_frame.paragraphs[0].runs[0].font.name = "Comic Sans MS"
                 break
         prs.save(str(pptx_p))
         rep_bad_pptx = audit_figure_project(proj, journal_preset="nature_double", base_dir=EXAMPLES)

@@ -34,6 +34,9 @@ class QuickStart(unittest.TestCase):
         self.assertGreaterEqual(len(blocks), 3)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            # Stage the relative inputs used by the Route 1 recipe in the same sandbox.
+            for sample in ("base.png", "powder.jpg"):
+                (root/sample).write_bytes((ROOT/"examples/open_workflow_hybrid"/sample).read_bytes())
             asset_blocks = []
             for idx, block in enumerate(blocks):
                 is_flow = "steps:" in block

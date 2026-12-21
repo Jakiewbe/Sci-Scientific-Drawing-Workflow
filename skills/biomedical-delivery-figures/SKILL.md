@@ -27,3 +27,6 @@ Use alongside `scientific-semantics`, `visual-narrative-composition`, `semantic-
 - For a 4-stage Nature double-column narrative: 183×96 mm canvas; four 33.5×57 mm panels at x=4/51/98/145, y=15; legend at x=4, y=79, w=174.5, h=11. Use short connector text (`Mix` + `Flow`, `Single` + `Cutaway`, `Escape?` + `Hypo`); put longer protocol conditions in `scientific_relations[].conditions`.
 - Cameras use Z-up and square `resolution` (512×512), fov 32–35°. Allow margin for the membrane's full width (bilayer width plus head diameter). Pull the camera back if `audit` reports `RENDER_BORDER_CLIPPED`; keep `shadow_catcher_z` below the lowest object.
 - Run `sci-fig validate`, build `2.5d --backend vector2d` and `hybrid_3d --backend auto`, then `sci-fig audit --journal nature_double --strict --base-dir examples`. Require zero errors and zero warnings; visually check bilayer continuity, the mRNA label, the dashed hypothetical arrow, callout contrast, and leader/badge crossings before claiming completion.
+
+## Open route compatibility
+Reference coordinates and built-in primitives are optional. Prefer the author's real assets and open routes, including `free_canvas`, external images or meshes, CJK font pairing, and `review_external_figure`.

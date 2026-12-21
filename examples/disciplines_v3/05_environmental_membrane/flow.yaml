@@ -1,17 +1,69 @@
+style: editorial_3d
+lookdev_preset: journal_studio
 title: Environmental nanofiltration membrane
-style: soft_3d
 layout: science_banner_split
 journal_style: science
-card_border: '#CBD5E1'
 steps:
-  - name: Porous honeycomb nanofiltration membrane
-    callouts:
-      - {label: Retained solute, anchor: [-0.68, -0.36, 0.45], side: left}
-      - {label: Permeated water, anchor: [-0.55, -0.35, -0.34], side: left}
-      - {label: Active pore layer, anchor: [1.15, -0.30, 0.24], side: right}
-      - {label: Porous support, anchor: [1.12, -0.38, 0.03], side: right}
-    asset: {model: separation_membrane, title: Composite nanofiltration membrane, zoom: 1.32, pore_radius: 0.095, pore_rows: 4, pore_cols: 6, contaminants: 9, water_count: 24}
-  - name: Hierarchical porous adsorbent
-    asset: {model: porous_sphere, title: Hierarchical porous adsorbent, zoom: 0.94, color: '#3E8790', porosity: 0.42, cutaway: quarter}
-  - name: Solute rejection performance
-    asset: {model: plot_svg, title: Solute rejection comparison, svg_file: plot_membrane_perf.svg, plotting_tool: sci-fig-svg}
+- name: Porous honeycomb nanofiltration membrane
+  callouts:
+  - label: Retained solute
+    anchor:
+    - -0.68
+    - -0.36
+    - 0.45
+    side: left
+  - label: Permeated water
+    anchor:
+    - -0.55
+    - -0.35
+    - -0.34
+    side: left
+  - label: Active pore layer
+    anchor:
+    - 1.15
+    - -0.3
+    - 0.24
+    side: right
+  - label: Porous support
+    anchor:
+    - 1.12
+    - -0.38
+    - 0.03
+    side: right
+  asset:
+    model: separation_membrane
+    title: Composite nanofiltration membrane
+    zoom: 1.38
+    pore_radius: 0.095
+    pore_rows: 4
+    pore_cols: 6
+    contaminants: 9
+    water_count: 24
+    ground_shadow: true
+    azimuth: 12
+    layers:
+    - id: support
+      thickness: 0.28
+      color: '#406284'
+    - id: active
+      thickness: 0.12
+      color: '#179CA4'
+  chrome: none
+  panel_aspect: 1.55
+- name: Hierarchical porous adsorbent
+  asset:
+    model: porous_sphere
+    title: Hierarchical porous adsorbent
+    zoom: 1.01
+    color: '#27898A'
+    porosity: 0.42
+    cutaway: quarter
+    ground_shadow: true
+  chrome: none
+- name: Solute rejection performance
+  asset:
+    model: plot_svg
+    title: Solute rejection comparison
+    svg_file: plot_membrane_perf.svg
+    plotting_tool: sci-fig-svg
+  chrome: none

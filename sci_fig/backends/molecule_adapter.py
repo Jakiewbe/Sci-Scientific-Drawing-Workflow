@@ -135,6 +135,24 @@ def _ethylene_carbonate():
                   [(0, 1, 2), *((i + 1, j + 1, order) for i, j, order in edges)])
 
 
+def _aryl_arm(name, ring, order):
+    points, edges = _regular_ring(ring)
+    # Furan oxygen is the last atom and has two single bonds.
+    edges = [(i+2, j+2, 2 if i % 2 == 0 and j else 1) for i,j,_ in edges]
+    carbon = _point(points[0], 0)
+    return _graph(name, "OC"+ring, [_point(carbon, 60), carbon, *points],
+                  [(0, 1, order), (1, 2, 1), *edges])
+
+
+def _para_oxygen(name, order):
+    points, edges = _regular_ring("CCCCCC")
+    # Preserve SMILES atom order, including the branch at the para position.
+    ids = (1, 2, 3, 4, 6, 7)
+    double = (1, 4) if order == 2 else (0, 2, 4)
+    return _graph(name, "OCCCCOCC", [_point(points[0], 0), *points[:4], _point(points[3], 180), *points[4:]],
+                  [(0,1,order), (4,5,order), *((ids[i], ids[j], 2 if i in double else 1) for i,j,_ in edges)])
+
+
 _METHYL_LEFT = (("C", 210, 1, 1),)
 _METHYL_RIGHT = (("C", 330, 1, 1),)
 _METHOXY_LEFT = (("O", 210, 1, 1), ("C", 150, 1, 1))
@@ -155,6 +173,12 @@ _BUILTIN_SMILES: Dict[str, Dict[str, Any]] = {
     "c1ccncc1": _aromatic("Pyridine", "CCCNCC"),
     "Oc1ccccc1": _aromatic("PhOH", "CCCCCC", "O"),
     "O=C(O)c1ccccc1": _aromatic("PhCOOH", "CCCCCC", "COOH"),
+    "O=Cc1ccccc1": _aryl_arm("benzaldehyde", "CCCCCC", 2),
+    "OCc1ccccc1": _aryl_arm("benzyl_alcohol", "CCCCCC", 1),
+    "O=Cc1ccco1": _aryl_arm("furfural", "CCCCO", 2),
+    "OCc1ccco1": _aryl_arm("furfuryl_alcohol", "CCCCO", 1),
+    "Oc1ccc(O)cc1": _para_oxygen("hydroquinone", 1),
+    "O=C1C=CC(=O)C=C1": _para_oxygen("benzoquinone", 2),
     "O=C1OCCO1": _ethylene_carbonate(),
     "N": _branched("NH3", "N", [(("H", a, .85, 1),) for a in (90, 210, 330)]),
     "NN": _graph("N2H4", ("N", "N", "H", "H", "H", "H"),
@@ -381,6 +405,7 @@ def resolve_molecule_graph(params: Dict[str, Any]) -> Dict[str, Any]:
         graph = _validate_explicit_graph(params.get("atoms"), params.get("bonds", []))
     elif isinstance(params.get("smiles"), str) and params["smiles"].strip():
         smi = params["smiles"].strip()
+        smi = next((k for k, v in _BUILTIN_SMILES.items() if v["name"] == smi), smi) if smi not in _BUILTIN_SMILES else smi
         exp_h = params.get("explicit_hydrogens")
         ref = _BUILTIN_SMILES.get(smi)
         curated_charge = ref is not None and any("charge" in atom for atom in ref["atoms"])

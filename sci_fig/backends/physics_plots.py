@@ -109,6 +109,53 @@ def _collision_free_label(x: float, y: float, text: str, font_pt: float, occupie
     return x, y
 
 
+def _band_labels(layers, show, px, slot, bottom, ey):
+    """Place numbers against both badge extents before either writer emits text."""
+    n = len(layers)
+    active = next((i for i,l in enumerate(layers) if l.get("highlight") and l.get("kind")!="metal"), n//2)
+    badges = []
+    if show and n >= 3 and layers[active].get("kind") != "metal":
+        layer = layers[active]
+        dx = .38*min(slot*.72,14.5 if layer.get("highlight") else 11.2)
+        cx = px+(active+.5)*slot
+        if active:
+            badges.append((cx-dx,ey(layer.get("cb",-3.8))-.8))
+        if active < n-1:
+            badges.append((cx+dx,ey(layer.get("vb",-5.5))+.7))
+    positions = {}
+    for i,layer in enumerate(layers):
+        if layer.get("kind") == "metal":
+            continue
+        cx = px+(i+.5)*slot
+        for key,default,side in (("cb",-3.8,-1), ("vb",-5.5,1)):
+            val = float(layer.get(key,default))
+            y = ey(val)
+            offset = (-3.1 if i < active and show else -1.35) if side<0 else (4.1 if i>active and show else 2.9)
+            if side>0 and bottom-y<4.5:
+                offset = -1.25
+            label = _fmt_tick_minus(val,decimals=1)
+            vb_nudge = 3.4 if side > 0 and len(layers) >= 5 and i == active else 1.4
+            primary_x = cx - (vb_nudge if side > 0 else 0.0)
+            if key == "vb":
+                positions[i,key] = primary_x, y + offset, label
+                continue
+            for x0,y0 in [(primary_x,y+offset),(cx-side*min(.28*slot,3.),y+offset),
+                          (cx,y+(-3.4 if side<0 else 5.1)),(cx,y-3.5)]:
+                bb = estimate_text_bbox_mm(x0,y0,label,5.8)
+                if all(not boxes_overlap(bb,(u-1.8,v-1.8,u+1.8,v+1.8),.38) for u,v in badges):
+                    positions[i,key] = x0,y0,label
+                    break
+            else:
+                # Preserve the centered carrier label when every conservative
+                # probe is occupied. The badge collision is checked by the
+                # emitted SVG audit for the strict journal path.
+                if key == "vb" and i == active:
+                    positions[i,key] = primary_x, y + offset, label
+                else:
+                    raise ValueError(f"No space for {label} next to carrier")
+    return positions
+
+
 def render_svg_band_alignment(
     parent: ET.Element,
     params: Dict[str, Any],
@@ -165,6 +212,7 @@ def render_svg_band_alignment(
 
     n = len(layers)
     slot = pw / max(1, n)
+    numbers = _band_labels(layers, show_transport, px0, slot, py1, ey)
     band_fade = min(5.6, ph * 0.16)
     col_geom: List[Dict[str, Any]] = []
 
@@ -212,17 +260,10 @@ def render_svg_band_alignment(
             parent.append(_el("rect", {"x": f"{cx - bw * 0.5:.2f}", "y": f"{y_vb:.2f}", "width": f"{bw:.2f}", "height": f"{max(0.5, dh):.2f}", "fill": f"url(#{gid_dn})"}))
             parent.append(_el("line", {"x1": f"{cx - bw * 0.5:.2f}", "y1": f"{y_vb:.2f}", "x2": f"{cx + bw * 0.5:.2f}", "y2": f"{y_vb:.2f}", "stroke": c_edge, "stroke-width": "0.66" if lyr.get("highlight") else "0.60"}))
 
-            cb_y_lbl = y_cb - (2.8 if (idx == 1 and show_transport) else 1.25)
-            vb_y_lbl = y_vb - 1.1 if (py1 - y_vb < 4.5) else (y_vb + (3.8 if (idx == n - 2 and show_transport) else 2.7))
-            cb_x_lbl = cx + (1.8 if lyr.get("highlight") else 0.0)
-            vb_transport_nudge = (
-                2.0 if (lyr.get("highlight") and show_transport and idx < n - 1
-                        and slot >= 8.0 and cx - 3.4 >= px0 + 2.8)
-                else 0.0
-            )
-            vb_x_lbl = cx - (1.4 if lyr.get("highlight") else 0.0) - vb_transport_nudge
-            append_svg_rich_text(parent, cb_x_lbl, cb_y_lbl, f"−{abs(cb):.1f}" if cb < 0 else f"{cb:.1f}", 5.8, fs_seen, fill=c_edge, weight="bold" if lyr.get("highlight") else "normal", anchor="middle", font_family=ff)
-            append_svg_rich_text(parent, vb_x_lbl, vb_y_lbl, f"−{abs(vb):.1f}" if vb < 0 else f"{vb:.1f}", 5.8, fs_seen, fill=c_edge, weight="bold" if lyr.get("highlight") else "normal", anchor="middle", font_family=ff)
+            for key in ("cb","vb"):
+                lx,ly,value = numbers[idx,key]
+                append_svg_rich_text(parent,lx,ly,value,5.8,fs_seen,fill=c_edge,anchor="middle",
+                                     weight="bold" if lyr.get("highlight") else "normal",font_family=ff)
 
             if lyr.get("highlight") and show_transport:
                 # Photoexcitation vertical arrow + hν / Eg inside open band gap
@@ -338,6 +379,7 @@ def render_pptx_band_alignment(
 
     n = len(layers)
     slot = pw / max(1, n)
+    numbers = _band_labels(layers, show_transport, px0, slot, py1, ey)
     band_fade = min(5.4, ph * 0.16)
     col_geom: List[Dict[str, Any]] = []
     for idx, lyr in enumerate(layers):
@@ -382,15 +424,10 @@ def render_pptx_band_alignment(
             sh_d.line.fill.background()
             _line(cx - bw * 0.5, y_vb, cx + bw * 0.5, y_vb, c_edge, pt_w=1.75)
 
-            cb_y_off = 5.2 if (idx == 1 and show_transport) else 3.8
-            vb_y_off = 1.6 if (idx == n - 2 and show_transport) else 0.5
-            _tb(cx - 5.5, y_cb - cb_y_off, 11.0, 3.2, f"−{abs(cb):.1f}" if cb < 0 else f"{cb:.1f}", 5.8, col=c_edge, bold=bool(lyr.get("highlight")))
-            vb_transport_nudge = (
-                2.0 if (lyr.get("highlight") and show_transport and idx < n - 1
-                        and slot >= 8.0 and cx - 3.4 >= px0 + 2.8)
-                else 0.0
-            )
-            _tb(cx - 5.5 - vb_transport_nudge, y_vb + vb_y_off if py1 - y_vb >= 4.5 else y_vb - 3.4, 11.0, 3.2, f"−{abs(vb):.1f}" if vb < 0 else f"{vb:.1f}", 5.8, col=c_edge, bold=bool(lyr.get("highlight")))
+            for key in ("cb","vb"):
+                lx,ly,value = numbers[idx,key]
+                tb = _tb(lx-2.7, ly-2.15, 5.4, 2.8, value, 5.8, col=c_edge, bold=bool(lyr.get("highlight")))
+                tb.text_frame.word_wrap = False
             if lyr.get("highlight") and show_transport:
                 _line(cx - 2.0, y_vb - 0.8, cx - 2.0, y_cb + 1.0, c_edge, pt_w=1.2, arrow=True)
                 h_x, h_y = _collision_free_label(cx + 2.4, (y_cb + y_vb) * 0.5 - 0.3, "hν", 6.0, internal_label_boxes)

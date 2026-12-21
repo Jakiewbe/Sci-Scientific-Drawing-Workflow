@@ -1,6 +1,30 @@
 # 三分钟上手科研建模
 
-在已安装的环境中，先选一个近似模型，改几项参数，看预览，再导出。要用 PPT 拼图，可以只拿透明 PNG。需要一起调整文字和箭头时，直接打开流程图 PPTX。
+SciDrawing 是开放式科研绘图工作流与合成、审计框架。可以直接使用外部图片、三维模型和科学数据，也可以选用原有 18 个模型与 42 个 2D 原语，或仅参考访谈和审稿规范。
+
+## 开放式多路线工作流
+
+复杂仪器与局部结构可先在 Blender、C4D 或其他合适工具中制作无字底图。用 `layout: free_canvas` 和 `model: image` 铺底，真实照片按需圆裁，在 `overlays` 中放置可编辑文字、曲线箭头、圆环和标尺。实物图层仍是图片。已有网格选 `mesh`，已有 CIF 或纯矢量图选 `crystal`、`plot_svg`。常规结构可直接用快速积木。自行绘制时也可只做科学访谈、证据分级和终稿检查。
+
+[完整示例](../examples/open_workflow_hybrid/flow.yaml) 中的照片均为模拟素材，不能作为实验数据。在仓库根目录运行以下命令。
+
+```powershell
+python examples/open_workflow_hybrid/generate.py
+scidrawing flow build examples/open_workflow_hybrid/flow.yaml --out examples/open_workflow_hybrid/figure.project --quality final
+scidrawing audit examples/open_workflow_hybrid/figure.project --journal nature_double --strict
+```
+
+- 选 `layout: mechanism_canvas` 或 `layout: free_canvas` 和 `canvas: [180, 100]`。步骤与覆盖层按整数 `z_index` 从低到高绘制，同层保持声明顺序。无边距底图使用 `x: 0, y: 0, w: 1, h: 1, chrome: none, label_position: none`。字体支持西文出版字体和 `cjk_font_family: SimSun` 等中文字体配对。
+- `image_file` 支持 PNG、JPEG、TIFF 和 WebP。相对路径以配置所在目录为根，禁止绝对路径和父目录跳转。原件及 SHA-256 自动保存在项目中。`contain` 等比完整展示，`cover` 居中裁切，`fill` 拉伸。圆窗推荐 `clip: circle, fit: cover`。非正方形视窗仍按真圆裁切，椭圆视窗使用 `clip: oval`。原图局部可用 `crop_uv: [u0, v0, u1, v1]`。圆角用 `clip: rounded, corner_radius_mm: 2`，边线用 `border_color` 和 `border_width_pt`。
+- `photo` 默认绑定实拍证据，`image` 默认 `external_figure` 和 `schematic`。仅 `photo`、`microscope` 可声明 `data_derived`。AI 底图用 `ai_baseplate`，无字渲染用 `render_3d`。切勿用示意图替代原始数据。按实际显示尺寸检查每幅图，低于 300 PPI 时按审计建议补足像素。
+- `mesh_file` 支持 GLB、glTF、OBJ、STL，使用 3D 风格。附属文件放在同目录或子目录。`auto_center`、`normalize_scale` 和 `preserve_materials` 默认开启，最长边归一为 2 个场景单位。可用 `material_override: '#789ABC'` 统一着色。三维锚点使用处理后的局部坐标。
+- `overlays` 的 `type` 可用 `text`、`arrow`、`divider`、`box`、`ring` 和 `scale_bar`。文本支持多行、对齐、半透明圆角底框和 `halo`。箭头支持虚线、双向和 `bend_mm` 曲线。每个坐标默认在 0–1 内按比例，其他值为毫米。用 `unit: mm` 可消除歧义。用 `CF_{x}`、`C^{+}` 和 `$x$` 表达上下标和斜体。
+
+已有 PNG、SVG 或 PPTX 成品无需 YAML，直接运行 `scidrawing review figure.pptx`、`scidrawing review figure.svg` 或 `scidrawing review figure.png`。
+
+MCP 对应工具为 `review_external_figure`，传入工作区相对路径 `figure_file` 和可选的 `journal`、`target_width_mm`。位图默认按目标栏宽换算，文件自带 DPI 单独报告。PPTX 默认按幻灯片上的实际尺寸检查。可用 `scidrawing review figure.png --target-width-mm 150 --board check.jpg --out report.json` 同时保存双底色拼图和 JSON。
+
+`canvas_preset` 支持 `nature_single`、`nature_double`、`thesis_a4`、`slide_16x9`。显式 `canvas` 优先。多行文本用 YAML 的 `|-`，也可用双引号和 `\n`。指定 `w_mm` 可在词间或汉字间换行。`head_size` 是箭头端点倍率，PowerPoint 对应小、中、大三档。`label_offset_mm: [dx, dy]` 单独移动标签。比例尺的 `length_mm` 是排版长度，实际物理含义需要原图标定。
 
 ## 1. 准备环境
 
@@ -15,7 +39,7 @@ py -3.12 -m venv .venv
 
 SciDrawing 的主命令是 `scidrawing`，`sci-fig` 为兼容别名，已有脚本可继续使用。以下命令从仓库根目录执行。激活虚拟环境后可省略 `.venv/Scripts/` 和 `.exe`。
 
-面对尚未整理的科研想法，先让 Agent 读取 `sci-fig://skills/figure-grill-interview`，按 Figure Brief 访谈协议确认核心论点、证据等级、期刊尺寸和读者视线路径。确认后遵循 `explore`、`inspect_render`、`pick`、`--set`、`paper_style.yaml` 的闭环，再进入终稿构建。
+面对尚未整理的科研想法，先让 Agent 读取 `sci-fig://skills/figure-grill-interview`，按 Figure Brief 访谈协议确认核心论点、证据等级、期刊尺寸和读者视线路径。需要比较方案时，可用 `explore`、`inspect_render`、`pick` 和 `--set`，再用 `paper_style.yaml` 复用风格。
 
 ## 2. 做一颗可剖切的包覆颗粒
 
@@ -136,7 +160,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 ## 4. 跨学科模型与期刊级多面板排版
 
-同一套短配置已扩展至 18 种模型，并包含 36 个原生 2D 原语，覆盖光电器件、生物递送、膜分离、传感阵列、原生二维机理面板与外部矢量数据图，可与三维素材在同一份 `flow.yaml` 中混排。
+原有 18 种模型可与开放入口组合，并包含 42 个原生 2D 原语，覆盖光电器件、生物递送、膜分离、传感阵列、原生二维机理面板与外部矢量数据图，可与三维素材在同一份 `flow.yaml` 中混排。
 
 | 模型 | 适用场景 | 常用可调参数 |
 | --- | --- | --- |
@@ -158,7 +182,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 ### 期刊版式（`layout`）与风格（`journal_style`）
 
-- **版式 `layout`（共 14 种）**：3 种通用网格（`row`、`two_rows`、`quad_grid`）、8 种期刊多面板版式（`hero_detail_plot`、`triptych_wide`、`hero_loupe_band`、`top_flow_bottom_plot`、`science_banner_split`、`asymmetric_right_hero`、`serpentine_2x2`、`dual_3d_wide_plot`）以及 3 种自由/连续画布（`free_grid`、`mechanism_canvas`、`continuous_process`）。
+- **版式 `layout`（共 15 种）**：3 种通用网格（`row`、`two_rows`、`quad_grid`）、8 种期刊多面板版式（`hero_detail_plot`、`triptych_wide`、`hero_loupe_band`、`top_flow_bottom_plot`、`science_banner_split`、`asymmetric_right_hero`、`serpentine_2x2`、`dual_3d_wide_plot`）以及 4 种自由/连续画布（`free_canvas`、`free_grid`、`mechanism_canvas`、`continuous_process`）。
 - **风格 `journal_style`（共 7 种）**：`nature`、`science`（自动大写面板字母 `A/B/C`）、`advanced_materials`、`jacs`、`joule`、`minimal`、`editorial_card`（配合顶层 `card_bg`/`card_border`）。
 - **高级面板能力**：
   - `callouts`：在步骤中声明 `label`、`anchor: [x, y, z]` 与 `side: left|right`，自动投影 3D→2D 并执行引线避让与边界夹紧。
@@ -357,6 +381,6 @@ Nature 风格默认使用纯白画布、90–98% 明度粉彩分区、55–75% �
 源码位于 `examples/editorial_2d/`，涵盖电催化、电池 SEI、AI4Science、光催化、锌电池、钙钛矿、COF 膜、细胞递送、CRISPR、高分子、激子、自动化实验、环境循环与综述矩阵共 15 套样板。每套输出原生 SVG、PPTX，并执行 `nature_double` 审查。
 
 
-## Phase 36 样板库
+## Phase 37 样板库
 
 纯 2D 样板位于 `examples/editorial_2d/`，构建脚本支持 `--only "04,09"`。3D/混排样板位于 `examples/disciplines_v3/09_*` 至 `15_*`，外部 `plot_*.svg` 只使用目录内相对路径。语料脚本 `docs/research/collect_journal_figure_corpus.py` 通过 Europe PMC REST API 跨 10 个学科桶收回 2,500 篇开放论文元数据，实测计数写入 `docs/research/journal_visual_corpus.json`。

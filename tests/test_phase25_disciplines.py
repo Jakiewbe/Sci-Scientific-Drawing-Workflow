@@ -133,7 +133,20 @@ class DisciplineWorkflowTests(unittest.TestCase):
                 except OSError as exc:
                     if getattr(exc, "winerror", None) != 1314:
                         raise
-                    self.skipTest(f"Windows symlink privilege unavailable: {exc}")
+                    # Unprivileged Windows still supports real directory reparse points.
+                    import _winapi
+                    outside = root.parent / "external"
+                    outside.mkdir()
+                    for source in ("a.cif", "a.yaml"):
+                        shutil.copyfile(root.parent/source, outside/source)
+                    junction = root / "link"
+                    _winapi.CreateJunction(str(outside), str(junction))
+                    try:
+                        self.assertTrue((junction/"a.cif").samefile(outside/"a.cif"))
+                        self._assert_escape_blocked(root, "link/a.cif", "link/a.yaml")
+                    finally:
+                        junction.rmdir()
+                    return
             self._assert_escape_blocked(root, "a.cif", "a.yaml")
 
     def test_restricted_root_overrides_spec_directory_and_bundled_cif(self):

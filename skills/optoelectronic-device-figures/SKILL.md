@@ -30,3 +30,6 @@ Use alongside `scientific-semantics`, `visual-narrative-composition`, `semantic-
 ## QA Gate
 - Run `sci-fig validate`, build `2.5d --backend vector2d` and `hybrid_3d --backend auto`, then `sci-fig audit --journal nature_double --strict --base-dir examples`.
 - Require zero errors and zero warnings; inspect CVD deltas, `CALLOUT_CONTRAST_LOW`, `RENDER_BORDER_CLIPPED`, `TEXT_OVERLAP`, and evidence badges. Visually check both PowerPoint and Chrome SVG previews before claiming completion.
+
+## Open route compatibility
+Reference coordinates and built-in primitives are optional. Prefer the author's real assets and open routes, including `free_canvas`, external images or meshes, CJK font pairing, and `review_external_figure`.

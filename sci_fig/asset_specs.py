@@ -16,8 +16,9 @@ STYLE_PRESETS = {
     "soft_3d": ("studio_soft", "hybrid_3d"),
     "realistic_3d": ("calibrated_materials", "hybrid_3d"),
     "cover": ("scientific_dramatic", "hybrid_3d"),
+    "editorial_3d": ("journal_studio", "hybrid_3d"),
 }
-MODELS = {
+BUILTIN_MODELS = {
     "beaker": "beaker_liquid", "core_shell_particle": "core_shell_cutaway",
     "nanosheet": "nanosheet_wrinkled", "porous_sphere": "hierarchical_porous",
     "crystal": "crystal_cif", "tube_furnace":"tube_furnace", "interface":"blender_layered_stack",
@@ -27,6 +28,8 @@ MODELS = {
     "energy_diagram": "energy_profile", "catalytic_cycle": "catalytic_cycle",
     "plot_svg": "external_svg", "molecule": "molecule_2d", "schematic_scene": "schematic_scene",
 }
+
+MODELS = {**BUILTIN_MODELS, "image": "external_image", "photo": "external_image", "mesh": "external_mesh"}
 
 COMPOSITE_ITEM_PARAMETERS = {
     "tube_furnace_2d": ("coils",),
@@ -41,15 +44,21 @@ EDITORIAL_ITEM_PARAMETERS = {
     "fade_band": ("direction", "title", "title_color", "title_align"),
     "soft_cluster": ("border_color", "label", "sublabel"),
     "atomic_slab": ("rows", "cols", "atom_color", "dopant_sites", "dopant_color"),
-    "circular_loupe": ("target_x", "target_y", "border_color", "fill_color", "title", "title_position", "scale_label"),
-    "voronoi_mosaic": ("clip_circle", "grains", "path_style"),
+    "circular_loupe": ("target_x", "target_y", "border_color", "fill_color", "title", "title_position", "scale_label", "target_box", "merge_loupe_border"),
+    "voronoi_mosaic": ("clip_circle", "grains", "path_style", "merge_loupe_border"),
     "solvation_cluster": ("ion_label", "ion_color", "ligands", "halo_color"),
     "titled_frame": ("title", "dashed"),
-    "tensor_grid": ("rows", "cols", "dim_label", "color"),
+    "tensor_grid": ("rows", "cols", "dim_label", "color", "depth"),
     "pipeline_module": ("kind_style", "title", "subtitle", "color", "dashed", "title_position"),
     "bullet_summary": ("title", "bullets", "title_color", "bullet_color"),
     "divider_line": ("x1", "y1", "x2", "y2", "points", "color", "dashed", "stroke_width", "arrow", "label"),
     "legend_bar": ("entries",),
+    "lipid_bilayer_2d": ("cols", "head_color", "tail_color", "curve_depth", "receptors"),
+    "lnp_cutaway_2d": ("shell_color", "core_color", "ligand_color", "ligand_count", "mrna_strands", "stage"),
+    "dna_helix_2d": ("turns", "strand_a_color", "strand_b_color", "r_loop_range", "cas_color", "cut_site"),
+    "polymer_network_2d": ("chain_color", "crosslink_color", "secondary_link_color", "rows", "state"),
+    "band_block_2d": ("layers", "transitions"),
+    "ribbon_arrow": ("x1", "y1", "x2", "y2", "bend", "width_mm", "color", "end_color", "label"),
 }
 SCHEMATIC_ITEM_KINDS = (
     "photon_wave", "electron_arrow", "ion_badge", "thermal_waves",
@@ -156,6 +165,9 @@ def _validate_editorial_item(item, index):
         for key in ("color", "title_color", "atom_color", "dopant_color", "ion_color", "bullet_color"):
             if key in item:
                 color(item[key])
+        for key in ("target_box", "merge_loupe_border"):
+            if key in item and type(item[key]) is not bool:
+                raise ValueError(f"{key} must be boolean")
         if kind == "fade_band":
             if item.get("direction", "top") not in ("top", "bottom", "left", "right"):
                 raise ValueError("direction must be top, bottom, left or right Hint: direction: top")
@@ -199,6 +211,7 @@ def _validate_editorial_item(item, index):
             if type(item.get("dashed", False)) is not bool:
                 raise ValueError("dashed must be true or false Hint: dashed: false")
         elif kind == "tensor_grid":
+            number(item.get("depth",1),1,5,integer=True)
             number(item.get("rows", 3), 2, 6, integer=True)
             number(item.get("cols", 6), 2, 8, integer=True)
         elif kind == "pipeline_module":
@@ -238,6 +251,77 @@ def _validate_editorial_item(item, index):
                 color(entry.get("color", "#334155"))
                 if entry.get("shape", "circle") not in ("circle", "pill", "line", "dashed_line"):
                     raise ValueError("legend entry shape must be circle, pill, line or dashed_line Hint: shape: circle")
+        elif kind == "lipid_bilayer_2d":
+            number(item.get("cols", 8), 3, 72, integer=True)
+            number(item.get("curve_depth", 0.0), 0, 0.45)
+            if "head_color" in item: color(item["head_color"])
+            if "tail_color" in item: color(item["tail_color"])
+            if not isinstance(item.get("receptors", []), list) or any(type(i) is not int or not 0 <= i < item.get("cols",8) for i in item.get("receptors", [])):
+                raise ValueError("receptors must be a list of column indices")
+        elif kind == "lnp_cutaway_2d":
+            if item.get("stage","particle") not in ("particle","early","escape","translation"):
+                raise ValueError("invalid LNP stage")
+            number(item.get("ligand_count", 5), 0, 24, integer=True)
+            number(item.get("mrna_strands", 2), 0, 8, integer=True)
+            for key in ("shell_color", "core_color", "ligand_color"):
+                if key in item: color(item[key])
+        elif kind == "dna_helix_2d":
+            number(item.get("turns", 2.0), .5, 8.0)
+            if "r_loop_range" in item:
+                rr = item["r_loop_range"]
+                if not isinstance(rr, (list, tuple)) or len(rr) != 2 or any(type(v) not in (int, float) for v in rr):
+                    raise ValueError("r_loop_range must be [start, end]")
+                if not 0 <= rr[0] < rr[1] <= .86:
+                    raise ValueError("r_loop_range must increase and leave space for the guide")
+            if "cut_site" in item:
+                number(item["cut_site"], .02, .98)
+            if "cas_color" in item: color(item["cas_color"])
+            if "strand_a_color" in item: color(item["strand_a_color"])
+            if "strand_b_color" in item: color(item["strand_b_color"])
+        elif kind == "polymer_network_2d":
+            number(item.get("rows", 4), 2, 10, integer=True)
+            if item.get("state", "intact") not in ("intact", "damaged", "healed"):
+                raise ValueError("state must be intact, damaged or healed")
+            for key in ("chain_color", "crosslink_color", "secondary_link_color"):
+                if key in item: color(item[key])
+        elif kind == "band_block_2d":
+            layers = item.get("layers")
+            if not isinstance(layers, list) or not 1 <= len(layers) <= 10:
+                raise ValueError("expected 1–10 band layers")
+            for layer in layers:
+                allowed(layer, "name cb vb color highlight defect_level")
+                if not isinstance(layer.get("name"), str) or not layer["name"].strip():
+                    raise ValueError("each band layer requires a name")
+                if number(layer.get("cb"),-100,100) <= number(layer.get("vb"),-100,100):
+                    raise ValueError("cb must exceed vb")
+                if "defect_level" in layer:
+                    number(layer["defect_level"],layer["vb"],layer["cb"])
+                if type(layer.get("highlight",False)) is not bool:
+                    raise ValueError("highlight must be boolean")
+                if "color" in layer:
+                    color(layer["color"])
+            if not isinstance(item.get("transitions",[]), list):
+                raise ValueError("transitions must be a list")
+            for tr in item.get("transitions", []):
+                allowed(tr,"from to source target color")
+                for key in ("from", "to"):
+                    number(tr.get(key),0,len(layers)-1,integer=True)
+                for key in ("source","target"):
+                    if key in tr and tr[key] not in ("cb","vb"):
+                        raise ValueError("expected cb or vb")
+                if tr["from"] == tr["to"] and tr.get("source","vb") == tr.get("target","cb"):
+                    raise ValueError("transition requires different endpoints")
+                if "color" in tr:
+                    color(tr["color"])
+        elif kind == "ribbon_arrow":
+            for key in ("x1", "y1", "x2", "y2"):
+                number(item.get(key), 0, 1)
+            if item["x1"] == item["x2"] and item["y1"] == item["y2"]:
+                raise ValueError("ribbon endpoints must differ")
+            number(item.get("bend", 0.0), -1, 1)
+            number(item.get("width_mm", 2.2), .4, 20)
+            for key in ("color", "end_color"):
+                if key in item: color(item[key])
         for key in ("title", "label", "sublabel", "dim_label", "subtitle", "ion_label", "scale_label"):
             if key in item and item[key] is not None and not isinstance(item[key], str):
                 raise ValueError(f"{key} must be text")
@@ -308,6 +392,11 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
     if not isinstance(style, str) or style not in STYLE_PRESETS:
         raise ValueError(f"Unsupported style {style}" + choice_hint("style", style, STYLE_PRESETS))
     preset, modality = STYLE_PRESETS[style]
+    if "lookdev_preset" in spec:
+        from sci_fig.backends.lookdev import LOOKDEV_PRESETS
+        if spec["lookdev_preset"] not in LOOKDEV_PRESETS:
+            raise ValueError(f"Unsupported lookdev_preset {spec['lookdev_preset']}")
+        preset = spec["lookdev_preset"]
     quality = spec.get("quality", "preview")
     if quality not in ("preview", "final") or spec.get("background", "transparent") != "transparent":
         raise ValueError("Use preview/final and transparent background")
@@ -324,7 +413,38 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
     target, az, el = [0, 0, 0], 28, 23
     tier = "schematic"
     ev = dict(id=ref, tier=tier, source="Parameterized schematic. Dimensions and colors are illustrative.")
-    if gen == "tube_furnace":
+    if gen in ("external_image", "external_mesh"):
+        from sci_fig.backends.open_assets import prepare_asset, IMAGE_FIELDS, MESH_FIELDS
+        image = gen == "external_image"
+        keys = IMAGE_FIELDS + " evidence_type" if image else MESH_FIELDS
+        kind = "image" if image else "mesh"
+        p = {key: spec[key] for key in keys.split() if key in spec and key != "evidence_type"}
+        if kind+"_file" not in p:
+            raise ValueError(f"{kind}_file is required")
+        width = 3.6
+        if image:
+            p.setdefault("source_kind", "photo" if model == "photo" else "external_figure")
+            p.setdefault("fit", "contain")
+            p.setdefault("clip", "none")
+            tier = spec.get("evidence_type", "data_derived" if model == "photo" else "schematic")
+            if tier == "data_derived" and p["source_kind"] not in ("photo", "microscope"):
+                raise ValueError("EVIDENCE only photo/microscope images can be data_derived")
+        else:
+            if modality != "hybrid_3d":
+                raise ValueError("external_mesh requires a 3D style")
+            for flag in ("auto_center", "normalize_scale", "preserve_materials"):
+                p.setdefault(flag, True)
+        decoded = prepare_asset(kind, p, spec_path.parent, data_dir)
+        if not image:
+            _, lo, hi = decoded
+            scale = 2 / max(hi-lo) if p["normalize_scale"] else 1
+            width = float(max(hi-lo) * scale * 1.8)
+            if not p["auto_center"]:
+                target = ((hi+lo) * scale / 2).tolist()
+        ev = dict(id=ref, tier=tier, source=spec.get("source", Path(p[kind+"_file"]).name))
+        if tier == "data_derived":
+            ev.update(data_file=p["image_file"], sha256=p["image_sha256"])
+    elif gen == "tube_furnace":
         keys = "coils body_color sample_color direction"
         p = dict(coils=number(spec.get("coils",14),3,30,True),
                  body_color_key=ink("housing",spec.get("body_color","#247E89")),
@@ -461,6 +581,8 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                 _validate_composite_item(q, idx)
             elif q["kind"] in EDITORIAL_ITEM_PARAMETERS:
                 _validate_editorial_item(q, idx)
+            elif q["kind"] == "molecule_inline" and "rotate_deg" in q:
+                number(q["rotate_deg"], -360,360)
             elif q["kind"] == "vessel_2d":
                 if "liquid_fill" in q:
                     q["liquid_fill"] = number(q["liquid_fill"], 0, 1)
@@ -629,7 +751,7 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
         cut = spec.get("cutaway","quarter" if gen=="core_shell_cutaway" else "none")
         degrees = {"quarter":90,"half":180,"wedge":60,"none":0}.get(cut,cut)
         p.update(mesh_grid=96,cut_degrees=number(degrees,0,180),cut_octant=bool(degrees))
-    allowed(spec,"model title seed style paper_style finish lighting quality background azimuth elevation zoom cif source defect site show_label remove_vacancy_atom polyhedra element_colors cargo cargo_color ligand_color release ligands inner_shell_thickness endocytosis_pit y_label y_min y_max y_step cutaway scatter svg_file plotting_tool preserve_aspect allow_outlined_text alt_color metal center_smiles center_molecule "+keys+
+    allowed(spec,"model title seed style lookdev_preset ground_shadow paper_style finish lighting quality background azimuth elevation zoom cif source defect site show_label remove_vacancy_atom polyhedra element_colors cargo cargo_color ligand_color release ligands inner_shell_thickness endocytosis_pit y_label y_min y_max y_step cutaway scatter svg_file plotting_tool preserve_aspect allow_outlined_text alt_color metal center_smiles center_molecule "+keys+
             " layers electrode_color film_color film_thickness liquid_color ion_color grains grain_color ion_radius head_color tail_color base_color "+
             "dropper vortex organic_style undulation radius depth thickness n_lipids n_rows head_radius tail_radius grid shape spacing height jitter base_slab base_thickness states pathways y_range steps")
     cam = camera(width/number(spec.get("zoom",1),.4,1.5), target, spec.get("azimuth",az), spec.get("elevation",el),1024)
@@ -809,7 +931,25 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                     text="Proposed "+mode,offset_mm=[(.48-u)*76,(.08-v)*78],text_color="#AE3F16")]
     if modality=="hybrid_3d":
         ir["visual_direction"]["lookdev"] = model_lookdev(
-            ir, style, finish=spec.get("finish"), lighting=spec.get("lighting"))
+            ir, "editorial_3d" if preset == "journal_studio" else style, finish=spec.get("finish"), lighting=spec.get("lighting"))
+        if preset == "journal_studio":
+            from sci_fig.backends.blender_native import clamp_bevel_width
+            from sci_fig.backends.material_library import JOURNAL_FINISHES
+            if gen == "blender_layered_stack":
+                for layer in p["layers"]:
+                    if layer["material_preset"] == "active_particle":
+                        layer["material_overrides"] = JOURNAL_FINISHES["active_particle"].copy()
+                for mod in ir["geometry_nodes"][0].get("modifiers", []):
+                    if mod["type"] == "bevel":
+                        mod["width"] = clamp_bevel_width(.009, min(l["thickness"] for l in p["layers"]))
+            if gen == "core_shell_cutaway" and p["cut_octant"]:
+                group.setdefault("lighting", {})["section_bevel"] = clamp_bevel_width(.004, p["shell_thickness"])
+        if "lookdev_preset" in spec:
+            ir["visual_direction"]["lookdev"]["preset"] = preset
+        if "ground_shadow" in spec:
+            if type(spec["ground_shadow"]) is not bool:
+                raise ValueError("ground_shadow must be boolean")
+            ir["visual_direction"]["lookdev"]["ground_shadow"] = spec["ground_shadow"]
     return ir
 
 
@@ -879,8 +1019,23 @@ def model_lookdev(ir, style, *, finish=None, lighting=None):
     elif style=="cover":
         ld.update(exposure=-.35,world_color="#25324D",world_strength=.22,rim_sheen=.42)
         ir["scene_groups"][0]["lighting"]=dict(key_scale=1.62,fill_ratio=.09,rim_ratio=1.65)
-    else:
+    elif style != "editorial_3d":
         ld.update(exposure=-.28,world_strength=.27)
+    if style == "editorial_3d":
+        from sci_fig.backends.material_library import JOURNAL_FINISHES
+        if gen == "separation_membrane":
+            slots["permeated_water"] = slots.pop("water")
+            support = slots.pop("support_fabric")
+            for i in range(len(p["layers"])-1):
+                slots[f"membrane_layer_{i}"] = support.copy()
+            slots[f"membrane_layer_{len(p['layers'])-1}"] = slots.pop("active_layer")
+        if gen == "beaker_liquid":
+            slots["precursor_liquid"].update(alpha=.52, transmission=.16)
+        if "cargo" in p and "lipid_shell" in slots:
+            for name, actual in (("lipid_shell","cladding"),("rna_cargo","cargo"),("ligand_tip","ligands")):
+                slots[actual] = slots.pop(name)
+        for slot_data in slots.values():
+            slot_data.update(JOURNAL_FINISHES.get(slot_data["preset"], {}))
     if finish is not None:
         if finish not in FINISH_PRESETS:
             raise ValueError(f"Invalid finish: {finish}")

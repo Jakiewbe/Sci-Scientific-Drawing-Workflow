@@ -11,6 +11,7 @@ from PIL import Image
 from sci_fig.asset_specs import (
     STYLE_PRESETS, allowed, asset_to_ir, choice_hint, color, load_asset_spec, load_spec_document, number, resolve_spec_path,
 )
+from sci_fig.backends.render_engines import resolve_quality_settings
 from sci_fig.export.publication import export_figure_project
 from sci_fig.history import commit_build, list_history, revert_project
 from sci_fig.modeling import compile_spec, parse_change, set_fields, panel_image, png
@@ -34,14 +35,28 @@ JOURNAL_LAYOUTS = (
     "continuous_process",
 )
 
-FLOW_LAYOUTS = (*JOURNAL_LAYOUTS, "free_grid", "mechanism_canvas")
+FLOW_LAYOUTS = (*JOURNAL_LAYOUTS, "free_grid", "mechanism_canvas", "free_canvas")
+CANVAS_PRESETS = {
+    "nature_single": (89.0, 70.0),
+    "nature_double": (183.0, 105.0),
+    "thesis_a4": (150.0, 95.0),
+    "slide_16x9": (338.67, 190.5),
+}
 _NUMBERING = ("step", "panel_letter", "none")
 _CONNECTION_STYLES = ("auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "curved_arrow", "reversible_arrow")
 
 
 def load_flow_spec(path: Path) -> dict:
     flow = load_spec_document(path)
-    allowed(flow, "title style layout journal_style card_bg card_border steps connections zones canvas paper_style finish lighting")
+    allowed(flow, "font_family cjk_font_family canvas_preset overlays title style layout journal_style card_bg card_border steps connections zones canvas paper_style finish lighting ground_shadow lookdev_preset")
+    from sci_fig.compositor.chem_text import normalize_font_family, normalize_cjk_font_family
+    normalize_font_family(flow.get("font_family", "Arial"))
+    if flow.get("cjk_font_family") is not None:
+        normalize_cjk_font_family(flow["cjk_font_family"])
+    if flow.get("canvas_preset") is not None and flow["canvas_preset"] not in CANVAS_PRESETS:
+        raise ValueError(f"Unsupported canvas_preset {flow['canvas_preset']}")
+    if not isinstance(flow.get("overlays", []), list):
+        raise ValueError("overlays must be a list")
     layout = flow.get("layout", "row")
     journal = flow.get("journal_style", "advanced_materials")
     style = flow.get("style", "soft_3d")
@@ -53,13 +68,21 @@ def load_flow_spec(path: Path) -> dict:
                          + choice_hint("journal_style", journal, JOURNAL_STYLES))
     if not isinstance(style, str) or style not in STYLE_PRESETS:
         raise ValueError(f"Unsupported style {style}" + choice_hint("style", style, STYLE_PRESETS))
+    if "ground_shadow" in flow and type(flow["ground_shadow"]) is not bool:
+        raise ValueError("ground_shadow must be boolean")
+    if "lookdev_preset" in flow:
+        from sci_fig.backends.lookdev import LOOKDEV_PRESETS
+        if flow["lookdev_preset"] not in LOOKDEV_PRESETS:
+            raise ValueError(f"Unsupported lookdev_preset {flow['lookdev_preset']}")
     for key in ("card_bg", "card_border"):
         if key in flow:
             color(flow[key])
     if not isinstance(flow.get("steps"), list) or not flow["steps"]:
         raise ValueError("FLOW_SPEC_INVALID requires a non-empty steps list")
     for step in flow["steps"]:
-        allowed(step, "id asset name condition arrow set callouts subtitle chrome label_position zoom_box bg_color border_color row col x y w h numbering panel_letter stage_color")
+        allowed(step, "unit z_index id asset name condition arrow set callouts subtitle chrome label_position zoom_box bg_color border_color row col x y w h numbering panel_letter stage_color panel_aspect")
+        if type(step.get("z_index", 0)) is not int:
+            raise ValueError("z_index must be an integer")
         if not isinstance(step.get("asset"), (str, dict)):
             raise ValueError("Each step requires an asset path or inline mapping")
         if step.get("arrow", "solid") not in ("solid", "dashed", "none"):
@@ -92,6 +115,9 @@ def load_flow_spec(path: Path) -> dict:
                 if not isinstance(callout, dict) or not isinstance(callout.get("label"), str):
                     raise ValueError("Each callout requires a label")
                 point = callout.get("anchor", [0, 0, 0])
+                if isinstance(point, list) and len(point) == 2:
+                    _check_callout(callout)
+                    continue
                 if not isinstance(point, list) or len(point) != 3 or any(type(v) not in (int, float) for v in point):
                     raise ValueError("callout anchor must be [x, y, z]")
                 if callout.get("side", "left") not in ("left", "right"):
@@ -132,6 +158,60 @@ def load_flow_spec(path: Path) -> dict:
     return flow
 
 
+def _check_callout(callout):
+    allowed(callout, "anchor pos label leader font_size_pt bold color side")
+    for pair in (callout["anchor"], callout.get("pos", callout["anchor"])):
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ValueError("Expected [u, v] coordinates")
+        for v in pair:
+            number(v, 0, 1)
+    if type(callout.get("leader", True)) is not bool:
+        raise ValueError("leader must be boolean")
+
+
+def _canvas_element(raw, canvas, index, default_z):
+    allowed(raw, "type kind id z_index unit units pos x y w h from to x1 y1 x2 y2 color fill width_pt text font_size_pt bold align line_spacing w_mm bg_color bg_opacity border_color border_width_pt corner_radius_mm pad_mm halo dashed bidirectional bend_mm head_size label_offset_mm r rx ry fill_opacity length_mm label bar_height_mm position cjk_font_family")
+    kind = raw.get("type", raw.get("kind"))
+    unit = raw.get("unit", raw.get("units", "auto"))
+    if kind not in ("text", "arrow", "box", "divider", "ring", "scale_bar") or unit not in ("auto", "mm", "relative"):
+        raise ValueError("Invalid overlay type or unit")
+    def point(pair):
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ValueError("Expected an overlay coordinate pair")
+        result = []
+        for v, limit in zip(pair, (canvas["width"], canvas["height"])):
+            number(v, 0, 1 if unit == "relative" else limit)
+            result.append(v * limit if unit != "mm" and v <= 1 else v)
+        return result
+    obj = dict(id=raw.get("id", f"canvas_{index}"), type=kind, z_index=raw.get("z_index", default_z))
+    obj.update({k: raw[k] for k in ("color", "fill", "width_pt", "text", "font_size_pt", "bold", "align", "line_spacing", "w_mm", "bg_color", "bg_opacity", "border_color", "border_width_pt", "corner_radius_mm", "pad_mm", "halo", "dashed", "bidirectional", "bend_mm", "head_size", "label_offset_mm", "fill_opacity", "label", "bar_height_mm", "position", "cjk_font_family") if k in raw})
+    if kind in ("arrow", "divider"):
+        obj["x_mm"], obj["y_mm"] = point(raw.get("from", [raw.get("x1"), raw.get("y1")]))
+        obj["x2_mm"], obj["y2_mm"] = point(raw.get("to", [raw.get("x2"), raw.get("y2")]))
+    elif kind in ("text", "box"):
+        obj["x_mm"], obj["y_mm"] = point(raw.get("pos", [raw.get("x"), raw.get("y")]))
+        if kind == "box":
+            obj["w_mm"], obj["h_mm"] = point([raw.get("w"), raw.get("h")])
+    elif kind == "ring":
+        obj["x_mm"], obj["y_mm"] = point(raw.get("pos", [raw.get("x"), raw.get("y")]))
+        if isinstance(raw.get("r"), list):
+            obj["rx_mm"], obj["ry_mm"] = point(raw["r"])
+        elif "rx" in raw or "ry" in raw:
+            obj["rx_mm"] = point([raw.get("rx", raw.get("r")), raw.get("ry", raw.get("r"))])[0]
+            obj["ry_mm"] = point([raw.get("rx", raw.get("r")), raw.get("ry", raw.get("r"))])[1]
+        else:
+            obj["rx_mm"] = obj["ry_mm"] = float(raw.get("r", 0)) * (canvas["width"] if unit == "relative" and raw.get("r", 0) <= 1 else 1)
+        if obj["rx_mm"] <= 0 or obj["ry_mm"] <= 0:
+            raise ValueError("ring requires positive r or rx/ry")
+    else:
+        obj["x_mm"], obj["y_mm"] = point(raw.get("pos", [raw.get("x"), raw.get("y")]))
+        obj["x2_mm"] = obj["x_mm"] + float(raw.get("length_mm", 0))
+        obj["y2_mm"] = obj["y_mm"]
+        if obj["x2_mm"] <= obj["x_mm"]:
+            raise ValueError("scale_bar requires positive length_mm")
+    return obj
+
+
 def _asset(step, flow_path, flow, i, data_dir):
     asset = step["asset"]
     if isinstance(asset, str):
@@ -148,6 +228,10 @@ def _asset(step, flow_path, flow, i, data_dir):
     # A flow uses one modality. Keep inherited defaults out of the saved step
     # so another paper palette can be selected without overwriting hand edits.
     effective = dict(spec, style=flow.get("style", "soft_3d"))
+    if "lookdev_preset" in flow and "lookdev_preset" not in effective:
+        effective["lookdev_preset"] = flow["lookdev_preset"]
+    if "ground_shadow" in flow and "ground_shadow" not in effective:
+        effective["ground_shadow"] = flow["ground_shadow"]
     if "paper_style" not in flow:
         spec["style"] = effective["style"]
     if "paper_style" not in effective and "paper_style" in flow:
@@ -159,10 +243,13 @@ def _asset(step, flow_path, flow, i, data_dir):
         if key in flow and key not in spec.get("paper_style", {}):
             effective.setdefault(key, flow[key])
     ir = asset_to_ir(effective, path, prefix=f"s{i}_", data_dir=data_dir)
-    if "data_file" in ir["evidence"][0]:
+    if ir["geometry_nodes"][0]["generator"] == "crystal_cif":
         spec.update(cif=ir["evidence"][0]["data_file"], source=ir["evidence"][0]["source"])
     if ir["geometry_nodes"] and ir["geometry_nodes"][0].get("generator") == "external_svg":
         spec["svg_file"] = ir["geometry_nodes"][0]["params"]["svg_file"]
+    for key in ("image_file", "mesh_file"):
+        if key in spec:
+            spec[key] = ir["geometry_nodes"][0]["params"][key]
     return ir, spec
 
 
@@ -212,6 +299,7 @@ def _add_stage_track(node, params, ir_profile, steps, paints, index):
 
 def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
     steps = flow["steps"]
+    explicit_z = any("z_index" in s for s in steps)
     if "paper_style" in flow:
         flow = dict(flow)
         embed_paper_style(flow, flow_path)
@@ -244,9 +332,9 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
         fixed_positions = [(4. + i * stage_width, 3., stage_width, canvas["height"] - 6.) for i in range(len(steps))]
     elif layout_mode in _FIXED_LAYOUTS:
         canvas, fixed_positions = _FIXED_LAYOUTS[layout_mode]
-    elif layout_mode in ("free_grid", "mechanism_canvas"):
-        raw_canvas = flow.get("canvas", [180, 110])
-        if not isinstance(raw_canvas, list) or len(raw_canvas) != 2 or any(type(v) not in (int, float) or v <= 0 for v in raw_canvas):
+    elif layout_mode in ("free_grid", "mechanism_canvas", "free_canvas"):
+        raw_canvas = flow.get("canvas") or CANVAS_PRESETS.get(flow.get("canvas_preset"), [180, 110])
+        if not isinstance(raw_canvas, (list, tuple)) or len(raw_canvas) != 2 or any(type(v) not in (int, float) or v <= 0 for v in raw_canvas):
             raise ValueError("canvas must be [width_mm, height_mm]")
         canvas = {"width": float(raw_canvas[0]), "height": float(raw_canvas[1])}
         fixed_positions = None
@@ -271,6 +359,10 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
             ir["meta"].update(figure_id="materials_flow", canvas_mm=canvas,
                               title=flow.get("title", "Materials workflow"),
                               style_profile=ir_profile)
+            if "font_family" in flow:
+                ir["meta"]["font_family"] = flow["font_family"]
+            if "cjk_font_family" in flow:
+                ir["meta"]["cjk_font_family"] = flow["cjk_font_family"]
             ir["layout"] = dict(nodes=[], connectors=[], annotations=[])
             for key in ("geometry_nodes", "scene_groups", "evidence", "anchors", "scientific_entities"):
                 ir[key] = []
@@ -278,7 +370,14 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
             vd["narrative_flow"] = "continuous_process" if layout_mode == "continuous_process" else ("two_rows" if two else "left_to_right")
             vd["lookdev"].pop("materials", None)
         group = src["scene_groups"][0]
-        slots = src["visual_direction"]["lookdev"].get("materials")
+        local = src["visual_direction"]["lookdev"]
+        if "ground_shadow" in local or "ground_shadow" in vd["lookdev"]:
+            group.setdefault("lighting", {})["ground_shadow"] = local.get("ground_shadow", False)
+            if index == 0:
+                vd["lookdev"].pop("ground_shadow", None)
+        if "lookdev_preset" in spec or "lookdev_preset" in flow or vd["lookdev"]["preset"] == "journal_studio":
+            group.setdefault("lighting", {})["lookdev_preset"] = local["preset"]
+        slots = local.get("materials")
         if slots:
             group.setdefault("lighting", {})["materials"] = slots
         vd["color_semantics"].update(src["visual_direction"]["color_semantics"])
@@ -305,6 +404,18 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
                 raise ValueError(f"{layout_mode} supports at most {len(fixed_positions)} steps")
             px, py, pw, ph = fixed_positions[index]
             node.update(x_mm=px, y_mm=py, w_mm=pw, h_mm=ph)
+        elif layout_mode == "free_canvas":
+            unit = step.get("unit", "auto")
+            if unit not in ("auto", "mm", "relative"):
+                raise ValueError("free_canvas unit must be mm or relative")
+            for axis, size, dim in (("x", "w", "width"), ("y", "h", "height")):
+                limit = canvas[dim]
+                for field, default in ((axis, 0), (size, limit if unit == "mm" else 1)):
+                    v = step.get(field, default)
+                    number(v, 0, 1 if unit == "relative" else limit)
+                    node[field+"_mm"] = v*limit if unit != "mm" and v <= 1 else v
+                if node[size+"_mm"] <= 0 or node[axis+"_mm"]+node[size+"_mm"] > limit+1e-8:
+                    raise ValueError(f"free_canvas step {i} outside canvas")
         elif layout_mode in ("free_grid", "mechanism_canvas") and ("x" in step or "y" in step or "row" in step or "col" in step):
             pw = float(step.get("w", min(width, canvas["width"] * 0.23)))
             ph = float(step.get("h", min(height, canvas["height"] * 0.28)))
@@ -334,10 +445,14 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
             node.update(x_mm=3+col*(width+gap), y_mm=3+row*(height+10), w_mm=width, h_mm=height)
         node["label"] = step.get("name", spec.get("title", node["label"]))
         src_gen = src["geometry_nodes"][0]["generator"]
-        node["style"]["asset_fit"] = "fill" if src_gen in ("band_alignment", "energy_profile", "catalytic_cycle", "external_svg", "schematic_scene", "molecule_2d") else "square"
+        if layout_mode == "free_canvas" or explicit_z or flow.get("overlays") or src_gen == "external_image":
+            node["z_index"] = step.get("z_index", index)
+        node["style"]["asset_fit"] = "fill" if src_gen in ("band_alignment", "energy_profile", "catalytic_cycle", "external_svg", "external_image", "schematic_scene", "molecule_2d") else "square"
         if layout_mode == "continuous_process":
             node["style"].update(chrome="none", label_position="bottom")
-        elif layout_mode not in ("row", "two_rows"):
+        elif layout_mode == "free_canvas":
+            node["style"].update(chrome="none", label_position="none", numbering="none", evidence_display="none")
+        elif layout_mode not in ("row", "two_rows", "free_canvas"):
             letter = chr(65 + index) if journal_style == "science" else chr(97 + index)
             node["style"].update(evidence_display="none")
             if layout_mode != "mechanism_canvas":
@@ -380,6 +495,17 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
             node["sublabel"] = step["subtitle"]
         if layout_mode == "continuous_process":
             _add_stage_track(node, src["geometry_nodes"][0]["params"], ir_profile, steps, stage_paints, index)
+        if "panel_aspect" in step and node["style"]["asset_fit"] != "square":
+            raise ValueError("panel_aspect requires a 3D asset")
+        if (local.get("preset") == "journal_studio" or "panel_aspect" in step) and node["style"]["asset_fit"] == "square":
+            from sci_fig.compositor.chrome import resolve_node_chrome
+            aspect = number(step.get("panel_aspect", 1), .5, 2.)
+            if aspect != 1:
+                node["style"]["asset_fit"] = "fill"
+            rect = resolve_node_chrome(node, ir_profile, i, "schematic", is_vector=False, camera_aspect=aspect)["img_rect"]
+            # Size the sampling grid to the final physical panel, allowing headroom above 300 dpi.
+            side = min(1024, max(640, math.ceil(max(rect[2:])*12.5)))
+            group["camera"]["resolution"] = [round(side*min(aspect, 1)), round(side/max(aspect, 1))]
         layout["nodes"].append(node)
         callouts = list(step.get("callouts", []))
         if callouts:
@@ -396,6 +522,32 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
             side_buckets = {"left": [], "right": []}
             for ci, callout in enumerate(callouts):
                 local_3d = list(callout.get("anchor", [0, 0, 0]))
+                if len(local_3d) == 2:
+                    _check_callout(callout)
+                    u, v = local_3d
+                    leader = callout.get("leader", True)
+                    tx, ty = callout.get("pos", [(.78 if u < .5 else .22) if leader else u, v])
+                    x, y = ix + iw*tx, iy + ih*ty
+                    aid = f"s{i}_callout_{ci}"
+                    z = node.get("z_index", index)
+                    items = layout.setdefault("overlays", [])
+                    ink = callout.get("color", "#334155")
+                    if leader:
+                        # End the leader at the text margin, never through the glyphs.
+                        pt = callout.get("font_size_pt", 8)
+                        number(pt, 1, 300)
+                        left, top, right, bottom = estimate_text_bbox_mm(
+                            x, y, callout["label"], pt, font_family=ir["meta"].get("font_family", "Arial"))
+                        dx, dy = ix+iw*u-x, iy+ih*v-y
+                        distance = max(abs(dx)/((right-left)/2+.7), abs(dy)/((bottom-top)/2+.7))
+                        if distance <= 1:
+                            raise ValueError("2D callout leader too short for label; move pos or set leader: false")
+                        items.append(dict(id=aid+"_leader", type="divider", z_index=z, color=ink,
+                                          x_mm=ix+iw*u, y_mm=iy+ih*v, x2_mm=x+dx/distance, y2_mm=y+dy/distance))
+                    items.append(dict(id=aid, type="text", x_mm=x, y_mm=y, text=callout["label"],
+                                      font_size_pt=callout.get("font_size_pt", 8), bold=callout.get("bold", False),
+                                      color=ink, z_index=z))
+                    continue
                 u, v = _project_world_point_uv(local_3d, cam)
                 ax_mm = ix + u * iw
                 ay_mm = iy + v * ih
@@ -544,6 +696,11 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
             zones.append(dict(id=zone["id"], title=zone.get("title", ""), x_mm=zx, y_mm=zy, w_mm=zw, h_mm=zh,
                 style=zone.get("style", "solid"), fill=zone.get("fill", "#F8FAFC"), border=zone.get("border", "#CBD5E1"), dashed=bool(zone.get("dashed", False))))
         ir["layout"]["zones"] = zones
+    if explicit_z or layout_mode == "free_canvas":
+        ir["layout"].setdefault("overlays", [])
+    top = max(n.get("z_index", i) for i, n in enumerate(ir["layout"]["nodes"])) + 1
+    for i, item in enumerate(flow.get("overlays", [])):
+        ir["layout"].setdefault("overlays", []).append(_canvas_element(item, canvas, i, top+i))
     return ir
 
 
@@ -590,7 +747,8 @@ def build_flow(path: Path, out: Path, quality="final", style=None, changes=(), s
     standalone = out/"assets_standalone"
     staged = {}
     for i, group in enumerate(ir["scene_groups"], 1):
-        image = panel_image(ir, out, group, 512 if quality=="preview" else 1024)
+        size = resolve_quality_settings(group["camera"], "draft" if quality == "preview" else "publication")["resolution"]
+        image = panel_image(ir, out, group, size)
         staged[standalone/f"step_{i:02}.png"] = png(image)
     saved = out/"flow_spec.json"
     if _reverted_from or path.resolve() != saved.resolve() or (out/".history/index.json").is_file():

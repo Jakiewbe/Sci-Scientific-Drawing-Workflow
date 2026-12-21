@@ -28,6 +28,7 @@ from sci_fig.ir.validator import restrict_data_file_root, validate_ir_v1
 from sci_fig.mcp.sandbox import SandboxError, WorkspaceSandbox
 from sci_fig.skills_catalog import list_skills, read_schema_v1, read_skill
 from sci_fig.validation.critique import audit_figure_project
+from sci_fig.validation.external_review import review_external_figure
 from sci_fig.validation.publication_audit import JOURNAL_PRESETS
 from sci_fig.validation.render_audit import inspect_render_image
 
@@ -335,7 +336,7 @@ def _build_high_level_tool_specs() -> List[Dict[str, Any]]:
                     "quality": {"type": "string", "enum": ["preview", "final"]}, "only": {"type": "string"},
                     "samples": {"type": "integer", "minimum": 1, "maximum": 256}},
                     "required": ["paper_yaml", "out_dir"], "additionalProperties": False}})
-    out.append({"name": "list_models", "description": "Return the machine-readable SciDrawing model/style/layout catalogue.",
+    out.append({"name": "list_models", "description": "Freely combine external images, photos, meshes, data and optional primitives. Return models, styles and layouts.",
                 "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}})
     out.append({"name": "inspect_render", "description": "Create a white/gray render inspection board and pixel diagnostics.",
                 "inputSchema": {"type": "object", "properties": {"out_dir": _path_schema(),
@@ -346,6 +347,11 @@ def _build_high_level_tool_specs() -> List[Dict[str, Any]]:
                     "out_dir": _path_schema(), "image": _path_schema(),
                     "journal": {"type": "string", "enum": _JOURNAL_CHOICES}},
                     "required": ["out_dir"], "additionalProperties": False}})
+    out.append({"name": "review_external_figure", "description": "Review a finished PNG, SVG or PPTX directly, without YAML or compilation.",
+                "inputSchema": {"type": "object", "properties": {
+                    "figure_file": _path_schema(), "journal": {"type": "string", "enum": [*_JOURNAL_CHOICES, "thesis_a4", "slide_16x9"]},
+                    "target_width_mm": {"type": "number", "exclusiveMinimum": 0}},
+                    "required": ["figure_file"], "additionalProperties": False}})
     return out
 
 
@@ -873,7 +879,12 @@ class McpServer:
         from sci_fig.flow_specs import FLOW_LAYOUTS
         from sci_fig.paper_style import (BUILTIN_PAPER_STYLES, FINISH_PRESETS, JOURNAL_2D_PALETTES,
                                          JOURNAL_STYLES, LIGHTING_MOODS)
+        from sci_fig.backends.open_assets import IMAGE_FIELDS, MESH_FIELDS
+        open_models = ["image", "photo", "mesh", "plot_svg", "crystal"]
         parameters = {
+            "image": IMAGE_FIELDS.split()+["evidence_type"],
+            "photo": IMAGE_FIELDS.split()+["evidence_type"],
+            "mesh": MESH_FIELDS.split(),
             "beaker": ["liquid_fill", "liquid_color", "particles", "vortex", "stirrer", "graduations", "dropper"],
             "tube_furnace": ["coils", "direction", "body_color", "sample_color"],
             "core_shell_particle": ["core", "shell", "cutaway"],
@@ -893,7 +904,26 @@ class McpServer:
             "molecule": ["smiles", "atoms", "bonds", "display", "highlight_atoms", "highlight_bonds"],
             "schematic_scene": ["items", "title"],
         }
-        return {"ok": True, "models": sorted(MODELS.keys()), "generators": dict(MODELS),
+        return {"open_asset_models": open_models,
+                "builtin_quick_primitives": sorted(set(MODELS) - set(open_models)),
+                "description": "Freely combine external images, photos, meshes, data, and optional primitives. Manual design review needs no YAML.",
+                "review_external_figure": {"figure_file": "workspace-relative PNG/JPEG/TIFF/WebP, SVG or PPTX",
+                                           "options": ["journal", "target_width_mm"]},
+                "canvas": {"font_family": ["Arial", "Helvetica", "Times New Roman", "Calibri", "DejaVu Sans", "DejaVu Serif"],
+                           "cjk_font_family": ["SimSun", "Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Noto Serif CJK SC", "Songti SC", "PingFang SC"],
+                           "layouts": ["free_canvas", "free_grid", "mechanism_canvas"],
+                           "canvas_presets": {"nature_single": [89, 70], "nature_double": [183, 105], "thesis_a4": [150, 95], "slide_16x9": [338.67, 190.5]},
+                           "step": ["unit", "x", "y", "w", "h", "z_index", "callouts"],
+                           "overlay_parameters": {
+                               "common": ["id", "unit", "z_index", "color", "width_pt", "text", "font_size_pt", "bold", "halo", "label_offset_mm"],
+                               "text": ["pos", "align", "line_spacing", "w_mm", "bg_color", "bg_opacity", "border_color", "border_width_pt", "corner_radius_mm", "pad_mm", "cjk_font_family"],
+                               "arrow": ["from", "to", "dashed", "bidirectional", "bend_mm", "head_size", "label_offset_mm"],
+                               "divider": ["from", "to", "dashed"],
+                               "box": ["pos", "w", "h", "corner_radius_mm", "dashed", "fill", "fill_opacity"],
+                               "ring": ["pos", "r", "rx", "ry", "fill", "fill_opacity", "dashed"],
+                               "scale_bar": ["pos", "length_mm", "label", "bar_height_mm", "position", "bg_color", "bg_opacity"]},
+                           "overlays": ["text", "arrow", "box", "divider", "ring", "scale_bar"]},
+                "ok": True, "models": sorted(MODELS.keys()), "generators": dict(MODELS),
                 "styles": dict(STYLE_PRESETS), "flow_layouts": list(FLOW_LAYOUTS),
                 "flow_layout_parameters": {"continuous_process": {"asset_model": "schematic_scene",
                                                                    "step_parameters": ["stage_color", "arrow"]}},
@@ -972,7 +1002,7 @@ class McpServer:
         audit = None
         if ir.is_file():
             # Audit opens these project files by their conventional names.
-            for filename in (".locks.json", "figure_editable.svg", "figure_editable.pptx", "exports/export_manifest.json"):
+            for filename in (".locks.json", "figure_editable.svg", "figure_editable.pptx", "exports/export_manifest.json", "export_manifest.json"):
                 self.sandbox.resolve_path(f"{rel}/{filename}", expect_dir=False)
             with restrict_data_file_root(self.sandbox.root):
                 audit = audit_figure_project(project, journal_preset=args.get("journal", "custom"))
@@ -991,6 +1021,13 @@ class McpServer:
         verdict = "PASS" if not actions and (audit is None or audit["overall_status"] == "PASS") else "NEEDS_REVISION"
         return {"ok": True, "verdict": verdict, "out_dir": rel, "inspection": inspection,
                 "audit": audit, "recommended_actions": actions}
+
+    def _tool_review_external_figure(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        if PureWindowsPath(args["figure_file"]).anchor:
+            raise SandboxError("PATH_OUTSIDE_WORKSPACE", "figure_file must be workspace-relative")
+        source = self.sandbox.resolve_path(args["figure_file"], must_exist=True, expect_dir=False)
+        report = review_external_figure(source, journal=args.get("journal", "nature_double"), target_width_mm=args.get("target_width_mm"))
+        return self.sandbox.sanitize_value({"ok": True, "figure_file": self.sandbox.to_rel_posix(source), **report})
 
     def _call_tool_payload(self, name: str, args: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
         sanitize = self.sandbox.sanitize_value
@@ -1032,6 +1069,7 @@ class McpServer:
             "list_models": self._tool_list_models,
             "inspect_render": self._tool_inspect_render,
             "critique_figure": self._tool_critique_figure,
+            "review_external_figure": self._tool_review_external_figure,
         }
         try:
             with contextlib.redirect_stdout(io.StringIO()):

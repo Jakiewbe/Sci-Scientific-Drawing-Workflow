@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -70,6 +71,22 @@ class Phase36CorpusAndExamples(unittest.TestCase):
         self.assertEqual(data["returned_rows"], 2500)
         self.assertEqual(data["returned_rows"], sum(bucket["returned"] for bucket in data["buckets"].values()))
         self.assertLessEqual(data["returned_rows"], data["requested_rows"])
+
+    def test_all_editable_example_svgs_use_illustrator_xlink_images(self):
+        paths = sorted((ROOT / "examples").rglob("figure_editable.svg"))
+        self.assertTrue(paths)
+        xlink_href = "{http://www.w3.org/1999/xlink}href"
+        for path in paths:
+            with self.subTest(path=path.relative_to(ROOT)):
+                raw = path.read_text(encoding="utf-8")
+                self.assertIn('xmlns:xlink="http://www.w3.org/1999/xlink"', raw)
+                self.assertNotIn("ns0:", raw)
+                root = ET.fromstring(raw)
+                for image in root.iter("{http://www.w3.org/2000/svg}image"):
+                    href = image.get(xlink_href)
+                    self.assertIsNotNone(href)
+                    self.assertTrue(href.startswith("data:image/png;base64,"))
+                self.assertIsNone(re.search(r'<image\b[^>]*(?<!xlink:)href="data:', raw))
 
 
 if __name__ == "__main__":

@@ -62,6 +62,9 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase34", "test_phase34_nature_editorial_2d.py", False, "Nature editorial pastel primitives, native SVG/PPTX parity and label positions"),
     ("phase35", "test_phase35_release_readiness.py", False, "release samples, workflow banners, facts-checked docs and native vector guards"),
     ("phase36", "test_phase36_corpus_and_30_examples.py", False, "15 editorial vectors, 15 discipline flows, corpus evidence and SVG containment"),
+    ("phase37", "test_phase37_visual_upgrade.py", False, "native gradients, journal lookdev, shadow and aesthetic upgrade"),
+    ("phase38", "test_phase38_open_workflow.py", False, "open images, mesh imports, native canvas layers and publication audit"),
+    ("phase39", "test_phase39_deep_open_framework.py", False, "free canvas, crop and clip parity, cross-directory assets, CJK typography and external review"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
 

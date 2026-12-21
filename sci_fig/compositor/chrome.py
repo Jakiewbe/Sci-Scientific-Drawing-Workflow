@@ -100,6 +100,7 @@ def resolve_node_chrome(
     *,
     camera_aspect: Optional[float] = None,
     is_vector: bool = False,
+    image_params=None,
 ) -> Dict[str, Any]:
     """Resolve exact mm geometry for a `scene_group` node across SVG, PPTX, anchors & guards."""
     x = float(node["x_mm"])
@@ -258,6 +259,14 @@ def resolve_node_chrome(
             sy = y + h - 1.8
             l_anchor = "middle"
 
+    if image_params is not None:
+        if chrome == "none" and label_pos == "none":
+            img_x, img_y, img_w, img_h = x, y, w, h
+        if image_params.get("clip") == "circle":
+            side = min(img_w, img_h)
+            img_x += (img_w-side)/2
+            img_y += (img_h-side)/2
+            img_w = img_h = side
     if is_legacy_geom:
         loupe_circle = None
     return {

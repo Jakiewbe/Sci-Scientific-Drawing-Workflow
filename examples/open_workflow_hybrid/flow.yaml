@@ -1,0 +1,107 @@
+title: Fluorinated carbon · open free-canvas composite
+layout: free_canvas
+canvas: [183, 97.6]
+style: flat
+font_family: Times New Roman
+cjk_font_family: SimSun
+steps:
+  - id: lattice
+    z_index: 0
+    x: 0
+    y: 0
+    w: 1
+    h: 1
+    chrome: none
+    label_position: none
+    asset: {model: image, image_file: base.png, source_kind: render_3d, fit: cover}
+  - id: powder
+    z_index: 10
+    x: 9
+    y: 26
+    w: 38
+    h: 30
+    chrome: none
+    label_position: none
+    asset: {model: image, image_file: powder.jpg, source_kind: photo, source: Simulated powder texture, evidence_type: schematic, fit: cover, clip: circle, crop_uv: [0.08, 0.08, 0.92, 0.92], border_color: '#287E79', border_width_pt: 1.2}
+  - id: flake
+    z_index: 10
+    x: 133
+    y: 26
+    w: 38
+    h: 30
+    chrome: none
+    label_position: none
+    asset: {model: image, image_file: flake.jpg, source_kind: photo, source: Simulated flake texture, evidence_type: schematic, fit: cover, clip: circle, border_color: '#287E79', border_width_pt: 1.2}
+overlays:
+  - {type: text, id: title, unit: mm, pos: [91.5, 8], text: 'Fluorinated carbon / 氟化碳', align: center, font_size_pt: 15, bold: true, cjk_font_family: SimSun, z_index: 20}
+  - {type: divider, id: rule_l, unit: mm, from: [9, 10], to: [54, 10], color: '#85B5AF', width_pt: 0.7, z_index: 20}
+  - {type: divider, id: rule_r, unit: mm, from: [126, 10], to: [174, 10], color: '#85B5AF', width_pt: 0.7, z_index: 20}
+  - {type: text, id: powder_name, unit: mm, pos: [28, 62], text: 'CF_{x} powder / 粉末', align: center, font_size_pt: 10, bold: true, cjk_font_family: SimSun, z_index: 20}
+  - {type: text, id: flake_name, unit: mm, pos: [152, 62], text: 'Carbon flakes / 碳片', align: center, font_size_pt: 10, bold: true, cjk_font_family: SimSun, z_index: 20}
+  - type: text
+    id: note
+    unit: mm
+    pos: [10, 15]
+    text: |-
+      参数说明 / Parameters
+      底图与样品均为模拟
+      Schematic only / 仅示意
+    align: left
+    w_mm: 34
+    font_size_pt: 8
+    bg_color: '#FFFFFF'
+    bg_opacity: 0.78
+    border_color: '#A8C5C1'
+    border_width_pt: 0.5
+    corner_radius_mm: 2
+    pad_mm: 1.5
+    cjk_font_family: SimSun
+    z_index: 21
+  - type: text
+    id: chemistry
+    unit: mm
+    pos: [90, 22]
+    text: 'CF_{x}   (CF)_{n}   sp^{2}-C   /   C^{+}'
+    align: center
+    font_size_pt: 11
+    bold: true
+    halo: true
+    color: '#087871'
+    z_index: 21
+  - type: arrow
+    id: group_arrow
+    unit: mm
+    from: [60, 24]
+    to: [78, 34]
+    bend_mm: -5
+    dashed: true
+    bidirectional: true
+    width_pt: 1.15
+    color: '#087871'
+    z_index: 21
+  - type: ring
+    id: defect_ring
+    unit: mm
+    pos: [115, 43]
+    rx: 10
+    ry: 7
+    color: '#F4B942'
+    width_pt: 1.25
+    dashed: true
+    fill: '#F4B942'
+    fill_opacity: 0.12
+    z_index: 21
+  - type: scale_bar
+    id: scale
+    unit: mm
+    pos: [145, 78]
+    length_mm: 18
+    label: '500 nm (demo)'
+    color: '#22344B'
+    bar_height_mm: 0.9
+    font_size_pt: 8
+    position: above
+    halo: true
+    z_index: 21
+  - {type: divider, id: foot_rule, unit: mm, from: [9, 87], to: [174, 87], width_pt: 0.55, color: '#85B5AF', z_index: 20}
+  - {type: text, id: note2, unit: mm, pos: [91.5, 92], text: 'Schematic model and simulated sample views. No experimental data.', font_size_pt: 8, color: '#486273', z_index: 20}

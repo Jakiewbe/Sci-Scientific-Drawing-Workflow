@@ -1,17 +1,65 @@
+style: editorial_3d
+lookdev_preset: journal_studio
 title: Vacancy chemistry in LiF
-style: soft_3d
 layout: asymmetric_right_hero
 journal_style: minimal
 steps:
-  - name: van der Waals heterostructure
-    subtitle: Alternating A / B 2D layers
-    asset: {model: nanosheet, title: Layered van der Waals stack, zoom: 1.18, layers: 4, loading: 0, color: '#3D5B73', alt_color: '#4F948F'}
-  - name: Defect-state alignment
-    subtitle: Illustrative mid-gap level
-    asset: {model: band_diagram, title: Defect-state alignment, layers: [{name: Host, kind: semiconductor, cb: -2.2, vb: -6.2, color: '#2B7A9E'}, {name: Defect state, kind: semiconductor, cb: -3.4, vb: -4.7, color: '#D97706', highlight: true}, {name: vdW 2D, kind: semiconductor, cb: -2.7, vb: -5.5, color: '#4F948F'}], y_label: Energy (eV)}
-  - name: LiF lattice vacancy
-    subtitle: Rock-salt LiF (Li^+ blue, F^− green) · vacancy ring
-    callouts:
-      - {label: LiF lattice, anchor: [0.40, -0.40, 0.40], side: right}
-      - {label: Candidate vacancy, anchor: [0.40, -0.80, -0.40], side: right}
-    asset: {model: crystal, cif: ../../../sci_fig/lif.cif, defect: vacancy, site: 18, remove_vacancy_atom: true, show_label: false, source: COD 9008667}
+- name: van der Waals heterostructure
+  subtitle: Alternating A / B 2D layers
+  asset:
+    model: nanosheet
+    title: Layered van der Waals stack
+    zoom: 1.06
+    layers: 4
+    loading: 0
+    color: '#3D5B73'
+    alt_color: '#379A91'
+    ground_shadow: false
+- name: Defect-state alignment
+  subtitle: Illustrative mid-gap level
+  asset:
+    model: band_diagram
+    title: Defect-state alignment
+    layers:
+    - name: Host
+      kind: semiconductor
+      cb: -2.2
+      vb: -6.2
+      color: '#2B7A9E'
+    - name: Defect state
+      kind: semiconductor
+      cb: -3.4
+      vb: -4.7
+      color: '#D97706'
+      highlight: true
+    - name: vdW 2D
+      kind: semiconductor
+      cb: -2.7
+      vb: -5.5
+      color: '#379A91'
+    y_label: Energy (eV)
+- name: LiF lattice vacancy
+  subtitle: Rock-salt LiF (Li^+ blue, F^− green) · vacancy ring
+  callouts:
+  - label: LiF lattice
+    anchor:
+    - 0.4
+    - -0.4
+    - 0.4
+    side: right
+  - label: Candidate vacancy
+    anchor:
+    - 0.4
+    - -0.8
+    - -0.4
+    side: right
+  asset:
+    model: crystal
+    cif: ../../../sci_fig/lif.cif
+    defect: vacancy
+    site: 18
+    remove_vacancy_atom: true
+    show_label: false
+    source: COD 9008667
+    ground_shadow: false
+    zoom: 1.01
