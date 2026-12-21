@@ -114,15 +114,15 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 ## 参数速查
 
-| 模型 | 可调参数 | 说明 |
+| 模型 | 常用参数 | 说明 |
 | --- | --- | --- |
-| [烧杯](../examples/showcase_v3/01_dispersion.yaml) | radius、height、wall_thickness、liquid_fill、liquid_color、vortex、particles、graduations、stirrer、dropper | 液位 0–1，漩涡 0–0.45，颗粒 0–300。布尔项用 true 或 false |
-| [管式炉](../examples/showcase_v3/02_furnace.yaml) | direction、coils、body_color、sample_color | 方向 left 或 right，加热段 3–30 |
-| [核壳](../examples/showcase_v3/03_shell.yaml) | core.radius、core.porosity、core.morphology、shell.material、shell.thickness、shell.opacity、cutaway | 壳材可选 translucent_carbon、carbon、polymer。剖切取 quarter、half、wedge、none 或角度 0–180 |
-| [纳米片](../examples/showcase_v3/04_sheets.yaml) | layers、layer_gap、wrinkle_amplitude、wrinkle_freq、curl、loading、particle_radius、metal_color | 1–6 层。层间距至少为 0.032 加两倍振幅。负载过密需减小粒径或数量 |
-| [多孔球](../examples/showcase_v3/05_pores.yaml) | radius、porosity、pore_radius、hollow、morphology、cutaway、color | 形貌 sphere 或 irregular_sphere。porosity 为 0–0.62 的造孔阈值分位数，连通性筛选后实际孔体积分数会变化 |
-| [晶格](../examples/showcase_v3/06_lattice.yaml) | cif、source、supercell、defect、site、polyhedra | vacancy 或 dopant 用按原子序数排序的第一种元素的零基索引。interstitial 用归一化模型坐标 [x,y,z]。标记与配位多面体二选一 |
-| [反应界面](../examples/showcase_v3/07_interface.yaml) | electrode_color、film_color、film_thickness、grains、grain_color、liquid_color、ion_radius、ion_color | 膜厚 0.06–0.30。三维用遮挡检测，矢量风格用剖面箭头 |
+| [烧杯](../examples/showcase_v3/01_dispersion.yaml) | `liquid_fill`、`vortex`、`particles`、`stirrer`。 | 液位 0–1，漩涡 0–0.45，颗粒 0–300。 |
+| [管式炉](../examples/showcase_v3/02_furnace.yaml) | `direction`、`coils`、`body_color`、`sample_color`。 | 方向 left 或 right，加热段 3–30。 |
+| [核壳](../examples/showcase_v3/03_shell.yaml) | `core.radius`、`shell.thickness`、`opacity`、`cutaway`。 | 壳材可选 translucent_carbon、carbon、polymer。 |
+| [纳米片](../examples/showcase_v3/04_sheets.yaml) | `layers`、`layer_gap`、`wrinkle_amplitude`、`loading`。 | 1–6 层，负载过密可减小粒径或数量。 |
+| [多孔球](../examples/showcase_v3/05_pores.yaml) | `radius`、`porosity`、`pore_radius`、`hollow`、`cutaway`。 | 形貌可选 sphere 或 irregular_sphere。 |
+| [晶格](../examples/showcase_v3/06_lattice.yaml) | `cif`、`supercell`、`defect`、`site`、`polyhedra`。 | 标记与配位多面体二选一。 |
+| [反应界面](../examples/showcase_v3/07_interface.yaml) | `film_thickness`、`grains`、`liquid_color`、`ion_radius`。 | 膜厚 0.06–0.30，三维带遮挡检测。 |
 
 通用字段有 `seed`、`style`、`title`、`azimuth`、`elevation`、`zoom`。角度以度为单位，长度采用相对场景单位，十六进制色值加引号。保持 seed 一致有助于比较修改。矢量风格简化了视角、颗粒数和微结构，精确观察几何请用三维风格。
 
@@ -130,11 +130,13 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 使用 `--style flat` 或 `--style scientific_2.5d` 可得到可编辑矢量示意，默认的 `soft_3d` 适合白底，`realistic_3d` 强调表面，`cover` 增强明暗反差。完整再生成命令为 `.venv/Scripts/python.exe examples/showcase_v3/build_gallery.py --out build/gallery`。
 
-**科学边界**　参数模型和迁移箭头标为 `schematic`。LiF 晶格基于 COD 9008667，来源为 R. W. G. Wyckoff, *Crystal Structures*, 2nd ed., vol. 1 (1963), pp. 85–237。晶格标为 `data_derived`，示意箭头指向候选位点，原始结构没有删改原子（需要显式缺位可视化时可开启 `remove_vacancy_atom: true`）。更换 CIF 后请按实际结构检查元素、占位、配位和视角。
+**科学边界** 参数模型和迁移箭头标为 `schematic`。LiF 晶格基于 COD 9008667。
+来源为 R. W. G. Wyckoff, *Crystal Structures*, 2nd ed., vol. 1 (1963)。晶格标为 `data_derived`。
+示意箭头指向候选位点，原始结构没有删改原子。更换 CIF 后请检查元素、占位、配位和视角。
 
 ## 4. 跨学科模型与期刊级多面板排版
 
-同一套短配置已扩展至 16 种模型，覆盖光电器件、生物递送、膜分离、传感阵列、原生二维机理面板与外部矢量数据图，可与三维素材在同一份 `flow.yaml` 中混排。
+同一套短配置已扩展至 18 种模型，并包含 36 个原生 2D 原语，覆盖光电器件、生物递送、膜分离、传感阵列、原生二维机理面板与外部矢量数据图，可与三维素材在同一份 `flow.yaml` 中混排。
 
 | 模型 | 适用场景 | 常用可调参数 |
 | --- | --- | --- |
@@ -156,8 +158,8 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 ### 期刊版式（`layout`）与风格（`journal_style`）
 
-- **版式 `layout`**：除单行 `row`、双行 `two_rows`、四宫格 `quad_grid` 外，内置 8 种期刊多面板版式，并支持 `free_grid` / `mechanism_canvas` 机理画布：`hero_detail_plot`、`triptych_wide`、`hero_loupe_band`、`top_flow_bottom_plot`、`science_banner_split`、`asymmetric_right_hero`、`serpentine_2x2`、`dual_3d_wide_plot`。
-- **风格 `journal_style`**：`nature`、`science`（自动大写面板字母 `A/B/C`）、`advanced_materials`、`minimal`、`editorial_card`（配合顶层 `card_bg`/`card_border`）。
+- **版式 `layout`（共 14 种）**：3 种通用网格（`row`、`two_rows`、`quad_grid`）、8 种期刊多面板版式（`hero_detail_plot`、`triptych_wide`、`hero_loupe_band`、`top_flow_bottom_plot`、`science_banner_split`、`asymmetric_right_hero`、`serpentine_2x2`、`dual_3d_wide_plot`）以及 3 种自由/连续画布（`free_grid`、`mechanism_canvas`、`continuous_process`）。
+- **风格 `journal_style`（共 7 种）**：`nature`、`science`（自动大写面板字母 `A/B/C`）、`advanced_materials`、`jacs`、`joule`、`minimal`、`editorial_card`（配合顶层 `card_bg`/`card_border`）。
 - **高级面板能力**：
   - `callouts`：在步骤中声明 `label`、`anchor: [x, y, z]` 与 `side: left|right`，自动投影 3D→2D 并执行引线避让与边界夹紧。
   - `chrome: loupe` + `zoom_box: [u0, v0, u1, v1]`：为局部放大子图渲染圆形放大镜与外弧视锥连接线。
@@ -176,8 +178,12 @@ steps:
     asset:
       model: layered_device
       layers:
-        - {id: substrate, thickness: 0.30, color: "#526D80"}
-        - {id: active_layer, thickness: 0.16, color: "#D28B3D"}
+        - id: substrate
+          thickness: 0.30
+          color: "#526D80"
+        - id: active_layer
+          thickness: 0.16
+          color: "#D28B3D"
   - name: Local motif
     chrome: loupe
     zoom_box: [0.46, 0.45, 0.58, 0.56]
@@ -331,3 +337,19 @@ scidrawing flow build process.yaml --out build/process_2d --quality preview
 Nature 风格默认使用纯白画布、90–98% 明度粉彩分区、55–75% 明度实体色、0.24–0.36 mm 外轮廓和 0.18–0.25 mm 内部线。标签最小 6 pt，禁用阴影和金属高反差。对照对比、多区粉彩环流、仿生放大、化学四层、AI4Science 正交管线和清透工艺流分别对应不同母版。
 
 `schematic_scene` 可使用 `fade_band`、`soft_cluster`、`atomic_slab`、`circular_loupe`、`voronoi_mosaic`、`solvation_cluster`、`titled_frame`、`tensor_grid`、`pipeline_module`、`bullet_summary`、`divider_line`、`legend_bar`。这些原语共用确定性几何，同时生成原生 SVG 和可编辑 PPTX。流程步骤可设置 `label_position: bottom|top|none`，省略时保持原有底部标签。
+
+## AI Agent 开箱流程
+
+把科学主张、证据边界、目标期刊和 2D/3D 路由交给 Agent。先读取 `sci-fig://skills/figure-grill-interview`，最多进行 5 轮高信息量追问，再调用 `list_models`、`flow_build`、`flow_explore`、`inspect_render`、`pick` 和 `critique_figure`。
+
+```json
+{"mcpServers":{"scidrawing":{"command":"scidrawing-mcp","args":["--workspace","<path>"]}}}
+```
+
+纯 2D 路径不需要 Blender。三套入仓样板可直接复现：
+
+```powershell
+.venv/Scripts/python.exe examples/editorial_2d/build_editorial_2d.py --out build/editorial_2d
+```
+
+源码位于 `examples/editorial_2d/`。样板包含电催化挑战对比、电池 SEI 溶剂化放大镜和 AI4Science 多模态流程。每套输出原生 SVG、PPTX，并执行 `nature_double` 审查。

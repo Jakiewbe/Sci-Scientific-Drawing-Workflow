@@ -1,13 +1,15 @@
 <p align="center">
-  <img src="assets/hero_banner.jpg" alt="SciDrawing — 参数化 3D/2D 科研示意图与期刊多面板排版工具" width="100%" />
+  <img src="assets/hero_banner.jpg" alt="SciDrawing 科研绘图引擎" width="100%" />
 </p>
+
 <p align="center">
   <img src="https://img.shields.io/badge/version-0.1.0-1D4ED8?style=flat-square" alt="Version 0.1.0" />
+  <img src="https://img.shields.io/badge/2D_Native-Zero_Blender_%C2%B7_0_Bitmap-047857?style=flat-square" alt="Pure 2D Zero Blender · 0 Bitmap" />
   <img src="https://img.shields.io/badge/Blender_Cycles-4.3%2B%20(CPU%20verified)-0F766E?style=flat-square" alt="Blender Cycles 4.3+ CPU verified" />
-  <img src="https://img.shields.io/badge/models-16%203D%2F2D%20%C2%B7%205%20Styles-334155?style=flat-square" alt="16 3D/2D Models · 5 Styles" />
-  <img src="https://img.shields.io/badge/layouts-8%20Journal%20%C2%B7%205%20Profiles-0369A1?style=flat-square" alt="8 Journal Layouts · 5 Profiles" />
-  <img src="https://img.shields.io/badge/MCP-9%20Tools%20%C2%B7%2010%20Skills-4338CA?style=flat-square" alt="9 MCP Tools · 10 Skills" />
-  <img src="https://img.shields.io/badge/regression-31%20Suites-047857?style=flat-square" alt="31 Regression Suites" />
+  <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2036%202D%20Primitives-334155?style=flat-square" alt="18 Models · 36 2D Primitives" />
+  <img src="https://img.shields.io/badge/layouts-14%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="14 Layouts · 7 Journal Styles" />
+  <img src="https://img.shields.io/badge/MCP-23%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="23 MCP Tools · 11 Skills" />
+  <img src="https://img.shields.io/badge/regression-41%20Suites%20(40%20Auto%20%2B%20QA)-047857?style=flat-square" alt="41 Regression Suites" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -17,20 +19,20 @@
 
 <p align="center">
   <a href="#why"><strong>为什么做这个</strong></a> &nbsp;·&nbsp;
+  <a href="#agent"><strong>AI Agent 对话出图</strong></a> &nbsp;·&nbsp;
+  <a href="#editorial-2d"><strong>纯 2D 顶刊样板</strong></a> &nbsp;·&nbsp;
   <a href="#quickstart"><strong>快速上手</strong></a> &nbsp;·&nbsp;
-  <a href="#capabilities"><strong>能干什么</strong></a> &nbsp;·&nbsp;
-  <a href="#disciplines"><strong>八学科实拍（8 图）</strong></a> &nbsp;·&nbsp;
+  <a href="#disciplines"><strong>八学科 3D/2D 实拍</strong></a> &nbsp;·&nbsp;
   <a href="#showcase"><strong>基础素材与五风格</strong></a> &nbsp;·&nbsp;
   <a href="#flagships"><strong>完整 IR 旗舰图</strong></a> &nbsp;·&nbsp;
   <a href="#performance"><strong>CPU 实测耗时</strong></a> &nbsp;·&nbsp;
   <a href="#compatibility"><strong>依赖与边界</strong></a> &nbsp;·&nbsp;
-  <a href="#structure"><strong>目录结构</strong></a> &nbsp;·&nbsp;
-  <a href="#mcp"><strong>局部修改与 MCP</strong></a>
+  <a href="#mcp"><strong>MCP 与回归</strong></a>
 </p>
 
 <p align="center">
-  写十几行 YAML，把实验装置、核壳剖切和 CIF 晶格交给本机 Blender Cycles 渲成透明图。自动排成可编辑的 <code>SVG</code>、<code>PPTX</code> 和 300 DPI 出版图。<br/>
-  普通 16 GB 无独显笔记本就能跑。改文字不用重渲三维图，改单步参数只重渲那一步。
+  把论文里的机理、反应路径或器件思路直接告诉 AI Agent。经过最多 5 轮 <code>/grill-me</code> 科研访谈对齐后，直出顶刊审美的原生可编辑 <code>SVG</code> 与 <code>PPTX</code>。<br/>
+  纯 2D 矢量路径免装 Blender，1 秒出图且零位图；3D Cycles / CIF 混排在普通 16 GB 无独显笔记本即可运行，改文字零三维重渲。
 </p>
 
 ---
@@ -39,44 +41,153 @@
 
 ## 为什么做这个工具
 
-画论文里的机理图和合成示意图，平时最容易卡在三个地方。进 Blender/C4D 从零建模太耗时间。拿文生图直接画又改不动局部，想把壳调厚或改两个字就得整张重抽，字还容易糊。拖进 PPT 拼版时更头疼，全是一整张死图，挪不动也没法改字体。
+画论文里的机理图、结构图和流程图，平时最容易卡在三个地方。自己进 Blender 或 AI 从零画太耗时间。拿文生图模型直接抽，又改不动局部，想调厚碳壳、改两个下标或换个箭头就得整张重抽，字还容易糊。拖进 PowerPoint 拼版时更头疼，全是一张死位图，挪不动也改不了字体。
 
-`SciDrawing` 走的是另一条路。拿十几行短 YAML 把几何参数和版式定下来，底层统一编成 `Figure IR v1.1.0`，交给本机 Blender Cycles 和矢量排版器出图。动手前定死了四条底线：
+`SciDrawing` 把「自然语言想法」和「可编辑科研矢量/三维引擎」接成了一条确定性闭环。你可以直接和 AI Agent 对话，也可以手写 15–30 行短 YAML。底层统一编译为 `Figure IR v1.1.0`，守住四条底线：
 
 | 常见卡点 | `SciDrawing` 怎么处理 | 守住的边界 |
 | :--- | :--- | :--- |
-| **建模门槛高** | 15–30 行 YAML 选现成参数化模型，覆盖 16 种模型、8 种期刊版式和 5 种风格。 | 参数越界直接报错。外部 CIF、SVG 和子配置锁在允许目录内，不越界读文件。 |
-| **改一处就得全重画** | 常驻 Cycles worker 复用进程，几何和像素分两层缓存，支持 `--set` 单改字段。 | 改文字和箭头 0 次三维重渲（含导出 3.86 秒）。改单步只重渲受影响那组。 |
-| **成图看着像样但改不动** | 同步输出透明图 `assets_standalone/`、可编辑 `SVG / PPTX` 和 300 DPI `PNG / PDF`。 | PPTX 里 3D 视口可单拖，文字、引线和 2D 机理图全是原生对象。缺 Chrome 直接报错，不拿低清图顶替。 |
-| **示意图和真实结构混着标** | 晶体直接读 CIF 算坐标并记 SHA-256，参数化结构老实标成 `schematic`。 | 候选空位标记不会偷偷删改原始 CIF（除非显式开 `remove_vacancy_atom`），也不把示意能垒当实验值。 |
+| **需求说不清、反复返工** | 内置 `figure-grill-interview` 科研访谈技能，先问清科学主张、证据边界、目标期刊和 2D/3D 路由，再动手出图。 | 参数越界直接报错并给修正提示。外部 CIF、SVG 和子配置锁在工作区沙箱内，不越界读文件。 |
+| **改一处就得全重画** | 纯 2D 原生矢量秒级重编；3D 常驻 Cycles worker 复用进程，几何和像素分两层缓存，支持 `--set` 单改字段和 `revert` 回退。 | 改文字和箭头 0 次三维重渲（含导出 3.86 秒）。改单步参数只重渲受影响那组。 |
+| **看着像样但进 PPT 改不动** | 纯 2D 输出原生矢量 `SVG` 和原生形状 `PPTX`；3D 同步输出独立透明图 `assets_standalone/`、可编辑 `SVG / PPTX` 与 300–600 DPI `PNG / PDF`。 | 纯 2D 严格保证 SVG `0` 个 `<image>`、PPTX `0` 个 `<a:blip>`。缺 Chrome 直接报错，不拿低清图顶替。 |
+| **示意图和真实数据混着标** | 晶体直接读 CIF 算坐标并绑 SHA-256，推测路径自动虚线标注 `hypothetical`，示意结构明确标 `schematic`。 | 候选空位标记不删改原始 CIF（除非显式开 `remove_vacancy_atom`），也不把示意能垒当实验值。 |
 
 ---
 
 <a id="hero"></a>
 
 <p align="center">
-  <img src="examples/disciplines_v3/disciplines_gallery_preview.jpg" alt="SciDrawing 八学科实机成图" width="96%" />
-</p>
-<p align="center">
-  <sub><strong>八学科期刊多面板实机总览</strong>：8 套版式 × 5 种风格，Blender 4.3.2 Cycles CPU 实渲。8/8 通过视觉核验与 PowerPoint 改图重开测试（<a href="#disciplines">点此看大图与源码</a>）。</sub>
+  <img src="assets/workflow_banner.svg" alt="SciDrawing 五阶段闭环工作流" width="100%" />
 </p>
 
 <p align="center">
-  <img src="assets/workflow_banner.svg" alt="SciDrawing 流程架构图" width="100%" />
+  <img src="examples/disciplines_v3/disciplines_gallery_preview.jpg" alt="八学科总览" width="96%" />
 </p>
+
+<p align="center">
+  <sub><strong>八学科 3D/2D 期刊多面板实机总览</strong>：8 套版式 × 5 种风格，Blender 4.3.2 Cycles CPU 实渲。</sub>
+  <sub>8/8 通过视觉核验与 PowerPoint 改图重开测试（<a href="#disciplines">点此看大图与源码</a>）。</sub>
+</p>
+
+---
+
+<a id="agent"></a>
+
+## 用 AI Agent 从文字直接出图（推荐用法）
+
+接入 `scidrawing-mcp` 后，你不需要手算坐标，也不用记 36 个原语的参数名。把想法用大白话说给 Claude Code、Codex、Cursor 或其他支持 stdio MCP 的 AI Agent，它会按固定闭环工作：
+
+1. **科研访谈对齐（`figure-grill-interview`）**：读取内置技能，最多追问 5 个高信息量问题，锁定 `Figure Brief`。
+2. **模型检索与初稿生成**：调用 `list_models` 查清可用模型与原语，再用 `flow_build` 或 `flow_explore` 出初稿和四选一接触表。
+3. **双底色体检与自动审稿**：调用 `inspect_render` 检查裁切与对比度，调用 `critique_figure` 做 L1–L5 科学、色盲（CVD）和碰撞检查。
+4. **局部微调与整篇复用**：用 `pick` / `--set` 无损改局部，确认后导出 `paper_style.yaml` 供整篇论文复用品味。
+
+### 第一步：给 AI Agent 配上 MCP
+
+把下面这段配置加进你的 MCP 客户端（将 `<your-workspace>` 换成论文项目目录）：
+
+```json
+{
+  "mcpServers": {
+    "scidrawing": {
+      "command": "scidrawing-mcp",
+      "args": ["--workspace", "<your-workspace>"]
+    }
+  }
+}
+```
+
+### 第二步：直接把机理发给 Agent（两份开箱提示词）
+
+**示例 A · 纯 2D 顶刊机理图（免装 Blender，输出零位图 SVG + PPTX）**
+
+```text
+请先读取 sci-fig://skills/figure-grill-interview，用最多 5 轮简短问题和我对齐需求，再调用 scidrawing MCP 出图。
+我要画一张 Nature 双栏风格的纯 2D 锂金属电池 SEI 机理对比图：
+- 左框 Without additive：EC/FEC/DMC 溶剂化壳 + 疏松易碎 SEI（PEO / LiF / Li2CO3，标出 Slow Li+ 慢路径）。
+- 右框 With additives：NO3-/FEC/3SF 溶剂化壳 + 致密坚固 SEI（Li3N / LiF / Li2O，标出 Fast Li+ 快路径）。
+- 全图均为示意性主张，纯白底粉彩风格，导出原生可编辑 SVG 和 PPTX，并通过 critique_figure 零告警检查。
+```
+
+**示例 B · 3D 器件 + CIF 晶格 + 2D 能带混排图**
+
+```text
+请先按 figure-grill-interview 和我确认信息，再调用 scidrawing MCP 生成一张 Advanced Materials 风格的多面板图：
+- 左侧 3D 阶梯剖切钙钛矿太阳能电池（ITO / CsPbI3 / Au）并带自动避让引线；
+- 中间圆形放大镜拉出本地 data/cspbi3.cif 的真实 PbI6 配位八面体；
+- 右侧配原生 2D 能带对齐图，最后执行 inspect_render 和 critique_figure 并保存 paper_style.yaml。
+```
+
+<details>
+<summary><strong>展开看一次真实的 <code>/grill-me</code> 访谈对齐长什么样</strong></summary>
+
+- **Agent 追问 1（科学主张）**：这张图最核心的对比结论是一句话什么？哪些信息必须放进图里，哪些放到图注？
+- **Agent 追问 2（证据分级）**：图中是否包含真实实验曲线（`plot_svg`）或晶体 CIF（`data_derived`）？是否有需要虚线标注的推测路径（`hypothetical`）？
+- **Agent 追问 3（期刊与版宽）**：目标期刊是 Nature / Science / JACS / Joule / Adv. Mater. 哪一类？单栏（89 mm）还是双栏（183 mm）？
+- **Agent 追问 4（模态路由）**：需要免 Blender 的纯 2D 粉彩矢量，还是带 Blender Cycles 体积感的 3D + 2D 混排？
+- **Agent 追问 5（色板与复用）**：沿用已有 `paper_style.yaml`，还是先跑 `flow_explore` 四选一比对配色和版式？
+
+回答完这几句，Agent 锁定 `Figure Brief`，之后自动完成构图、体检、审稿和导出。
+
+</details>
+
+---
+
+<a id="editorial-2d"></a>
+
+## 纯 2D 顶刊原生矢量样板（免 Blender · 0 位图）
+
+面向常见的顶刊纯 2D 机理图、界面对比图和 AI4Science 架构图，`SciDrawing` 内置了 **36 个原生 2D 矢量原语**（含 12 个 Nature Editorial 粉彩原语）。同时自带 **61 种离线化学分子**（无需 RDKit 即可画骨骼式与球棍式，装上 RDKit 支持任意 SMILES）以及 **4 套校准顶刊粉彩色板**（`nature`、`jacs`、`joule`、`advanced_materials`）。
+
+下面 3 套样板直接入仓在 [`examples/editorial_2d/`](examples/editorial_2d/)，**不装 Blender 也能 1 秒出图**。全部通过 `nature_double` 严格审查（`0 errors / 0 warnings`），SVG `0` 个 `<image>`、PPTX `0` 个 `<a:blip>`。在 PowerPoint 里可逐个拖改原子、晶粒、箭头和文字，点图片看大图：
+
+<table>
+<tr>
+<td width="33.3%" align="center" valign="top">
+<strong>01 · 电催化挑战对比（Nature 风格）</strong><br/>
+<a href="assets/gallery/editorial_2d/01_catalysis_editorial.jpg">
+  <img src="assets/gallery/editorial_2d/01_catalysis_editorial.jpg" alt="电催化对比" />
+</a><br/>
+<sub>原子层板 + 分子反应式 + 柔和渐隐对比带 + 底部元素图例</sub><br/>
+<a href="examples/editorial_2d/01_catalysis_challenges_vs_this_work.yaml">YAML 源码</a>
+</td>
+<td width="33.3%" align="center" valign="top">
+<strong>02 · 电池 SEI 与溶剂化放大镜（Nature 风格）</strong><br/>
+<a href="assets/gallery/editorial_2d/02_battery_sei_editorial.jpg">
+  <img src="assets/gallery/editorial_2d/02_battery_sei_editorial.jpg" alt="电池 SEI 对比" />
+</a><br/>
+<sub>标题框对照 + 径向溶剂化团簇 + 圆形放大镜切线 + 多晶粒拼嵌与快/慢路径</sub><br/>
+<a href="examples/editorial_2d/02_battery_sei_solvation_loupe.yaml">YAML 源码</a>
+</td>
+<td width="33.3%" align="center" valign="top">
+<strong>03 · AI4Science 多模态流程（Nature 风格）</strong><br/>
+<a href="assets/gallery/editorial_2d/03_ai4sci_pipeline_editorial.jpg">
+  <img src="assets/gallery/editorial_2d/03_ai4sci_pipeline_editorial.jpg" alt="AI4Science 流程" />
+</a><br/>
+<sub>多模态特征张量网格 + 正交连线 + 模块容器与预测头</sub><br/>
+<a href="examples/editorial_2d/03_ai4sci_multimodal_pipeline.yaml">YAML 源码</a>
+</td>
+</tr>
+</table>
+
+```powershell
+# 无需 Blender，一键在本机重出全部 3 套纯 2D 顶刊样板（SVG + PPTX + critique_figure 校验）
+.venv/Scripts/python.exe examples/editorial_2d/build_editorial_2d.py --out build/editorial_2d
+```
 
 ---
 
 <a id="quickstart"></a>
 
-## 快速上手
+## 快速上手（命令行与短 YAML）
 
 > 想照着一步步跑通第一张图，直接看 [中文三分钟入门指南（docs/quick_modeling_guide.md）](docs/quick_modeling_guide.md)。
 
 ### 装环境
 
-- **Python 与 Blender**：本机已在 Windows + Python `3.12` + Blender `4.3.2`（纯 CPU）跑通全量测试。如果只画 `flat` 或 `scientific_2.5d` 矢量图，不装 Blender 也能出 SVG 和 PPTX。
-- **浏览器与 Office**：导 PDF、300 DPI PNG 以及在 PPTX 里插外部矢量图需要本机装有 Chrome 或 Edge。生成 `.pptx` 文件本身**不需要装 PowerPoint**。
+- **纯 2D 矢量绘图**：只需要 Python `3.10+`（本机在 Windows + CPython `3.12` 全量验证），**无需安装 Blender**。如需支持任意外部 SMILES，可选装 `pip install -e ".[chemistry]"`（RDKit）；不装也内置了 61 种常见分子与显式 `atoms/bonds` 输入。
+- **3D Cycles 渲染**：需 Blender `4.3+` 或运行 `scidrawing install-runtime bpy`，纯 CPU 笔记本即可运行。
+- **浏览器与 Office**：导 PDF、300–600 DPI PNG 以及在 PPTX 里插外部矢量图需要本机装有 Chrome 或 Edge。生成 `.pptx` 文件本身**不需要装 PowerPoint**。
 
 ```powershell
 # 1. 建虚拟环境并装好锁定版本依赖
@@ -84,8 +195,9 @@ py -3.12 -m venv .venv
 .venv/Scripts/python.exe -m pip install -r requirements-lock.txt
 .venv/Scripts/python.exe -m pip install -e . --no-deps
 
-# 2. 检查本机 Blender / bpy / Chrome / PowerPoint 是否就位（没装 Blender 可以用下面这行单独装 bpy）
+# 2. 检查本机 Python / Blender / Chrome / PowerPoint 运行状态
 .venv/Scripts/scidrawing.exe probe
+# 需要 3D 渲染但没装 Blender 时，可单独装隔离版 bpy：
 # .venv/Scripts/scidrawing.exe install-runtime bpy
 ```
 
@@ -94,19 +206,23 @@ py -3.12 -m venv .venv
 ### 平时怎么用
 
 ```powershell
-# 1. 先渲一颗 1/4 剖切多孔核壳颗粒看效果（512×512 透明 PNG，热态 1.66 秒）
+# 1. 纯 2D：直接编译单套顶刊机理图（免 Blender，输出 SVG / PPTX / PNG / PDF）
+.venv/Scripts/scidrawing.exe flow build examples/editorial_2d/02_battery_sei_solvation_loupe.yaml --out build/sei_2d --quality final
+
+# 2. 3D 单素材：先渲一颗 1/4 剖切多孔核壳颗粒（512×512 透明 PNG，热态 1.66 秒）
 .venv/Scripts/scidrawing.exe asset build examples/showcase_v3/03_shell.yaml --out build/particle
 
-# 2. 觉得壳太薄、角度不顺眼，命令行直接改参数出 1024×1024 正式透明图
+# 3. 局部调参：命令行直接加厚碳壳、转视角并出 1024×1024 正式透明图
 .venv/Scripts/scidrawing.exe asset build examples/showcase_v3/03_shell.yaml --out build/particle --set shell.thickness=0.16 --set azimuth=33 --quality final
 
-# 3. 拼成四步材料制备流程图（同时出每步独立透明 PNG、可编辑 SVG/PPTX、300 DPI PNG 和 PDF）
+# 4. 3D 多步流程：只改第 2 步气氛文字（4 个 3D 场景全部命中缓存，零重渲）
 .venv/Scripts/scidrawing.exe flow build examples/showcase_v3/flow.yaml --out build/process --quality final
-
-# 4. 只改第 2 步的气氛文字（4 个 3D 场景全部命中缓存，零重渲）
 .venv/Scripts/scidrawing.exe flow build examples/showcase_v3/flow.yaml --out build/process --set "2.condition=Ar / H₂" --quality final
 
-# 5. 想在本机把 8 个学科的完整大图全部重跑一遍：
+# 5. 整篇论文多图统一风格：按 paper.yaml 一次构建多张图并生成总览板
+# .venv/Scripts/scidrawing.exe paper build paper.yaml --out build/paper --quality final
+
+# 6. 重跑 8 学科完整 3D/2D 混排大图：
 .venv/Scripts/python.exe examples/disciplines_v3/build_discipline_plots.py
 .venv/Scripts/python.exe examples/disciplines_v3/render_all_disciplines.py
 ```
@@ -183,11 +299,9 @@ scidrawing asset revert build/shell r001
 scidrawing asset pick build/views C --quality final --out build/final --save-style build/paper_style.yaml
 ```
 
-这里选了 C，又把壳厚改到 0.18。打开 `build/shell/compare_latest.jpg` 看前后差别。觉得原来的好，就用 `revert` 回到第一版。上面最后一行按原版 C 出正式图，同时保存配色和风格。
+这里选了 C，又把壳厚改到 0.18。打开 `build/shell/compare_latest.jpg` 看前后差别。觉得原来的好，就用 `revert` 回到第一版。上面最后一行按原版 C 出正式图，同时保存配色、打光和材质配置。
 
-下一张图加上 `--paper-style build/paper_style.yaml` 就能沿用这套设置。手写的颜色会保留。想看四套配色，先在配置副本里删掉打算交给色板的颜色字段，再用 `--vary palette`。流程图可以用 `flow explore --vary layout` 比版式。
-
-手头已有参考图时，运行 `scidrawing analyze-ref ref.png --paper-style-out build/paper_style.yaml`。先看文件里的色觉辨识提示，再决定要不要调整。更多用法见[建模指南](docs/quick_modeling_guide.md#paper-style)。
+下一张图加上 `--paper-style build/paper_style.yaml` 就能沿用整篇论文的统一风格，手写颜色自动优先保留。流程图也支持 `flow explore --vary layout|palette|lighting|finish|journal`，多张图可统一交给 `scidrawing paper build` 批量输出总览板。手头已有参考图时，可跑 `scidrawing analyze-ref ref.png --paper-style-out build/paper_style.yaml` 提取色板并检查色觉辨识距离。更多用法见[建模指南](docs/quick_modeling_guide.md#paper-style)。
 
 ---
 
@@ -195,29 +309,29 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 ## 能干什么
 
-1. **短配置和完整 IR 共用一套引擎**。[`asset_specs.py`](sci_fig/asset_specs.py) 和 [`flow_specs.py`](sci_fig/flow_specs.py) 把短 YAML 转成标准 `Figure IR v1.1.0`。平时写短 YAML 很快，需要手控坐标或加扩展脚本时也能直接切回完整 IR。
-2. **16 种常见科研模型，5 种风格随时切**。涵盖烧杯、管式炉、核壳剖切、褶皱纳米片、多孔微球、CIF 晶格和固液界面。也覆盖多层器件、LNP/微胶囊、双层细胞膜、SDF 蜂窝分离膜、纳米棒阵列，以及原生 2D 机理图和外部 `plot_svg`。同一份配置可以切 `flat`、`scientific_2.5d`、`soft_3d`、`realistic_3d` 和 `cover`。
-3. **8 种期刊版式配 5 种排版风格**。除单行 `row`、双行 `two_rows` 和四宫格 `quad_grid` 外，还内置了 8 种期刊多面板版式（如 `hero_detail_plot`、`hero_loupe_band`、`science_banner_split`、`serpentine_2x2` 等）。支持 `nature`、`science`（自动大写 `A/B/C`）、`advanced_materials`、`minimal` 和 `editorial_card`。
-4. **引线自动避让，放大镜不叠色**。3D 迁移路径用 Blender 光线投射做遮挡判断。`callouts` 投影到画布后会自动错开文字、不冲出边界。`chrome: loupe` 按外弧切线连出圆形放大镜，不会把圆盘叠成难看的半圆色块。
-5. **输出目录自带复现包，换机器也能接着改**。构建时会把引用的 CIF 和 `plot_svg` 按 SHA-256 拷进输出目录的 `data/`，并改写好 `asset_spec.json` / `flow_spec.json`。把输出文件夹单独拷走，不靠原目录照样能重新编译。
-6. **审稿前自检和 Agent 技能开箱即用**。内置色盲友好（CVD）、对比度、有效分辨率、物理字号和外部 SVG 净化检查。仓里配有 10 个 [Design Skills](skills/) 和 9 个 [`scidrawing-mcp`](sci_fig/mcp/server.py) 工具，能直接接进 AI 编程助手。
+1. **短 YAML、AI Agent 与完整 IR 共用一套引擎**。[`asset_specs.py`](sci_fig/asset_specs.py) 和 [`flow_specs.py`](sci_fig/flow_specs.py) 把短配置编译成标准 `Figure IR v1.1.0`。平时对话或写短 YAML 很快，需要手控坐标或加扩展脚本时也能切回完整 IR。
+2. **18 种模型 + 36 个原生 2D 矢量原语 + 61 种离线分子**。覆盖 12 种 3D/混合实验装置、材料形貌与生物器件模型。同时包含 `band_diagram`、`energy_diagram`、`catalytic_cycle`、`molecule`、`schematic_scene`（含 12 个 Nature Editorial 粉彩原语和 6 个渐变 2D 器件原语）与 `plot_svg`。同一份配置可在 `flat`、`scientific_2.5d`、`soft_3d`、`realistic_3d`、`cover` 五种风格间切换。
+3. **14 种版式 × 7 种期刊风格 × 6 套论文品味预设**。涵盖 8 种期刊多面板版式、3 种通用网格与 3 种自由机理画布（`free_grid`、`mechanism_canvas`、`continuous_process`）。支持 DAG 分支、回流、可逆双向箭头和分组区域底框，以及 `nature`、`science`、`advanced_materials`、`jacs`、`joule`、`minimal`、`editorial_card`。
+4. **引线自动避让，放大镜不叠色**。3D 迁移路径用 Blender 光线投射做遮挡判断；`callouts` 投影到画布后自动避让并限制在画布内；`chrome: loupe` 与 `circular_loupe` 按外弧切线连出圆形放大镜。
+5. **输出目录自带复现包，换机器也能接着改**。构建时把 CIF 和 `plot_svg` 按 SHA-256 拷进输出目录的 `data/`，并写好 `asset_spec.json` / `flow_spec.json` 与历史修订快照。
+6. **审稿前自动体检与 Agent 生态开箱即用**。内置 `inspect_render` 双底色体检与 `critique_figure`（L1–L5 科学、色盲 CVD、碰撞、字号与分辨率门禁）。仓里自带 **11 个 [Agent Skills](skills/)** 和 **23 个 [`scidrawing-mcp`](sci_fig/mcp/server.py) 工具**。
 
 ---
 
 <a id="disciplines"></a>
 
-## 八学科期刊多面板实拍（8 组实机成图）
+## 八学科 3D/2D 期刊多面板实拍（8 组实机成图）
 
-下面 8 张图全是用十几到二十几行的 `flow.yaml`，在本机 Blender 4.3.2 Cycles（纯 CPU）直接渲出来的。每组都逐张肉眼验过图。我们也拿本机桌面版 Windows PowerPoint 跑了一轮「打开 → 挪图 → 改字 → 另存重开」测试，8/8 全部通过且原文件一个字节没变。点图片可以看大图。
+下面 8 张图全是用十几到二十几行的 `flow.yaml`，在本机 Blender 4.3.2 Cycles（纯 CPU）直接渲出来的。每组都逐张肉眼验过图，并拿本机桌面版 Windows PowerPoint 跑完「打开 → 挪图 → 改字 → 另存重开」测试，8/8 全部通过且原文件一字节未改。点图片看大图。
 
-> 说明：为了不把几百 MB 的渲染缓存塞进 Git，每组目录里的 `assets/`、`assets_standalone/`、PDF、PPTX 和高分辨率 PNG 都写进了 `.gitignore`。仓库只留 `flow.yaml`、源矢量图 `plot_*.svg` 和紧凑预览图。跑上面两行命令就能在本机原样重出。
+> 说明：为了不把几百 MB 的渲染缓存塞进 Git，每组目录里的 `assets/`、`assets_standalone/`、PDF、PPTX 和高分辨率 PNG 均在 `.gitignore` 中排除。仓库只保留 `flow.yaml`、源矢量图 `plot_*.svg` 和紧凑预览图，跑上面的命令即可原样重出。
 
 <table>
 <tr>
 <td width="50%" align="center">
 <strong>01 · 固态电池界面（Nature Energy 风格）</strong><br/>
 <a href="assets/gallery/disciplines/01_solid_state_battery.jpg">
-<img src="assets/gallery/disciplines/01_solid_state_battery.jpg" alt="01 固态电池界面 hero_detail_plot nature"/>
+  <img src="assets/gallery/disciplines/01_solid_state_battery.jpg" alt="01 固态电池" />
 </a><br/>
 <code>hero_detail_plot</code> · <code>nature</code><br/>
 左侧多层阶梯剖切，右侧 LiF 固液界面迁移 + 原生迁移能垒台阶<br/>
@@ -226,7 +340,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 <td width="50%" align="center">
 <strong>02 · 多相催化机理（Nature Catalysis 风格）</strong><br/>
 <a href="assets/gallery/disciplines/02_heterogeneous_catalysis.jpg">
-<img src="assets/gallery/disciplines/02_heterogeneous_catalysis.jpg" alt="02 多相催化机理 triptych_wide nature"/>
+  <img src="assets/gallery/disciplines/02_heterogeneous_catalysis.jpg" alt="02 多相催化" />
 </a><br/>
 <code>triptych_wide</code> · <code>nature</code><br/>
 三联横排：褶皱纳米片负载 → 核壳活性位点 → 原生二维催化循环<br/>
@@ -237,7 +351,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 <td width="50%" align="center">
 <strong>03 · 钙钛矿光电器件（Advanced Materials 风格）</strong><br/>
 <a href="assets/gallery/disciplines/03_perovskite_optoelectronics.jpg">
-<img src="assets/gallery/disciplines/03_perovskite_optoelectronics.jpg" alt="03 钙钛矿光电器件 hero_loupe_band advanced_materials"/>
+  <img src="assets/gallery/disciplines/03_perovskite_optoelectronics.jpg" alt="03 钙钛矿器件" />
 </a><br/>
 <code>hero_loupe_band</code> · <code>advanced_materials</code><br/>
 五层太阳能电池 + 圆形放大镜拉出 COD 4127359 八面体 + 原生能带对齐<br/>
@@ -246,27 +360,29 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 <td width="50%" align="center">
 <strong>04 · 生物医用 LNP 递送（Nature Biomed. Eng. / Cell 风格）</strong><br/>
 <a href="assets/gallery/disciplines/04_biomedical_lnp_delivery.jpg">
-<img src="assets/gallery/disciplines/04_biomedical_lnp_delivery.jpg" alt="04 生物医用 LNP 递送 top_flow_bottom_plot editorial_card"/>
+  <img src="assets/gallery/disciplines/04_biomedical_lnp_delivery.jpg" alt="04 LNP 递送" />
 </a><br/>
 <code>top_flow_bottom_plot</code> · <code>editorial_card</code><br/>
 上方靶向 LNP 与细胞膜内吞凹坑，下方整行排入外部矢量动力学曲线<br/>
-<a href="examples/disciplines_v3/04_biomedical_lnp_delivery/flow.yaml">flow.yaml</a> · <a href="examples/disciplines_v3/04_biomedical_lnp_delivery/plot_lnp_kinetics.svg">plot_lnp_kinetics.svg</a>
+<a href="examples/disciplines_v3/04_biomedical_lnp_delivery/flow.yaml">flow.yaml</a>
+· <a href="examples/disciplines_v3/04_biomedical_lnp_delivery/plot_lnp_kinetics.svg">SVG</a>
 </td>
 </tr>
 <tr>
 <td width="50%" align="center">
 <strong>05 · 环境膜分离（Science Advances 风格）</strong><br/>
 <a href="assets/gallery/disciplines/05_environmental_membrane.jpg">
-<img src="assets/gallery/disciplines/05_environmental_membrane.jpg" alt="05 环境膜分离 science_banner_split science"/>
+  <img src="assets/gallery/disciplines/05_environmental_membrane.jpg" alt="05 环境膜分离" />
 </a><br/>
 <code>science_banner_split</code> · <code>science</code><br/>
 顶部通栏 3D SDF 蜂窝纳米孔分离膜，下方左筛分路径 + 右截留率柱图<br/>
-<a href="examples/disciplines_v3/05_environmental_membrane/flow.yaml">flow.yaml</a> · <a href="examples/disciplines_v3/05_environmental_membrane/plot_membrane_perf.svg">plot_membrane_perf.svg</a>
+<a href="examples/disciplines_v3/05_environmental_membrane/flow.yaml">flow.yaml</a>
+· <a href="examples/disciplines_v3/05_environmental_membrane/plot_membrane_perf.svg">SVG</a>
 </td>
 <td width="50%" align="center">
 <strong>06 · 凝聚态晶体缺陷（Nature Physics / PRL 风格）</strong><br/>
 <a href="assets/gallery/disciplines/06_condensed_matter_crystal.jpg">
-<img src="assets/gallery/disciplines/06_condensed_matter_crystal.jpg" alt="06 凝聚态晶体缺陷 asymmetric_right_hero minimal"/>
+  <img src="assets/gallery/disciplines/06_condensed_matter_crystal.jpg" alt="06 晶体缺陷" />
 </a><br/>
 <code>asymmetric_right_hero</code> · <code>minimal</code><br/>
 右侧放真实删原子空位大主图，左侧上下配异质纳米片与能带变化<br/>
@@ -277,7 +393,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 <td width="50%" align="center">
 <strong>07 · 高分子微胶囊响应释放（Macromolecules / Angew. 风格）</strong><br/>
 <a href="assets/gallery/disciplines/07_polymer_microcapsule.jpg">
-<img src="assets/gallery/disciplines/07_polymer_microcapsule.jpg" alt="07 高分子微胶囊响应释放 serpentine_2x2 editorial_card"/>
+  <img src="assets/gallery/disciplines/07_polymer_microcapsule.jpg" alt="07 高分子微囊" />
 </a><br/>
 <code>serpentine_2x2</code> · <code>editorial_card</code><br/>
 四步蛇形折返排布：烧杯乳化 → 载药微囊 → 刺激破壳 → 药物扩散<br/>
@@ -286,11 +402,12 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 <td width="50%" align="center">
 <strong>08 · MEMS 薄膜气体传感器（Nature Electronics 风格）</strong><br/>
 <a href="assets/gallery/disciplines/08_mems_thinfilm_sensor.jpg">
-<img src="assets/gallery/disciplines/08_mems_thinfilm_sensor.jpg" alt="08 MEMS 薄膜气体传感器 dual_3d_wide_plot nature"/>
+  <img src="assets/gallery/disciplines/08_mems_thinfilm_sensor.jpg" alt="08 薄膜传感器" />
 </a><br/>
 <code>dual_3d_wide_plot</code> · <code>nature</code><br/>
 上方双 3D 视图（纳米棒传感阵列 + 薄膜器件），下方宽幅脉冲响应曲线<br/>
-<a href="examples/disciplines_v3/08_mems_thinfilm_sensor/flow.yaml">flow.yaml</a> · <a href="examples/disciplines_v3/08_mems_thinfilm_sensor/plot_sensor_response.svg">plot_sensor_response.svg</a>
+<a href="examples/disciplines_v3/08_mems_thinfilm_sensor/flow.yaml">flow.yaml</a>
+· <a href="examples/disciplines_v3/08_mems_thinfilm_sensor/plot_sensor_response.svg">SVG</a>
 </td>
 </tr>
 </table>
@@ -307,14 +424,18 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
   <img src="examples/showcase_v3/gallery_preview.jpg" alt="七大基础透明素材与四步制备流程图" width="96%" />
 </p>
 <p align="center">
-  <sub><strong>7 个独立透明素材与四步流程图</strong>（<a href="examples/showcase_v3/">源 YAML 目录</a> · <a href="examples/showcase_v3/flow.yaml">flow.yaml</a> · <a href="examples/showcase_v3/build_gallery.py">重跑脚本 build_gallery.py</a>）</sub>
+  <sub><strong>7 个独立透明素材与四步流程图</strong>。</sub>
+  <sub><a href="examples/showcase_v3/">源 YAML</a>。</sub>
+  <sub><a href="examples/showcase_v3/flow.yaml">flow.yaml</a>。</sub>
+  <sub><a href="examples/showcase_v3/build_gallery.py">重跑脚本</a>。</sub>
 </p>
 
 <p align="center">
-  <img src="examples/showcase_v3/styles_preview.jpg" alt="同一核壳模型的五种风格对比：flat, scientific_2.5d, soft_3d, realistic_3d, cover" width="92%" />
+  <img src="examples/showcase_v3/styles_preview.jpg" alt="五种风格对比" width="92%" />
 </p>
 <p align="center">
-  <sub><strong>同一份核壳配置只换 <code>style</code> 的五种效果</strong>。依次为 <code>flat</code>（纯矢量）、<code>scientific_2.5d</code>（矢量浮雕）、<code>soft_3d</code>（白底柔光）、<code>realistic_3d</code>（高光更强）和 <code>cover</code>（明暗反差更大）。</sub>
+  <sub><strong>同一份核壳配置只换 <code>style</code> 的五种效果</strong>。</sub>
+  <sub>依次为 flat、scientific_2.5d、soft_3d、realistic_3d、cover。</sub>
 </p>
 
 ---
@@ -323,25 +444,32 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 ## 完整 Figure IR 旗舰样例（过 Nature 双栏严格审计）
 
-短 YAML 省事，但如果你要手控每个节点坐标，或者要跑 `scidrawing audit --journal nature_double --strict` 这种零警告严格检查，可以直接写完整 `Figure IR v1.1.0` JSON。下面两张是过完严格审计的完整样例：
+短 YAML 省事，需要手控每个节点坐标或执行 `scidrawing audit --journal nature_double --strict` 零警告严格检查时，可以直接写完整 `Figure IR v1.1.0` JSON。下面两张是过完严格审计的完整样例：
 
 <table>
 <tr>
 <td width="50%" align="center" valign="top">
 <strong>旗舰 1 · 固态电池 LiF 界面层与迁移能垒</strong><br/>
 <a href="examples/out_solid_state_battery_v2.project/qa_v2_svg_thumb.jpg">
-<img src="examples/out_solid_state_battery_v2.project/qa_v2_svg_thumb.jpg" alt="固态电池 LiF 界面阶梯剖切与能垒图"/>
+  <img src="examples/out_solid_state_battery_v2.project/qa_v2_svg_thumb.jpg" alt="旗舰1 电池" />
 </a><br/>
 <sub>阶梯剖切多层结构 + 放大 LiF 界面 + 光线投射离子路径 + 原生 2D 能垒图（能垒值仅作示意对比，不代表实验或 DFT 计算结果）</sub><br/>
-<a href="examples/solid_state_battery_v2.figure.json">Figure IR</a> · <a href="examples/out_solid_state_battery_v2.project/figure_editable.svg">SVG</a> · <a href="examples/out_solid_state_battery_v2.project/figure_editable.pptx">PPTX</a> · <a href="examples/out_solid_state_battery_v2.project/qa_v2_ppt_thumb.jpg">PPT 实机图</a>
+<a href="examples/solid_state_battery_v2.figure.json">Figure IR</a>
+<a href="examples/out_solid_state_battery_v2.project/figure_editable.svg">SVG</a>
+· <a href="examples/out_solid_state_battery_v2.project/figure_editable.pptx">PPTX</a>
+· <a href="examples/out_solid_state_battery_v2.project/qa_v2_ppt_thumb.jpg">PPT 图</a>
 </td>
 <td width="50%" align="center" valign="top">
 <strong>旗舰 2 · γ-CsPbI₃ 钙钛矿光伏与配位八面体</strong><br/>
 <a href="examples/out_perovskite_solar_cell_v2.project/qa_v2_svg_thumb.jpg">
-<img src="examples/out_perovskite_solar_cell_v2.project/qa_v2_svg_thumb.jpg" alt="γ-CsPbI3 钙钛矿电池五层剖切、COD 4127359 配位八面体与能带图"/>
+  <img src="examples/out_perovskite_solar_cell_v2.project/qa_v2_svg_thumb.jpg" alt="旗舰2 钙钛矿" />
 </a><br/>
 <sub>五层器件加 76 颗界面晶粒。Panel b 直接从 COD 4127359 CIF 算出 4 个共角 PbI₆ 八面体并绑 SHA-256。Panel c 嵌入外部 matplotlib 定性能带 SVG。</sub><br/>
-<a href="examples/perovskite_solar_cell_v2.figure.json">Figure IR</a> · <a href="examples/data/cspbi3_gamma_cod4127359.cif">COD CIF</a> · <a href="examples/plots/perovskite_band_alignment.svg">Band SVG</a> · <a href="examples/out_perovskite_solar_cell_v2.project/figure_editable.svg">SVG</a> · <a href="examples/out_perovskite_solar_cell_v2.project/figure_editable.pptx">PPTX</a>
+<a href="examples/perovskite_solar_cell_v2.figure.json">Figure IR</a>
+· <a href="examples/data/cspbi3_gamma_cod4127359.cif">COD CIF</a>
+· <a href="examples/plots/perovskite_band_alignment.svg">Band SVG</a>
+· <a href="examples/out_perovskite_solar_cell_v2.project/figure_editable.svg">SVG</a>
+· <a href="examples/out_perovskite_solar_cell_v2.project/figure_editable.pptx">PPTX</a>
 </td>
 </tr>
 </table>
@@ -355,27 +483,44 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 ```
 
 <details>
-<summary><strong>展开：全部 16 种短模型、11 种版式和其他 Figure IR 样例</strong></summary>
+<summary><strong>展开：全部 18 种模型、36 个 2D 原语、14 种版式与其他 Figure IR 样例</strong></summary>
 
-### 16 种短模型（`AssetSpec`）
+### 18 种模型（`AssetSpec`）
 - **实验装置与材料形貌（7 种）**：`beaker`、`tube_furnace`、`core_shell_particle`、`nanosheet`、`porous_sphere`、`crystal`、`interface`
 - **跨学科器件与生物/膜结构（5 种）**：`layered_device`、`nanocarrier`、`cell_membrane`、`separation_membrane`、`nanorod_array`
-- **原生 2D 机理图与外部数据图（4 种）**：`band_diagram`、`energy_diagram`、`catalytic_cycle`、`plot_svg`
+- **原生 2D 机理图、分子与外部数据图（6 种）**：`band_diagram`、`energy_diagram`、`catalytic_cycle`、`molecule`、`schematic_scene`、`plot_svg`
 
-### 11 种流程版式（`layout`）与 5 种期刊风格（`journal_style`）
+### 36 个 `schematic_scene` 原生 2D 原语
+- **12 个 Nature Editorial 粉彩原语**：`fade_band`、`soft_cluster`、`atomic_slab`、`circular_loupe`、`voronoi_mosaic`、`solvation_cluster`、`titled_frame`、`tensor_grid`、`pipeline_module`、`bullet_summary`、`divider_line`、`legend_bar`
+- **6 个渐变 2D 科学器件原语**：`tube_furnace_2d`、`electrochemical_cell_2d`、`layered_device_2d`、`porous_membrane_2d`、`core_shell_cutaway_2d`、`microfluidic_chip_2d`
+- **18 个机理、分子与物理符号原语**：`molecule_inline`、`reaction_profile_mini`、`transfer_arc`、`text_callout`、`photon_wave`、`electron_arrow`、`ion_badge`、`thermal_waves`、`electric_field`、`curved_flow`、`electrode_plate`、`substrate_block`、`membrane_strip`、`vessel_2d`、`nanoparticle_2d`、`energy_level_mini`、`bracket`、`callout_pill`
+
+### 14 种版式（`layout`）与 7 种期刊风格（`journal_style`）
 - **8 种期刊多面板版式**：`hero_detail_plot`、`triptych_wide`、`hero_loupe_band`、`top_flow_bottom_plot`、`science_banner_split`、`asymmetric_right_hero`、`serpentine_2x2`、`dual_3d_wide_plot`
-- **3 种通用版式**：`row`、`two_rows`、`quad_grid`
-- **5 种期刊风格**：`nature`、`science`、`advanced_materials`、`minimal`、`editorial_card`
+- **3 种通用网格版式**：`row`、`two_rows`、`quad_grid`
+- **3 种自由机理与连续工艺画布**：`free_grid`、`mechanism_canvas`、`continuous_process`
+- **7 种期刊风格**：`nature`、`science`、`advanced_materials`、`jacs`、`joule`、`minimal`、`editorial_card`
 
 ### 其他领域 Figure IR 样例
 
-| 领域 | Figure IR 文件 |
-| :--- | :--- |
-| 电池与固液界面 | [LiF contact](examples/lif_contact.figure.json)、[Foil interface](examples/foil_interface.figure.json)、[Fe₃O₄/LiF](examples/fe3o4_lif_multiscale.figure.json)、[Battery (Science)](examples/solid_state_battery_science_v1.figure.json) |
-| 材料微纳形貌 | [Magnetite@C](examples/magnetite_carbon.figure.json)、[Irregular aggregate cutaway](examples/aggregate_carbon.figure.json) |
-| 光电器件 | [Perovskite QD processing](examples/perovskite_qd_solar_cell.figure.json)、[Perovskite materials & bands](examples/perovskite_materials_v3.figure.json) |
-| 电催化 | [Nanosheet morphology](examples/electrocatalysis_nanosheet.figure.json)、[Ni–N₄ cycle & energy](examples/catalysis_nature_v3.figure.json)、[3D electrocatalysis](examples/catalysis_nature_3d_v3.figure.json) |
-| 生物递送 | [mRNA–LNP delivery](examples/mrna_lnp_delivery.figure.json)、[Targeted LNP mechanism](examples/targeted_lnp_mechanism.figure.json) |
+- **电池与固液界面**。
+  - [LiF contact](examples/lif_contact.figure.json)
+  - [Foil interface](examples/foil_interface.figure.json)
+  - [Fe₃O₄/LiF](examples/fe3o4_lif_multiscale.figure.json)
+  - [Battery (Science)](examples/solid_state_battery_science_v1.figure.json)
+- **材料微纳形貌**。
+  - [Magnetite@C](examples/magnetite_carbon.figure.json)
+  - [Irregular aggregate cutaway](examples/aggregate_carbon.figure.json)
+- **光电器件**。
+  - [Perovskite QD](examples/perovskite_qd_solar_cell.figure.json)
+  - [Perovskite bands](examples/perovskite_materials_v3.figure.json)
+- **电催化**。
+  - [Nanosheet](examples/electrocatalysis_nanosheet.figure.json)
+  - [Ni–N₄ cycle](examples/catalysis_nature_v3.figure.json)
+  - [3D catalysis](examples/catalysis_nature_3d_v3.figure.json)
+- **生物递送**。
+  - [mRNA–LNP](examples/mrna_lnp_delivery.figure.json)
+  - [Targeted LNP](examples/targeted_lnp_mechanism.figure.json)
 
 > 提醒：有几份高级样例用了外部 Python 几何扩展脚本，跑 `--allow-extensions` 之前先看一眼 [examples/extensions/](examples/extensions/) 里的源码。
 
@@ -387,7 +532,9 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 ## CPU 实测耗时（无独显笔记本）
 
-很多同学实验室电脑没有独显，所以一开始就按普通笔记本定死了速度线。要求很简单：512 预览压在 3 秒内，1024 正式图压在 30 秒内，峰值内存不超过 2 GB。下面是在一台 Windows、15.9 GiB 内存、Blender `4.3.2` Cycles 纯 CPU 笔记本上的实测数，原始记录在 [cpu.json](examples/showcase_v3/verification/cpu.json)：
+很多同学实验室电脑没有独显，因此按普通笔记本定死了速度线。512 预览控制在 3 秒内，1024 正式图控制在 30 秒内，峰值内存不超过 2 GB。
+
+以下为 Windows（15.9 GiB 内存、Blender `4.3.2` Cycles 纯 CPU）实测数据。原始记录见 [cpu.json](examples/showcase_v3/verification/cpu.json)：
 
 | 模型 | 512 预览 (s) | 1024 冷启 (s) | 1024 热态 (s) | 缓存重建 (s) | 峰值 (MiB) | GLB 面数（预/正） |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -412,10 +559,11 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 | 环节 | 需要什么 | 实机验证 | 边界和限制 |
 | :--- | :--- | :---: | :--- |
+| **纯 2D / 2.5D 原生矢量图** | 只要 Python 依赖，**不用装 Blender**。 | 实机全量跑通 | SVG 和 PPTX 共用确定性几何，纯 2D 零位图。需要三维微结构时再切 3D。 |
+| **化学分子结构** | 离线内置 61 种常见分子 + 显式 `atoms/bonds`；任意 SMILES 可选 `pip install -e ".[chemistry]"`（RDKit）。 | 离线全量跑通 | 缺 RDKit 时，对未知 SMILES 会明确报错并给出安装命令和显式节点写法。 |
 | **3D Cycles 渲染** | Blender `4.3+` 或 `scidrawing install-runtime bpy`。 | 实机全量跑通 | 纯 CPU 就能跑。没装 Blender 会明确报错，不偷偷降级成假 2D。 |
-| **2D / 2.5D 矢量图** | 只要 Python 依赖，不用装 Blender。 | 实机全量跑通 | SVG 和 PPTX 共用控制点，全是原生矢量。要看精确微结构请切 3D。 |
-| **PDF / 300 DPI PNG 与外部 SVG** | 本机 Chrome 或 Edge（可设 `SCI_FIG_CHROME_BIN`）。 | 实机全量跑通 | 找不到浏览器直接报 `EXPORT_BACKEND_MISSING`，不拿低清图顶替。 |
-| **PPTX 导出与编辑** | 导出只要 `python-pptx`。COM 自动验证需 Windows PowerPoint。 | 8 学科 + 旗舰全过 | 3D 视口在 PPT 里是独立透明图。改单个零件回 YAML 调，文字箭头在 PPT 里直接改。 |
+| **PDF / 300–600 DPI PNG 与外部 SVG** | 本机 Chrome 或 Edge（可设 `SCI_FIG_CHROME_BIN`）。 | 实机全量跑通 | 找不到浏览器直接报 `EXPORT_BACKEND_MISSING`，不拿低清图顶替。 |
+| **PPTX 导出与编辑** | 导出只要 `python-pptx`。COM 自动验证需 Windows PowerPoint。 | 2D + 8 学科 + 旗舰全过 | 2D 图元、分子、文字和箭头全为原生形状；3D 视口在 PPT 中为独立可拖透明图。 |
 | **可选 Intel OSPRay 3.2** | 需自行准备动态库。 | 本机未装库自动跳过 | 默认走 Cycles。只有显式指定且本机有库才切过去。 |
 
 ---
@@ -427,45 +575,50 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 ```text
 Sci Scientific Drawing Workflow/
 ├── README.md / README_EN.md
-├── REVIEW.md                           # 审查和验收清单
+├── REVIEW.md                           # Phase 19–35 审查与验收清单
 ├── pyproject.toml / requirements-lock.txt
 ├── assets/
 │   ├── hero_banner.jpg                 # 顶部门头图
-│   ├── workflow_banner.svg             # 建模、缓存、排版与交付流程图
-│   └── gallery/disciplines/            # 八学科期刊示意图独立大图（01–08）
+│   ├── workflow_banner.svg             # 中文五阶段工作流图
+│   ├── workflow_banner_en.svg          # 英文五阶段工作流图
+│   └── gallery/
+│       ├── editorial_2d/               # 3 套纯 2D 顶刊矢量实机预览图
+│       └── disciplines/                # 八学科 3D/2D 期刊示意图大图（01–08）
 ├── docs/
-│   ├── quick_modeling_guide.md         # 中文三分钟快速入门与参数速查
+│   ├── quick_modeling_guide.md         # 中文三分钟快速入门、Agent 接入与参数速查
 │   ├── architecture_v2.md              # Figure IR v1.1.0 架构说明
 │   └── poc_spec.md                     # 轻量化性能目标与产品边界
 ├── sci_fig/
-│   ├── asset_specs.py / flow_specs.py  # 短 YAML 解析、目录沙箱检查与 IR 编译
-│   ├── modeling.py / cli.py            # asset/flow 入口、缓存复用与命令行
+│   ├── asset_specs.py / flow_specs.py  # 18 模型与 14 版式解析、路径沙箱与 IR 编译
+│   ├── paper_style.py / explore.py     # 论文品味预设、四选一探索、接触表与跨图复用
+│   ├── history.py / modeling.py / cli.py # 修订历史、回退对比、缓存复用与命令行
 │   ├── lif.cif                         # 内置 LiF 晶体结构（COD 9008667）
 │   ├── ir/                             # schema_v1.json、SSOT 与 validator.py
-│   ├── backends/                       # Cycles worker、material_meshes/vectors、散射、外部 SVG 与 vector2d
+│   ├── backends/                       # Cycles worker、molecule_adapter、vector2d（36 原语）与外部 SVG
 │   ├── compositor/                     # 多面板合成（含圆形 Loupe）、原子锁、局部编辑与缓存
 │   ├── export/                         # 出版级 PDF/PNG/TIFF 导出（publication.py）
 │   ├── layout/                         # 叙事版式与物理毫米坐标
-│   ├── validation/                     # L1–L5 科学、色盲/对比度、渲染清晰度与出版分辨率检查
+│   ├── validation/                     # L1–L5 科学、色盲/对比度、render_audit 与 critique 门禁
 │   ├── design/                         # 参考图视觉风格定量提取（reference_analyzer.py）
-│   └── mcp/                            # 带路径沙箱的 stdio MCP 服务（9 工具 + 资源）
-├── skills/                             # 10 个 Agent Skill（sci-fig-workflow + 9 个领域与排版技能）
+│   └── mcp/                            # 带路径沙箱的 stdio MCP 服务（23 工具 + 11 Skills 资源）
+├── skills/                             # 11 个 Agent Skills（figure-grill-interview + sci-fig-workflow + 9 个领域技能）
 ├── examples/
+│   ├── editorial_2d/                   # 3 套免 Blender 纯 2D 顶刊 YAML 与一键构建脚本
 │   ├── disciplines_v3/                 # 8 个跨学科 flow.yaml、源矢量图和批量渲染脚本
 │   ├── showcase_v3/                    # 7 个基础模型 YAML、四步流程和实测记录
 │   ├── asset_specs/ & flows/           # 最小短配置样例
 │   └── *.figure.json / extensions/     # 旗舰与各学科完整 Figure IR 样例
 ├── benchmarks/                         # CPU 性能与 PowerPoint COM 复测脚本
 └── tests/
-    ├── run_regression.py               # 统一回归入口（Phase 1–25 共 30 阶段 + 真机 QA）
-    └── test_phase1..25_*.py            # 几何闭合、路径沙箱、缓存、导出与真机往返测试
+    ├── run_regression.py               # 统一回归入口（Phase 1–35 共 40 项自动套件 + 1 项真机 QA）
+    └── test_phase1..35_*.py            # 几何闭合、路径沙箱、缓存、纯 2D 原生与发布守卫测试
 ```
 
 ---
 
 <a id="mcp"></a>
 
-## 局部修改、对象锁与 MCP 接口
+## 局部修改、对象锁、MCP 接口与回归测试
 
 如果图已经排得差不多，只想改某个局部、不想误碰调好的主结构，可以先把对象锁起来再打补丁（锁信息单独存在 `.locks.json` 里，不混进 IR）：
 
@@ -476,12 +629,26 @@ Sci Scientific Drawing Workflow/
 .venv/Scripts/scidrawing.exe unlock build/perovskite.project --object-id obj_device
 ```
 
-- **MCP 服务（`scidrawing-mcp` / `scidrawing mcp`）**：通过 stdio 提供 9 个带路径沙箱的工具，包括 `probe`、`validate`、`build`、`edit`、`lock`、`unlock`、`audit`、`analyze-ref` 和 `export`。同时把 `Figure IR v1` Schema 和 10 个 [Design Skills](skills/) 作为标准 MCP Resources 暴露出来（兼容旧别名 `sci-fig-mcp`）。
-- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa`。覆盖 Phase 1–26 共 31 个阶段。
+- **MCP 服务（`scidrawing-mcp` / `scidrawing mcp`）**：通过 stdio 暴露 **23 个带路径沙箱的工具**，并保留 `sci-fig-mcp` 兼容别名。同时把 `Figure IR v1` Schema 和 **11 个 [Agent Skills](skills/)** 作为标准 MCP Resources 暴露出来。
+- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` 可执行全部 40 项自动回归（Phase 1–35）。去掉 `--skip-qa` 会连同第 41 项真机 Chrome + PowerPoint COM QA 一并执行。
+
+<details>
+<summary><strong>展开：全部 23 个 MCP 工具与 11 个 Agent Skills 清单</strong></summary>
+
+- **23 个 MCP 工具**：
+  - 高阶建模与探索（11 个）：`asset_build`、`asset_explore`、`asset_pick`、`asset_history`、`asset_revert`。以及 `flow_build`、`flow_explore`、`flow_pick`、`flow_history`、`flow_revert`、`paper_build`。
+  - 发现、体检与审稿（3 个）：`list_models`、`inspect_render`、`critique_figure`。
+  - 底层 Figure IR、锁定与导出（9 个）：`probe`、`validate`、`build`、`edit`、`lock`、`unlock`、`audit`、`analyze-ref`、`export`。
+- **11 个 Agent Skills**：
+  - 入口与闭环：`figure-grill-interview`、`sci-fig-workflow`、`figure-critique-compliance`、`publication-compliance`。
+  - 领域与视觉：`reference-analysis`、`scientific-semantics`、`semantic-color-lookdev`、`typography-chem-notation`。
+  - 构图与专精：`visual-narrative-composition`、`biomedical-delivery-figures`、`optoelectronic-device-figures`。
+
+</details>
 
 ---
 
 ## License
 
 - 核心代码（`sci_fig`）：[MIT License](LICENSE)。
-- 可选 Blender 子进程脚本（`sci_fig/backends/_blender_worker.py`）：在独立子进程中导入 `bpy`，随 Blender 分发时兼容 GPL-3.0-or-later，详见 [pyproject.toml](pyproject.toml)。
+- 可选 Blender 子进程脚本：`sci_fig/backends/_blender_worker.py`。它在独立子进程中导入 `bpy`，随 Blender 分发时兼容 GPL-3.0-or-later，详见 [pyproject.toml](pyproject.toml)。

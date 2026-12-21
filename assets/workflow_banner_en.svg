@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 420" width="1440" height="420" role="img" aria-labelledby="wf-en-title wf-en-desc">
+  <title id="wf-en-title">SciDrawing End-to-End Pipeline: Natural Language to Editable Journal Vectors</title>
+  <desc id="wf-en-desc">Five-stage closed loop from natural language and figure-grill-interview alignment, through 23 MCP tools or short YAML, dual-modality 2D/3D engines, exploration and critique_figure auditing, to native editable SVG and PPTX delivery.</desc>
+  <defs>
+    <marker id="wf-en-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 Z" fill="#475569"/>
+    </marker>
+    <marker id="wf-en-loop-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 Z" fill="#0369A1"/>
+    </marker>
+  </defs>
+
+  <!-- Pure White Editorial Canvas -->
+  <rect x="1" y="1" width="1438" height="418" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="36" y="42" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#0F172A">SciDrawing Pipeline: From Research Language to Editable Journal SVG / PPTX</text>
+  <text x="36" y="66" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#475569">Describe your mechanism in plain text → align via up to 5 /grill-me rounds → export zero-bitmap 2D vectors (no Blender) or 3D Cycles / CIF hybrids</text>
+
+  <!-- Right Top Summary Pill -->
+  <rect x="1152" y="24" width="252" height="30" rx="15" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1278" y="43" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#334155">Figure IR v1.1.0 · 23 MCP · 11 Skills</text>
+
+  <!-- Subtle Header Divider -->
+  <line x1="36" y1="82" x2="1404" y2="82" stroke="#F1F5F9" stroke-width="1.5"/>
+
+  <!-- STAGE 1 -->
+  <rect x="36" y="102" width="242" height="226" rx="12" fill="#EEF6FC" stroke="#93C5FD" stroke-width="1.2"/>
+  <rect x="52" y="118" width="28" height="22" rx="11" fill="#0369A1"/>
+  <text x="66" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="88" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Prompt + /grill-me</text>
+  <line x1="52" y1="150" x2="262" y2="150" stroke="#BFDBFE" stroke-width="1"/>
+  <text x="52" y="172" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• Describe mechanism or device</text>
+  <text x="62" y="191" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">No manual coordinates required</text>
+  <text x="52" y="216" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• figure-grill-interview skill</text>
+  <text x="62" y="235" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Up to 5 focused alignment turns</text>
+  <rect x="52" y="254" width="210" height="58" rx="8" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1"/>
+  <text x="64" y="274" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#0369A1">Locked Figure Brief</text>
+  <text x="64" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Claims · evidence tiers · journal</text>
+  <text x="64" y="306" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Pure 2D vs 3D/CIF routing</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="281" y1="215" x2="311" y2="215" stroke="#475569" stroke-width="1.8" marker-end="url(#wf-en-arrow)"/>
+
+  <!-- STAGE 2 -->
+  <rect x="316" y="102" width="242" height="226" rx="12" fill="#FDF6E7" stroke="#FCD34D" stroke-width="1.2"/>
+  <rect x="332" y="118" width="28" height="22" rx="11" fill="#B45309"/>
+  <text x="346" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="368" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Agent MCP / Short YAML</text>
+  <line x1="332" y1="150" x2="542" y2="150" stroke="#FDE68A" stroke-width="1"/>
+  <text x="332" y="172" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• 23 MCP tools + 11 Skills</text>
+  <text x="342" y="191" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">list_models · flow_build · edit</text>
+  <text x="332" y="216" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• 15–30 line reviewable YAML</text>
+  <text x="342" y="235" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Lowers cleanly to Figure IR v1.1.0</text>
+  <rect x="332" y="254" width="210" height="58" rx="8" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1"/>
+  <text x="344" y="274" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#B45309">Sandbox &amp; Provenance</text>
+  <text x="344" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Workspace sandbox + SHA-256</text>
+  <text x="344" y="306" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">schematic / data_derived / hypothetical</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="561" y1="215" x2="591" y2="215" stroke="#475569" stroke-width="1.8" marker-end="url(#wf-en-arrow)"/>
+
+  <!-- STAGE 3 -->
+  <rect x="596" y="102" width="256" height="226" rx="12" fill="#ECF8F1" stroke="#86EFAC" stroke-width="1.2"/>
+  <rect x="612" y="118" width="28" height="22" rx="11" fill="#047857"/>
+  <text x="626" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="648" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Dual-Modality Engine</text>
+  <line x1="612" y1="150" x2="836" y2="150" stroke="#BBF7D0" stroke-width="1"/>
+
+  <!-- Sub-track 3A: Pure 2D -->
+  <rect x="612" y="162" width="224" height="70" rx="8" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1"/>
+  <text x="624" y="181" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#047857">A. Pure 2D Vector (No Blender)</text>
+  <text x="624" y="199" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#334155">36 primitives (12 Nature editorial)</text>
+  <text x="624" y="216" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">61 offline molecules · 4 pastel palettes</text>
+
+  <!-- Sub-track 3B: 3D + 2D -->
+  <rect x="612" y="242" width="224" height="70" rx="8" fill="#FFFFFF" stroke="#BBF7D0" stroke-width="1"/>
+  <text x="624" y="261" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#0F766E">B. 3D + 2D Hybrid (CPU Laptop)</text>
+  <text x="624" y="279" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#334155">18 models · warm Cycles · real CIF</text>
+  <text x="624" y="296" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">14 layouts × 7 styles · 2-tier cache</text>
+
+  <!-- Arrow 3 -> 4 -->
+  <line x1="855" y1="215" x2="885" y2="215" stroke="#475569" stroke-width="1.8" marker-end="url(#wf-en-arrow)"/>
+
+  <!-- STAGE 4 -->
+  <rect x="890" y="102" width="242" height="226" rx="12" fill="#FDF1EC" stroke="#FDBA74" stroke-width="1.2"/>
+  <rect x="906" y="118" width="28" height="22" rx="11" fill="#C2410C"/>
+  <text x="920" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="942" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Explore &amp; Auto-Audit</text>
+  <line x1="906" y1="150" x2="1116" y2="150" stroke="#FED7AA" stroke-width="1"/>
+  <text x="906" y="172" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• explore 4-up contact sheets</text>
+  <text x="916" y="191" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Compare view, palette &amp; layout</text>
+  <text x="906" y="216" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• inspect_render dual-bg check</text>
+  <text x="916" y="235" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Clip, whitespace &amp; alpha contrast</text>
+  <rect x="906" y="254" width="210" height="58" rx="8" fill="#FFFFFF" stroke="#FED7AA" stroke-width="1"/>
+  <text x="918" y="274" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#C2410C">critique_figure Gate</text>
+  <text x="918" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">L1–L5 checks · CVD · collisions</text>
+  <text x="918" y="306" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">paper_style.yaml across manuscript</text>
+
+  <!-- Arrow 4 -> 5 -->
+  <line x1="1135" y1="215" x2="1165" y2="215" stroke="#475569" stroke-width="1.8" marker-end="url(#wf-en-arrow)"/>
+
+  <!-- STAGE 5 -->
+  <rect x="1170" y="102" width="234" height="226" rx="12" fill="#F2EFFB" stroke="#C4B5FD" stroke-width="1.2"/>
+  <rect x="1186" y="118" width="28" height="22" rx="11" fill="#6D28D9"/>
+  <text x="1200" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">5</text>
+  <text x="1222" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Editable Publication</text>
+  <line x1="1186" y1="150" x2="1388" y2="150" stroke="#DDD6FE" stroke-width="1"/>
+  <text x="1186" y="172" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• Native SVG (0 &lt;image&gt;)</text>
+  <text x="1196" y="191" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Crisp paths for AI / Inkscape</text>
+  <text x="1186" y="216" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• Native PPTX (0 &lt;a:blip&gt;)</text>
+  <text x="1196" y="235" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Editable text, arrows &amp; molecules</text>
+  <rect x="1186" y="254" width="202" height="58" rx="8" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1"/>
+  <text x="1198" y="274" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#6D28D9">Print &amp; Reproducible Pack</text>
+  <text x="1198" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">300–600 DPI PNG / PDF</text>
+  <text x="1198" y="306" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Transparent PNGs + history revert</text>
+
+  <!-- Lossless Iteration Feedback Loop (Stage 4 -> Stage 2) -->
+  <path d="M 1011 328 V 366 Q 1011 378 999 378 H 449 Q 437 378 437 366 V 336" fill="none" stroke="#0369A1" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#wf-en-loop-arrow)"/>
+  <rect x="462" y="362" width="524" height="30" rx="15" fill="#F0F9FF" stroke="#BAE6FD" stroke-width="1"/>
+  <text x="724" y="381" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#0369A1">Lossless iteration: pick / --set / revert · 0 3D re-renders for text · 41 regression suites</text>
+</svg>

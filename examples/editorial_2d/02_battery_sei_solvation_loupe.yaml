@@ -1,0 +1,227 @@
+title: Nature Editorial 2D
+style: flat
+layout: mechanism_canvas
+journal_style: nature
+canvas:
+- 183
+- 106
+steps:
+- id: sei
+  x: 0.01
+  y: 0.01
+  w: 0.98
+  h: 0.98
+  chrome: none
+  label_position: none
+  asset:
+    model: schematic_scene
+    items:
+    - kind: text_callout
+      x: 0.02
+      y: 0.01
+      w: 0.36
+      h: 0.06
+      text: Without additive
+      font_pt: 8.0
+      bold: true
+      color: '#1E293B'
+    - kind: pipeline_module
+      x: 0.02
+      y: 0.08
+      w: 0.36
+      h: 0.88
+      kind_style: container
+      color: '#F3F4F6'
+    - kind: solvation_cluster
+      x: 0.04
+      y: 0.12
+      w: 0.18
+      h: 0.34
+      ion_label: Li^+
+      halo_color: '#DBEAFE'
+      ligands:
+      - label: DMC
+        color: '#BAE6FD'
+      - label: EC
+        color: '#FBCFE8'
+      - label: FEC
+        color: '#BBF7D0'
+      - label: PF6^-
+        color: '#FED7AA'
+        shape: circle
+    - kind: solvation_cluster
+      x: 0.19
+      y: 0.38
+      w: 0.18
+      h: 0.34
+      ion_label: Li^+
+      halo_color: '#DBEAFE'
+      ligands:
+      - label: EC
+        color: '#FBCFE8'
+      - label: EC
+        color: '#FBCFE8'
+      - label: FEC
+        color: '#BBF7D0'
+      - label: DMC
+        color: '#BAE6FD'
+      - label: PF6^-
+        color: '#FED7AA'
+        shape: circle
+    - kind: divider_line
+      x: 0.0
+      y: 0.0
+      w: 1.0
+      h: 1.0
+      x1: 0.02
+      y1: 0.76
+      x2: 0.38
+      y2: 0.76
+      color: '#6BAED6'
+      dashed: true
+      stroke_width: 0.28
+    - kind: pipeline_module
+      x: 0.02
+      y: 0.87
+      w: 0.36
+      h: 0.09
+      kind_style: container
+      color: '#CBD5E1'
+      title: Li metal
+      title_position: center
+    - kind: text_callout
+      x: 0.62
+      y: 0.01
+      w: 0.36
+      h: 0.06
+      text: With additives
+      font_pt: 8.0
+      bold: true
+      color: '#1E293B'
+    - kind: pipeline_module
+      x: 0.62
+      y: 0.08
+      w: 0.36
+      h: 0.88
+      kind_style: container
+      color: '#F3F4F6'
+    - kind: solvation_cluster
+      x: 0.78
+      y: 0.12
+      w: 0.18
+      h: 0.34
+      ion_label: Li^+
+      halo_color: '#DBEAFE'
+      ligands:
+      - label: DMC
+        color: '#BAE6FD'
+      - label: EC
+        color: '#FBCFE8'
+      - label: NO3^-
+        color: '#E9D5FF'
+        shape: circle
+      - label: 3SF
+        color: '#FDE68A'
+      - label: PF6^-
+        color: '#FED7AA'
+        shape: circle
+    - kind: solvation_cluster
+      x: 0.63
+      y: 0.38
+      w: 0.18
+      h: 0.34
+      ion_label: Li^+
+      halo_color: '#DBEAFE'
+      ligands:
+      - label: FEC
+        color: '#BBF7D0'
+      - label: 3SF
+        color: '#FDE68A'
+      - label: NO3^-
+        color: '#E9D5FF'
+        shape: circle
+      - label: EC
+        color: '#FBCFE8'
+    - kind: divider_line
+      x: 0.0
+      y: 0.0
+      w: 1.0
+      h: 1.0
+      x1: 0.62
+      y1: 0.76
+      x2: 0.98
+      y2: 0.76
+      color: '#6BAED6'
+      dashed: true
+      stroke_width: 0.28
+    - kind: pipeline_module
+      x: 0.62
+      y: 0.87
+      w: 0.36
+      h: 0.09
+      kind_style: container
+      color: '#CBD5E1'
+      title: Li metal
+      title_position: center
+    - kind: circular_loupe
+      x: 0.39
+      y: 0.06
+      w: 0.22
+      h: 0.42
+      target_x: -0.25
+      target_y: 1.75
+      border_color: '#334155'
+      title: Loose and fragile SEI
+      title_position: bottom
+    - kind: voronoi_mosaic
+      x: 0.39
+      y: 0.06
+      w: 0.22
+      h: 0.38
+      clip_circle: true
+      path_style: slow
+      grains:
+      - label: Li_2CO_3
+        color: '#DDECF8'
+      - label: LiF
+        color: '#D9F0E1'
+      - label: Li_2O
+        color: '#EFEAF8'
+      - label: PEO
+        color: '#F3F4F6'
+      - label: LiF
+        color: '#D9F0E1'
+      - label: ROLi
+        color: '#FBE4D5'
+    - kind: circular_loupe
+      x: 0.39
+      y: 0.52
+      w: 0.22
+      h: 0.42
+      target_x: 1.25
+      target_y: 0.78
+      border_color: '#334155'
+      title: Compact and robust SEI
+      title_position: bottom
+    - kind: voronoi_mosaic
+      x: 0.39
+      y: 0.52
+      w: 0.22
+      h: 0.38
+      clip_circle: true
+      path_style: fast
+      grains:
+      - label: LiF
+        color: '#D9F0E1'
+      - label: Li_3N
+        color: '#FCE1E8'
+      - label: Li_2S
+        color: '#F8E6B9'
+      - label: Li_2O
+        color: '#EFEAF8'
+      - label: Li_2CO_3
+        color: '#DDECF8'
+      - label: Li_3N
+        color: '#FCE1E8'
+      - label: Li_2S
+        color: '#F8E6B9'

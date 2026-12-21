@@ -1,104 +1,122 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 296" width="1200" height="296">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 420" width="1440" height="420" role="img" aria-labelledby="wf-title wf-desc">
+  <title id="wf-title">SciDrawing 五阶段工作流：自然语言经科研访谈直出顶刊原生矢量图</title>
+  <desc id="wf-desc">从研究生自然语言输入与 figure-grill-interview 对齐，经 23 个 MCP 工具或短 YAML、双模态 2D/3D 引擎、探索与 critique_figure 自动审稿，最终输出原生可编辑 SVG 与 PPTX 的完整闭环。</desc>
   <defs>
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F8FAFC"/>
-      <stop offset="100%" stop-color="#F1F5F9"/>
-    </linearGradient>
-    <linearGradient id="s1Bar" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#0F766E"/>
-      <stop offset="100%" stop-color="#0D9488"/>
-    </linearGradient>
-    <linearGradient id="s2Bar" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#0369A1"/>
-      <stop offset="100%" stop-color="#0284C7"/>
-    </linearGradient>
-    <linearGradient id="s3Bar" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#1D4ED8"/>
-      <stop offset="100%" stop-color="#3B82F6"/>
-    </linearGradient>
-    <linearGradient id="s4Bar" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#B45309"/>
-      <stop offset="100%" stop-color="#D97706"/>
-    </linearGradient>
-    <filter id="cardShadow" x="-4%" y="-6%" width="108%" height="118%">
-      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.06"/>
-    </filter>
-    <marker id="arrowHead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"/>
+    <marker id="wf-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 Z" fill="#475569"/>
+    </marker>
+    <marker id="wf-loop-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 Z" fill="#0369A1"/>
     </marker>
   </defs>
 
-  <!-- Canvas -->
-  <rect x="0" y="0" width="1200" height="296" rx="14" fill="url(#bgGrad)" stroke="#E2E8F0" stroke-width="1.2"/>
+  <!-- Pure White Editorial Canvas -->
+  <rect x="1" y="1" width="1438" height="418" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
 
-  <!-- Top Header -->
-  <text x="30" y="34" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="15" font-weight="700" fill="#0F172A">SciDrawing 从短 YAML 到 Blender 渲染、多面板排版和可编辑交付</text>
-  <text x="1170" y="34" text-anchor="end" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#475569">AssetSpec / FlowSpec → Figure IR v1.1.0 → SVG / PPTX / 300 DPI PNG &amp; PDF</text>
+  <!-- Header -->
+  <text x="36" y="42" font-family="Microsoft YaHei, PingFang SC, Segoe UI, Arial, sans-serif" font-size="21" font-weight="700" fill="#0F172A">SciDrawing 五阶段闭环：从自然语言到顶刊原生可编辑 SVG / PPTX</text>
+  <text x="36" y="66" font-family="Microsoft YaHei, PingFang SC, Segoe UI, Arial, sans-serif" font-size="13" fill="#475569">研究生说清科学机理 → AI Agent 最多 5 轮科研访谈对齐 → 纯 2D 零位图矢量（免 Blender）或 3D Cycles / CIF 混排交付</text>
 
-  <!-- Stage 1 -->
-  <g filter="url(#cardShadow)">
-    <rect x="28" y="54" width="252" height="176" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
-    <path d="M 38 54 H 270 A 10 10 0 0 1 280 64 V 84 H 28 V 64 A 10 10 0 0 1 38 54 Z" fill="url(#s1Bar)"/>
-  </g>
-  <text x="42" y="74" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">① 短配置入口 &amp; 路径沙箱</text>
-  <text x="42" y="106" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">• 15–30 行 YAML / JSON 规格</text>
-  <text x="42" y="126" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11.5" fill="#475569">  16 种 3D/2D 模型 · 5 种风格预设</text>
-  <text x="42" y="150" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">• 降维至 Figure IR v1.1.0</text>
-  <text x="42" y="170" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11.5" fill="#475569">  证据分层 schematic / data_derived</text>
-  <text x="42" y="194" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">• CIF / SVG 根目录隔离校验</text>
-  <text x="42" y="214" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11.5" fill="#475569">  SHA-256 内容寻址拷入 data/</text>
+  <!-- Right Top Summary Pill -->
+  <rect x="1152" y="24" width="252" height="30" rx="15" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1278" y="43" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155">Figure IR v1.1.0 · 23 MCP · 11 Skills</text>
 
-  <!-- Arrow 1->2 -->
-  <line x1="284" y1="142" x2="314" y2="142" stroke="#64748B" stroke-width="2" marker-end="url(#arrowHead)"/>
+  <!-- Subtle Header Divider -->
+  <line x1="36" y1="82" x2="1404" y2="82" stroke="#F1F5F9" stroke-width="1.5"/>
 
-  <!-- Stage 2 -->
-  <g filter="url(#cardShadow)">
-    <rect x="322" y="54" width="262" height="176" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
-    <path d="M 332 54 H 574 A 10 10 0 0 1 584 64 V 84 H 322 V 64 A 10 10 0 0 1 332 54 Z" fill="url(#s2Bar)"/>
-  </g>
-  <text x="336" y="74" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">② 3D/2D 建模 &amp; 分层缓存</text>
-  <text x="336" y="106" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">• 常驻 Cycles CPU Worker</text>
-  <text x="336" y="126" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11.5" fill="#475569">  512 预览 &lt;3s · 1024 正式 &lt;30s</text>
-  <text x="336" y="150" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">• 闭合网格 + 原生 Blender 栈</text>
-  <text x="336" y="170" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11.5" fill="#475569">  SDF 蜂窝膜 · 阶梯剖切 · 散射</text>
-  <text x="336" y="194" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">• 几何 / 像素双层哈希命中</text>
-  <text x="336" y="214" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11.5" fill="#475569">  改视角复用网格 · 改文字 0 重渲</text>
+  <!-- STAGE 1 -->
+  <rect x="36" y="102" width="242" height="226" rx="12" fill="#EEF6FC" stroke="#93C5FD" stroke-width="1.2"/>
+  <rect x="52" y="118" width="28" height="22" rx="11" fill="#0369A1"/>
+  <text x="66" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="88" y="134" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">自然语言 + /grill-me</text>
+  <line x1="52" y1="150" x2="262" y2="150" stroke="#BFDBFE" stroke-width="1"/>
+  <text x="52" y="172" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• 描述机理、反应或器件思路</text>
+  <text x="62" y="191" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">无需懂建模参数与坐标</text>
+  <text x="52" y="216" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• figure-grill-interview 对齐</text>
+  <text x="62" y="235" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">最多 5 轮精准追问防返工</text>
+  <rect x="52" y="254" width="210" height="58" rx="8" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1"/>
+  <text x="64" y="274" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0369A1">锁定 Figure Brief</text>
+  <text x="64" y="292" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">科学主张 · 证据分层 · 目标期刊</text>
+  <text x="64" y="306" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">2D 纯矢量 / 3D 混排路由</text>
 
-  <!-- Arrow 2->3 -->
-  <line x1="588" y1="142" x2="618" y2="142" stroke="#64748B" stroke-width="2" marker-end="url(#arrowHead)"/>
+  <!-- Arrow 1 -> 2 -->
+  <line x1="281" y1="215" x2="311" y2="215" stroke="#475569" stroke-width="1.8" marker-end="url(#wf-arrow)"/>
 
-  <!-- Stage 3 -->
-  <g filter="url(#cardShadow)">
-    <rect x="626" y="54" width="262" height="176" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
-    <path d="M 636 54 H 878 A 10 10 0 0 1 888 64 V 84 H 626 V 64 A 10 10 0 0 1 636 54 Z" fill="url(#s3Bar)"/>
-  </g>
-  <text x="640" y="74" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">③ 期刊多面板合成 &amp; 避让</text>
-  <text x="640" y="106" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">• 8 种期刊版式 × 5 种风格</text>
-  <text x="640" y="126" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11.5" fill="#475569">  Nature / Science / Adv. Mater.</text>
-  <text x="640" y="150" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">• 3D→2D 投影引线 &amp; 放大镜</text>
-  <text x="640" y="170" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11.5" fill="#475569">  射线遮挡检测 · 自动避让 · Loupe</text>
-  <text x="640" y="194" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">• 2D 原生机理图 &amp; SVG 混排</text>
-  <text x="640" y="214" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11.5" fill="#475569">  能带 / 自由能 / 催化循环 / plot_svg</text>
+  <!-- STAGE 2 -->
+  <rect x="316" y="102" width="242" height="226" rx="12" fill="#FDF6E7" stroke="#FCD34D" stroke-width="1.2"/>
+  <rect x="332" y="118" width="28" height="22" rx="11" fill="#B45309"/>
+  <text x="346" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="368" y="134" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Agent MCP / 短 YAML</text>
+  <line x1="332" y1="150" x2="542" y2="150" stroke="#FDE68A" stroke-width="1"/>
+  <text x="332" y="172" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• 23 个 MCP 工具 + 11 Skills</text>
+  <text x="342" y="191" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">list_models · flow_build · edit</text>
+  <text x="332" y="216" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• 15–30 行 YAML 可审可读</text>
+  <text x="342" y="235" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">降维编译为 Figure IR v1.1.0</text>
+  <rect x="332" y="254" width="210" height="58" rx="8" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1"/>
+  <text x="344" y="274" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#B45309">沙箱与证据边界</text>
+  <text x="344" y="292" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">CIF / SVG 目录隔离 + SHA-256</text>
+  <text x="344" y="306" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">schematic / data_derived / hypothetical</text>
 
-  <!-- Arrow 3->4 -->
-  <line x1="892" y1="142" x2="922" y2="142" stroke="#64748B" stroke-width="2" marker-end="url(#arrowHead)"/>
+  <!-- Arrow 2 -> 3 -->
+  <line x1="561" y1="215" x2="591" y2="215" stroke="#475569" stroke-width="1.8" marker-end="url(#wf-arrow)"/>
 
-  <!-- Stage 4 -->
-  <g filter="url(#cardShadow)">
-    <rect x="930" y="54" width="242" height="176" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
-    <path d="M 940 54 H 1162 A 10 10 0 0 1 1172 64 V 84 H 930 V 64 A 10 10 0 0 1 940 54 Z" fill="url(#s4Bar)"/>
-  </g>
-  <text x="944" y="74" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">④ 可编辑导出 &amp; 审稿前检查</text>
-  <text x="944" y="106" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">• 独立透明素材 PNG</text>
-  <text x="944" y="126" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11.5" fill="#475569">  assets_standalone/step_01.png</text>
-  <text x="944" y="150" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">• 原生可编辑 SVG &amp; PPTX</text>
-  <text x="944" y="170" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11.5" fill="#475569">  图元独立移动 · 文字/箭头原生编辑</text>
-  <text x="944" y="194" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">• 出版级导出 &amp; L1–L5 审计</text>
-  <text x="944" y="214" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11.5" fill="#475569">  300/600 DPI PNG/PDF · 原子提交锁</text>
+  <!-- STAGE 3 -->
+  <rect x="596" y="102" width="256" height="226" rx="12" fill="#ECF8F1" stroke="#86EFAC" stroke-width="1.2"/>
+  <rect x="612" y="118" width="28" height="22" rx="11" fill="#047857"/>
+  <text x="626" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="648" y="134" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">双模态原生渲染引擎</text>
+  <line x1="612" y1="150" x2="836" y2="150" stroke="#BBF7D0" stroke-width="1"/>
 
-  <!-- Bottom Guard Bar -->
-  <rect x="28" y="244" width="1144" height="36" rx="8" fill="#0F172A"/>
-  <text x="48" y="266" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" font-weight="600" fill="#E2E8F0">
-    日常改图省事点：  <tspan fill="#5EEAD4">●</tspan>  --set 只改单个参数  ·  <tspan fill="#38BDF8">●</tspan>  输出目录自带 *_spec.json 拷走就能重建  ·  <tspan fill="#FBBF24">●</tspan>  9 个 MCP 工具 + 10 个 Skills  ·  <tspan fill="#A7F3D0">●</tspan>  30/30 回归全绿
-  </text>
+  <!-- Sub-track 3A: Pure 2D -->
+  <rect x="612" y="162" width="224" height="70" rx="8" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1"/>
+  <text x="624" y="181" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#047857">A. 纯 2D 顶刊矢量（免 Blender）</text>
+  <text x="624" y="199" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">36 原语（12 种 Nature 洁净原语）</text>
+  <text x="624" y="216" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">61 离线分子 · 4 套顶刊粉彩色板</text>
+
+  <!-- Sub-track 3B: 3D + 2D -->
+  <rect x="612" y="242" width="224" height="70" rx="8" fill="#FFFFFF" stroke="#BBF7D0" stroke-width="1"/>
+  <text x="624" y="261" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0F766E">B. 3D + 2D 混排（CPU 可跑）</text>
+  <text x="624" y="279" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">18 模型 · 常驻 Cycles · 真实 CIF</text>
+  <text x="624" y="296" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">14 版式 × 7 风格 · 双层哈希缓存</text>
+
+  <!-- Arrow 3 -> 4 -->
+  <line x1="855" y1="215" x2="885" y2="215" stroke="#475569" stroke-width="1.8" marker-end="url(#wf-arrow)"/>
+
+  <!-- STAGE 4 -->
+  <rect x="890" y="102" width="242" height="226" rx="12" fill="#FDF1EC" stroke="#FDBA74" stroke-width="1.2"/>
+  <rect x="906" y="118" width="28" height="22" rx="11" fill="#C2410C"/>
+  <text x="920" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="942" y="134" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">探索选图 &amp; 自动审稿</text>
+  <line x1="906" y1="150" x2="1116" y2="150" stroke="#FED7AA" stroke-width="1"/>
+  <text x="906" y="172" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• explore 四选一接触表</text>
+  <text x="916" y="191" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">比视角、色板、打光与版式</text>
+  <text x="906" y="216" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• inspect_render 双底体检</text>
+  <text x="916" y="235" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">查裁切、留白与透明对比度</text>
+  <rect x="906" y="254" width="210" height="58" rx="8" fill="#FFFFFF" stroke="#FED7AA" stroke-width="1"/>
+  <text x="918" y="274" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#C2410C">critique_figure 门禁</text>
+  <text x="918" y="292" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">L1–L5 科学、色盲 CVD、碰撞检查</text>
+  <text x="918" y="306" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">paper_style.yaml 整篇复用</text>
+
+  <!-- Arrow 4 -> 5 -->
+  <line x1="1135" y1="215" x2="1165" y2="215" stroke="#475569" stroke-width="1.8" marker-end="url(#wf-arrow)"/>
+
+  <!-- STAGE 5 -->
+  <rect x="1170" y="102" width="234" height="226" rx="12" fill="#F2EFFB" stroke="#C4B5FD" stroke-width="1.2"/>
+  <rect x="1186" y="118" width="28" height="22" rx="11" fill="#6D28D9"/>
+  <text x="1200" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">5</text>
+  <text x="1222" y="134" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">原生可编辑出版交付</text>
+  <line x1="1186" y1="150" x2="1388" y2="150" stroke="#DDD6FE" stroke-width="1"/>
+  <text x="1186" y="172" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• 原生 SVG（0 &lt;image&gt;）</text>
+  <text x="1196" y="191" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">矢量路径清晰，AI/Inkscape 可改</text>
+  <text x="1186" y="216" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• 原生 PPTX（0 &lt;a:blip&gt;）</text>
+  <text x="1196" y="235" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">字、箭头、分子皆可单拖改字</text>
+  <rect x="1186" y="254" width="202" height="58" rx="8" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1"/>
+  <text x="1198" y="274" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#6D28D9">出版导出与复现包</text>
+  <text x="1198" y="292" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">300–600 DPI PNG / PDF</text>
+  <text x="1198" y="306" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">独立透明图 + 历史版本回退</text>
+
+  <!-- Lossless Iteration Feedback Loop (Stage 4 -> Stage 2) -->
+  <path d="M 1011 328 V 366 Q 1011 378 999 378 H 449 Q 437 378 437 366 V 336" fill="none" stroke="#0369A1" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#wf-loop-arrow)"/>
+  <rect x="502" y="362" width="444" height="30" rx="15" fill="#F0F9FF" stroke="#BAE6FD" stroke-width="1"/>
+  <text x="724" y="381" text-anchor="middle" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#0369A1">无损局部迭代：pick / --set / revert · 改字 0 次 3D 重渲 · 41 项回归守护</text>
 </svg>

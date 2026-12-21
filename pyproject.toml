@@ -6,6 +6,14 @@ build-backend = "setuptools.build_meta"
 name = "sci-fig"
 version = "0.1.0"
 description = "Agent-native, scientific-semantics-driven, reproducible and editable scientific illustration infrastructure"
+keywords = ["scientific illustration", "Figure IR", "editable SVG", "editable PPTX", "AI agent", "schematic figures"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Visualization",
+]
+urls = { Homepage = "https://github.com/Jakiewbe/Sci-Scientific-Drawing-Workflow", Documentation = "https://github.com/Jakiewbe/Sci-Scientific-Drawing-Workflow#readme" }
 readme = "README.md"
 # MIT core (LICENSE). GPL-3.0-or-later applies to the optional Blender subprocess
 # sci_fig/backends/_blender_worker.py, which imports bpy behind a CLI/JSON boundary.

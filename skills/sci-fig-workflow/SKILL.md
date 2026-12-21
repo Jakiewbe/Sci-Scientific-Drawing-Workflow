@@ -74,3 +74,7 @@ Styles are flat, scientific_2.5d, soft_3d, realistic_3d and cover. Choose row, t
 See examples/showcase_v3/flow.yaml and docs/quick_modeling_guide.md in a source checkout. The short workflow commands are available both via CLI and via `sci-fig-mcp` (`asset_*`, `flow_*`, `paper_build`, `list_models`, `inspect_render`). For explicit Figure IR, use `sci-fig-mcp` within its configured workspace or use scidrawing validate, build, audit, lock, edit and export. Use the full IR for custom geometry, journal profiles, external_svg panels and manual placements. Keep original source files intact.
 
 For Phase 32 schematic panels, use `text_callout`, `reaction_profile_mini`, and `transfer_arc` for editable annotations and energy/charge paths. Prefer `molecule_inline` with `display: skeletal` for inline intermediates. Run `critique_figure` after `flow_build` and resolve composition warnings before publication export.
+
+## Release-ready editorial 2D path
+
+For a pure 2D Nature-style figure, start with `figure-grill-interview`, then use `examples/editorial_2d/` or author a short `FlowSpec`. The three release samples build without Blender and emit native SVG/PPTX. Keep every label at or above 6 pt. Check `critique_figure` before publication and confirm SVG has no `<image>` and PPTX has no `<a:blip>`.
