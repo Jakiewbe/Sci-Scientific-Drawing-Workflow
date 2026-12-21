@@ -6,10 +6,10 @@
   <img src="https://img.shields.io/badge/version-0.1.0-1D4ED8?style=flat-square" alt="Version 0.1.0" />
   <img src="https://img.shields.io/badge/2D_Native-Zero_Blender_%C2%B7_0_Bitmap-047857?style=flat-square" alt="Pure 2D Zero Blender · 0 Bitmap" />
   <img src="https://img.shields.io/badge/Blender_Cycles-4.3%2B%20(CPU%20verified)-0F766E?style=flat-square" alt="Blender Cycles 4.3+ CPU verified" />
-  <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2036%202D%20Primitives-334155?style=flat-square" alt="18 Models · 36 2D Primitives" />
+  <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-14%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="14 Layouts · 7 Journal Styles" />
   <img src="https://img.shields.io/badge/MCP-23%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="23 MCP Tools · 11 Skills" />
-  <img src="https://img.shields.io/badge/regression-42%20Suites%20(41%20Auto%20%2B%20QA)-047857?style=flat-square" alt="42 Regression Suites" />
+  <img src="https://img.shields.io/badge/regression-43%20Suites%20(42%20Auto%20%2B%20QA)-047857?style=flat-square" alt="43 Regression Suites" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -61,7 +61,7 @@
 </p>
 
 <p align="center">
-  <img src="examples/disciplines_v3/disciplines_gallery_preview.jpg"
+  <img src="assets/gallery/disciplines/disciplines_gallery_preview.jpg"
        alt="15 套样板总览" width="96%" />
 </p>
 
@@ -76,7 +76,7 @@
 
 ## 用 AI Agent 从文字直接出图（推荐用法）
 
-接入 `scidrawing-mcp` 后，你不需要手算坐标，也不用记 36 个原语的参数名。把想法用大白话说给 Claude Code、Codex、Cursor 或其他支持 stdio MCP 的 AI Agent，它会按固定闭环工作：
+接入 `scidrawing-mcp` 后，你不需要手算坐标，也不用记 42 个原语的参数名。把想法用大白话说给 Claude Code、Codex、Cursor 或其他支持 stdio MCP 的 AI Agent，它会按固定闭环工作：
 
 1. **科研访谈对齐（`figure-grill-interview`）**：读取内置技能，最多追问 5 个高信息量问题，锁定 `Figure Brief`。
 2. **模型检索与初稿生成**：调用 `list_models` 查清可用模型与原语，再用 `flow_build` 或 `flow_explore` 出初稿和四选一接触表。
@@ -138,9 +138,25 @@
 
 ## 纯 2D 顶刊原生矢量样板（免 Blender · 0 位图）
 
-面向常见的顶刊纯 2D 机理图、界面对比图和 AI4Science 架构图，`SciDrawing` 内置了 **36 个原生 2D 矢量原语**（含 12 个 Nature Editorial 粉彩原语）。同时自带 **61 种离线化学分子**（无需 RDKit 即可画骨骼式与球棍式，装上 RDKit 支持任意 SMILES）以及 **4 套校准顶刊粉彩色板**（`nature`、`jacs`、`joule`、`advanced_materials`）。
+面向常见的顶刊纯 2D 机理图、界面对比图和 AI4Science 架构图，`SciDrawing` 内置了 **42 个原生 2D 矢量原语**（含 12 个 Nature Editorial 粉彩原语）。同时自带 **67 种离线化学分子**（无需 RDKit 即可画骨骼式与球棍式，装上 RDKit 支持任意 SMILES）以及 **4 套校准顶刊粉彩色板**（`nature`、`jacs`、`joule`、`advanced_materials`）。
 
 下面 15 套样板直接入仓在 [`examples/editorial_2d/`](examples/editorial_2d/)，**不装 Blender 也能 1 秒出图**。全部通过 `nature_double` 严格审查（`0 errors / 0 warnings`），SVG `0` 个 `<image>`、PPTX `0` 个 `<a:blip>`。在 PowerPoint 里可逐个拖改原子、晶粒、箭头和文字，点图片看大图：
+
+### Phase 37 视觉升级
+
+本轮升级覆盖 15 套纯 2D 样板和 15 套 3D/2D 混排样板。纯 2D 新增原生径向渐变、真实 Voronoi 晶界路径、双键环内偏移、LNP/DNA/聚合物/能带/膜层原语。混排样板新增 `journal_studio` CPU Cycles 影棚光、透明底柔和接触阴影、宽幅面板取景和示意外部 SVG 图表。可用下面的命令重建样板库：
+
+```powershell
+.venv\Scripts\python.exe examples\editorial_2d\build_editorial_2d.py --out build\editorial_2d
+.venv\Scripts\python.exe examples\disciplines_v3\build_discipline_plots.py
+.venv\Scripts\python.exe examples\disciplines_v3\render_all_disciplines.py
+```
+
+`tests/test_phase37_visual_upgrade.py` 检查双端原生渐变、6 个新增原语、Voronoi 路径连通和 `journal_studio` 配置。完整回归入口会运行 Phase 1–37 的 42 个自动套件，并可追加宿主 Chrome/PowerPoint QA。
+
+### SVG 打开兼容修复
+
+之前部分浏览器、Illustrator 和 Office 版本打开导出的 SVG 时会出现空白画布或外部矢量图丢失。现在编译器在根节点声明 `xmlns:xlink`，图片引用统一写为兼容的 `xlink:href`，外部 SVG 清洗器也会把旧式 `href` 自动转换为 `xlink:href`。这样生成的文件既能独立打开，也能在合成 SVG、Chrome 和 PowerPoint 导出链路中继续解析。纯 2D 图仍保持原生矢量，不会因此引入位图。
 
 <table>
 <tr>
@@ -214,7 +230,7 @@
 
 ### 装环境
 
-- **纯 2D 矢量绘图**：只需要 Python `3.10+`（本机在 Windows + CPython `3.12` 全量验证），**无需安装 Blender**。如需支持任意外部 SMILES，可选装 `pip install -e ".[chemistry]"`（RDKit）；不装也内置了 61 种常见分子与显式 `atoms/bonds` 输入。
+- **纯 2D 矢量绘图**：只需要 Python `3.10+`（本机在 Windows + CPython `3.12` 全量验证），**无需安装 Blender**。如需支持任意外部 SMILES，可选装 `pip install -e ".[chemistry]"`（RDKit）；不装也内置了 67 种常见分子与显式 `atoms/bonds` 输入。
 - **3D Cycles 渲染**：需 Blender `4.3+` 或运行 `scidrawing install-runtime bpy`，纯 CPU 笔记本即可运行。
 - **浏览器与 Office**：导 PDF、300–600 DPI PNG 以及在 PPTX 里插外部矢量图需要本机装有 Chrome 或 Edge。生成 `.pptx` 文件本身**不需要装 PowerPoint**。
 
@@ -339,7 +355,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 ## 能干什么
 
 1. **短 YAML、AI Agent 与完整 IR 共用一套引擎**。[`asset_specs.py`](sci_fig/asset_specs.py) 和 [`flow_specs.py`](sci_fig/flow_specs.py) 把短配置编译成标准 `Figure IR v1.1.0`。平时对话或写短 YAML 很快，需要手控坐标或加扩展脚本时也能切回完整 IR。
-2. **18 种模型 + 36 个原生 2D 矢量原语 + 61 种离线分子**。覆盖 12 种 3D/混合实验装置、材料形貌与生物器件模型。同时包含 `band_diagram`、`energy_diagram`、`catalytic_cycle`、`molecule`、`schematic_scene`（含 12 个 Nature Editorial 粉彩原语和 6 个渐变 2D 器件原语）与 `plot_svg`。同一份配置可在 `flat`、`scientific_2.5d`、`soft_3d`、`realistic_3d`、`cover` 五种风格间切换。
+2. **18 种模型 + 42 个原生 2D 矢量原语 + 67 种离线分子**。覆盖 12 种 3D/混合实验装置、材料形貌与生物器件模型。同时包含 `band_diagram`、`energy_diagram`、`catalytic_cycle`、`molecule`、`schematic_scene`（含 12 个 Nature Editorial 粉彩原语和 6 个渐变 2D 器件原语）与 `plot_svg`。同一份配置可在 `flat`、`scientific_2.5d`、`soft_3d`、`realistic_3d`、`cover` 五种风格间切换。
 3. **14 种版式 × 7 种期刊风格 × 6 套论文品味预设**。涵盖 8 种期刊多面板版式、3 种通用网格与 3 种自由机理画布（`free_grid`、`mechanism_canvas`、`continuous_process`）。支持 DAG 分支、回流、可逆双向箭头和分组区域底框，以及 `nature`、`science`、`advanced_materials`、`jacs`、`joule`、`minimal`、`editorial_card`。
 4. **引线自动避让，放大镜不叠色**。3D 迁移路径用 Blender 光线投射做遮挡判断；`callouts` 投影到画布后自动避让并限制在画布内；`chrome: loupe` 与 `circular_loupe` 按外弧切线连出圆形放大镜。
 5. **输出目录自带复现包，换机器也能接着改**。构建时把 CIF 和 `plot_svg` 按 SHA-256 拷进输出目录的 `data/`，并写好 `asset_spec.json` / `flow_spec.json` 与历史修订快照。
@@ -527,14 +543,14 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 ```
 
 <details>
-<summary><strong>展开：全部 18 种模型、36 个 2D 原语、14 种版式与其他 Figure IR 样例</strong></summary>
+<summary><strong>展开：全部 18 种模型、42 个 2D 原语、14 种版式与其他 Figure IR 样例</strong></summary>
 
 ### 18 种模型（`AssetSpec`）
 - **实验装置与材料形貌（7 种）**：`beaker`、`tube_furnace`、`core_shell_particle`、`nanosheet`、`porous_sphere`、`crystal`、`interface`
 - **跨学科器件与生物/膜结构（5 种）**：`layered_device`、`nanocarrier`、`cell_membrane`、`separation_membrane`、`nanorod_array`
 - **原生 2D 机理图、分子与外部数据图（6 种）**：`band_diagram`、`energy_diagram`、`catalytic_cycle`、`molecule`、`schematic_scene`、`plot_svg`
 
-### 36 个 `schematic_scene` 原生 2D 原语
+### 42 个 `schematic_scene` 原生 2D 原语
 - **12 个 Nature Editorial 粉彩原语**：`fade_band`、`soft_cluster`、`atomic_slab`、`circular_loupe`、`voronoi_mosaic`、`solvation_cluster`、`titled_frame`、`tensor_grid`、`pipeline_module`、`bullet_summary`、`divider_line`、`legend_bar`
 - **6 个渐变 2D 科学器件原语**：`tube_furnace_2d`、`electrochemical_cell_2d`、`layered_device_2d`、`porous_membrane_2d`、`core_shell_cutaway_2d`、`microfluidic_chip_2d`
 - **18 个机理、分子与物理符号原语**：`molecule_inline`、`reaction_profile_mini`、`transfer_arc`、`text_callout`、`photon_wave`、`electron_arrow`、`ion_badge`、`thermal_waves`、`electric_field`、`curved_flow`、`electrode_plate`、`substrate_block`、`membrane_strip`、`vessel_2d`、`nanoparticle_2d`、`energy_level_mini`、`bracket`、`callout_pill`
@@ -604,7 +620,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 | 环节 | 需要什么 | 实机验证 | 边界和限制 |
 | :--- | :--- | :---: | :--- |
 | **纯 2D / 2.5D 原生矢量图** | 只要 Python 依赖，**不用装 Blender**。 | 实机全量跑通 | SVG 和 PPTX 共用确定性几何，纯 2D 零位图。需要三维微结构时再切 3D。 |
-| **化学分子结构** | 离线内置 61 种常见分子 + 显式 `atoms/bonds`；任意 SMILES 可选 `pip install -e ".[chemistry]"`（RDKit）。 | 离线全量跑通 | 缺 RDKit 时，对未知 SMILES 会明确报错并给出安装命令和显式节点写法。 |
+| **化学分子结构** | 离线内置 67 种常见分子 + 显式 `atoms/bonds`；任意 SMILES 可选 `pip install -e ".[chemistry]"`（RDKit）。 | 离线全量跑通 | 缺 RDKit 时，对未知 SMILES 会明确报错并给出安装命令和显式节点写法。 |
 | **3D Cycles 渲染** | Blender `4.3+` 或 `scidrawing install-runtime bpy`。 | 实机全量跑通 | 纯 CPU 就能跑。没装 Blender 会明确报错，不偷偷降级成假 2D。 |
 | **PDF / 300–600 DPI PNG 与外部 SVG** | 本机 Chrome 或 Edge（可设 `SCI_FIG_CHROME_BIN`）。 | 实机全量跑通 | 找不到浏览器直接报 `EXPORT_BACKEND_MISSING`，不拿低清图顶替。 |
 | **PPTX 导出与编辑** | 导出只要 `python-pptx`。COM 自动验证需 Windows PowerPoint。 | 15 2D + 15 3D + 旗舰全过 | 2D 图元、分子、文字和箭头全为原生形状；3D 视口在 PPT 中为独立可拖透明图。 |
@@ -619,7 +635,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 ```text
 Sci Scientific Drawing Workflow/
 ├── README.md / README_EN.md
-├── REVIEW.md                           # Phase 19–36 审查与验收清单
+├── REVIEW.md                           # Phase 19–37 审查与验收清单
 ├── pyproject.toml / requirements-lock.txt
 ├── assets/
 │   ├── hero_banner.jpg                 # 顶部门头图
@@ -639,7 +655,7 @@ Sci Scientific Drawing Workflow/
 │   ├── history.py / modeling.py / cli.py # 修订历史、回退对比、缓存复用与命令行
 │   ├── lif.cif                         # 内置 LiF 晶体结构（COD 9008667）
 │   ├── ir/                             # schema_v1.json、SSOT 与 validator.py
-│   ├── backends/                       # Cycles worker、molecule_adapter、vector2d（36 原语）与外部 SVG
+│   ├── backends/                       # Cycles worker、molecule_adapter、vector2d（42 原语）与外部 SVG
 │   ├── compositor/                     # 多面板合成（含圆形 Loupe）、原子锁、局部编辑与缓存
 │   ├── export/                         # 出版级 PDF/PNG/TIFF 导出（publication.py）
 │   ├── layout/                         # 叙事版式与物理毫米坐标
@@ -655,8 +671,8 @@ Sci Scientific Drawing Workflow/
 │   └── *.figure.json / extensions/     # 旗舰与各学科完整 Figure IR 样例
 ├── benchmarks/                         # CPU 性能与 PowerPoint COM 复测脚本
 └── tests/
-    ├── run_regression.py               # 统一回归入口（Phase 1–36 共 41 项自动套件 + 1 项真机 QA）
-    └── test_phase1..36_*.py            # 几何闭合、路径沙箱、缓存、纯 2D 原生与发布守卫测试
+    ├── run_regression.py               # 统一回归入口（Phase 1–37 共 42 项自动套件 + 1 项真机 QA）
+    └── test_phase1..37_*.py            # 几何闭合、路径沙箱、缓存、纯 2D 原生与发布守卫测试
 ```
 
 ---
@@ -675,7 +691,7 @@ Sci Scientific Drawing Workflow/
 ```
 
 - **MCP 服务（`scidrawing-mcp` / `scidrawing mcp`）**：通过 stdio 暴露 **23 个带路径沙箱的工具**，并保留 `sci-fig-mcp` 兼容别名。同时把 `Figure IR v1` Schema 和 **11 个 [Agent Skills](skills/)** 作为标准 MCP Resources 暴露出来。
-- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` 可执行全部 41 项自动回归（Phase 1–36）。去掉 `--skip-qa` 会连同第 42 项真机 Chrome + PowerPoint COM QA 一并执行。
+- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` 可执行全部 42 项自动回归（Phase 1–37）。去掉 `--skip-qa` 会再执行 1 项真机 Chrome + PowerPoint COM QA，共 43 个阶段。
 
 <details>
 <summary><strong>展开：全部 23 个 MCP 工具与 11 个 Agent Skills 清单</strong></summary>

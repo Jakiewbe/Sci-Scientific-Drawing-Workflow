@@ -5,10 +5,10 @@
   <img src="https://img.shields.io/badge/version-0.1.0-1D4ED8?style=flat-square" alt="Version 0.1.0" />
   <img src="https://img.shields.io/badge/2D_Native-Zero_Blender_%C2%B7_0_Bitmap-047857?style=flat-square" alt="Pure 2D Zero Blender · 0 Bitmap" />
   <img src="https://img.shields.io/badge/Blender_Cycles-4.3%2B%20(CPU%20verified)-0F766E?style=flat-square" alt="Blender Cycles 4.3+ CPU verified" />
-  <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2036%202D%20Primitives-334155?style=flat-square" alt="18 Models · 36 2D Primitives" />
+  <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-14%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="14 Layouts · 7 Journal Styles" />
   <img src="https://img.shields.io/badge/MCP-23%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="23 MCP Tools · 11 Skills" />
-  <img src="https://img.shields.io/badge/regression-42%20Suites%20(41%20Auto%20%2B%20QA)-047857?style=flat-square" alt="42 Regression Suites" />
+  <img src="https://img.shields.io/badge/regression-43%20Suites%20(42%20Auto%20%2B%20QA)-047857?style=flat-square" alt="43 Regression Suites" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -60,7 +60,7 @@ Making schematic and mechanism figures for papers usually stalls in one of three
 </p>
 
 <p align="center">
-  <img src="examples/disciplines_v3/disciplines_gallery_preview.jpg" alt="Overview of 15 cross-discipline journal-style scientific figures rendered by SciDrawing" width="96%" />
+  <img src="assets/gallery/disciplines/disciplines_gallery_preview.jpg" alt="Overview of 15 cross-discipline journal-style scientific figures rendered by SciDrawing" width="96%" />
 </p>
 <p align="center">
   <sub><strong>15 Cross-Discipline 3D/2D Journal Figures</strong>: all 15 rendered locally on Blender 4.3.2 Cycles CPU with PowerPoint COM edit/save/reopen verification (<a href="#disciplines">see individual figures and source YAML below</a>).</sub>
@@ -72,7 +72,7 @@ Making schematic and mechanism figures for papers usually stalls in one of three
 
 ## From Research Language to Editable Figures via AI Agent (Recommended)
 
-Once `scidrawing-mcp` is connected, you do not need to calculate coordinates or memorize 36 vector primitive names. Send your mechanism description to Claude Code, Codex, Cursor, or any stdio MCP client, and the agent runs a closed loop:
+Once `scidrawing-mcp` is connected, you do not need to calculate coordinates or memorize 42 vector primitive names. Send your mechanism description to Claude Code, Codex, Cursor, or any stdio MCP client, and the agent runs a closed loop:
 
 1. **Scientific alignment (`figure-grill-interview`)**: Loads the bundled interview skill, asks up to 5 high-signal questions, and locks a `Figure Brief`.
 2. **Model discovery & draft generation**: Calls `list_models` to inspect supported models and primitives, then builds a draft or 4-up contact sheet via `flow_build` / `flow_explore`.
@@ -132,9 +132,25 @@ Use figure-grill-interview to confirm the scientific brief, then call scidrawing
 
 ## Pure 2D Editorial Vector Gallery (No Blender · Zero Bitmaps)
 
-For clean top-journal 2D mechanism diagrams, interface comparisons, and AI4Science architectures, `SciDrawing` ships **36 native 2D vector primitives** (including 12 Nature editorial pastel primitives), **61 offline built-in molecules** (skeletal and ball-and-stick with zero external dependencies, plus optional RDKit for arbitrary SMILES), and **4 calibrated journal pastel palettes** (`nature`, `jacs`, `joule`, `advanced_materials`).
+For clean top-journal 2D mechanism diagrams, interface comparisons, and AI4Science architectures, `SciDrawing` ships **42 native 2D vector primitives** (including 12 Nature editorial pastel primitives), **67 offline built-in molecules** (skeletal and ball-and-stick with zero external dependencies, plus optional RDKit for arbitrary SMILES), and **4 calibrated journal pastel palettes** (`nature`, `jacs`, `joule`, `advanced_materials`).
 
 All 15 examples live directly in [`examples/editorial_2d/`](examples/editorial_2d/) and **compile in under a second without Blender**. Every build passes `nature_double` audit (`0 errors / 0 warnings`) with `0` SVG `<image>` elements and `0` PPTX `<a:blip>` elements—every atom, grain, arrow, and label stays directly editable in PowerPoint. Click any image to view full size:
+
+### Phase 37 visual upgrade
+
+This upgrade covers all 15 pure-2D editorial figures and all 15 3D/2D discipline figures. Pure 2D adds native radial gradients, organic Voronoi grain paths, inward ring double bonds, and new lipid, DNA, polymer, band, and membrane primitives. The hybrid set adds the `journal_studio` CPU Cycles lookdev, transparent soft contact shadows, wide-panel framing, and polished illustrative external SVG plots. Rebuild the galleries with:
+
+```powershell
+.venv\Scripts\python.exe examples\editorial_2d\build_editorial_2d.py --out build\editorial_2d
+.venv\Scripts\python.exe examples\disciplines_v3\build_discipline_plots.py
+.venv\Scripts\python.exe examples\disciplines_v3\render_all_disciplines.py
+```
+
+`tests/test_phase37_visual_upgrade.py` checks native gradients on both output sides, the six new primitives, connected Voronoi paths, and the `journal_studio` configuration. The unified regression entry runs 42 automated suites across Phases 1–37 and can add the live Chrome/PowerPoint QA stage.
+
+### SVG opening compatibility fix
+
+Some older browsers, Illustrator builds, and Office versions opened exported SVG files as a blank canvas or dropped embedded external vector panels. The compiler now declares `xmlns:xlink` on the root element and writes image references as compatible `xlink:href` attributes. The external-SVG sanitizer also converts legacy `href` attributes to `xlink:href`. The resulting files open standalone and remain parseable through the composed SVG, Chrome, and PowerPoint export paths. Pure 2D output remains native vector and gains no bitmap fallback.
 
 <table>
 <tr>
@@ -205,7 +221,7 @@ All 15 examples live directly in [`examples/editorial_2d/`](examples/editorial_2
 
 ### Setup
 
-- **Pure 2D Vector Figures**: Requires only Python `3.10+` (verified end-to-end on Windows + CPython `3.12`)—**no Blender required**. Install optional RDKit via `pip install -e ".[chemistry]"` for arbitrary SMILES; without it, 61 built-in molecules and explicit `atoms`/`bonds` still work offline.
+- **Pure 2D Vector Figures**: Requires only Python `3.10+` (verified end-to-end on Windows + CPython `3.12`)—**no Blender required**. Install optional RDKit via `pip install -e ".[chemistry]"` for arbitrary SMILES; without it, 67 built-in molecules and explicit `atoms`/`bonds` still work offline.
 - **3D Cycles Rendering**: Requires Blender `4.3+` or `scidrawing install-runtime bpy` (CPU-only laptops supported).
 - **Browser & Office**: Exporting PDF, 300–600 DPI PNG, and external SVG panels in PPTX requires local Chrome or Edge. Generating `.pptx` files **does not require PowerPoint to be installed**.
 
@@ -329,7 +345,7 @@ Pass `--paper-style build/paper_style.yaml` to the next build (explicit colors s
 ## What It Does
 
 1. **One engine behind AI agents, short YAML, and full Figure IR**. [`asset_specs.py`](sci_fig/asset_specs.py) and [`flow_specs.py`](sci_fig/flow_specs.py) compile short YAML directly into `Figure IR v1.1.0`. Start fast through an agent or YAML, and drop down to full IR whenever you need manual coordinates or custom geometry extensions.
-2. **18 models + 36 native 2D primitives + 61 offline molecules**. Covers 12 3D/hybrid lab, material, device, and bio models alongside native 2D `band_diagram`, `energy_diagram`, `catalytic_cycle`, `molecule`, `schematic_scene` (12 Nature editorial pastel primitives + 6 shaded 2D composites + 18 mechanism primitives), and audited `plot_svg`. Switch any spec across `flat`, `scientific_2.5d`, `soft_3d`, `realistic_3d`, and `cover`.
+2. **18 models + 42 native 2D primitives + 67 offline molecules**. Covers 12 3D/hybrid lab, material, device, and bio models alongside native 2D `band_diagram`, `energy_diagram`, `catalytic_cycle`, `molecule`, `schematic_scene` (12 Nature editorial pastel primitives + 6 shaded 2D composites + 18 mechanism primitives), and audited `plot_svg`. Switch any spec across `flat`, `scientific_2.5d`, `soft_3d`, `realistic_3d`, and `cover`.
 3. **14 layouts × 7 journal styles × 6 paper style presets**. Includes 8 journal multi-panel layouts, 3 general grids, and 3 flexible mechanism/process canvases (`free_grid`, `mechanism_canvas`, `continuous_process`) with DAG branching, reversible arrows, and grouped zones, paired with `nature`, `science`, `advanced_materials`, `jacs`, `joule`, `minimal`, and `editorial_card`.
 4. **3D-to-2D occlusion, callout anti-collision, and circular loupes**. Ion transport overlays use Blender ray casting for depth visibility. Projected `callouts` separate overlapping labels and clamp within panel bounds. `chrome: loupe` and `circular_loupe` connect zoom callouts via clean outer-arc tangents.
 5. **Self-contained output directories for later rebuilds**. Referenced CIFs and `plot_svg` files are copied by SHA-256 into `data/` inside the output directory with rewritten `asset_spec.json` / `flow_spec.json` and revision history—move the folder anywhere and rebuild cleanly.
@@ -500,14 +516,14 @@ When you want explicit coordinate control, custom geometry extensions, or zero-w
 ```
 
 <details>
-<summary><strong>Expand: All 18 Models, 36 2D Primitives, 14 Layouts &amp; Additional Figure IR Examples</strong></summary>
+<summary><strong>Expand: All 18 Models, 42 2D Primitives, 14 Layouts &amp; Additional Figure IR Examples</strong></summary>
 
 ### 18 Models (`AssetSpec`)
 - **Lab & Materials Morphology (7)**: `beaker`, `tube_furnace`, `core_shell_particle`, `nanosheet`, `porous_sphere`, `crystal`, `interface`
 - **Cross-Discipline Devices & Bio/Membranes (5)**: `layered_device`, `nanocarrier`, `cell_membrane`, `separation_membrane`, `nanorod_array`
 - **Native 2D Mechanisms, Molecules & External Plots (6)**: `band_diagram`, `energy_diagram`, `catalytic_cycle`, `molecule`, `schematic_scene`, `plot_svg`
 
-### 36 Native `schematic_scene` 2D Primitives
+### 42 Native `schematic_scene` 2D Primitives
 - **12 Nature Editorial Pastel Primitives**: `fade_band`, `soft_cluster`, `atomic_slab`, `circular_loupe`, `voronoi_mosaic`, `solvation_cluster`, `titled_frame`, `tensor_grid`, `pipeline_module`, `bullet_summary`, `divider_line`, `legend_bar`
 - **6 Shaded 2D Scientific Composites**: `tube_furnace_2d`, `electrochemical_cell_2d`, `layered_device_2d`, `porous_membrane_2d`, `core_shell_cutaway_2d`, `microfluidic_chip_2d`
 - **18 Mechanism, Molecular & Physical Primitives**: `molecule_inline`, `reaction_profile_mini`, `transfer_arc`, `text_callout`, `photon_wave`, `electron_arrow`, `ion_badge`, `thermal_waves`, `electric_field`, `curved_flow`, `electrode_plate`, `substrate_block`, `membrane_strip`, `vessel_2d`, `nanoparticle_2d`, `energy_level_mini`, `bracket`, `callout_pill`
@@ -562,7 +578,7 @@ Measured serially on a Windows laptop (15.9 GiB RAM, Blender `4.3.2` Cycles **CP
 | Capability | Requirement | Verification | Practical Boundaries |
 | :--- | :--- | :---: | :--- |
 | **Pure 2D / 2.5D Native Vector (`flat` / `scientific_2.5d`)** | Python dependencies only (**no Blender**) | Live-verified | SVG and PPTX share deterministic geometry with zero bitmaps. Switch to 3D for volumetric microstructure detail. |
-| **Molecular Structures** | 61 offline molecules + explicit `atoms`/`bonds`; optional `pip install -e ".[chemistry]"` (RDKit) | Offline verified | Without RDKit, unknown SMILES fail clearly with install command and explicit `atoms`/`bonds` guidance. |
+| **Molecular Structures** | 67 offline molecules + explicit `atoms`/`bonds`; optional `pip install -e ".[chemistry]"` (RDKit) | Offline verified | Without RDKit, unknown SMILES fail clearly with install command and explicit `atoms`/`bonds` guidance. |
 | **3D Cycles (`soft_3d` / `realistic_3d` / `cover`)** | Blender `4.3+` or `scidrawing install-runtime bpy` | Live-verified | Runs on CPU-only laptops. Missing Blender errors cleanly without silent 2D downgrade. |
 | **PDF / 300–600 DPI PNG & External SVG** | Chrome or Edge (`SCI_FIG_CHROME_BIN` supported) | Live-verified | Missing browser fails closed with `EXPORT_BACKEND_MISSING`. |
 | **PPTX Export & Editing** | Export needs only `python-pptx`; COM roundtrip tests need Windows PowerPoint | 15 2D + 15 disciplines + flagships PASS | 2D elements, molecules, arrows, and labels are native shapes; 3D views are movable transparent pictures. |
@@ -577,7 +593,7 @@ Measured serially on a Windows laptop (15.9 GiB RAM, Blender `4.3.2` Cycles **CP
 ```text
 Sci Scientific Drawing Workflow/
 ├── README.md / README_EN.md
-├── REVIEW.md                           # Phases 19–36 review & verification checklist
+├── REVIEW.md                           # Phases 19–37 review & verification checklist
 ├── pyproject.toml / requirements-lock.txt
 ├── assets/
 │   ├── hero_banner.jpg                 # README hero banner
@@ -597,7 +613,7 @@ Sci Scientific Drawing Workflow/
 │   ├── history.py / modeling.py / cli.py # Revision history, revert comparisons, caching & CLI
 │   ├── lif.cif                         # Bundled default LiF CIF (COD 9008667)
 │   ├── ir/                             # schema_v1.json, SSOT & validator.py
-│   ├── backends/                       # Cycles worker, molecule_adapter, vector2d (36 primitives) & external_svg
+│   ├── backends/                       # Cycles worker, molecule_adapter, vector2d (42 primitives) & external_svg
 │   ├── compositor/                     # Multi-panel compiler (incl. loupe), atomic locks, edits & cache
 │   ├── export/                         # Fail-closed PDF/PNG/TIFF publication export
 │   ├── layout/                         # Narrative layout & physical-mm presets
@@ -613,8 +629,8 @@ Sci Scientific Drawing Workflow/
 │   └── *.figure.json / extensions/     # Flagship & domain full Figure IR examples
 ├── benchmarks/                         # CPU timing & PowerPoint COM roundtrip scripts
 └── tests/
-    ├── run_regression.py               # Unified regression runner (Phases 1–36: 41 automated suites + 1 live QA)
-    └── test_phase1..36_*.py            # Watertight mesh, sandbox, cache, native 2D & release readiness tests
+    ├── run_regression.py               # Unified regression runner (Phases 1–37: 42 automated suites + 1 live QA)
+    └── test_phase1..37_*.py            # Watertight mesh, sandbox, cache, native 2D & release readiness tests
 ```
 
 ---
@@ -633,7 +649,7 @@ Once a main figure is close to final, lock critical objects in out-of-band `.loc
 ```
 
 - **MCP stdio server (`scidrawing-mcp` / `scidrawing mcp`)**: Exposes **23 path-sandboxed tools**, plus `Figure IR v1` Schema and all **11 [Agent Skills](skills/)** as standard MCP Resources (`sci-fig-mcp` stays supported as an alias).
-- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 41 automated suites across Phases 1–36 (omit `--skip-qa` to also run the 42nd live Chrome + PowerPoint COM QA stage).
+- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 42 automated suites across Phases 1–37. Omitting `--skip-qa` adds one live Chrome + PowerPoint COM QA stage, for 43 stages total.
 
 <details>
 <summary><strong>Expand: All 23 MCP Tools &amp; 11 Agent Skills</strong></summary>
