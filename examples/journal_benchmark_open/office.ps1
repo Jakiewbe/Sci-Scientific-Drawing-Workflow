@@ -1,0 +1,50 @@
+# Execute only on a Windows machine with PowerPoint. Edit isolated copies.
+param([string[]]$Cases = @('01_2d','02_25d','03_3d'))
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$qa = (New-Item -ItemType Directory -Force -Path (Join-Path $root 'build/journal_refs')).FullName
+$powerPoint = New-Object -ComObject PowerPoint.Application
+foreach ($case in $Cases) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $master = Join-Path $PSScriptRoot "$case/figure.project/figure_editable.pptx"
+    $hash = (Get-FileHash -LiteralPath $master).Hash
+    $copy = Join-Path $qa "$case-edited.pptx"
+    $before = Join-Path $qa "$case-powerpoint.png"
+    $after = Join-Path $qa "$case-reopened.png"
+    $label = @{'01_2d'='sample_name'; '02_25d'='material'; '03_3d'='carbon'}[$case]
+    $move = if ($case -eq '01_2d') {'zoom'} else {'image_s2_view'}
+    $deck = $powerPoint.Presentations.Open($master, $true, $false, $false)
+    try {
+        $slide = $deck.Slides.Item(1)
+        $count = $slide.Shapes.Count
+        $h = [int][Math]::Round(2162 * $deck.PageSetup.SlideHeight / $deck.PageSetup.SlideWidth)
+        $slide.Export($before, 'PNG', 2162, $h)
+        $original = $slide.Shapes.Item($label).TextFrame.TextRange.Text
+        $x = $slide.Shapes.Item($move).Left
+        $deck.SaveCopyAs($copy, 24)
+    } finally { $deck.Close() }
+    $deck = $powerPoint.Presentations.Open($copy, $false, $false, $false)
+    try {
+        $slide = $deck.Slides.Item(1)
+        $slide.Shapes.Item($label).TextFrame.TextRange.Text = "$original*"
+        $slide.Shapes.Item($move).Left = $x + 3
+        $deck.Save()
+    } finally { $deck.Close() }
+    $deck = $powerPoint.Presentations.Open($copy, $true, $false, $false)
+    try {
+        $slide = $deck.Slides.Item(1)
+        $edited = $slide.Shapes.Item($label).TextFrame.TextRange.Text
+        $dx = $slide.Shapes.Item($move).Left - $x
+        if ($edited -ne "$original*" -or [Math]::Abs($dx-3) -gt .01 -or $slide.Shapes.Count -ne $count) {
+            throw "PowerPoint did not retain edits for $case"
+        }
+        $slide.Export($after, 'PNG', 2162, $h)
+        if ((Get-FileHash -LiteralPath $master).Hash -ne $hash) { throw 'Master changed' }
+        $record = [ordered]@{case=$case; version=$powerPoint.Version; status='PASS'; shapes=$count;
+            textObject=$label; oldText=$original; newText=$edited; movedObject=$move; deltaPt=$dx;
+            masterSHA256=$hash; seconds=[Math]::Round($timer.Elapsed.TotalSeconds,2)}
+        $record | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $qa "$case-com.json") -Encoding utf8
+        Write-Output "$case PASS $count shapes, $move moved by $dx pt"
+    } finally { $deck.Close() }
+}
+[void][Runtime.InteropServices.Marshal]::ReleaseComObject($powerPoint)

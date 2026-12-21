@@ -1,0 +1,195 @@
+title: Visual layout benchmark inspired by DOI 10.1038/s41467-025-59257-5 (CC BY 4.0); schematic reproduction
+layout: free_canvas
+canvas:
+- 183
+- 141
+style: flat
+font_family: Arial
+steps:
+- id: polymer
+  unit: mm
+  x: 4
+  y: 4
+  w: 175
+  h: 128
+  z_index: 0
+  chrome: none
+  label_position: none
+  asset:
+    model: image
+    image_file: polymer.png
+    source_kind: render_3d
+    source: Visual layout benchmark inspired by DOI 10.1038/s41467-025-59257-5 (CC BY 4.0); schematic reproduction
+    evidence_type: schematic
+    fit: cover
+- id: zoom
+  unit: mm
+  x: 132
+  y: 86
+  w: 42
+  h: 42
+  z_index: 10
+  chrome: none
+  label_position: none
+  asset:
+    model: image
+    image_file: detail.png
+    source_kind: render_3d
+    source: Visual layout benchmark inspired by DOI 10.1038/s41467-025-59257-5 (CC BY 4.0); schematic reproduction
+    evidence_type: schematic
+    fit: cover
+    clip: circle
+    border_color: '#FFFFFF'
+    border_width_pt: 1.6
+overlays:
+- type: text
+  id: phase
+  unit: mm
+  z_index: 20
+  pos:
+  - 94
+  - 13
+  text: ϕ_{exc}   ·   Bloch winding
+  font_size_pt: 12
+  color: '#FFFFFF'
+  bold: true
+- type: text
+  id: photon
+  unit: mm
+  z_index: 20
+  pos:
+  - 27
+  - 26
+  text: Photon   ℏω
+  font_size_pt: 12
+  color: '#BCFFBC'
+  bold: true
+- type: arrow
+  id: excitation
+  unit: mm
+  z_index: 20
+  from:
+  - 59
+  - 49.7
+  to:
+  - 72
+  - 57
+  color: '#BCFFBC'
+  width_pt: 1.75
+  bend_mm: -5
+  head_size: 1.25
+- type: text
+  id: hole
+  unit: mm
+  z_index: 20
+  pos:
+  - 86.7
+  - 68.9
+  text: +
+  font_size_pt: 12
+  color: '#481D29'
+  bold: true
+- type: text
+  id: electron
+  unit: mm
+  z_index: 20
+  pos:
+  - 100
+  - 66.2
+  text: −
+  font_size_pt: 12
+  color: '#162C5A'
+  bold: true
+- type: text
+  id: pair
+  unit: mm
+  z_index: 20
+  pos:
+  - 91.5
+  - 84
+  text: e^{−} / h^{+} pair
+  font_size_pt: 10.5
+  color: '#29214D'
+  bold: true
+  halo: true
+  bg_color: '#FFFFFF'
+  bg_opacity: 0.91
+  pad_mm: 1
+  corner_radius_mm: 1.7
+- type: arrow
+  id: binding
+  unit: mm
+  z_index: 20
+  from:
+  - 91.7
+  - 79.8
+  to:
+  - 93
+  - 70.8
+  color: '#FFFFFF'
+  width_pt: 1
+  bend_mm: 1.3
+  dashed: true
+- type: ring
+  id: site
+  unit: mm
+  z_index: 20
+  pos:
+  - 36
+  - 99
+  r: 9.4
+  color: '#FFFFFF'
+  width_pt: 0.9
+  dashed: true
+- type: arrow
+  id: magnify
+  unit: mm
+  z_index: 20
+  from:
+  - 43.5
+  - 105
+  to:
+  - 132
+  - 112
+  color: '#FFFFFF'
+  width_pt: 0.9
+  bend_mm: 17
+  dashed: true
+- type: text
+  id: carbon
+  unit: mm
+  z_index: 20
+  pos:
+  - 78
+  - 123
+  text: Conjugated sp^{2} backbone
+  font_size_pt: 10
+  color: '#FFFFFF'
+  bold: true
+- type: scale_bar
+  id: scale
+  unit: mm
+  z_index: 20
+  pos:
+  - 148
+  - 121.5
+  length_mm: 10
+  label: 0.3 nm
+  color: '#FFFFFF'
+  bar_height_mm: 0.8
+  font_size_pt: 8.5
+  position: above
+  bg_color: '#122436'
+  bg_opacity: 0.82
+  corner_radius_mm: 1
+- type: text
+  id: caption
+  unit: mm
+  z_index: 20
+  pos:
+  - 91.5
+  - 136.2
+  text: Schematic   •   Exciton envelope, molecular geometry and inset scale are illustrative.
+  font_size_pt: 8.2
+  color: '#192E43'
+  bold: false

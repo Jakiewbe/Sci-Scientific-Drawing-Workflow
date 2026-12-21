@@ -1,0 +1,906 @@
+title: Visual layout benchmark inspired by DOI 10.1126/sciadv.adr1531 (CC BY 4.0); schematic reproduction
+layout: free_canvas
+canvas:
+- 183
+- 150
+style: flat
+font_family: Arial
+steps:
+- id: interface
+  unit: mm
+  x: 0
+  y: 0
+  w: 113
+  h: 144
+  z_index: 0
+  chrome: none
+  label_position: none
+  asset:
+    model: plot_svg
+    svg_file: interface.svg
+    plotting_tool: Python · original schematic vectors
+- id: zoom
+  unit: mm
+  x: 34
+  y: 107
+  w: 35
+  h: 35
+  z_index: 10
+  chrome: none
+  label_position: none
+  asset:
+    model: image
+    image_file: pore.png
+    source_kind: render_3d
+    source: Visual layout benchmark inspired by DOI 10.1126/sciadv.adr1531 (CC BY 4.0); schematic reproduction
+    evidence_type: schematic
+    fit: cover
+    clip: circle
+    border_color: '#32689A'
+    border_width_pt: 1
+- id: profiles
+  unit: mm
+  x: 115
+  y: 0
+  w: 67
+  h: 142
+  z_index: 1
+  chrome: none
+  label_position: none
+  asset:
+    model: plot_svg
+    svg_file: profiles.svg
+    plotting_tool: Python · original schematic vectors
+overlays:
+- type: text
+  id: A
+  unit: mm
+  z_index: 20
+  pos:
+  - 6
+  - 6
+  text: A
+  font_size_pt: 12
+  color: '#192E43'
+  bold: true
+- type: text
+  id: synapse
+  unit: mm
+  z_index: 20
+  pos:
+  - 30
+  - 6
+  text: Electrical synapse
+  font_size_pt: 10
+  color: '#192E43'
+  bold: true
+- type: text
+  id: pre
+  unit: mm
+  z_index: 20
+  pos:
+  - 23
+  - 21
+  text: Presynaptic neuron
+  font_size_pt: 8
+  color: '#192E43'
+  bold: false
+- type: text
+  id: post
+  unit: mm
+  z_index: 20
+  pos:
+  - 89
+  - 18.5
+  text: Postsynaptic neuron
+  font_size_pt: 8
+  color: '#192E43'
+  bold: false
+- type: arrow
+  id: gap_current
+  unit: mm
+  z_index: 20
+  from:
+  - 48
+  - 19
+  to:
+  - 65
+  - 16
+  color: '#632A86'
+  width_pt: 1
+  bidirectional: true
+- type: divider
+  id: channel_line
+  unit: mm
+  z_index: 20
+  from:
+  - 34
+  - 36
+  to:
+  - 51
+  - 29
+  color: '#476077'
+  width_pt: 0.65
+- type: text
+  id: channels
+  unit: mm
+  z_index: 20
+  pos:
+  - 24
+  - 37
+  text: Ion channels
+  font_size_pt: 8
+  color: '#192E43'
+  bold: false
+- type: text
+  id: junction
+  unit: mm
+  z_index: 20
+  pos:
+  - 56
+  - 40.7
+  text: Gap junction
+  font_size_pt: 8
+  color: '#192E43'
+  bold: false
+- type: divider
+  id: junction_line
+  unit: mm
+  z_index: 20
+  from:
+  - 56
+  - 38.4
+  to:
+  - 56
+  - 33
+  color: '#476077'
+  width_pt: 0.65
+- type: text
+  id: ionflow
+  unit: mm
+  z_index: 20
+  pos:
+  - 89
+  - 31
+  text: Ion transport
+  font_size_pt: 8
+  color: '#192E43'
+  bold: false
+- type: divider
+  id: ion_line
+  unit: mm
+  z_index: 20
+  from:
+  - 79
+  - 30
+  to:
+  - 66
+  - 20
+  color: '#476077'
+  width_pt: 0.65
+- type: divider
+  id: sep
+  unit: mm
+  z_index: 20
+  from:
+  - 5
+  - 45
+  to:
+  - 108
+  - 45
+  color: '#AEC0CF'
+  width_pt: 0.65
+- type: divider
+  id: columns
+  unit: mm
+  z_index: 20
+  from:
+  - 113
+  - 5
+  to:
+  - 113
+  - 140
+  color: '#AEC0CF'
+  width_pt: 0.65
+- type: text
+  id: B
+  unit: mm
+  z_index: 20
+  pos:
+  - 6
+  - 51
+  text: B
+  font_size_pt: 12
+  color: '#192E43'
+  bold: true
+- type: text
+  id: material
+  unit: mm
+  z_index: 20
+  pos:
+  - 53
+  - 50
+  text: Monolayer hBN
+  font_size_pt: 10
+  color: '#192E43'
+  bold: true
+- type: text
+  id: pre_site
+  unit: mm
+  z_index: 20
+  pos:
+  - 22
+  - 60
+  text: Presynaptic site
+  font_size_pt: 8.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: post_site
+  unit: mm
+  z_index: 20
+  pos:
+  - 93
+  - 60
+  text: Postsynaptic site
+  font_size_pt: 8.5
+  color: '#192E43'
+  bold: false
+- type: arrow
+  id: flux0
+  unit: mm
+  z_index: 20
+  from:
+  - 33.9
+  - 68
+  to:
+  - 70.6
+  - 73
+  color: '#632A86'
+  width_pt: 0.85
+  bend_mm: 5
+  dashed: false
+- type: arrow
+  id: flux1
+  unit: mm
+  z_index: 20
+  from:
+  - 36.9
+  - 73
+  to:
+  - 79.6
+  - 66
+  color: '#632A86'
+  width_pt: 0.85
+  bend_mm: -3
+  dashed: false
+- type: arrow
+  id: flux2
+  unit: mm
+  z_index: 20
+  from:
+  - 31.9
+  - 78
+  to:
+  - 71.6
+  - 80
+  color: '#632A86'
+  width_pt: 0.85
+  bend_mm: -9
+  dashed: true
+- type: arrow
+  id: escape
+  unit: mm
+  z_index: 20
+  from:
+  - 63
+  - 88
+  to:
+  - 81
+  - 77.6
+  color: '#A45004'
+  width_pt: 1.1
+  bend_mm: 9
+- type: text
+  id: K
+  unit: mm
+  z_index: 20
+  pos:
+  - 89
+  - 67
+  text: K^{+}
+  font_size_pt: 10
+  color: '#632A86'
+  bold: true
+  halo: true
+- type: text
+  id: Na
+  unit: mm
+  z_index: 20
+  pos:
+  - 90
+  - 75
+  text: Na^{+}
+  font_size_pt: 10
+  color: '#A45004'
+  bold: true
+  halo: true
+- type: text
+  id: voltage
+  unit: mm
+  z_index: 20
+  pos:
+  - 21
+  - 85
+  text: Voltage spikes
+  font_size_pt: 8.6
+  color: '#AF3C3C'
+  bold: true
+- type: text
+  id: current
+  unit: mm
+  z_index: 20
+  pos:
+  - 92
+  - 85
+  text: Ion current
+  font_size_pt: 8.6
+  color: '#192E43'
+  bold: true
+- type: arrow
+  id: timeaxis0
+  unit: mm
+  z_index: 20
+  from:
+  - 7
+  - 99
+  to:
+  - 36
+  - 99
+  color: '#192E43'
+  width_pt: 0.7
+- type: text
+  id: time0
+  unit: mm
+  z_index: 20
+  pos:
+  - 21.5
+  - 102.6
+  text: Time
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: arrow
+  id: timeaxis1
+  unit: mm
+  z_index: 20
+  from:
+  - 78
+  - 99
+  to:
+  - 107
+  - 99
+  color: '#192E43'
+  width_pt: 0.7
+- type: text
+  id: time1
+  unit: mm
+  z_index: 20
+  pos:
+  - 92.5
+  - 102.6
+  text: Time
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: arrow
+  id: growth
+  unit: mm
+  z_index: 20
+  from:
+  - 81
+  - 94
+  to:
+  - 102
+  - 87
+  color: '#32689A'
+  width_pt: 0.9
+  bend_mm: 1
+- type: ring
+  id: pore
+  unit: mm
+  z_index: 20
+  pos:
+  - 46.9
+  - 87.5
+  r: 4.6
+  color: '#192E43'
+  width_pt: 0.9
+  dashed: true
+- type: divider
+  id: zoom_link
+  unit: mm
+  z_index: 20
+  from:
+  - 46.9
+  - 92.1
+  to:
+  - 51
+  - 107.2
+  color: '#192E43'
+  width_pt: 0.75
+  dashed: true
+- type: text
+  id: sodium
+  unit: mm
+  z_index: 20
+  pos:
+  - 51.5
+  - 124.5
+  text: Na^{+}
+  font_size_pt: 9
+  color: '#192E43'
+  bold: true
+- type: arrow
+  id: dimension
+  unit: mm
+  z_index: 20
+  from:
+  - 44.5
+  - 111.9
+  to:
+  - 58.5
+  - 111.9
+  color: '#192E43'
+  width_pt: 0.7
+  bidirectional: true
+- type: text
+  id: size
+  unit: mm
+  z_index: 20
+  pos:
+  - 21
+  - 114
+  text: 5.12 Å
+  font_size_pt: 8.5
+  color: '#192E43'
+  bold: true
+- type: divider
+  id: size_line
+  unit: mm
+  z_index: 20
+  from:
+  - 27
+  - 114
+  to:
+  - 43
+  - 112
+  color: '#476077'
+  width_pt: 0.65
+- type: text
+  id: defect
+  unit: mm
+  z_index: 20
+  pos:
+  - 19
+  - 129
+  text: B_{3}N vacancy
+  font_size_pt: 8.2
+  color: '#192E43'
+  bold: false
+- type: divider
+  id: defect_line
+  unit: mm
+  z_index: 20
+  from:
+  - 29
+  - 129
+  to:
+  - 41
+  - 126
+  color: '#476077'
+  width_pt: 0.65
+- type: text
+  id: key0
+  unit: mm
+  z_index: 20
+  pos:
+  - 91
+  - 115
+  text: Trapped Na^{+}
+  font_size_pt: 8.7
+  color: '#A45004'
+  bold: true
+- type: divider
+  id: keyline0
+  unit: mm
+  z_index: 20
+  from:
+  - 80
+  - 115
+  to:
+  - 55
+  - 119
+  color: '#A45004'
+  width_pt: 0.7
+- type: text
+  id: key1
+  unit: mm
+  z_index: 20
+  pos:
+  - 91
+  - 126
+  text: Nitrogen
+  font_size_pt: 8.7
+  color: '#32689A'
+  bold: true
+- type: divider
+  id: keyline1
+  unit: mm
+  z_index: 20
+  from:
+  - 80
+  - 126
+  to:
+  - 62
+  - 121.7
+  color: '#32689A'
+  width_pt: 0.7
+- type: text
+  id: key2
+  unit: mm
+  z_index: 20
+  pos:
+  - 91
+  - 136
+  text: Boron
+  font_size_pt: 8.7
+  color: '#9D4056'
+  bold: true
+- type: divider
+  id: keyline2
+  unit: mm
+  z_index: 20
+  from:
+  - 80
+  - 136
+  to:
+  - 62
+  - 127.3
+  color: '#9D4056'
+  width_pt: 0.7
+- type: text
+  id: C
+  unit: mm
+  z_index: 20
+  pos:
+  - 119
+  - 6
+  text: C
+  font_size_pt: 12
+  color: '#192E43'
+  bold: true
+- type: text
+  id: energy
+  unit: mm
+  z_index: 20
+  pos:
+  - 148
+  - 6
+  text: Energy barrier (k_{B}T)
+  font_size_pt: 9.4
+  color: '#192E43'
+  bold: true
+- type: text
+  id: e0
+  unit: mm
+  z_index: 20
+  pos:
+  - 124
+  - 48.4
+  text: '-3'
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: e1
+  unit: mm
+  z_index: 20
+  pos:
+  - 124
+  - 37.0
+  text: '0'
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: e2
+  unit: mm
+  z_index: 20
+  pos:
+  - 124
+  - 25.6
+  text: '3'
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: e3
+  unit: mm
+  z_index: 20
+  pos:
+  - 124
+  - 14.200000000000003
+  text: '6'
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: z0
+  unit: mm
+  z_index: 20
+  pos:
+  - 128.0
+  - 54.4
+  text: −1
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: z1
+  unit: mm
+  z_index: 20
+  pos:
+  - 140.25
+  - 54.4
+  text: −0.5
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: z2
+  unit: mm
+  z_index: 20
+  pos:
+  - 152.5
+  - 54.4
+  text: '0'
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: z3
+  unit: mm
+  z_index: 20
+  pos:
+  - 164.75
+  - 54.4
+  text: '0.5'
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: z4
+  unit: mm
+  z_index: 20
+  pos:
+  - 177.0
+  - 54.4
+  text: '1'
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: axis_z
+  unit: mm
+  z_index: 20
+  pos:
+  - 152.5
+  - 59.2
+  text: z (nm)
+  font_size_pt: 8.2
+  color: '#192E43'
+  bold: false
+- type: divider
+  id: legend0
+  unit: mm
+  z_index: 20
+  from:
+  - 163
+  - 13.8
+  to:
+  - 168
+  - 13.8
+  color: '#632A86'
+  width_pt: 1.55
+  dashed: false
+- type: text
+  id: ion0
+  unit: mm
+  z_index: 20
+  pos:
+  - 173.3
+  - 13.8
+  text: K^{+}
+  font_size_pt: 7.8
+  color: '#192E43'
+  bold: false
+- type: divider
+  id: legend1
+  unit: mm
+  z_index: 20
+  from:
+  - 163
+  - 18.8
+  to:
+  - 168
+  - 18.8
+  color: '#E79614'
+  width_pt: 1.55
+  dashed: true
+- type: text
+  id: ion1
+  unit: mm
+  z_index: 20
+  pos:
+  - 173.3
+  - 18.8
+  text: Na^{+}
+  font_size_pt: 7.8
+  color: '#192E43'
+  bold: false
+- type: divider
+  id: split
+  unit: mm
+  z_index: 20
+  from:
+  - 118
+  - 64
+  to:
+  - 178
+  - 64
+  color: '#AEC0CF'
+  width_pt: 0.65
+- type: text
+  id: D
+  unit: mm
+  z_index: 20
+  pos:
+  - 119
+  - 70
+  text: D
+  font_size_pt: 12
+  color: '#192E43'
+  bold: true
+- type: text
+  id: cond
+  unit: mm
+  z_index: 20
+  pos:
+  - 150
+  - 70
+  text: Conductance (nS)
+  font_size_pt: 9.4
+  color: '#192E43'
+  bold: true
+- type: text
+  id: weight0
+  unit: mm
+  z_index: 20
+  pos:
+  - 135
+  - 92
+  text: w = 0
+  font_size_pt: 8.1
+  color: '#192E43'
+  bold: false
+- type: text
+  id: weight1
+  unit: mm
+  z_index: 20
+  pos:
+  - 165
+  - 92
+  text: w = 1
+  font_size_pt: 8.1
+  color: '#192E43'
+  bold: false
+- type: text
+  id: g0
+  unit: mm
+  z_index: 20
+  pos:
+  - 124
+  - 129
+  text: '0'
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: w0
+  unit: mm
+  z_index: 20
+  pos:
+  - 128.0
+  - 132.5
+  text: '0'
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: g1
+  unit: mm
+  z_index: 20
+  pos:
+  - 124
+  - 115
+  text: '1'
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: w1
+  unit: mm
+  z_index: 20
+  pos:
+  - 152.5
+  - 132.5
+  text: '0.5'
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: g2
+  unit: mm
+  z_index: 20
+  pos:
+  - 124
+  - 101
+  text: '2'
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: w2
+  unit: mm
+  z_index: 20
+  pos:
+  - 177.0
+  - 132.5
+  text: '1'
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: law
+  unit: mm
+  z_index: 20
+  pos:
+  - 165
+  - 121
+  text: G = wG_{0}
+  font_size_pt: 9.5
+  color: '#192E43'
+  bold: true
+- type: text
+  id: axis_w
+  unit: mm
+  z_index: 20
+  pos:
+  - 152
+  - 138
+  text: Weight, w
+  font_size_pt: 8.2
+  color: '#192E43'
+  bold: false
+- type: text
+  id: note
+  unit: mm
+  z_index: 20
+  pos:
+  - 91.5
+  - 146
+  text: Schematic   •   Ion trajectories, pulse traces, energy profiles and conductance points are illustrative.
+  font_size_pt: 8
+  color: '#476077'
+  bold: false

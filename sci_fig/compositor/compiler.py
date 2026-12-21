@@ -782,6 +782,14 @@ def _build_node_chrome_map(
             out[node["node_id"]] = resolve_node_chrome(
                 node, style_profile, step_num, tier, camera_aspect=cam_ar, is_vector=is_vec_grp, image_params=image_params
             )
+            # A bare layered SVG shares the canvas coordinate system with images
+            # and native marks. Leave aspect fitting to place_external_svg.
+            ch = out[node["node_id"]]
+            if ("z_index" in node and ch["asset_fit"] == "fill"
+                    and all(ch[k] == "none" for k in ("chrome", "label_position", "numbering", "evidence_display"))
+                    and gid in group_map and len(group_map[gid]["member_object_ids"]) == 1
+                    and obj_map[group_map[gid]["member_object_ids"][0]]["generator"] == "external_svg"):
+                ch["img_rect"] = tuple(node[k] for k in ("x_mm", "y_mm", "w_mm", "h_mm"))
             if crop:
                 out[node["node_id"]]["crop"] = crop
     return out

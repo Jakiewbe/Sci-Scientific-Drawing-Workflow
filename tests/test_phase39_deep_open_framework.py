@@ -172,6 +172,22 @@ class Phase39DeepOpen(unittest.TestCase):
         flow["canvas"] = [100,75]
         self.assertEqual(flow_to_ir(flow, path, data_dir=self.out)["meta"]["canvas_mm"], {"width":100,"height":75})
 
+    def test_bare_canvas_svg_registers_with_native_marks(self):
+        (self.src/"panel.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 113 144">'
+            '<line x1="0" y1="0" x2="113" y2="144" stroke="#192E43"/></svg>')
+        flow = dict(layout="free_canvas", canvas=[183, 150], style="flat", steps=[
+            dict(asset=dict(model="plot_svg", svg_file="panel.svg"), unit="mm",
+                 x=5, y=3, w=113, h=144)], overlays=[
+            dict(type="divider", unit="mm", id="baseline", **{"from":[5,3], "to":[118,147]})])
+        ir = flow_to_ir(flow, self.write_flow(flow))
+        from sci_fig.compositor.compiler import _build_node_chrome_map
+        group_map = {g["group_id"]: g for g in ir["scene_groups"]}
+        obj_map = {n["object_id"]: n for n in ir["geometry_nodes"]}
+        entity_map = {e["id"]: e for e in ir["scientific_entities"]}
+        chrome = _build_node_chrome_map(ir, group_map, obj_map, entity_map)
+        self.assertEqual(chrome["s1_view"]["img_rect"], (5.0, 3.0, 113.0, 144.0))
+
     def test_mixed_photo_and_vector_without_source_directory(self):
         from sci_fig.validation.critique import audit_figure_project
         (self.src/"plot.svg").write_text(

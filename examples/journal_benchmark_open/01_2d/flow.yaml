@@ -1,0 +1,722 @@
+title: Visual layout benchmark inspired by DOI 10.1038/s41467-023-43004-9 (CC BY 4.0); schematic reproduction
+layout: free_canvas
+canvas:
+- 183
+- 158
+style: flat
+font_family: Arial
+steps:
+- id: collection
+  unit: mm
+  x: 0
+  y: 0
+  w: 52
+  h: 150
+  z_index: 0
+  chrome: none
+  label_position: none
+  asset:
+    model: plot_svg
+    svg_file: collection.svg
+    plotting_tool: Python · original schematic vectors
+- id: signals
+  unit: mm
+  x: 53
+  y: 0
+  w: 129
+  h: 151
+  z_index: 0
+  chrome: none
+  label_position: none
+  asset:
+    model: plot_svg
+    svg_file: signals.svg
+    plotting_tool: Python · original schematic vectors
+overlays:
+- type: text
+  id: a
+  unit: mm
+  z_index: 20
+  pos:
+  - 6
+  - 6
+  text: a
+  font_size_pt: 13
+  color: '#192E43'
+  bold: true
+- type: text
+  id: sample
+  unit: mm
+  z_index: 20
+  pos:
+  - 26
+  - 27
+  text: 'Sample collection
+
+    Swab or saliva'
+  font_size_pt: 8.5
+  color: '#192E43'
+  bold: true
+  line_spacing: 1.35
+- type: arrow
+  id: collect
+  unit: mm
+  z_index: 20
+  from:
+  - 18
+  - 34.5
+  to:
+  - 12
+  - 38
+  color: '#192E43'
+  width_pt: 0.9
+  bend_mm: -1
+- type: ring
+  id: zoom
+  unit: mm
+  z_index: 20
+  pos:
+  - 32
+  - 52
+  r: 13.6
+  color: '#476077'
+  width_pt: 0.9
+  dashed: true
+- type: text
+  id: sample_name
+  unit: mm
+  z_index: 20
+  pos:
+  - 28
+  - 69
+  text: SARS-CoV-2
+  font_size_pt: 8.6
+  color: '#B73F57'
+  bold: true
+- type: arrow
+  id: release
+  unit: mm
+  z_index: 20
+  from:
+  - 31
+  - 72
+  to:
+  - 28
+  - 78
+  color: '#192E43'
+  width_pt: 1
+  bend_mm: 1
+- type: text
+  id: carrier
+  unit: mm
+  z_index: 20
+  pos:
+  - 27
+  - 81
+  text: Encoded dsDNA
+  font_size_pt: 9
+  color: '#192E43'
+  bold: true
+- type: text
+  id: n_label
+  unit: mm
+  z_index: 20
+  pos:
+  - 10
+  - 89
+  text: N protein
+  font_size_pt: 7.8
+  color: '#B73F57'
+  bold: false
+- type: text
+  id: s_label
+  unit: mm
+  z_index: 20
+  pos:
+  - 42
+  - 89
+  text: S protein
+  font_size_pt: 7.8
+  color: '#B47813'
+  bold: false
+- type: arrow
+  id: entry_n
+  unit: mm
+  z_index: 20
+  from:
+  - 20
+  - 108
+  to:
+  - 26
+  - 115
+  color: '#B47813'
+  width_pt: 1.25
+  bend_mm: -1
+- type: arrow
+  id: entry_s
+  unit: mm
+  z_index: 20
+  from:
+  - 35
+  - 111
+  to:
+  - 31
+  - 116
+  color: '#B47813'
+  width_pt: 1.25
+  bend_mm: 1
+- type: text
+  id: rna
+  unit: mm
+  z_index: 20
+  pos:
+  - 42
+  - 106
+  text: RNA
+  font_size_pt: 8
+  color: '#197868'
+  bold: true
+- type: text
+  id: voltage
+  unit: mm
+  z_index: 20
+  pos:
+  - 6
+  - 147
+  text: V
+  font_size_pt: 9
+  color: '#192E43'
+  bold: true
+- type: text
+  id: pore
+  unit: mm
+  z_index: 20
+  pos:
+  - 41.5
+  - 142
+  text: Nanopore
+  font_size_pt: 8.25
+  color: '#192E43'
+  bold: true
+- type: divider
+  id: pore_tip
+  unit: mm
+  z_index: 20
+  from:
+  - 42
+  - 139
+  to:
+  - 34
+  - 123
+  color: '#476077'
+  width_pt: 0.7
+  dashed: true
+- type: divider
+  id: divide
+  unit: mm
+  z_index: 20
+  from:
+  - 52
+  - 4
+  to:
+  - 52
+  - 149
+  color: '#AEC0CF'
+  width_pt: 0.75
+  dashed: true
+- type: divider
+  id: split_bc
+  unit: mm
+  z_index: 20
+  from:
+  - 56
+  - 45
+  to:
+  - 178
+  - 45
+  color: '#AEC0CF'
+  width_pt: 0.65
+- type: divider
+  id: split_cd
+  unit: mm
+  z_index: 20
+  from:
+  - 56
+  - 87
+  to:
+  - 178
+  - 87
+  color: '#AEC0CF'
+  width_pt: 0.65
+- type: text
+  id: b
+  unit: mm
+  z_index: 20
+  pos:
+  - 57
+  - 6
+  text: b
+  font_size_pt: 13
+  color: '#192E43'
+  bold: true
+- type: text
+  id: b_title
+  unit: mm
+  z_index: 20
+  pos:
+  - 63
+  - 6.4
+  text: Spike protein
+  font_size_pt: 9.8
+  color: '#192E43'
+  bold: true
+  align: left
+- type: text
+  id: b_free
+  unit: mm
+  z_index: 20
+  pos:
+  - 111
+  - 6.6
+  text: Unbound
+  font_size_pt: 8
+  color: '#476077'
+  bold: true
+- type: text
+  id: b_bound
+  unit: mm
+  z_index: 20
+  pos:
+  - 154
+  - 6.6
+  text: Bound
+  font_size_pt: 8
+  color: '#B47813'
+  bold: true
+- type: arrow
+  id: transitionb
+  unit: mm
+  z_index: 20
+  from:
+  - 111
+  - 20
+  to:
+  - 126
+  - 20
+  color: '#192E43'
+  width_pt: 1
+- type: arrow
+  id: captureb
+  unit: mm
+  z_index: 20
+  from:
+  - 99.3
+  - 13.9
+  to:
+  - 105.1
+  - 18.2
+  color: '#B47813'
+  width_pt: 0.85
+  bend_mm: -2.8
+  dashed: true
+- type: text
+  id: peakb
+  unit: mm
+  z_index: 20
+  pos:
+  - 151
+  - 25.8
+  text: End peak
+  font_size_pt: 7.5
+  color: '#B47813'
+  bold: true
+- type: text
+  id: aptamerb
+  unit: mm
+  z_index: 20
+  pos:
+  - 77
+  - 26.2
+  text: S aptamer
+  font_size_pt: 7.5
+  color: '#B47813'
+  bold: false
+- type: divider
+  id: locatorb
+  unit: mm
+  z_index: 20
+  from:
+  - 86
+  - 25
+  to:
+  - 105
+  - 21.6
+  color: '#B47813'
+  width_pt: 0.55
+  dashed: true
+- type: text
+  id: c
+  unit: mm
+  z_index: 20
+  pos:
+  - 57
+  - 48
+  text: c
+  font_size_pt: 13
+  color: '#192E43'
+  bold: true
+- type: text
+  id: c_title
+  unit: mm
+  z_index: 20
+  pos:
+  - 63
+  - 48.4
+  text: Nucleocapsid protein
+  font_size_pt: 9.8
+  color: '#192E43'
+  bold: true
+  align: left
+- type: text
+  id: c_free
+  unit: mm
+  z_index: 20
+  pos:
+  - 111
+  - 48.6
+  text: Unbound
+  font_size_pt: 8
+  color: '#476077'
+  bold: true
+- type: text
+  id: c_bound
+  unit: mm
+  z_index: 20
+  pos:
+  - 154
+  - 48.6
+  text: Bound
+  font_size_pt: 8
+  color: '#B73F57'
+  bold: true
+- type: arrow
+  id: transitionc
+  unit: mm
+  z_index: 20
+  from:
+  - 111
+  - 62
+  to:
+  - 126
+  - 62
+  color: '#192E43'
+  width_pt: 1
+- type: arrow
+  id: capturec
+  unit: mm
+  z_index: 20
+  from:
+  - 76.0
+  - 53.699999999999996
+  to:
+  - 81.8
+  - 55.6
+  color: '#B73F57'
+  width_pt: 0.85
+  bend_mm: -2.8
+  dashed: true
+- type: text
+  id: peakc
+  unit: mm
+  z_index: 20
+  pos:
+  - 151
+  - 67.8
+  text: Central peak
+  font_size_pt: 7.5
+  color: '#B73F57'
+  bold: true
+- type: text
+  id: aptamerc
+  unit: mm
+  z_index: 20
+  pos:
+  - 77
+  - 68.2
+  text: N aptamer
+  font_size_pt: 7.5
+  color: '#B73F57'
+  bold: false
+- type: divider
+  id: locatorc
+  unit: mm
+  z_index: 20
+  from:
+  - 86
+  - 67
+  to:
+  - 83
+  - 63.6
+  color: '#B73F57'
+  width_pt: 0.55
+  dashed: true
+- type: text
+  id: d
+  unit: mm
+  z_index: 20
+  pos:
+  - 57
+  - 92
+  text: d
+  font_size_pt: 13
+  color: '#192E43'
+  bold: true
+- type: text
+  id: genome
+  unit: mm
+  z_index: 20
+  pos:
+  - 63
+  - 92.5
+  text: RNA fragments
+  font_size_pt: 9.8
+  color: '#192E43'
+  bold: true
+  align: left
+- type: text
+  id: marker
+  unit: mm
+  z_index: 20
+  pos:
+  - 153
+  - 92.5
+  text: Streptavidin markers
+  font_size_pt: 8
+  color: '#197868'
+  bold: true
+- type: text
+  id: start
+  unit: mm
+  z_index: 20
+  pos:
+  - 58
+  - 102
+  text: 5′
+  font_size_pt: 8
+  color: '#192E43'
+  bold: false
+- type: text
+  id: end
+  unit: mm
+  z_index: 20
+  pos:
+  - 177
+  - 102
+  text: 3′
+  font_size_pt: 8
+  color: '#192E43'
+  bold: false
+- type: text
+  id: gene0
+  unit: mm
+  z_index: 20
+  pos:
+  - 80.5
+  - 97.5
+  text: ORF1a
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: gene1
+  unit: mm
+  z_index: 20
+  pos:
+  - 114.0
+  - 97.5
+  text: ORF1b
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: gene2
+  unit: mm
+  z_index: 20
+  pos:
+  - 138.0
+  - 97.5
+  text: S
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: gene3
+  unit: mm
+  z_index: 20
+  pos:
+  - 151.0
+  - 97.5
+  text: E
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: gene4
+  unit: mm
+  z_index: 20
+  pos:
+  - 163.5
+  - 97.5
+  text: N
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: arrow
+  id: fragment0
+  unit: mm
+  z_index: 20
+  from:
+  - 111.6
+  - 105
+  to:
+  - 111.6
+  - 109
+  color: '#197868'
+  width_pt: 0.65
+  dashed: true
+- type: arrow
+  id: fragment1
+  unit: mm
+  z_index: 20
+  from:
+  - 137.6
+  - 105
+  to:
+  - 137.6
+  - 109
+  color: '#197868'
+  width_pt: 0.65
+  dashed: true
+- type: arrow
+  id: fragment2
+  unit: mm
+  z_index: 20
+  from:
+  - 163.6
+  - 105
+  to:
+  - 163.6
+  - 109
+  color: '#197868'
+  width_pt: 0.65
+  dashed: true
+- type: text
+  id: carrier2
+  unit: mm
+  z_index: 20
+  pos:
+  - 84
+  - 112.6
+  text: 9.1 kbp dsDNA probe
+  font_size_pt: 8
+  color: '#192E43'
+  bold: true
+- type: text
+  id: sites
+  unit: mm
+  z_index: 20
+  pos:
+  - 150
+  - 112.6
+  text: Three binding sites
+  font_size_pt: 8
+  color: '#197868'
+  bold: true
+- type: arrow
+  id: rna_capture
+  unit: mm
+  z_index: 20
+  from:
+  - 111
+  - 123
+  to:
+  - 126
+  - 123
+  color: '#192E43'
+  width_pt: 1
+  bidirectional: true
+- type: box
+  id: axes_box
+  unit: mm
+  z_index: 20
+  pos:
+  - 109
+  - 130
+  w: 18
+  h: 18
+  color: '#AEC0CF'
+  corner_radius_mm: 1.8
+  width_pt: 0.55
+  fill: '#EFF4F8'
+  fill_opacity: 0.66
+- type: arrow
+  id: current_axis
+  unit: mm
+  z_index: 20
+  from:
+  - 112
+  - 142
+  to:
+  - 112
+  - 134
+  color: '#192E43'
+  width_pt: 0.65
+- type: arrow
+  id: time_axis
+  unit: mm
+  z_index: 20
+  from:
+  - 112
+  - 142
+  to:
+  - 124
+  - 142
+  color: '#192E43'
+  width_pt: 0.65
+- type: text
+  id: current
+  unit: mm
+  z_index: 20
+  pos:
+  - 119
+  - 134
+  text: I_{ion}
+  font_size_pt: 8.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: time
+  unit: mm
+  z_index: 20
+  pos:
+  - 118
+  - 145
+  text: Time
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: note
+  unit: mm
+  z_index: 20
+  pos:
+  - 91.5
+  - 153.5
+  text: Schematic   •   All current traces and molecular illustrations are synthetic. No patient data.
+  font_size_pt: 8
+  color: '#476077'
+  bold: false
+  bg_color: '#EEF3F7'
+  bg_opacity: 0.74
+  corner_radius_mm: 1.5
+  pad_mm: 0.8
