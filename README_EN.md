@@ -241,7 +241,7 @@ py -3.12 -m venv .venv
 # 5. Whole-paper multi-figure build with shared style and overview board:
 # .venv/Scripts/scidrawing.exe paper build paper.yaml --out build/paper --quality final
 
-# 6. Reproduce all 8 cross-discipline 3D/2D journal figures locally:
+# 6. Reproduce all 15 cross-discipline 3D/2D journal figures locally:
 .venv/Scripts/python.exe examples/disciplines_v3/build_discipline_plots.py
 .venv/Scripts/python.exe examples/disciplines_v3/render_all_disciplines.py
 ```

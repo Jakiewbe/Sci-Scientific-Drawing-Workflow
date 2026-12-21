@@ -188,6 +188,10 @@ class Phase35ReleaseReadiness(unittest.TestCase):
             "Phase 1–26",
             "31 个阶段",
             "31 stages",
+            "重跑 8 学科",
+            "all 8 cross-discipline",
+            "New 3D renders remain a host-machine handoff",
+            "OpenAlex",
         )
         for doc in (ROOT / "README.md", ROOT / "README_EN.md", ROOT / "docs" / "quick_modeling_guide.md"):
             text = doc.read_text(encoding="utf-8")

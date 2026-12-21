@@ -251,7 +251,7 @@ py -3.12 -m venv .venv
 # 5. 整篇论文多图统一风格：按 paper.yaml 一次构建多张图并生成总览板
 # .venv/Scripts/scidrawing.exe paper build paper.yaml --out build/paper --quality final
 
-# 6. 重跑 8 学科完整 3D/2D 混排大图：
+# 6. 重跑 15 学科完整 3D/2D 混排大图：
 .venv/Scripts/python.exe examples/disciplines_v3/build_discipline_plots.py
 .venv/Scripts/python.exe examples/disciplines_v3/render_all_disciplines.py
 ```
