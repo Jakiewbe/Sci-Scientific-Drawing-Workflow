@@ -77,7 +77,7 @@ Once `scidrawing-mcp` is connected, you do not need to calculate coordinates or 
 1. **Scientific alignment (`figure-grill-interview`)**: Loads the bundled interview skill, asks up to 5 high-signal questions, and locks a `Figure Brief`.
 2. **Model discovery & draft generation**: Calls `list_models` to inspect supported models and primitives, then builds a draft or 4-up contact sheet via `flow_build` / `flow_explore`.
 3. **Dual-background inspection & auto-audit**: Calls `inspect_render` for clipping/contrast diagnostics and `critique_figure` for L1–L5 scientific, CVD colorblind, and layout collision gates.
-4. **Lossless refinement & manuscript consistency**: Patches details with `pick` / `--set` and exports `paper_style.yaml` so every figure in the manuscript shares one visual language.
+4. **Lossless refinement & manuscript consistency**: Patches details with `flow_pick` / `asset_pick` and `--set`, then exports `paper_style.yaml` so every figure in the manuscript shares one visual language.
 
 ### Step 1: Connect the MCP Server
 
@@ -295,7 +295,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 This example picks C, changes the shell thickness to 0.18, and compares both versions in `build/shell/compare_latest.jpg`. The revert restores the first version. The last command renders C at final quality and saves its style.
 
-Pass `--paper-style build/paper_style.yaml` to the next build (explicit colors stay prioritized), or orchestrate all figures in a manuscript via `scidrawing paper build`. Flows also support `flow explore --vary layout|palette|lighting|finish|journal`. For an existing reference image, run `scidrawing analyze-ref ref.png --paper-style-out build/paper_style.yaml` and review its CVD warnings. See the [modeling guide](docs/quick_modeling_guide.md#paper-style) for more options.
+Pass `--paper-style build/paper_style.yaml` to the next build (explicit colors stay prioritized), or orchestrate all figures in a manuscript via `scidrawing paper build`. Flows also support `flow explore --vary layout|palette|lighting|finish|journal_style`. For an existing reference image, run `scidrawing analyze-ref ref.png --paper-style-out build/paper_style.yaml` and review its CVD warnings. See the [modeling guide](docs/quick_modeling_guide.md#paper-style) for more options.
 
 ---
 

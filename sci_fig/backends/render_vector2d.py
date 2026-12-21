@@ -1862,7 +1862,7 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
             span = sx1 - sx0
             inset = 1.65 if span > 3.6 else max(0.55, (span - 0.3) * 0.5)
             line_start, line_end = sx0 + inset, sx1 - inset
-            lines.append((line_start, sy, line_end, sy, "#1E293B", .24, True, True))
+            lines.append((line_start, sy, line_end, sy, "#1E293B", .24, True, False))
             art.polygon_mm("scale_head_left", (sx0, sy), (line_start, sy - 0.72), (line_start, sy + 0.72), fill="#1E293B", stroke=None)
             art.polygon_mm("scale_head_right", (sx1, sy), (line_end, sy - 0.72), (line_end, sy + 0.72), fill="#1E293B", stroke=None)
             label_mm(cx_mm, sy - 2.2, item.get("scale_label"), 6.2, "#1E293B", "middle", True)

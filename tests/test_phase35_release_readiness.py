@@ -66,18 +66,22 @@ class Phase35ReleaseReadiness(unittest.TestCase):
     def test_loupe_scale_geometry_is_inset_and_safe(self):
         from sci_fig.backends.render_vector2d import _editorial_geometry
 
-        parts, _texts, lines = _editorial_geometry(
-            {"kind": "circular_loupe", "scale_label": "6.0 Å", "x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8},
-            (0.0, 0.0, 10.0, 4.0),
-        )
-        scale_line = next(line for line in lines if line[-1])
-        left_head = next(part for part in parts if part.name == "scale_head_left")
-        right_head = next(part for part in parts if part.name == "scale_head_right")
-        left_tip = min(pt[0] for pt in left_head.geometry)
-        right_tip = max(pt[0] for pt in right_head.geometry)
-        self.assertGreater(scale_line[0], left_tip)
-        self.assertLess(scale_line[2], right_tip)
-        self.assertGreaterEqual(scale_line[2] - scale_line[0], 0.29)
+        for box in ((0.0, 0.0, 40.0, 24.0), (0.0, 0.0, 10.0, 4.0)):
+            parts, _texts, lines = _editorial_geometry(
+                {"kind": "circular_loupe", "scale_label": "6.0 Å", "x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8},
+                box,
+            )
+            scale_lines = [line for line in lines if line[6] and abs(line[1] - line[3]) < 1e-6]
+            self.assertEqual(len(scale_lines), 1)
+            scale_line = scale_lines[0]
+            self.assertFalse(scale_line[7], "scale bar line must not duplicate right arrowhead")
+            left_head = next(part for part in parts if part.name == "scale_head_left")
+            right_head = next(part for part in parts if part.name == "scale_head_right")
+            left_tip = min(pt[0] for pt in left_head.geometry)
+            right_tip = max(pt[0] for pt in right_head.geometry)
+            self.assertGreater(scale_line[0], left_tip)
+            self.assertLess(scale_line[2], right_tip)
+            self.assertGreaterEqual(scale_line[2] - scale_line[0], 0.29)
 
     def test_workflow_banners_are_self_contained_and_locale_clean(self):
         for name, terms in {

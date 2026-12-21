@@ -80,7 +80,7 @@
 1. **科研访谈对齐（`figure-grill-interview`）**：读取内置技能，最多追问 5 个高信息量问题，锁定 `Figure Brief`。
 2. **模型检索与初稿生成**：调用 `list_models` 查清可用模型与原语，再用 `flow_build` 或 `flow_explore` 出初稿和四选一接触表。
 3. **双底色体检与自动审稿**：调用 `inspect_render` 检查裁切与对比度，调用 `critique_figure` 做 L1–L5 科学、色盲（CVD）和碰撞检查。
-4. **局部微调与整篇复用**：用 `pick` / `--set` 无损改局部，确认后导出 `paper_style.yaml` 供整篇论文复用品味。
+4. **局部微调与整篇复用**：用 `flow_pick` / `asset_pick` 与 `--set` 无损改局部，确认后导出 `paper_style.yaml` 供整篇论文复用品味。
 
 ### 第一步：给 AI Agent 配上 MCP
 
@@ -301,7 +301,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 这里选了 C，又把壳厚改到 0.18。打开 `build/shell/compare_latest.jpg` 看前后差别。觉得原来的好，就用 `revert` 回到第一版。上面最后一行按原版 C 出正式图，同时保存配色、打光和材质配置。
 
-下一张图加上 `--paper-style build/paper_style.yaml` 就能沿用整篇论文的统一风格，手写颜色自动优先保留。流程图也支持 `flow explore --vary layout|palette|lighting|finish|journal`，多张图可统一交给 `scidrawing paper build` 批量输出总览板。手头已有参考图时，可跑 `scidrawing analyze-ref ref.png --paper-style-out build/paper_style.yaml` 提取色板并检查色觉辨识距离。更多用法见[建模指南](docs/quick_modeling_guide.md#paper-style)。
+下一张图加上 `--paper-style build/paper_style.yaml` 就能沿用整篇论文的统一风格，手写颜色自动优先保留。流程图也支持 `flow explore --vary layout|palette|lighting|finish|journal_style`，多张图可统一交给 `scidrawing paper build` 批量输出总览板。手头已有参考图时，可跑 `scidrawing analyze-ref ref.png --paper-style-out build/paper_style.yaml` 提取色板并检查色觉辨识距离。更多用法见[建模指南](docs/quick_modeling_guide.md#paper-style)。
 
 ---
 

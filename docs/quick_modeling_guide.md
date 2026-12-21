@@ -340,7 +340,7 @@ Nature 风格默认使用纯白画布、90–98% 明度粉彩分区、55–75% �
 
 ## AI Agent 开箱流程
 
-把科学主张、证据边界、目标期刊和 2D/3D 路由交给 Agent。先读取 `sci-fig://skills/figure-grill-interview`，最多进行 5 轮高信息量追问，再调用 `list_models`、`flow_build`、`flow_explore`、`inspect_render`、`pick` 和 `critique_figure`。
+把科学主张、证据边界、目标期刊和 2D/3D 路由交给 Agent。先读取 `sci-fig://skills/figure-grill-interview`，最多进行 5 轮高信息量追问，再调用 `list_models`、`flow_build`、`flow_explore`、`inspect_render`、`flow_pick` 和 `critique_figure`。
 
 ```json
 {"mcpServers":{"scidrawing":{"command":"scidrawing-mcp","args":["--workspace","<path>"]}}}
