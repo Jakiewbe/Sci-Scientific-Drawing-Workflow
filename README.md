@@ -60,97 +60,67 @@ scidrawing review build/tandem_3d/figure_editable.pptx --journal nature_double
 
 <a id="journal-benchmarks"></a>
 
-## 顶刊实战基准：2D · 2.5D · 3D 开放工作流复刻
+## 顶刊实战对比：原刊 Fig. 1（CC BY 4.0）vs `SciDrawing` 开放工作流复刻（7 套全模态）
 
-为了验证开放式框架脱离旧模板后的真实上限，我们在 `v0.2.0-open-framework` 基线上选取 **3 篇真实开放获取（CC BY 4.0）顶刊论文的 Fig. 1**，按 2D / 2.5D / 3D 三种模态从零重绘，全部通过严格出版审计、PPTX/PNG/SVG 三端独立体检与本机 **PowerPoint 16.0 COM 实机改字/移图/保存重开验证**：
+以下 7 套基准全部选用真实开放获取顶刊论文（**CC BY 4.0**）的 Fig. 1 作为视觉与排版标尺：**左图为原刊 Fig. 1，右图为 `SciDrawing` 纯代码 + 本机 Blender Cycles / Matplotlib / NumPy 从零重绘（零 AI 生图、零水印、离线可复现）**。全部通过严格出版审计、多格式独立体检（`04`–`07` 均含 **SVG / PPTX / PDF / 300 DPI PNG / 600 DPI TIFF** 五格式）及本机 **PowerPoint 16.0 COM 改字/移图/保存重开验证**（[完整来源、署名与复现步骤](examples/journal_benchmark_open/README.md)）：
 
-<table>
-<tr>
-<td width="33.3%" align="center" valign="top">
-<strong>01 · 2D 纳米孔多路检测</strong><br/>
-<a href="examples/journal_benchmark_open/01_2d/preview.jpg">
-  <img src="examples/journal_benchmark_open/01_2d/preview.jpg" alt="2D 顶刊开放复刻：纳米孔多路检测" />
-</a><br/>
-<sub>对标 <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-43004-9</code><br/>
-路线：<code>free_canvas</code> + 定制 SVG + 原生 overlays<br/>
-实测：300.08 PPI · PPTX <strong>61 个可编辑对象</strong> · 三端 review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/01_2d/flow.yaml">YAML 源码</a>
-</td>
-<td width="33.3%" align="center" valign="top">
-<strong>02 · 2.5D hBN 跨膜突触</strong><br/>
-<a href="examples/journal_benchmark_open/02_25d/preview.jpg">
-  <img src="examples/journal_benchmark_open/02_25d/preview.jpg" alt="2.5D 顶刊开放复刻：hBN 跨膜离子传输" />
-</a><br/>
-<sub>对标 <em>Sci. Adv.</em> (2024) Fig. 1 · DOI <code>10.1126/sciadv.adr1531</code><br/>
-路线：等轴测 SVG + 圆形放大窗 + 能垒/电导曲线<br/>
-实测：300.08 PPI · PPTX <strong>77 个可编辑对象</strong> · 三端 review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/02_25d/flow.yaml">YAML 源码</a>
-</td>
-<td width="33.3%" align="center" valign="top">
-<strong>03 · 3D 有机半导体拓扑激子</strong><br/>
-<a href="examples/journal_benchmark_open/03_3d/preview.jpg">
-  <img src="examples/journal_benchmark_open/03_3d/preview.jpg" alt="3D 顶刊开放复刻：有机半导体激子" />
-</a><br/>
-<sub>对标 <em>Nat. Commun.</em> (2025) Fig. 1 · DOI <code>10.1038/s41467-025-59257-5</code><br/>
-路线：定制 Blender Cycles 无字底图 + 圆窗 + 原生标注<br/>
-实测：300.08 PPI · PPTX <strong>17 个可编辑对象</strong> · 三端 review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/03_3d/flow.yaml">YAML 源码</a>
-</td>
-</tr>
-</table>
+#### 01 · 2D 纳米孔多路检测 — *Nature Communications* (2023)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_01_2d.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_01_2d.jpg" alt="01 原刊与 2D 开放复刻并排对比：纳米孔多路检测" width="100%" />
+  </a><br/>
+  <sub>左：Ren et al., <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <a href="https://doi.org/10.1038/s41467-023-43004-9"><code>10.1038/s41467-023-43004-9</code></a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）｜ 右：<code>free_canvas</code> + 定制 SVG + 原生 overlays · 300.08 PPI · <strong>61 个可编辑 PPTX 对象</strong> · <a href="examples/journal_benchmark_open/01_2d/preview.jpg">单独成图</a> · <a href="examples/journal_benchmark_open/01_2d/flow.yaml">YAML 源码</a></sub>
+</p>
 
-> 证据与版权声明：以上 3 套基准图均从零绘制/建模，未使用任何原论文像素；图中信号曲线、能垒轮廓、纹理与标尺均为视觉布局对照用的示意复现（`schematic`），不替代原作者实验数据。完整源码在 [`examples/journal_benchmark_open/`](examples/journal_benchmark_open/)。
+#### 02 · 2.5D hBN 跨膜突触 — *Science Advances* (2024)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_02_25d.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_02_25d.jpg" alt="02 原刊与 2.5D 开放复刻并排对比：hBN 跨膜离子传输" width="100%" />
+  </a><br/>
+  <sub>左：Noh et al., <em>Sci. Adv.</em> (2024) Fig. 1 · DOI <a href="https://doi.org/10.1126/sciadv.adr1531"><code>10.1126/sciadv.adr1531</code></a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）｜ 右：等轴测 SVG + 圆形放大窗 + 能垒/电导曲线 · 300.08 PPI · <strong>77 个可编辑 PPTX 对象</strong> · <a href="examples/journal_benchmark_open/02_25d/preview.jpg">单独成图</a> · <a href="examples/journal_benchmark_open/02_25d/flow.yaml">YAML 源码</a></sub>
+</p>
 
-### 新增四套全模态 Fig. 1 五格式基准（`04`–`07`）
+#### 03 · 3D 有机半导体拓扑激子 — *Nature Communications* (2025)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_03_3d.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_03_3d.jpg" alt="03 原刊与 3D 开放复刻并排对比：有机半导体拓扑激子" width="100%" />
+  </a><br/>
+  <sub>左：Jankowski et al., <em>Nat. Commun.</em> (2025) Fig. 1 · DOI <a href="https://doi.org/10.1038/s41467-025-59257-5"><code>10.1038/s41467-025-59257-5</code></a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）｜ 右：定制 Blender Cycles 无字底图 + 圆窗 + 原生标注 · 300.08 PPI · <strong>17 个可编辑 PPTX 对象</strong> · <a href="examples/journal_benchmark_open/03_3d/preview.jpg">单独成图</a> · <a href="examples/journal_benchmark_open/03_3d/flow.yaml">YAML 源码</a></sub>
+</p>
 
-以下四套 *Nature Communications* 基准图均为**纯代码 + 本机 Blender Cycles / Matplotlib / NumPy 从零程序化生成（零 AI 生图、零水印、离线可复现）**。每套同步交付 **SVG、PPTX、PDF、300 DPI PNG 与 600 DPI TIFF** 五种出版格式，全部通过严格审计、五格式独立体检与本机 PowerPoint 16.0 COM 改字/移图/保存重开验证（[来源、署名与复现步骤](examples/journal_benchmark_open/README.md)）：
+#### 04 · 多模态显微与衍射表征 — *Nature Communications* (2023)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_04_microscopy.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_04_microscopy.jpg" alt="04 原刊与多模态显微表征并排对比" width="100%" />
+  </a><br/>
+  <sub>左：Lee et al., <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <a href="https://doi.org/10.1038/s41467-023-37115-6"><code>10.1038/s41467-023-37115-6</code></a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）｜ 右：模拟原子晶界 + FFT/SAED + <code>zoom_connector</code> 双切线圆窗 + 原生 <code>colorbar</code> · 600 DPI TIFF · 最低 354.30 PPI · 5/5 review PASS · <a href="examples/journal_benchmark_open/04_microscopy_multimodal/preview.jpg">单独成图</a> · <a href="examples/journal_benchmark_open/04_microscopy_multimodal/flow.yaml">YAML 源码</a></sub>
+</p>
 
-<table>
-<tr>
-<td width="50%" align="center" valign="top">
-<strong>04 · 多模态显微与衍射表征</strong><br/>
-<a href="examples/journal_benchmark_open/04_microscopy_multimodal/preview.jpg">
-  <img src="examples/journal_benchmark_open/04_microscopy_multimodal/preview.jpg" alt="04 多模态显微表征基准" />
-</a><br/>
-<sub>对标 <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-37115-6</code><br/>
-路线：模拟原子晶界 + FFT/SAED + <code>zoom_connector</code> 双切线圆窗 + 原生渐变 <code>colorbar</code><br/>
-实测：600 DPI TIFF（4323×3756）· 最低 354.30 PPI · 5/5 格式 review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/04_microscopy_multimodal/flow.yaml">YAML 源码</a>
-</td>
-<td width="50%" align="center" valign="top">
-<strong>05 · 外部 GLB 网格与物理能带混排</strong><br/>
-<a href="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/preview.jpg">
-  <img src="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/preview.jpg" alt="05 外部 GLB 与定量曲线混排基准" />
-</a><br/>
-<sub>对标 <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-42457-2</code><br/>
-路线：多材质 <code>.glb</code> 经 Cycles 渲染 + Matplotlib 矢量能带/色散锥 + 共享原生 <code>legend</code><br/>
-实测：600 DPI TIFF（4323×3733）· 最低 319.88 PPI · 5/5 格式 review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/flow.yaml">YAML 源码</a>
-</td>
-</tr>
-<tr>
-<td width="50%" align="center" valign="top">
-<strong>06 · 双语写实 3D 串联电解装置（中英文大论文范本）</strong><br/>
-<a href="examples/journal_benchmark_open/06_bilingual_process_3d/preview.jpg">
-  <img src="examples/journal_benchmark_open/06_bilingual_process_3d/preview.jpg" alt="06 双语写实 3D 串联电解装置基准" />
-</a><br/>
-<sub>对标 <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-41278-7</code><br/>
-路线：定制 Blender Cycles 写实双电解槽 + 独立微距圆窗 + Times New Roman / 宋体混排<br/>
-实测：600 DPI TIFF（4323×3662）· 最低 455.13 PPI · 5/5 格式 review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/06_bilingual_process_3d/flow.yaml">YAML 源码</a>
-</td>
-<td width="50%" align="center" valign="top">
-<strong>07 · 高密度单细胞统计信息图</strong><br/>
-<a href="examples/journal_benchmark_open/07_data_infographic_all_formats/preview.jpg">
-  <img src="examples/journal_benchmark_open/07_data_infographic_all_formats/preview.jpg" alt="07 高密度定量信息图基准" />
-</a><br/>
-<sub>对标 <em>Nat. Commun.</em> (2022) Fig. 1 · DOI <code>10.1038/s41467-022-32283-3</code><br/>
-路线：t-SNE 细胞簇 + 21 行标记矩阵 + 6 基因视图 + 堆积图 + 共享图例与双 <code>colorbar</code><br/>
-实测：600 DPI TIFF（4323×4016）· 最低 319.90 PPI · 5/5 格式 review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/07_data_infographic_all_formats/flow.yaml">YAML 源码</a>
-</td>
-</tr>
-</table>
+#### 05 · 外部 GLB 网格与物理能带混排 — *Nature Communications* (2023)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_05_glb_bands.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_05_glb_bands.jpg" alt="05 原刊与外部 GLB 及物理能带混排并排对比" width="100%" />
+  </a><br/>
+  <sub>左：Pan et al., <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <a href="https://doi.org/10.1038/s41467-023-42457-2"><code>10.1038/s41467-023-42457-2</code></a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）｜ 右：多材质 <code>.glb</code> Cycles 渲染 + Matplotlib 矢量能带/色散锥 + 共享原生 <code>legend</code> · 600 DPI TIFF · 最低 319.88 PPI · 5/5 review PASS · <a href="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/preview.jpg">单独成图</a> · <a href="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/flow.yaml">YAML 源码</a></sub>
+</p>
+
+#### 06 · 双语写实 3D 串联电解装置（中英文大论文范本）— *Nature Communications* (2023)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_06_bilingual_3d.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_06_bilingual_3d.jpg" alt="06 原刊与双语写实 3D 串联电解装置并排对比" width="100%" />
+  </a><br/>
+  <sub>左：Möller et al., <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <a href="https://doi.org/10.1038/s41467-023-41278-7"><code>10.1038/s41467-023-41278-7</code></a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）｜ 右：定制 Blender Cycles 写实双电解槽 + 双圆窗 + Times New Roman / 宋体混排 · 600 DPI TIFF · 最低 455.13 PPI · 5/5 review PASS · <a href="examples/journal_benchmark_open/06_bilingual_process_3d/preview.jpg">单独成图</a> · <a href="examples/journal_benchmark_open/06_bilingual_process_3d/flow.yaml">YAML 源码</a></sub>
+</p>
+
+#### 07 · 高密度单细胞统计信息图 — *Nature Communications* (2022)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_07_infographic.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_07_infographic.jpg" alt="07 原刊与高密度单细胞统计信息图并排对比" width="100%" />
+  </a><br/>
+  <sub>左：Lu et al., <em>Nat. Commun.</em> (2022) Fig. 1 · DOI <a href="https://doi.org/10.1038/s41467-022-32283-3"><code>10.1038/s41467-022-32283-3</code></a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）｜ 右：t-SNE 细胞簇 + 21 行标记矩阵 + 6 基因视图 + 堆积图 + 共享 <code>legend</code> 与双 <code>colorbar</code> · 600 DPI TIFF · 最低 319.90 PPI · 5/5 review PASS · <a href="examples/journal_benchmark_open/07_data_infographic_all_formats/preview.jpg">单独成图</a> · <a href="examples/journal_benchmark_open/07_data_infographic_all_formats/flow.yaml">YAML 源码</a></sub>
+</p>
+
+> 证据与版权声明：每张对比图左侧均来自对应论文的 CC BY 4.0 开放获取原图（已注明作者、期刊、年份、DOI 与许可链接）；右侧 `SciDrawing` 复刻图均从零绘制/建模，未使用原论文像素，其中曲线、能垒、纹理与标尺均为视觉布局对照用的示意复现（`schematic`），不替代原作者实验数据。完整源码在 [`examples/journal_benchmark_open/`](examples/journal_benchmark_open/)。
 
 
 <a id="hero"></a>
@@ -410,7 +380,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 ## 可选内置快速积木与样板库（按需选用，非强制）
 
-> 下方保留了仓库沉淀的全部 **15 套纯 2D 原生矢量样板**、**15 套 3D/2D 期刊多面板样板**、**基础透明素材**与 **完整 IR 旗舰图**。它们既是可直接复用的快速积木参考，也是 45 套回归测试的视觉验证基准——**绝非强制模板**，遇到复杂定制场景请优先使用上方的开放四路线。
+> 下方保留了仓库沉淀的全部 **15 套纯 2D 原生矢量样板**、**15 套 3D/2D 期刊多面板样板**与 **完整 IR 旗舰图**。它们既是可直接复用的快速积木参考，也是 45 套回归测试的视觉验证基准——**绝非强制模板**，遇到复杂定制场景请优先使用上方的开放四路线。
 
 <a id="editorial-2d"></a>
 
@@ -690,32 +660,6 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 | 15 | 高温 CVD 合成 | [JPG](assets/gallery/disciplines/15_cvd_thermal_synthesis.jpg)。 | [YAML](examples/disciplines_v3/15_cvd_thermal_synthesis/flow.yaml) |
 
 </details>
-
----
-
-<a id="showcase"></a>
-
-## 七大基础透明素材与五种风格
-
-不想排整张大图、只想单出透明 PNG 拖进 PPT 拼版时，直接用 `asset build`。下面这组放了材料和化学最常用的 7 个基础模型，外加一套四步制备流程图。每张图的视觉检查和文件哈希记在 [实测报告](examples/showcase_v3/README.md) 里。
-
-<p align="center">
-  <img src="examples/showcase_v3/gallery_preview.jpg" alt="七大基础透明素材与四步制备流程图" width="96%" />
-</p>
-<p align="center">
-  <sub><strong>7 个独立透明素材与四步流程图</strong>。</sub>
-  <sub><a href="examples/showcase_v3/">源 YAML</a>。</sub>
-  <sub><a href="examples/showcase_v3/flow.yaml">flow.yaml</a>。</sub>
-  <sub><a href="examples/showcase_v3/build_gallery.py">重跑脚本</a>。</sub>
-</p>
-
-<p align="center">
-  <img src="examples/showcase_v3/styles_preview.jpg" alt="五种风格对比" width="92%" />
-</p>
-<p align="center">
-  <sub><strong>同一份核壳配置只换 <code>style</code> 的五种效果</strong>。</sub>
-  <sub>依次为 flat、scientific_2.5d、soft_3d、realistic_3d、cover。</sub>
-</p>
 
 ---
 

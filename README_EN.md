@@ -59,97 +59,67 @@ scidrawing review build/tandem_3d/figure_editable.pptx --journal nature_double
 
 <a id="journal-benchmarks"></a>
 
-## Top-Journal Open-Workflow Benchmarks: 2D · 2.5D · 3D
+## Side-by-Side Top-Journal Benchmarks: Original Fig. 1 (CC BY 4.0) vs `SciDrawing` Open Workflow (7 Modalities)
 
-To stress-test the open framework beyond built-in templates, we recreated the visual architecture of **3 open-access (CC BY 4.0) top-journal Fig. 1 benchmarks** from scratch across 2D, 2.5D, and 3D modalities. Every figure passed strict `audit`, standalone PPTX/PNG/SVG `review`, and real Windows **PowerPoint 16.0 COM edit → move → save → reopen** verification:
+All 7 benchmarks below pair a real open-access (**CC BY 4.0**) top-journal Fig. 1 on the left with a **100% locally coded / Blender Cycles / Matplotlib / NumPy reproduction on the right (zero AI image generation, zero watermarks, fully reproducible offline)**. Every figure passed strict `audit`, multi-format standalone `review` (`04`–`07` verified across **SVG / PPTX / PDF / 300 DPI PNG / 600 DPI TIFF**), and real Windows **PowerPoint 16.0 COM edit → move → save → reopen** testing ([sources, attribution, and rebuild instructions](examples/journal_benchmark_open/README.md)):
 
-<table>
-<tr>
-<td width="33.3%" align="center" valign="top">
-<strong>01 · 2D Multiplexed Nanopore Sensing</strong><br/>
-<a href="examples/journal_benchmark_open/01_2d/preview.jpg">
-  <img src="examples/journal_benchmark_open/01_2d/preview.jpg" alt="2D open benchmark: nanopore sensing" />
-</a><br/>
-<sub>Ref: <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-43004-9</code><br/>
-Route: <code>free_canvas</code> + custom SVG + native overlays<br/>
-Verified: 300.08 PPI · <strong>61 editable PPTX shapes</strong> · review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/01_2d/flow.yaml">Source YAML</a>
-</td>
-<td width="33.3%" align="center" valign="top">
-<strong>02 · 2.5D hBN Nanofluidic Synapse</strong><br/>
-<a href="examples/journal_benchmark_open/02_25d/preview.jpg">
-  <img src="examples/journal_benchmark_open/02_25d/preview.jpg" alt="2.5D open benchmark: hBN ion transport" />
-</a><br/>
-<sub>Ref: <em>Sci. Adv.</em> (2024) Fig. 1 · DOI <code>10.1126/sciadv.adr1531</code><br/>
-Route: isometric SVG + circular inset + barrier/conductance plots<br/>
-Verified: 300.08 PPI · <strong>77 editable PPTX shapes</strong> · review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/02_25d/flow.yaml">Source YAML</a>
-</td>
-<td width="33.3%" align="center" valign="top">
-<strong>03 · 3D Excitonic Topology in Organic Semiconductors</strong><br/>
-<a href="examples/journal_benchmark_open/03_3d/preview.jpg">
-  <img src="examples/journal_benchmark_open/03_3d/preview.jpg" alt="3D open benchmark: excitonic topology" />
-</a><br/>
-<sub>Ref: <em>Nat. Commun.</em> (2025) Fig. 1 · DOI <code>10.1038/s41467-025-59257-5</code><br/>
-Route: custom Blender Cycles baseplate + circular inset + native labels<br/>
-Verified: 300.08 PPI · <strong>17 editable PPTX shapes</strong> · review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/03_3d/flow.yaml">Source YAML</a>
-</td>
-</tr>
-</table>
+#### 01 · 2D Multiplexed Nanopore Sensing — *Nature Communications* (2023)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_01_2d.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_01_2d.jpg" alt="01 Original vs 2D open reproduction: multiplexed nanopore sensing" width="100%" />
+  </a><br/>
+  <sub>Left: Ren et al., <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <a href="https://doi.org/10.1038/s41467-023-43004-9"><code>10.1038/s41467-023-43004-9</code></a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) | Right: <code>free_canvas</code> + custom SVG + native overlays · 300.08 PPI · <strong>61 editable PPTX shapes</strong> · <a href="examples/journal_benchmark_open/01_2d/preview.jpg">Standalone PNG/JPG</a> · <a href="examples/journal_benchmark_open/01_2d/flow.yaml">Source YAML</a></sub>
+</p>
 
-> Scientific & copyright disclosure: All three benchmarks were rebuilt from scratch with zero pixels reused from the original papers. Traces, energy profiles, textures, and scale bars are illustrative layout reproductions (`schematic`) and do not represent experimental data. Full sources live in [`examples/journal_benchmark_open/`](examples/journal_benchmark_open/).
+#### 02 · 2.5D hBN Nanofluidic Synapse — *Science Advances* (2024)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_02_25d.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_02_25d.jpg" alt="02 Original vs 2.5D open reproduction: hBN nanofluidic synapse" width="100%" />
+  </a><br/>
+  <sub>Left: Noh et al., <em>Sci. Adv.</em> (2024) Fig. 1 · DOI <a href="https://doi.org/10.1126/sciadv.adr1531"><code>10.1126/sciadv.adr1531</code></a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) | Right: isometric SVG + circular inset + barrier/conductance plots · 300.08 PPI · <strong>77 editable PPTX shapes</strong> · <a href="examples/journal_benchmark_open/02_25d/preview.jpg">Standalone JPG</a> · <a href="examples/journal_benchmark_open/02_25d/flow.yaml">Source YAML</a></sub>
+</p>
 
-### Four More Multi-Modal Fig. 1 Benchmarks in Five Formats (`04`–`07`)
+#### 03 · 3D Excitonic Topology in Organic Semiconductors — *Nature Communications* (2025)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_03_3d.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_03_3d.jpg" alt="03 Original vs 3D open reproduction: excitonic topology" width="100%" />
+  </a><br/>
+  <sub>Left: Jankowski et al., <em>Nat. Commun.</em> (2025) Fig. 1 · DOI <a href="https://doi.org/10.1038/s41467-025-59257-5"><code>10.1038/s41467-025-59257-5</code></a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) | Right: custom Blender Cycles baseplate + circular inset + native labels · 300.08 PPI · <strong>17 editable PPTX shapes</strong> · <a href="examples/journal_benchmark_open/03_3d/preview.jpg">Standalone JPG</a> · <a href="examples/journal_benchmark_open/03_3d/flow.yaml">Source YAML</a></sub>
+</p>
 
-All four *Nature Communications* layout studies below were built **100% locally via deterministic Python, Blender Cycles, Matplotlib, and NumPy (zero AI image generation, zero watermarks, fully reproducible offline)**. Each delivers **SVG, PPTX, PDF, 300 DPI PNG, and 600 DPI TIFF**, passing strict audit, 5-format standalone `review`, and Windows PowerPoint 16.0 COM roundtrip verification ([sources, attribution, and rebuild instructions](examples/journal_benchmark_open/README.md)):
+#### 04 · Multimodal Microscopy &amp; Diffraction — *Nature Communications* (2023)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_04_microscopy.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_04_microscopy.jpg" alt="04 Original vs multimodal microscopy open reproduction" width="100%" />
+  </a><br/>
+  <sub>Left: Lee et al., <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <a href="https://doi.org/10.1038/s41467-023-37115-6"><code>10.1038/s41467-023-37115-6</code></a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) | Right: synthetic atomic STEM + FFT/SAED + <code>zoom_connector</code> dual-tangent inset + native <code>colorbar</code> · 600 DPI TIFF · min 354.30 PPI · 5/5 review PASS · <a href="examples/journal_benchmark_open/04_microscopy_multimodal/preview.jpg">Standalone JPG</a> · <a href="examples/journal_benchmark_open/04_microscopy_multimodal/flow.yaml">Source YAML</a></sub>
+</p>
 
-<table>
-<tr>
-<td width="50%" align="center" valign="top">
-<strong>04 · Multimodal Microscopy &amp; Diffraction</strong><br/>
-<a href="examples/journal_benchmark_open/04_microscopy_multimodal/preview.jpg">
-  <img src="examples/journal_benchmark_open/04_microscopy_multimodal/preview.jpg" alt="04 Multimodal microscopy benchmark" />
-</a><br/>
-<sub>Ref: <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-37115-6</code><br/>
-Route: synthetic atomic STEM + FFT/SAED + <code>zoom_connector</code> dual-tangent inset + native <code>colorbar</code><br/>
-Verified: 600 DPI TIFF (4323×3756) · min 354.30 PPI · 5/5 format review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/04_microscopy_multimodal/flow.yaml">Source YAML</a>
-</td>
-<td width="50%" align="center" valign="top">
-<strong>05 · External GLB Mesh &amp; Quantitative Bands</strong><br/>
-<a href="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/preview.jpg">
-  <img src="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/preview.jpg" alt="05 External GLB and quantitative curves benchmark" />
-</a><br/>
-<sub>Ref: <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-42457-2</code><br/>
-Route: multi-material <code>.glb</code> via Cycles + Matplotlib vector bands/cones + shared native <code>legend</code><br/>
-Verified: 600 DPI TIFF (4323×3733) · min 319.88 PPI · 5/5 format review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/flow.yaml">Source YAML</a>
-</td>
-</tr>
-<tr>
-<td width="50%" align="center" valign="top">
-<strong>06 · Bilingual Photorealistic 3D Tandem Electrolyzer</strong><br/>
-<a href="examples/journal_benchmark_open/06_bilingual_process_3d/preview.jpg">
-  <img src="examples/journal_benchmark_open/06_bilingual_process_3d/preview.jpg" alt="06 Bilingual 3D tandem electrolyzer benchmark" />
-</a><br/>
-<sub>Ref: <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-41278-7</code><br/>
-Route: custom Blender Cycles twin cells + circular macro insets + Times New Roman / SimSun pairing<br/>
-Verified: 600 DPI TIFF (4323×3662) · min 455.13 PPI · 5/5 format review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/06_bilingual_process_3d/flow.yaml">Source YAML</a>
-</td>
-<td width="50%" align="center" valign="top">
-<strong>07 · High-Density Single-Cell Quantitative Infographic</strong><br/>
-<a href="examples/journal_benchmark_open/07_data_infographic_all_formats/preview.jpg">
-  <img src="examples/journal_benchmark_open/07_data_infographic_all_formats/preview.jpg" alt="07 High-density single-cell infographic benchmark" />
-</a><br/>
-<sub>Ref: <em>Nat. Commun.</em> (2022) Fig. 1 · DOI <code>10.1038/s41467-022-32283-3</code><br/>
-Route: t-SNE clusters + 21-row dot matrix + 6 gene maps + stacked bars + shared <code>legend</code> &amp; dual <code>colorbar</code><br/>
-Verified: 600 DPI TIFF (4323×4016) · min 319.90 PPI · 5/5 format review PASS</sub><br/>
-<a href="examples/journal_benchmark_open/07_data_infographic_all_formats/flow.yaml">Source YAML</a>
-</td>
-</tr>
-</table>
+#### 05 · External GLB Mesh &amp; Quantitative Bands — *Nature Communications* (2023)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_05_glb_bands.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_05_glb_bands.jpg" alt="05 Original vs external GLB and quantitative bands reproduction" width="100%" />
+  </a><br/>
+  <sub>Left: Pan et al., <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <a href="https://doi.org/10.1038/s41467-023-42457-2"><code>10.1038/s41467-023-42457-2</code></a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) | Right: multi-material <code>.glb</code> via Cycles + Matplotlib vector bands/cones + shared native <code>legend</code> · 600 DPI TIFF · min 319.88 PPI · 5/5 review PASS · <a href="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/preview.jpg">Standalone JPG</a> · <a href="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/flow.yaml">Source YAML</a></sub>
+</p>
+
+#### 06 · Bilingual Photorealistic 3D Tandem Electrolyzer — *Nature Communications* (2023)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_06_bilingual_3d.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_06_bilingual_3d.jpg" alt="06 Original vs bilingual 3D tandem electrolyzer reproduction" width="100%" />
+  </a><br/>
+  <sub>Left: Möller et al., <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <a href="https://doi.org/10.1038/s41467-023-41278-7"><code>10.1038/s41467-023-41278-7</code></a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) | Right: custom Blender Cycles twin cells + circular macro insets + Times New Roman / SimSun pairing · 600 DPI TIFF · min 455.13 PPI · 5/5 review PASS · <a href="examples/journal_benchmark_open/06_bilingual_process_3d/preview.jpg">Standalone JPG</a> · <a href="examples/journal_benchmark_open/06_bilingual_process_3d/flow.yaml">Source YAML</a></sub>
+</p>
+
+#### 07 · High-Density Single-Cell Quantitative Infographic — *Nature Communications* (2022)
+<p align="center">
+  <a href="assets/gallery/journal_benchmarks/compare_07_infographic.jpg">
+    <img src="assets/gallery/journal_benchmarks/compare_07_infographic.jpg" alt="07 Original vs high-density single-cell infographic reproduction" width="100%" />
+  </a><br/>
+  <sub>Left: Lu et al., <em>Nat. Commun.</em> (2022) Fig. 1 · DOI <a href="https://doi.org/10.1038/s41467-022-32283-3"><code>10.1038/s41467-022-32283-3</code></a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) | Right: t-SNE clusters + 21-row dot matrix + 6 gene maps + stacked bars + shared <code>legend</code> &amp; dual <code>colorbar</code> · 600 DPI TIFF · min 319.90 PPI · 5/5 review PASS · <a href="examples/journal_benchmark_open/07_data_infographic_all_formats/preview.jpg">Standalone JPG</a> · <a href="examples/journal_benchmark_open/07_data_infographic_all_formats/flow.yaml">Source YAML</a></sub>
+</p>
+
+> Scientific & copyright disclosure: Each left panel displays the corresponding CC BY 4.0 open-access original Fig. 1 with full attribution above; each right panel was rebuilt from scratch in `SciDrawing` with zero reused pixels, using synthetic traces, textures, and illustrative scales (`schematic`) for layout benchmarking only. Full sources live in [`examples/journal_benchmark_open/`](examples/journal_benchmark_open/).
 
 
 <a id="hero"></a>
@@ -406,7 +376,7 @@ Pass `--paper-style build/paper_style.yaml` to the next build (explicit colors s
 
 ## Optional Built-in Quick Primitives & Reference Galleries
 
-> Everything below is preserved as **optional quick building blocks** and visual regression benchmarks (**15 pure-2D vector samples**, **15 cross-discipline 3D/2D templates**, base assets, and full IR flagships). They are never mandatory—for custom instruments, micrographs, or bespoke scenes, start with the open routes above.
+> Everything below is preserved as **optional quick building blocks** and visual regression benchmarks (**15 pure-2D vector samples**, **15 cross-discipline 3D/2D templates**, and full IR flagships). They are never mandatory—for custom instruments, micrographs, or bespoke scenes, start with the open routes above.
 
 <a id="editorial-2d"></a>
 
@@ -676,28 +646,6 @@ Dual 3D views (nanorod sensing array + thin-film stack) + wide dynamic pulse res
 - `15` High-temperature CVD 4-step synthesis: [preview](assets/gallery/disciplines/15_cvd_thermal_synthesis.jpg) · [flow.yaml](examples/disciplines_v3/15_cvd_thermal_synthesis/flow.yaml)
 
 </details>
-
----
-
-<a id="showcase"></a>
-
-## Base Transparent Assets & Five Rendering Styles
-
-If you just want clean transparent PNGs to drag into your own slides, use `asset build`. This showcase covers 7 everyday materials/chemistry models (beaker, tube furnace, porous core–shell cutaway, wrinkled nanosheet, porous sphere, COD 9008667 LiF lattice, solid–liquid interface) plus a 4-step workflow. Full inspection notes and checksums are in [examples/showcase_v3/README.md](examples/showcase_v3/README.md).
-
-<p align="center">
-  <img src="examples/showcase_v3/gallery_preview.jpg" alt="Seven transparent materials assets and a four-step workflow" width="96%" />
-</p>
-<p align="center">
-  <sub><strong>7 standalone transparent assets &amp; 4-step workflow</strong> (<a href="examples/showcase_v3/">source YAMLs</a> · <a href="examples/showcase_v3/flow.yaml">flow.yaml</a> · <a href="examples/showcase_v3/build_gallery.py">build_gallery.py</a>)</sub>
-</p>
-
-<p align="center">
-  <img src="examples/showcase_v3/styles_preview.jpg" alt="Same core-shell model rendered in five styles: flat, scientific_2.5d, soft_3d, realistic_3d, cover" width="92%" />
-</p>
-<p align="center">
-  <sub><strong>Five styles from one identical spec</strong>: <code>flat</code> (pure vector), <code>scientific_2.5d</code> (vector relief), <code>soft_3d</code> (default for white slides), <code>realistic_3d</code> (stronger specular), and <code>cover</code> (high-contrast lighting).</sub>
-</p>
 
 ---
 
