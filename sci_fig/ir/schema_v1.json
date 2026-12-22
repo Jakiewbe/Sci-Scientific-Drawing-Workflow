@@ -346,7 +346,23 @@
             "required": ["id", "type", "z_index", "x_mm", "y_mm"],
             "properties": {
               "id": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"},
-              "type": {"enum": ["text", "arrow", "box", "divider", "ring", "scale_bar"]},
+              "type": {"enum": ["text", "arrow", "box", "divider", "ring", "scale_bar", "elbow_callout", "legend", "colorbar", "zoom_connector"]},
+              "bindings": {"type": "object", "propertyNames": {"enum": ["pos", "from", "to", "target", "elbow", "end"]}, "additionalProperties": {"$ref": "#/$defs/canvas_binding"}},
+              "elbow_mm": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+              "side": {"enum": ["left", "right", "top", "bottom"]},
+              "dot": {"type": "boolean"},
+              "arrow": {"type": "boolean"},
+              "entries": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["label", "kind", "color"], "properties": {"label": {"type": "string", "minLength": 1}, "kind": {"enum": ["swatch", "circle", "line", "dashed", "arrow"]}, "color": {"type": "string", "pattern": "^#[a-fA-F0-9]{6}$"}, "fill": {"type": "string", "pattern": "^#[a-fA-F0-9]{6}$"}}}, "minItems": 1},
+              "direction": {"enum": ["horizontal", "vertical"]},
+              "cols": {"type": "integer", "minimum": 1},
+              "orientation": {"enum": ["horizontal", "vertical"]},
+              "stops": {"type": "array", "items": {"type": "string", "pattern": "^#[a-fA-F0-9]{6}$"}, "minItems": 2, "maxItems": 7},
+              "ticks": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["value", "label"], "properties": {"value": {"type": "number", "minimum": 0, "maximum": 1}, "label": {"type": "string", "minLength": 1}}}, "minItems": 1},
+              "title": {"type": "string", "minLength": 1},
+              "display_unit": {"type": "string", "minLength": 1},
+              "source_uv": {"type": "object", "additionalProperties": false, "required": ["ref", "uv"], "properties": {"ref": {"type": "string", "minLength": 1}, "uv": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number", "minimum": 0, "maximum": 1}}}},
+              "to_ref": {"type": "string", "minLength": 1},
+              "box_color": {"type": "string", "pattern": "^#[a-fA-F0-9]{6}$"},
               "z_index": {"type": "integer"},
               "x_mm": {"type": "number"},
               "y_mm": {"type": "number"},
@@ -383,6 +399,10 @@
               "cjk_font_family": {"enum": ["SimSun", "Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Noto Serif CJK SC", "Songti SC", "PingFang SC"]}
             },
             "allOf": [
+              {"if": {"properties": {"type": {"const": "zoom_connector"}}}, "then": {"required": ["w_mm", "h_mm", "to_ref"]}},
+              {"if": {"properties": {"type": {"const": "elbow_callout"}}}, "then": {"required": ["x2_mm", "y2_mm", "text"]}},
+              {"if": {"properties": {"type": {"const": "colorbar"}}}, "then": {"required": ["w_mm", "h_mm", "ticks", "stops"]}},
+              {"if": {"properties": {"type": {"const": "legend"}}}, "then": {"required": ["entries"]}},
               {"if": {"properties": {"type": {"const": "text"}}}, "then": {"required": ["text"]}},
               {"if": {"properties": {"type": {"const": "box"}}}, "then": {"required": ["w_mm", "h_mm"]}},
               {"if": {"properties": {"type": {"enum": ["arrow", "scale_bar", "divider"]}}}, "then": {"required": ["x2_mm", "y2_mm"]}}
@@ -524,6 +544,7 @@
     }
   },
   "$defs": {
+    "canvas_binding": {"type": "object", "additionalProperties": false, "required": ["ref", "at"], "properties": {"ref": {"type": "string", "minLength": 1}, "at": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 1}}, "offset_mm": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}}}},
     "point3": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
     "projected_overlay": {
       "type": "object",

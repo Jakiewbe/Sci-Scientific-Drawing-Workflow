@@ -161,8 +161,14 @@ def svg_mark(item, parent, defs, markers, font, sizes, boxes, cjk_font=None):
     attrs = {"id": name, "stroke": ink, "stroke-width": str(item.get("width_pt", 1)*25.4/72)}
     if kind == "box":
         r = ET.SubElement(parent, "rect", {**attrs, "x": str(x), "y": str(y), "width": str(item["w_mm"]),
-                      "height": str(item["h_mm"]), "fill": item.get("fill", "none"),
+                      "height": str(item["h_mm"]), "fill": item.get("fill") or "none",
                       "fill-opacity": str(item.get("fill_opacity", 1.0))})
+        if "stops" in item:
+            gradient = ET.SubElement(defs, "linearGradient", id=name+"_gradient", x1="0",
+                                     y1="1" if item["vertical"] else "0", x2="0" if item["vertical"] else "1", y2="0")
+            for i, color in enumerate(item["stops"]):
+                ET.SubElement(gradient, "stop", {"offset":str(i/(len(item["stops"])-1)), "stop-color":color})
+            r.set("fill", f"url(#{name}_gradient)")
         if item.get("corner_radius_mm") is not None: r.set("rx", str(item["corner_radius_mm"])); r.set("ry", str(item["corner_radius_mm"]))
         if item.get("dashed"): r.set("stroke-dasharray", "1.4,1.1")
     elif kind == "ring":
@@ -278,6 +284,18 @@ def pptx_mark(item, slide, font, sizes, cjk_font=None):
                 shape = _add_pptx_connector(slide, name, ends, arrow=False)
             shape.line.color.rgb = RGBColor(*hex_to_rgb(ink))
             shape.line.width = Mm(item["bar_height_mm"]) if kind == "scale_bar" and "bar_height_mm" in item else Pt(stroke)
+        if "stops" in item:
+            shape.fill.gradient()
+            shape.fill.gradient_angle = 90 if item["vertical"] else 0
+            stops = shape._element.spPr.find(".//{*}gsLst")
+            stops.clear()
+            for i,color in enumerate(item["stops"]):
+                stop = OxmlElement("a:gs")
+                stop.set("pos",str(round(i*100000/(len(item["stops"])-1))))
+                rgb = OxmlElement("a:srgbClr")
+                rgb.set("val",color[1:].upper())
+                stop.append(rgb)
+                stops.append(stop)
         shape.name = name
         line = shape.line._get_or_add_ln()
         if item.get("dashed"):

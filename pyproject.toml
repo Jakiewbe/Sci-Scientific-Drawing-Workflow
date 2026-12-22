@@ -28,6 +28,7 @@ dependencies = [
   "scikit-image>=0.22",
   "pillow>=10.0",
   "python-pptx>=1.0",
+  "pypdf>=6.4,<7",
   "lxml>=5.0",
   "jsonschema>=4.20",
   "psutil>=5.9",

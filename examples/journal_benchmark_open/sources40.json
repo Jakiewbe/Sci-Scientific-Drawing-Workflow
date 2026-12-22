@@ -1,0 +1,54 @@
+[
+  {
+    "case": "04_microscopy_multimodal",
+    "first_author": "Lee",
+    "doi": "10.1038/s41467-023-37115-6",
+    "pmcid": "PMC10079928",
+    "year": "2023",
+    "journal": "Nature Communications",
+    "title": "Atomic-scale origin of the low grain-boundary resistance in perovskite solid electrolyte Li0.375Sr0.4375Ta0.75Zr0.25O3",
+    "figure": "Fig. 1",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "original_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC10079928.1/41467_2023_37115_Fig1_HTML.jpg",
+    "credit": "Visual layout benchmark inspired by DOI 10.1038/s41467-023-37115-6 (CC BY 4.0); schematic reproduction"
+  },
+  {
+    "case": "05_mesh_cif_data_hybrid",
+    "first_author": "Pan",
+    "doi": "10.1038/s41467-023-42457-2",
+    "pmcid": "PMC10587095",
+    "year": "2023",
+    "journal": "Nature Communications",
+    "title": "Real higher-order Weyl photonic crystal",
+    "figure": "Fig. 1",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "original_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC10587095.1/41467_2023_42457_Fig1_HTML.jpg",
+    "credit": "Visual layout benchmark inspired by DOI 10.1038/s41467-023-42457-2 (CC BY 4.0); schematic reproduction"
+  },
+  {
+    "case": "06_bilingual_process_3d",
+    "first_author": "Möller",
+    "doi": "10.1038/s41467-023-41278-7",
+    "pmcid": "PMC10502113",
+    "year": "2023",
+    "journal": "Nature Communications",
+    "title": "A CO2 electrolyzer tandem cell system for CO2-CO co-feed valorization in a Ni-N-C/Cu-catalyzed reaction cascade",
+    "figure": "Fig. 1",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "original_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC10502113.1/41467_2023_41278_Fig1_HTML.jpg",
+    "credit": "Visual layout benchmark inspired by DOI 10.1038/s41467-023-41278-7 (CC BY 4.0); schematic reproduction"
+  },
+  {
+    "case": "07_data_infographic_all_formats",
+    "first_author": "Lu",
+    "doi": "10.1038/s41467-022-32283-3",
+    "pmcid": "PMC9357016",
+    "year": "2022",
+    "journal": "Nature Communications",
+    "title": "A single-cell atlas of the multicellular ecosystem of primary and metastatic hepatocellular carcinoma",
+    "figure": "Fig. 1",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "original_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC9357016.1/41467_2022_32283_Fig1_HTML.jpg",
+    "credit": "Visual layout benchmark inspired by DOI 10.1038/s41467-022-32283-3 (CC BY 4.0); schematic reproduction"
+  }
+]

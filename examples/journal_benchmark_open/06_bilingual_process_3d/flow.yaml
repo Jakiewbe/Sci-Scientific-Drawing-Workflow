@@ -1,0 +1,399 @@
+title: Visual layout benchmark inspired by DOI 10.1038/s41467-023-41278-7 (CC BY 4.0); schematic reproduction
+layout: free_canvas
+canvas:
+- 183
+- 155
+style: flat
+font_family: Times New Roman
+steps:
+- id: rig
+  unit: mm
+  x: 5
+  y: 24
+  w: 173
+  h: 78.69
+  z_index: 0
+  chrome: none
+  label_position: none
+  asset:
+    model: image
+    image_file: rig.png
+    source_kind: render_3d
+    source: Visual layout benchmark inspired by DOI 10.1038/s41467-023-41278-7 (CC BY 4.0); schematic reproduction
+    evidence_type: schematic
+    fit: cover
+- id: supply
+  unit: mm
+  x: 8
+  y: 106
+  w: 34
+  h: 34
+  z_index: 10
+  chrome: none
+  label_position: none
+  asset:
+    model: image
+    image_file: inlet.png
+    source_kind: render_3d
+    source: Visual layout benchmark inspired by DOI 10.1038/s41467-023-41278-7 (CC BY 4.0); schematic reproduction
+    evidence_type: schematic
+    fit: cover
+    clip: circle
+    border_color: '#164F82'
+    border_width_pt: 0.9
+- id: face
+  unit: mm
+  x: 141
+  y: 106
+  w: 34
+  h: 34
+  z_index: 10
+  chrome: none
+  label_position: none
+  asset:
+    model: image
+    image_file: cathode.png
+    source_kind: render_3d
+    source: Visual layout benchmark inspired by DOI 10.1038/s41467-023-41278-7 (CC BY 4.0); schematic reproduction
+    evidence_type: schematic
+    fit: cover
+    clip: circle
+    border_color: '#9E3926'
+    border_width_pt: 0.9
+overlays:
+- type: text
+  id: panel_a
+  unit: mm
+  z_index: 20
+  pos:
+  - 6
+  - 6
+  text: a
+  font_size_pt: 13
+  color: '#192E43'
+  bold: true
+- type: text
+  id: title_main
+  unit: mm
+  z_index: 20
+  pos:
+  - 13
+  - 6
+  text: 串联电解系统   /   Tandem CO_{2} electrolysis
+  font_size_pt: 11
+  color: '#192E43'
+  bold: true
+  align: left
+- type: divider
+  id: divider
+  unit: mm
+  z_index: 20
+  from:
+  - 5
+  - 10.8
+  to:
+  - 178
+  - 10.8
+  color: '#AEC0CF'
+  width_pt: 0.65
+- type: text
+  id: input
+  unit: mm
+  z_index: 20
+  pos:
+  - 14
+  - 17
+  text: CO_{2}
+  font_size_pt: 10
+  color: '#9E3926'
+  bold: true
+- type: arrow
+  id: feed
+  unit: mm
+  z_index: 20
+  from:
+  - 21
+  - 17
+  to:
+  - 31
+  - 17
+  color: '#9E3926'
+  width_pt: 1.1
+- type: text
+  id: first
+  unit: mm
+  z_index: 20
+  pos:
+  - 49
+  - 17
+  text: 一级电解槽  /  Cell 1
+  font_size_pt: 9.5
+  color: '#192E43'
+  bold: true
+- type: text
+  id: intermediate
+  unit: mm
+  z_index: 20
+  pos:
+  - 90
+  - 15
+  text: CO + CO_{2} + H_{2}
+  font_size_pt: 8.5
+  color: '#9E3926'
+  bold: true
+- type: arrow
+  id: mix
+  unit: mm
+  z_index: 20
+  from:
+  - 68
+  - 19
+  to:
+  - 112
+  - 19
+  color: '#9E3926'
+  width_pt: 1.1
+- type: text
+  id: second
+  unit: mm
+  z_index: 20
+  pos:
+  - 131
+  - 17
+  text: 二级电解槽  /  Cell 2
+  font_size_pt: 9.5
+  color: '#192E43'
+  bold: true
+- type: arrow
+  id: out
+  unit: mm
+  z_index: 20
+  from:
+  - 151
+  - 17
+  to:
+  - 161
+  - 17
+  color: '#9E3926'
+  width_pt: 1.1
+- type: text
+  id: product
+  unit: mm
+  z_index: 20
+  pos:
+  - 170
+  - 17
+  text: C_{2+}
+  font_size_pt: 10
+  color: '#9E3926'
+  bold: true
+- type: elbow_callout
+  id: gas
+  unit: mm
+  z_index: 20
+  target:
+    ref: rig
+    at:
+    - 0.505
+    - 0.393
+  end:
+  - 92
+  - 34
+  side: top
+  elbow:
+  - 92
+  - 39
+  text: 气路  /  Gas
+  dot: true
+  color: '#9E3926'
+  width_pt: 1
+  font_size_pt: 8.7
+  bold: true
+  halo: true
+- type: elbow_callout
+  id: water
+  unit: mm
+  z_index: 20
+  target:
+    ref: rig
+    at:
+    - 0.105
+    - 0.69
+  end:
+  - 27
+  - 96
+  side: right
+  elbow:
+  - 23
+  - 96
+  text: 电解液  /  Anolyte
+  color: '#164F82'
+  dot: true
+  width_pt: 0.9
+  font_size_pt: 8.3
+  bold: true
+  halo: true
+- type: arrow
+  id: stage_flow
+  unit: mm
+  z_index: 20
+  from:
+  - 81
+  - 71
+  to:
+  - 101
+  - 71
+  color: '#9E3926'
+  width_pt: 1.2
+  bend_mm: 6
+  dashed: true
+- type: text
+  id: panel_b
+  unit: mm
+  z_index: 20
+  pos:
+  - 6
+  - 28
+  text: b
+  font_size_pt: 12
+  color: '#192E43'
+  bold: true
+  halo: true
+- type: text
+  id: panel_c
+  unit: mm
+  z_index: 20
+  pos:
+  - 6
+  - 107
+  text: c
+  font_size_pt: 12
+  color: '#192E43'
+  bold: true
+- type: text
+  id: stage0
+  unit: mm
+  z_index: 20
+  pos:
+  - 68
+  - 114
+  text: '阴极  /  Cathode   Ni–N–C
+
+    进料  /  Feed   CO_{2}
+
+    产物  /  Product   CO'
+  font_size_pt: 8.6
+  color: '#164F82'
+  bold: true
+  line_spacing: 1.55
+  bg_color: '#F5F7F9'
+  border_color: '#AEC0CF'
+  border_width_pt: 0.55
+  bg_opacity: 0.94
+  pad_mm: 2.1
+  w_mm: 38
+  corner_radius_mm: 1.4
+- type: text
+  id: stage1
+  unit: mm
+  z_index: 20
+  pos:
+  - 115
+  - 114
+  text: '阴极  /  Cathode   Cu
+
+    进料  /  Feed   CO + CO_{2}
+
+    产物  /  Product   C_{2+}'
+  font_size_pt: 8.6
+  color: '#9E3926'
+  bold: true
+  line_spacing: 1.55
+  bg_color: '#F5F7F9'
+  border_color: '#AEC0CF'
+  border_width_pt: 0.55
+  bg_opacity: 0.94
+  pad_mm: 2.1
+  w_mm: 38
+  corner_radius_mm: 1.4
+- type: text
+  id: fitting
+  unit: mm
+  z_index: 20
+  pos:
+  - 25
+  - 144
+  text: 进液口  /  Inlet
+  font_size_pt: 8.6
+  color: '#164F82'
+  bold: true
+- type: text
+  id: channels
+  unit: mm
+  z_index: 20
+  pos:
+  - 158
+  - 144
+  text: 流道  /  Flow field
+  font_size_pt: 8.6
+  color: '#9E3926'
+  bold: true
+- type: text
+  id: legend_gas
+  unit: mm
+  z_index: 20
+  pos:
+  - 72
+  - 137
+  text: 气路  Gas
+  font_size_pt: 8.6
+  color: '#9E3926'
+  bold: true
+- type: text
+  id: legend_liq
+  unit: mm
+  z_index: 20
+  pos:
+  - 117
+  - 137
+  text: 液路  Liquid
+  font_size_pt: 8.6
+  color: '#164F82'
+  bold: true
+- type: arrow
+  id: red_rule
+  unit: mm
+  z_index: 20
+  from:
+  - 51
+  - 137
+  to:
+  - 61
+  - 137
+  color: '#9E3926'
+  width_pt: 1.25
+- type: arrow
+  id: blue_rule
+  unit: mm
+  z_index: 20
+  from:
+  - 95
+  - 137
+  to:
+  - 105
+  - 137
+  color: '#164F82'
+  width_pt: 1.25
+- type: text
+  id: note
+  unit: mm
+  z_index: 20
+  pos:
+  - 91.5
+  - 151
+  text: 示意重绘   /   Schematic reproduction. Both detail views are simulated renders.
+  font_size_pt: 8.3
+  color: '#476077'
+  bold: false
+canvas_preset: nature_double
+cjk_font_family: SimSun

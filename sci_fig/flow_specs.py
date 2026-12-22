@@ -125,6 +125,15 @@ def load_flow_spec(path: Path) -> dict:
     step_ids = [step.get("id", str(i + 1)) for i, step in enumerate(flow["steps"])]
     if len(set(step_ids)) != len(step_ids):
         raise ValueError("Each flow step id must be unique")
+    for overlay in flow.get("overlays", []):
+        if not isinstance(overlay, dict):
+            raise ValueError("Each overlay must be a mapping")
+        for key in ("pos", "from", "to", "target", "end", "elbow", "from_box", "to_ref"):
+            value = overlay.get(key)
+            if isinstance(value, dict) or (key == "to_ref" and key in overlay):
+                ref = value.get("ref") if isinstance(value, dict) else value
+                if not isinstance(ref, str) or ref not in step_ids:
+                    raise ValueError(f"OVERLAY_INVALID {key} references unknown step.id {ref!r}")
     if "connections" in flow:
         if not isinstance(flow["connections"], list):
             raise ValueError("connections must be a list")
@@ -169,11 +178,33 @@ def _check_callout(callout):
         raise ValueError("leader must be boolean")
 
 
-def _canvas_element(raw, canvas, index, default_z):
-    allowed(raw, "type kind id z_index unit units pos x y w h from to x1 y1 x2 y2 color fill width_pt text font_size_pt bold align line_spacing w_mm bg_color bg_opacity border_color border_width_pt corner_radius_mm pad_mm halo dashed bidirectional bend_mm head_size label_offset_mm r rx ry fill_opacity length_mm label bar_height_mm position cjk_font_family")
+def _canvas_element(raw, canvas, index, default_z, refs, rects):
+    from sci_fig.compositor.canvas_layout import anchored, resolve_mark
+    raw = dict(raw)
+    def node_id(ref):
+        if not isinstance(ref, str) or ref not in refs:
+            raise ValueError(f"OVERLAY_INVALID unknown step.id {ref!r}")
+        return refs[ref]
+    bindings = {}
+    for key in ("pos","from","to","target","end","elbow"):
+        binding = raw.get(key)
+        if not isinstance(binding,dict):
+            continue
+        allowed(binding,"ref at offset_mm")
+        for field, pair in (("at",binding.get("at")), ("offset_mm",binding.get("offset_mm",[0,0]))):
+            if not isinstance(pair,list) or len(pair)!=2 or any(type(v) not in (int,float) or not math.isfinite(v) for v in pair):
+                raise ValueError(f"{key}.{field} requires two finite numbers")
+        if not all(0<=v<=1 for v in binding["at"]):
+            raise ValueError(f"{key}.at must be normalized to [0,1]")
+        bindings[key] = dict(binding, ref=node_id(binding.get("ref")))
+        raw[key] = list(anchored(bindings[key],rects))
+    allowed(raw, "type kind id z_index unit units pos x y w h from to x1 y1 x2 y2 color fill width_pt text font_size_pt bold align line_spacing w_mm bg_color bg_opacity border_color border_width_pt corner_radius_mm pad_mm halo dashed bidirectional bend_mm head_size label_offset_mm r rx ry fill_opacity length_mm label bar_height_mm position cjk_font_family target elbow end side dot arrow direction cols entries h_mm orientation stops ticks title from_box to_ref box_color display_unit")
     kind = raw.get("type", raw.get("kind"))
     unit = raw.get("unit", raw.get("units", "auto"))
-    if kind not in ("text", "arrow", "box", "divider", "ring", "scale_bar") or unit not in ("auto", "mm", "relative"):
+    if kind=="colorbar" and unit not in ("auto","relative","mm"):
+        raw["display_unit"] = unit
+        unit = raw.get("units","mm")
+    if kind not in ("text", "arrow", "box", "divider", "ring", "scale_bar","legend","colorbar","elbow_callout","zoom_connector") or unit not in ("auto", "mm", "relative"):
         raise ValueError("Invalid overlay type or unit")
     def point(pair):
         if not isinstance(pair, list) or len(pair) != 2:
@@ -185,15 +216,45 @@ def _canvas_element(raw, canvas, index, default_z):
         return result
     obj = dict(id=raw.get("id", f"canvas_{index}"), type=kind, z_index=raw.get("z_index", default_z))
     obj.update({k: raw[k] for k in ("color", "fill", "width_pt", "text", "font_size_pt", "bold", "align", "line_spacing", "w_mm", "bg_color", "bg_opacity", "border_color", "border_width_pt", "corner_radius_mm", "pad_mm", "halo", "dashed", "bidirectional", "bend_mm", "head_size", "label_offset_mm", "fill_opacity", "label", "bar_height_mm", "position", "cjk_font_family") if k in raw})
+    if bindings:
+        obj["bindings"] = bindings
+    def coord(key, fallback=None):
+        return raw[key] if key in bindings else point(raw.get(key, fallback))
+    for field in ("side","dot","arrow","entries","direction","cols","orientation","stops","ticks","title","display_unit","h_mm","box_color"):
+        if field in raw:
+            obj[field] = raw[field]
     if kind in ("arrow", "divider"):
-        obj["x_mm"], obj["y_mm"] = point(raw.get("from", [raw.get("x1"), raw.get("y1")]))
-        obj["x2_mm"], obj["y2_mm"] = point(raw.get("to", [raw.get("x2"), raw.get("y2")]))
+        obj["x_mm"], obj["y_mm"] = coord("from", [raw.get("x1"),raw.get("y1")])
+        obj["x2_mm"], obj["y2_mm"] = coord("to", [raw.get("x2"),raw.get("y2")])
+    elif kind=="elbow_callout":
+        obj["x_mm"], obj["y_mm"] = coord("target")
+        obj["x2_mm"], obj["y2_mm"] = coord("end")
+        if "elbow" in raw:
+            obj["elbow_mm"] = coord("elbow")
+    elif kind in ("legend","colorbar"):
+        obj["x_mm"], obj["y_mm"] = coord("pos")
+    elif kind=="zoom_connector":
+        obj["to_ref"] = node_id(raw.get("to_ref"))
+        box = raw.get("from_box")
+        if isinstance(box,dict):
+            allowed(box,"ref uv")
+            uv = box.get("uv")
+            if (not isinstance(uv,list) or len(uv)!=4 or any(type(v) not in (int,float) for v in uv)
+                    or not (0<=uv[0]<uv[2]<=1 and 0<=uv[1]<uv[3]<=1)):
+                raise ValueError("zoom_connector requires increasing normalized uv bounds")
+            obj["source_uv"] = dict(ref=node_id(box.get("ref")),uv=uv)
+            obj = resolve_mark(obj,rects)
+        elif isinstance(box,list) and len(box)==4:
+            obj["x_mm"],obj["y_mm"] = point(box[:2])
+            obj["w_mm"],obj["h_mm"] = point(box[2:])
+        else:
+            raise ValueError("zoom_connector requires from_box")
     elif kind in ("text", "box"):
-        obj["x_mm"], obj["y_mm"] = point(raw.get("pos", [raw.get("x"), raw.get("y")]))
+        obj["x_mm"], obj["y_mm"] = coord("pos", [raw.get("x"), raw.get("y")])
         if kind == "box":
             obj["w_mm"], obj["h_mm"] = point([raw.get("w"), raw.get("h")])
     elif kind == "ring":
-        obj["x_mm"], obj["y_mm"] = point(raw.get("pos", [raw.get("x"), raw.get("y")]))
+        obj["x_mm"], obj["y_mm"] = coord("pos", [raw.get("x"), raw.get("y")])
         if isinstance(raw.get("r"), list):
             obj["rx_mm"], obj["ry_mm"] = point(raw["r"])
         elif "rx" in raw or "ry" in raw:
@@ -204,7 +265,7 @@ def _canvas_element(raw, canvas, index, default_z):
         if obj["rx_mm"] <= 0 or obj["ry_mm"] <= 0:
             raise ValueError("ring requires positive r or rx/ry")
     else:
-        obj["x_mm"], obj["y_mm"] = point(raw.get("pos", [raw.get("x"), raw.get("y")]))
+        obj["x_mm"], obj["y_mm"] = coord("pos", [raw.get("x"), raw.get("y")])
         obj["x2_mm"] = obj["x_mm"] + float(raw.get("length_mm", 0))
         obj["y2_mm"] = obj["y_mm"]
         if obj["x2_mm"] <= obj["x_mm"]:
@@ -699,8 +760,15 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
     if explicit_z or layout_mode == "free_canvas":
         ir["layout"].setdefault("overlays", [])
     top = max(n.get("z_index", i) for i, n in enumerate(ir["layout"]["nodes"])) + 1
-    for i, item in enumerate(flow.get("overlays", [])):
-        ir["layout"].setdefault("overlays", []).append(_canvas_element(item, canvas, i, top+i))
+    overlays = flow.get("overlays", [])
+    refs = {s.get("id",str(i+1)):n["node_id"] for i,(s,n) in enumerate(zip(steps,
+            (n for n in ir["layout"]["nodes"] if n["kind"]=="scene_group")))}
+    from sci_fig.compositor.canvas_layout import layer_rects
+    wanted = {refs[v["ref"]] for m in overlays for v in m.values()
+              if isinstance(v,dict) and isinstance(v.get("ref"),str) and v["ref"] in refs}
+    rects = layer_rects(ir,data_dir or flow_path.parent,wanted=wanted) if wanted else {}
+    for i, item in enumerate(overlays):
+        ir["layout"].setdefault("overlays", []).append(_canvas_element(item, canvas, i, top+i, refs, rects))
     return ir
 
 
@@ -739,7 +807,7 @@ def compile_flow_spec(flow, path, out, quality, style, changes, samples, paper_s
 
 
 def build_flow(path: Path, out: Path, quality="final", style=None, changes=(), samples=None,
-               paper_style=None, *, _spec=None, _reverted_from=None):
+               paper_style=None, *, _spec=None, _reverted_from=None, debug_grid=False):
     flow = load_flow_spec(path) if _spec is None else _spec
     changes = tuple(changes)
     ir, result, snapshot = compile_flow_spec(flow, path, out, quality, style, changes, samples, paper_style)
@@ -755,6 +823,10 @@ def build_flow(path: Path, out: Path, quality="final", style=None, changes=(), s
         staged[saved] = json.dumps(snapshot, ensure_ascii=False, indent=2).encode()
     staged[out/"figure.png"] = (out/"figure_300dpi.png").read_bytes()
     with Image.open(out/"figure_300dpi.png") as image:
+        if debug_grid:
+            from sci_fig.compositor.canvas_layout import debug_grid as draw_grid
+            draw_grid(image,ir,snapshot["steps"],out)
+            result["debug_grid"] = str(out/"debug_grid.jpg")
         result["rev"] = commit_build(out, staged, snapshot, result, image, kind="flow", quality=quality,
                                      changes=changes, samples=samples, reverted_from=_reverted_from)
     return {**result, "assets_standalone": str(standalone), "png": str(out/"figure.png"), "pdf": str(out/"figure.pdf")}

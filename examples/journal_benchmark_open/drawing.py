@@ -30,7 +30,7 @@ class Plate:
                                     source=self.title, evidence_type='schematic', fit='cover', **style), z)
 
     def mark(self, kind, name, **kw):
-        self.flow['overlays'].append(dict(type=kind, id=name, unit='mm', z_index=20, **kw))
+        self.flow['overlays'].append(dict(type=kind, id=name, unit=kw.pop('unit','mm'), z_index=kw.pop('z_index',20), **kw))
 
     def text(self, name, x, y, value, pt=8.5, color=INK, bold=False, **kw):
         self.mark('text', name, pos=[x,y], text=value, font_size_pt=pt, color=color, bold=bold, **kw)

@@ -347,7 +347,7 @@ def _build_high_level_tool_specs() -> List[Dict[str, Any]]:
                     "out_dir": _path_schema(), "image": _path_schema(),
                     "journal": {"type": "string", "enum": _JOURNAL_CHOICES}},
                     "required": ["out_dir"], "additionalProperties": False}})
-    out.append({"name": "review_external_figure", "description": "Review a finished PNG, SVG or PPTX directly, without YAML or compilation.",
+    out.append({"name": "review_external_figure", "description": "Review a five-format project directory or finished PNG, TIFF, PDF, SVG or PPTX directly, without YAML or compilation.",
                 "inputSchema": {"type": "object", "properties": {
                     "figure_file": _path_schema(), "journal": {"type": "string", "enum": [*_JOURNAL_CHOICES, "thesis_a4", "slide_16x9"]},
                     "target_width_mm": {"type": "number", "exclusiveMinimum": 0}},
@@ -907,14 +907,20 @@ class McpServer:
         return {"open_asset_models": open_models,
                 "builtin_quick_primitives": sorted(set(MODELS) - set(open_models)),
                 "description": "Freely combine external images, photos, meshes, data, and optional primitives. Manual design review needs no YAML.",
-                "review_external_figure": {"figure_file": "workspace-relative PNG/JPEG/TIFF/WebP, SVG or PPTX",
+                "review_external_figure": {"figure_file": "workspace-relative project directory, PNG/JPEG/TIFF/WebP, PDF, SVG or PPTX",
                                            "options": ["journal", "target_width_mm"]},
                 "canvas": {"font_family": ["Arial", "Helvetica", "Times New Roman", "Calibri", "DejaVu Sans", "DejaVu Serif"],
                            "cjk_font_family": ["SimSun", "Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Noto Serif CJK SC", "Songti SC", "PingFang SC"],
                            "layouts": ["free_canvas", "free_grid", "mechanism_canvas"],
                            "canvas_presets": {"nature_single": [89, 70], "nature_double": [183, 105], "thesis_a4": [150, 95], "slide_16x9": [338.67, 190.5]},
                            "step": ["unit", "x", "y", "w", "h", "z_index", "callouts"],
+                           "anchor": {"ref": "step.id", "at": [0.5,0.5], "offset_mm": [0,0]},
+                           "preview": "flow build --debug-grid writes debug_grid.jpg only",
                            "overlay_parameters": {
+                               "elbow_callout": ["target","elbow","end","side","text","dot","arrow"],
+                               "legend": ["pos","entries","direction","cols","bg_color","bg_opacity","border_color","corner_radius_mm"],
+                               "colorbar": ["pos","w_mm","h_mm","orientation","stops","ticks","title","unit"],
+                               "zoom_connector": ["from_box","to_ref","box_color","dashed"],
                                "common": ["id", "unit", "z_index", "color", "width_pt", "text", "font_size_pt", "bold", "halo", "label_offset_mm"],
                                "text": ["pos", "align", "line_spacing", "w_mm", "bg_color", "bg_opacity", "border_color", "border_width_pt", "corner_radius_mm", "pad_mm", "cjk_font_family"],
                                "arrow": ["from", "to", "dashed", "bidirectional", "bend_mm", "head_size", "label_offset_mm"],
@@ -922,7 +928,7 @@ class McpServer:
                                "box": ["pos", "w", "h", "corner_radius_mm", "dashed", "fill", "fill_opacity"],
                                "ring": ["pos", "r", "rx", "ry", "fill", "fill_opacity", "dashed"],
                                "scale_bar": ["pos", "length_mm", "label", "bar_height_mm", "position", "bg_color", "bg_opacity"]},
-                           "overlays": ["text", "arrow", "box", "divider", "ring", "scale_bar"]},
+                           "overlays": ["text", "arrow", "box", "divider", "ring", "scale_bar", "elbow_callout", "legend", "colorbar", "zoom_connector"]},
                 "ok": True, "models": sorted(MODELS.keys()), "generators": dict(MODELS),
                 "styles": dict(STYLE_PRESETS), "flow_layouts": list(FLOW_LAYOUTS),
                 "flow_layout_parameters": {"continuous_process": {"asset_model": "schematic_scene",
@@ -1025,7 +1031,7 @@ class McpServer:
     def _tool_review_external_figure(self, args: Dict[str, Any]) -> Dict[str, Any]:
         if PureWindowsPath(args["figure_file"]).anchor:
             raise SandboxError("PATH_OUTSIDE_WORKSPACE", "figure_file must be workspace-relative")
-        source = self.sandbox.resolve_path(args["figure_file"], must_exist=True, expect_dir=False)
+        source = self.sandbox.resolve_path(args["figure_file"], must_exist=True)
         report = review_external_figure(source, journal=args.get("journal", "nature_double"), target_width_mm=args.get("target_width_mm"))
         return self.sandbox.sanitize_value({"ok": True, "figure_file": self.sandbox.to_rel_posix(source), **report})
 

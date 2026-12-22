@@ -717,7 +717,8 @@ def audit_publication_compliance(
         for ann in layout.get("annotations", []):
             expected_native["ann_"+ann["annotation_id"]] = strip_rich_markup(ann["text"])
             expected_native["leader_"+ann["annotation_id"]] = "divider"
-        for mark in layout.get("overlays", []):
+        from sci_fig.compositor.canvas_layout import canvas_marks
+        for mark in canvas_marks(ir, base_dir or project_dir):
             if mark["type"] != "text":
                 expected_native[mark["id"]] = mark["type"]
             if mark.get("text") or mark.get("label"):

@@ -100,6 +100,20 @@ def _build_inline_svg_html(svg_text: str, width_mm: float, height_mm: float, css
     )
 
 
+def _run_isolated(cmd, tmp, output, timeout_sec, kind):
+    dumps = tmp/"crash_dumps"
+    dumps.mkdir()
+    cmd.insert(1, f"--crash-dumps-dir={dumps.resolve()}")
+    try:
+        res = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout_sec)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"EXPORT_{kind}_FAILED {Path(cmd[0]).name}: {type(exc).__name__} (timeout {timeout_sec}s)") from exc
+    if res.returncode or not output.is_file() or output.stat().st_size < 100:
+        err = " ".join((res.stderr or "").split())[-500:]
+        hint = "Check crashpad permissions and TEMP access." if "crashpad" in err.lower() else "Check browser policy, TEMP and profile locks."
+        raise RuntimeError(f"EXPORT_{kind}_FAILED {Path(cmd[0]).name} exit={res.returncode}. {hint} {err}")
+
+
 def _run_chrome_pdf(chrome: Path, svg_text: str, width_mm: float, height_mm: float, timeout_sec: int = 90) -> bytes:
     with tempfile.TemporaryDirectory(prefix="scifig_pdf_") as td:
         tmp = Path(td)
@@ -117,9 +131,7 @@ def _run_chrome_pdf(chrome: Path, svg_text: str, width_mm: float, height_mm: flo
             f"--print-to-pdf={pdf_path.resolve()}",
             html_path.resolve().as_uri(),
         ]
-        res = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout_sec)
-        if res.returncode != 0 or not pdf_path.is_file() or pdf_path.stat().st_size < 100:
-            raise RuntimeError(f"EXPORT_PDF_FAILED chrome exit={res.returncode}: {res.stderr[-500:]}")
+        _run_isolated(cmd, tmp, pdf_path, timeout_sec, "PDF")
         return pdf_path.read_bytes()
 
 
@@ -172,9 +184,7 @@ def _run_chrome_raster(
             f"--screenshot={raw_png.resolve()}",
             html_path.resolve().as_uri(),
         ]
-        res = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout_sec)
-        if res.returncode != 0 or not raw_png.is_file():
-            raise RuntimeError(f"EXPORT_RASTER_FAILED chrome exit={res.returncode}: {res.stderr[-500:]}")
+        _run_isolated(cmd, tmp, raw_png, timeout_sec, "RASTER")
         with Image.open(raw_png) as im:
             im.load()
             if im.width < pw or im.height < ph:

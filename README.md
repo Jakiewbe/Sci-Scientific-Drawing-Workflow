@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-15%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="15 Layouts · 7 Journal Styles" />
   <img src="https://img.shields.io/badge/MCP-24%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="24 MCP Tools · 11 Skills" />
-  <img src="https://img.shields.io/badge/regression-45%20Suites%20(44%20Auto%20%2B%20QA)-047857?style=flat-square" alt="45 Regression Suites" />
+  <img src="https://img.shields.io/badge/regression-45%20Suites%20%2B%20QA-047857?style=flat-square" alt="45 automated suites plus live QA" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -108,6 +108,58 @@ scidrawing review examples/open_workflow_hybrid/figure.project/figure_editable.p
 </table>
 
 > 证据与版权声明：以上 3 套基准图均从零绘制/建模，未使用任何原论文像素；图中信号曲线、能垒轮廓、纹理与标尺均为视觉布局对照用的示意复现（`schematic`），不替代原作者实验数据。完整源码在 [`examples/journal_benchmark_open/`](examples/journal_benchmark_open/)。
+
+### 新增四套全模态 Fig. 1 五格式基准（`04`–`07`）
+
+以下四套 *Nature Communications* 基准图均为**纯代码 + 本机 Blender Cycles / Matplotlib / NumPy 从零程序化生成（零 AI 生图、零水印、离线可复现）**。每套同步交付 **SVG、PPTX、PDF、300 DPI PNG 与 600 DPI TIFF** 五种出版格式，全部通过严格审计、五格式独立体检与本机 PowerPoint 16.0 COM 改字/移图/保存重开验证（[来源、署名与复现步骤](examples/journal_benchmark_open/README.md)）：
+
+<table>
+<tr>
+<td width="50%" align="center" valign="top">
+<strong>04 · 多模态显微与衍射表征</strong><br/>
+<a href="examples/journal_benchmark_open/04_microscopy_multimodal/preview.jpg">
+  <img src="examples/journal_benchmark_open/04_microscopy_multimodal/preview.jpg" alt="04 多模态显微表征基准" />
+</a><br/>
+<sub>对标 <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-37115-6</code><br/>
+路线：模拟原子晶界 + FFT/SAED + <code>zoom_connector</code> 双切线圆窗 + 原生渐变 <code>colorbar</code><br/>
+实测：600 DPI TIFF（4323×3756）· 最低 354.30 PPI · 5/5 格式 review PASS</sub><br/>
+<a href="examples/journal_benchmark_open/04_microscopy_multimodal/flow.yaml">YAML 源码</a>
+</td>
+<td width="50%" align="center" valign="top">
+<strong>05 · 外部 GLB 网格与物理能带混排</strong><br/>
+<a href="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/preview.jpg">
+  <img src="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/preview.jpg" alt="05 外部 GLB 与定量曲线混排基准" />
+</a><br/>
+<sub>对标 <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-42457-2</code><br/>
+路线：多材质 <code>.glb</code> 经 Cycles 渲染 + Matplotlib 矢量能带/色散锥 + 共享原生 <code>legend</code><br/>
+实测：600 DPI TIFF（4323×3733）· 最低 319.88 PPI · 5/5 格式 review PASS</sub><br/>
+<a href="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/flow.yaml">YAML 源码</a>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<strong>06 · 双语写实 3D 串联电解装置（中英文大论文范本）</strong><br/>
+<a href="examples/journal_benchmark_open/06_bilingual_process_3d/preview.jpg">
+  <img src="examples/journal_benchmark_open/06_bilingual_process_3d/preview.jpg" alt="06 双语写实 3D 串联电解装置基准" />
+</a><br/>
+<sub>对标 <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-41278-7</code><br/>
+路线：定制 Blender Cycles 写实双电解槽 + 独立微距圆窗 + Times New Roman / 宋体混排<br/>
+实测：600 DPI TIFF（4323×3662）· 最低 455.13 PPI · 5/5 格式 review PASS</sub><br/>
+<a href="examples/journal_benchmark_open/06_bilingual_process_3d/flow.yaml">YAML 源码</a>
+</td>
+<td width="50%" align="center" valign="top">
+<strong>07 · 高密度单细胞统计信息图</strong><br/>
+<a href="examples/journal_benchmark_open/07_data_infographic_all_formats/preview.jpg">
+  <img src="examples/journal_benchmark_open/07_data_infographic_all_formats/preview.jpg" alt="07 高密度定量信息图基准" />
+</a><br/>
+<sub>对标 <em>Nat. Commun.</em> (2022) Fig. 1 · DOI <code>10.1038/s41467-022-32283-3</code><br/>
+路线：t-SNE 细胞簇 + 21 行标记矩阵 + 6 基因视图 + 堆积图 + 共享图例与双 <code>colorbar</code><br/>
+实测：600 DPI TIFF（4323×4016）· 最低 319.90 PPI · 5/5 格式 review PASS</sub><br/>
+<a href="examples/journal_benchmark_open/07_data_infographic_all_formats/flow.yaml">YAML 源码</a>
+</td>
+</tr>
+</table>
+
 
 <a id="hero"></a>
 
@@ -386,7 +438,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 .venv\Scripts\python.exe examples\disciplines_v3\render_all_disciplines.py
 ```
 
-`tests/test_phase37_visual_upgrade.py` 检查双端原生渐变、6 个新增原语、Voronoi 路径连通和 `journal_studio` 配置。完整回归入口会运行 Phase 1–39 的 44 个自动套件，并可追加宿主 Chrome/PowerPoint QA。
+`tests/test_phase37_visual_upgrade.py` 检查双端原生渐变、6 个新增原语、Voronoi 路径连通和 `journal_studio` 配置。完整回归入口会运行 Phase 1–40 的 45 个自动套件，并可追加宿主 Chrome/PowerPoint QA。
 
 ### SVG 打开兼容修复
 
@@ -846,7 +898,7 @@ Sci Scientific Drawing Workflow/
 │   └── *.figure.json / extensions/     # 旗舰与各学科完整 Figure IR 样例
 ├── benchmarks/                         # CPU 性能与 PowerPoint COM 复测脚本
 └── tests/
-    ├── run_regression.py               # 统一回归入口（Phase 1–39 共 44 项自动套件 + 1 项真机 QA）
+    ├── run_regression.py               # 统一回归入口（Phase 1–40 共 45 项自动套件 + 1 项真机 QA）
     └── test_phase1..37_*.py            # 几何闭合、路径沙箱、缓存、纯 2D 原生与发布守卫测试
 ```
 
@@ -866,7 +918,7 @@ Sci Scientific Drawing Workflow/
 ```
 
 - **MCP 服务（`scidrawing-mcp` / `scidrawing mcp`）**：通过 stdio 暴露 **24 个带路径沙箱的工具**，并保留 `sci-fig-mcp` 兼容别名。同时把 `Figure IR v1` Schema 和 **11 个 [Agent Skills](skills/)** 作为标准 MCP Resources 暴露出来。
-- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` 可执行全部 44 项自动回归（Phase 1–39）。去掉 `--skip-qa` 会再执行 1 项真机 Chrome + PowerPoint COM QA，共 45 个阶段。
+- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` 可执行全部 45 项自动回归（Phase 1–40）。去掉 `--skip-qa` 会再执行 1 项真机 Chrome + PowerPoint COM QA，共 46 个阶段。
 
 <details>
 <summary><strong>展开：全部 24 个 MCP 工具与 11 个 Agent Skills 清单</strong></summary>

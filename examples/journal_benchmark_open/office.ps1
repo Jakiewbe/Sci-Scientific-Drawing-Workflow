@@ -11,8 +11,16 @@ foreach ($case in $Cases) {
     $copy = Join-Path $qa "$case-edited.pptx"
     $before = Join-Path $qa "$case-powerpoint.png"
     $after = Join-Path $qa "$case-reopened.png"
-    $label = @{'01_2d'='sample_name'; '02_25d'='material'; '03_3d'='carbon'}[$case]
-    $move = if ($case -eq '01_2d') {'zoom'} else {'image_s2_view'}
+    $label, $move = @{
+        '01_2d' = 'sample_name', 'zoom'
+        '02_25d' = 'material', 'image_s2_view'
+        '03_3d' = 'carbon', 'image_s2_view'
+        '04_microscopy_multimodal' = 'title0', 'image_s4_view'
+        '05_mesh_cif_data_hybrid' = 'title_a', 'asset_s1_scene'
+        '06_bilingual_process_3d' = 'fitting', 'image_s2_view'
+        '07_data_infographic_all_formats' = 'title_a', 'external_svg:s1_object:whole_panel_movable'
+    }[$case]
+    if (!$move) { throw "Unknown case $case" }
     $deck = $powerPoint.Presentations.Open($master, $true, $false, $false)
     try {
         $slide = $deck.Slides.Item(1)

@@ -83,6 +83,7 @@ from sci_fig.compositor.layout_guard import (
 from sci_fig.ir.ssot import EVIDENCE_BADGE_STYLE, effective_node_evidence_tier, resolve_ssot_layout
 from sci_fig.ir.validator import is_image_group, is_vector_group as _is_vector_group, validate_ir_v1
 from sci_fig.compositor.chem_text import with_figure_typography
+from sci_fig.compositor.canvas_layout import canvas_marks
 from sci_fig.compositor.open_canvas import Picture, mark_bounds, svg_mark, pptx_mark
 from sci_fig.projection import apply_object_transform, project_anchor_to_uv, project_point_3d_to_uv
 
@@ -1325,7 +1326,7 @@ def check_effective_ir_layout_hard_constraints(
         _annotation_label(tx, ty, ox, ann, fig_font, eff["meta"]["canvas_mm"], text_bboxes, bounds_errors)
         font_sizes_seen.append(7.0)
 
-    for item in eff["layout"].get("overlays", []):
+    for item in canvas_marks(eff, base_dir, chrome_map):
         if item.get("text") or item.get("label"):
             text_bboxes.append((item["id"], mark_bounds(item, fig_font)))
             font_sizes_seen.append(item.get("font_size_pt", 9))
@@ -1704,7 +1705,7 @@ def compile_figure_v1(
             text_bboxes.append((f"{nid}_panel_lbl", estimate_text_bbox_mm(x + 2.0, y + 4.0, node["label"], 7.5, anchor="start", font_family=nfont)))
 
     nodes = eff["layout"]["nodes"]
-    marks = eff["layout"].get("overlays", [])
+    marks = list(canvas_marks(eff, resolve_base, chrome_map))
     layered = "overlays" in eff["layout"] or any(is_image_group(g, obj_map) for g in group_map.values())
     paint_order = nodes + marks
     if layered or any("z_index" in n for n in nodes):

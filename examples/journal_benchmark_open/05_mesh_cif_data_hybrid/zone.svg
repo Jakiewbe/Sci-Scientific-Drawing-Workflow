@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 45">
+  <desc>Visual layout benchmark inspired by DOI 10.1038/s41467-023-42457-2 (CC BY 4.0); schematic reproduction</desc>
+  <defs />
+  <polyline points="4.000,14.000 25.000,18.000" stroke="#476077" fill="none" stroke-width="0.32" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="4.000,14.000 14.000,4.000" stroke="#476077" fill="none" stroke-width="0.32" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="4.000,14.000 4.000,37.000" stroke="#476077" fill="none" stroke-width="0.32" stroke-linejoin="round" stroke-linecap="round" />
+  <circle cx="4" cy="14" r="1.05" fill="#BA553D" />
+  <polyline points="4.000,37.000 25.000,41.000" stroke="#476077" fill="none" stroke-width="0.32" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="4.000,37.000 14.000,27.000" stroke="#476077" fill="none" stroke-width="0.32" stroke-linejoin="round" stroke-linecap="round" />
+  <circle cx="4" cy="37" r="1.05" fill="#BA553D" />
+  <polyline points="14.000,4.000 35.000,8.000" stroke="#476077" fill="none" stroke-width="0.32" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="1 1" />
+  <polyline points="14.000,4.000 14.000,27.000" stroke="#476077" fill="none" stroke-width="0.32" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="1 1" />
+  <circle cx="14" cy="4" r="1.05" fill="#BA553D" />
+  <polyline points="14.000,27.000 35.000,31.000" stroke="#476077" fill="none" stroke-width="0.32" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="1 1" />
+  <circle cx="14" cy="27" r="1.05" fill="#BA553D" />
+  <polyline points="25.000,18.000 35.000,8.000" stroke="#476077" fill="none" stroke-width="0.32" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="25.000,18.000 25.000,41.000" stroke="#476077" fill="none" stroke-width="0.32" stroke-linejoin="round" stroke-linecap="round" />
+  <circle cx="25" cy="18" r="1.05" fill="#BA553D" />
+  <polyline points="25.000,41.000 35.000,31.000" stroke="#476077" fill="none" stroke-width="0.32" stroke-linejoin="round" stroke-linecap="round" />
+  <circle cx="25" cy="41" r="1.05" fill="#BA553D" />
+  <polyline points="35.000,8.000 35.000,31.000" stroke="#476077" fill="none" stroke-width="0.32" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="1 1" />
+  <circle cx="35" cy="8" r="1.05" fill="#BA553D" />
+  <circle cx="35" cy="31" r="1.05" fill="#BA553D" />
+  <polyline points="19.500,22.500 19.500,11.000 30.000,13.000 30.000,24.500 19.500,22.500" stroke="#338577" fill="none" stroke-width="0.38" stroke-linejoin="round" stroke-linecap="round" />
+  <circle cx="19.5" cy="11" r="1.1" fill="#D49A1E" />
+  <circle cx="19.5" cy="22.5" r="1.1" fill="#D49A1E" />
+</svg>

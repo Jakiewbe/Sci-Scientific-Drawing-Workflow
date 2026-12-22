@@ -57,6 +57,19 @@ def _palette(colors, findings):
 def _review_image(path, spec, width, findings):
     with Image.open(path) as source:
         dpi = source.info.get("dpi")
+        if dpi:
+            dpi = tuple(float(v) for v in dpi)
+        mode = source.mode
+        if mode not in ("RGB","RGBA"):
+            findings.append(_finding("RASTER_COLOR_MODE",f"Raster mode is {mode}.","Supply an RGB or RGBA master."))
+        expected = 600 if path.suffix.lower() in (".tiff",".tif") else 300
+        if path.suffix.lower() in (".tiff",".tif",".png"):
+            if not dpi or len(dpi)!=2 or any(not math.isfinite(v) or abs(v-expected)>1 for v in dpi):
+                findings.append(_finding("DPI_METADATA_MISMATCH",f"Expected {expected} DPI, found {dpi}.",
+                                         "Export with matching resolution metadata."))
+            if (width or expected==600) and source.width+1 < expected*(width or spec["max_width_mm"])/25.4:
+                findings.append(_finding("RASTER_PIXEL_BUDGET", f"Too few pixels for {expected} DPI at target width.",
+                                         "Render at the intended physical width."))
         im = ImageOps.exif_transpose(source)
         pixels = list(im.size)
         ppi = im.width * 25.4 / (width or spec["max_width_mm"])
@@ -88,7 +101,7 @@ def _review_image(path, spec, width, findings):
     pal = quant.getpalette()
     colors = ["#%02x%02x%02x" % tuple(pal[3*i:3*i+3]) for n,i in sorted(quant.getcolors(), reverse=True)
               if n >= .003*im.width*im.height]
-    return {"format": "raster", "pixels": pixels, "declared_dpi": dpi,
+    return {"format": "raster", "color_mode":mode, "pixels": pixels, "declared_dpi": dpi,
             "target_width_mm": width or spec["max_width_mm"], "effective_ppi": round(ppi, 2),
             "sample_pixels": list(im.size), "edge_margin_sample_px": margin, "foreground_bbox_fraction": round(occupancy, 4),
             "foreground_background_contrast": round(contrast, 2) if contrast is not None else None,
@@ -107,16 +120,55 @@ def _typography(fonts, sizes, spec, findings):
             "median_font_pt": round(median(sizes), 2) if sizes else None}
 
 
+def _hierarchy(labels, findings):
+    roles = {"panel":[], "title":[], "annotation":[]}
+    # Named panels disambiguate single-letter axis ticks (e.g. X, Y, R, S).
+    named = any(name.lower().startswith("panel") and re.fullmatch(r"\(?[a-zA-Z]\)?[.)]?", value.strip())
+                for name, value, _ in labels)
+    for name, value, size in labels:
+        panel = (not named or name.lower().startswith("panel")) and re.fullmatch(r"\(?[a-zA-Z]\)?[.)]?",value.strip())
+        role = "panel" if panel else "title" if re.search("title|heading",name,re.I) else "annotation"
+        roles[role].append(size)
+    summary = {role:round(median(sizes),2) for role,sizes in roles.items() if sizes}
+    if any(a+.05<b for a,b in zip(list(summary.values()),list(summary.values())[1:])):
+        findings.append(_finding("FONT_HIERARCHY",f"Median font sizes by inferred role: {summary}.",
+                                 "Check panel letters, titles and annotations in descending order."))
+    return summary
+
+
+def _text_collisions(shapes, page, findings):
+    # Compare siblings in the same coordinate system. Distinct groups can have local origins.
+    boxes = []
+    for sh in shapes:
+        if sh.shape_type == MSO_SHAPE_TYPE.GROUP:
+            _text_collisions(sh.shapes,page,findings)
+        elif sh.has_text_frame and sh.text.strip() and not sh.rotation and sh.width and sh.height:
+            boxes.append((sh.left,sh.top,sh.left+sh.width,sh.top+sh.height,sh.name))
+    boxes.sort()
+    for i,(x,y,r,b,name) in enumerate(boxes):
+        for j in range(i+1,len(boxes)):
+            u,v,s,t,other = boxes[j]
+            if u>=r:
+                break
+            overlap = (min(r,s)-u)*max(0,min(b,t)-max(y,v))
+            if overlap > .25*min((r-x)*(b-y),(s-u)*(t-v)):
+                findings.append(_finding("TEXT_BOX_OVERLAP",f"Slide {page}: {name} overlaps {other}.",
+                                         "Inspect text extents in PowerPoint and separate the labels."))
+
+
 def _review_pptx(path, spec, width, findings):
     prs = Presentation(path)
     fonts, sizes, images, pages = set(), [], [], []
     scale = width / (prs.slide_width/36000) if width else 1
+    labels = []
     for page, slide in enumerate(prs.slides, 1):
+        _text_collisions(slide.shapes,page,findings)
         texts = vectors = 0
         page_images = []
         for sh, sx, sy in _iter_pptx_shapes(slide.shapes):
             if sh.has_text_frame and sh.text.strip():
                 texts += 1
+                first = len(sizes)
                 for para in sh.text_frame.paragraphs:
                     for run in para.runs:
                         if not run.text.strip():
@@ -130,6 +182,8 @@ def _review_pptx(path, spec, width, findings):
                         pt = _extract_pptx_run_font_pt(para, run)
                         if pt is not None:
                             sizes.append(pt*scale*min(sx, sy))
+                if len(sizes)>first:
+                    labels.append((sh.name,sh.text,max(sizes[first:])))
             if sh.shape_type != MSO_SHAPE_TYPE.PICTURE:
                 if sh.shape_type in (MSO_SHAPE_TYPE.AUTO_SHAPE, MSO_SHAPE_TYPE.LINE, MSO_SHAPE_TYPE.FREEFORM):
                     vectors += 1
@@ -162,7 +216,8 @@ def _review_pptx(path, spec, width, findings):
         findings.append(_finding("EMPTY_PPTX", "No slides found.", "Add the figure to a slide.", "error"))
     if any(p["native_text_shapes"] for p in pages) and (not fonts or not sizes):
         findings.append(_finding("FONT_INHERITED", "Some text metrics require theme resolution.", "Verify inherited styles in PowerPoint."))
-    return {"format": "pptx", "slides": len(pages), "pages": pages, "images": images,
+    return {"format": "pptx", "size_mm":[prs.slide_width/36000,prs.slide_height/36000],
+            "font_hierarchy_pt":_hierarchy(labels,findings), "slides": len(pages), "pages": pages, "images": images,
             "native_text_shapes": sum(p["native_text_shapes"] for p in pages),
             "native_vector_shapes": sum(p["native_vector_shapes"] for p in pages), **_typography(fonts, sizes, spec, findings)}
 
@@ -187,6 +242,7 @@ def _review_svg(path, spec, width, findings):
         mm = min(w/vb[2], h/vb[3]) * (width/w if width else 1)
     fonts, sizes, colors = set(), [], Counter()
     tags = Counter()
+    labels = []
     external = False
     for el in root.iter():
         for key, val in el.attrib.items():
@@ -223,15 +279,112 @@ def _review_svg(path, spec, width, findings):
                 sizes.append(size*mm*72/25.4*min(math.hypot(*matrix[:2]), math.hypot(*matrix[2:])))
             fonts.update(f.strip().strip("'\"") for f in family.split(",")
                          if f.strip() and f.strip() not in {"serif", "sans-serif", "monospace"})
+        first = len(sizes)
         for child in el:
             visit(child, size, family, matrix)
+        if tag=="text":
+            points = sizes[first:] or [size*mm*72/25.4*min(math.hypot(*matrix[:2]),math.hypot(*matrix[2:]))]
+            labels.append((el.get("id",""),"".join(el.itertext()),max(points)))
     visit(root, 16, "", (1,0,0,1))
     if not sizes:
         findings.append(_finding("SVG_NO_LIVE_TEXT", "No visible live text. Paths may include outlined labels.",
                                  "Check labels in the source editor before delivery."))
-    return {"format": "svg", "view_box": vb, "size_mm": [w, h], "text_count": tags["text"],
+    return {"format": "svg", "font_hierarchy_pt":_hierarchy(labels,findings), "view_box": vb, "size_mm": [w, h], "text_count": tags["text"],
             "path_count": tags["path"], "image_count": tags["image"], "external_links": external,
             **_typography(fonts, sizes, spec, findings), **_palette([c for c,_ in colors.most_common()], findings)}
+
+
+def _review_pdf(path, spec, width, findings):
+    from pypdf import PdfReader
+    from pypdf.errors import PyPdfError
+    from pypdf.generic import ContentStream
+    def mult(a,b):
+        return (a[0]*b[0]+a[1]*b[2],a[0]*b[1]+a[1]*b[3],
+                a[2]*b[0]+a[3]*b[2],a[2]*b[1]+a[3]*b[3],
+                a[4]*b[0]+a[5]*b[2]+b[4],a[4]*b[1]+a[5]*b[3]+b[5])
+    images, pages, colors = [], [], set()
+    identity = (1,0,0,1,0,0)
+    def walk(stream, resources, matrix, depth=0):
+        if depth>16:
+            raise ValueError("Nested PDF forms")
+        stack = []
+        for operands,op in ContentStream(stream, reader).operations:
+            if op==b"q":
+                stack.append(matrix)
+            elif op==b"Q":
+                matrix = stack.pop()
+            elif op==b"cm":
+                matrix = mult(tuple(map(float,operands)),matrix)
+            elif op in (b"rg",b"RG",b"k",b"K",b"g",b"G"):
+                colors.add({b"rg":"RGB",b"k":"CMYK",b"g":"Gray"}[op.lower()])
+            elif op==b"Do":
+                obj = resources["/XObject"][operands[0]]
+                if obj.get("/Subtype")=="/Form":
+                    walk(obj,obj["/Resources"] if "/Resources" in obj else resources,
+                         mult(tuple(map(float,obj.get("/Matrix",identity))),matrix),depth+1)
+                elif obj.get("/Subtype")=="/Image":
+                    w,h = math.hypot(*matrix[:2]), math.hypot(*matrix[2:4])
+                    if not w or not h:
+                        raise ValueError("Degenerate PDF image transform")
+                    ppi = 72*min(obj["/Width"]/w,obj["/Height"]/h)/scale
+                    space = obj.get("/ColorSpace","unknown")
+                    if isinstance(space,list) and space[0]=="/ICCBased":
+                        mode = {1:"Gray",3:"RGB",4:"CMYK"}.get(space[1].get_object().get("/N"),"ICC")
+                    else:
+                        mode = str(space[0] if isinstance(space,list) else space).lstrip("/").removeprefix("Device")
+                    images.append(dict(effective_ppi=round(ppi,2),color_mode=mode))
+                    colors.add(mode)
+                    _check_ppi(ppi,findings,"PDF image")
+    try:
+        reader = PdfReader(path)
+        for page in reader.pages:
+            unit = float(page.user_unit)
+            size = [float(x)*unit*25.4/72 for x in (page.mediabox.width,page.mediabox.height)]
+            if page.rotation%180:
+                size.reverse()
+            if min(size)<=0 or page.get_contents() is None or not page.get_contents().get_data().strip():
+                raise ValueError("Empty PDF")
+            pages.append(size)
+            scale = unit*(width/size[0] if width else 1)
+            walk(page.get_contents(),page["/Resources"],identity)
+        if not pages:
+            raise ValueError("Empty PDF")
+    except (PyPdfError,IndexError,TypeError,ZeroDivisionError) as exc:
+        raise ValueError("Invalid PDF") from exc
+    if len(pages)!=1 or (not width and pages[0][0]>spec["max_width_mm"]+1):
+        findings.append(_finding("PDF_PAGE_GEOMETRY","Unexpected page count or width.","Check page size and margins."))
+    if any("CMYK" in c for c in colors):
+        findings.append(_finding("PDF_COLOR_MODE","Detected CMYK content.","Check the publication color workflow."))
+    return dict(format="pdf",page_count=len(pages),size_mm=pages[0],images=images,color_modes=sorted(colors))
+
+
+def _review_directory(path, journal, width, findings):
+    files = {"svg":"figure_editable.svg","pptx":"figure_editable.pptx","pdf":"figure.pdf",
+             "png":"figure_300dpi.png","tiff":"figure_600dpi.tiff"}
+    if not (path/files["tiff"]).exists() and (path/"figure_600dpi.tif").exists():
+        files["tiff"]="figure_600dpi.tif"
+    reports = {}
+    physical = None
+    for kind,filename in files.items():
+        f = path/filename
+        if not f.is_file() or not f.resolve().is_relative_to(path.resolve()):
+            findings.append(_finding("MISSING_DELIVERABLE",filename,"Provide all five files inside the project.","error"))
+            continue
+        report = review_external_figure(f,journal=journal,target_width_mm=width or (physical[0] if physical else None))
+        metrics = report["metrics"]
+        reports[kind]=report
+        if kind=="svg" and metrics.get("size_mm") and all(metrics["size_mm"]):
+            physical = metrics["size_mm"]
+        if physical and (metrics.get("pixels") or metrics.get("size_mm") and all(metrics["size_mm"])):
+            if "pixels" in metrics:
+                dpi = 600 if kind=="tiff" else 300
+                mismatch = any(abs(v-mm*dpi/25.4)>1.1 for v,mm in zip(metrics["pixels"],physical))
+            else:
+                mismatch = any(abs(v-mm)>(1 if kind=="pdf" else .1) for v,mm in zip(metrics["size_mm"],physical))
+            if mismatch:
+                findings.append(_finding("DELIVERY_SIZE_MISMATCH",filename,"Match the physical SVG dimensions.","error"))
+        findings.extend(dict(item,file=filename) for item in report["findings"])
+    return dict(format="project",files=reports)
 
 
 RASTERS = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp")
@@ -240,13 +393,15 @@ RASTERS = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp")
 def review_external_figure(path: Path, *, journal: str = "nature_double", target_width_mm: float | None = None) -> dict:
     path = Path(path)
     suffix = path.suffix.lower()
-    inspect = _review_image if suffix in RASTERS else {".svg": _review_svg, ".pptx": _review_pptx}.get(suffix)
+    inspect = _review_image if suffix in RASTERS else {".svg": _review_svg, ".pptx": _review_pptx, ".pdf": _review_pdf}.get(suffix)
     findings, metrics = [], {}
     if journal not in PRESETS or (target_width_mm is not None and
                                   (not math.isfinite(target_width_mm) or target_width_mm <= 0)):
         findings.append(_finding("INVALID_TARGET", "Invalid review target.", "Choose a preset and a positive width.", "error"))
+    elif path.is_dir():
+        metrics = _review_directory(path,journal,target_width_mm,findings)
     elif inspect is None:
-        findings.append(_finding("UNSUPPORTED_FORMAT", "Unsupported external figure.", "Use PNG, JPEG, TIFF, WebP, SVG or PPTX.", "error"))
+        findings.append(_finding("UNSUPPORTED_FORMAT", "Unsupported external figure.", "Use PNG, JPEG, TIFF, WebP, SVG, PDF, PPTX or a project directory.", "error"))
     else:
         try:
             metrics = inspect(path, PRESETS[journal], target_width_mm, findings)

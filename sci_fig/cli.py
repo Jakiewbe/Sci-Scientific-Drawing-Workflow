@@ -166,6 +166,8 @@ def main(argv=None) -> int:
         cmd = sub.add_parser(kind, help=f"Build or revise a scientific {kind} from YAML or JSON")
         actions = cmd.add_subparsers(dest="action", required=True)
         build = actions.add_parser("build")
+        if kind == "flow":
+            build.add_argument("--debug-grid","--grid",action="store_true",help="Separate 10 mm preview with step boundaries")
         explore = actions.add_parser("explore", help="Compare up to six previews")
         pick = actions.add_parser("pick", help="Build a selected preview")
         history = actions.add_parser("history")
@@ -316,6 +318,8 @@ def main(argv=None) -> int:
                                           style=args.style, save_style=args.save_style, **opts)
                 else:
                     build_spec = build_asset if args.cmd == "asset" else build_flow
+                    if args.cmd == "flow":
+                        opts["debug_grid"] = args.debug_grid
                     result = build_spec(args.spec_file, quality=args.quality, style=args.style, **opts)
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0

@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-15%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="15 Layouts · 7 Journal Styles" />
   <img src="https://img.shields.io/badge/MCP-24%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="24 MCP Tools · 11 Skills" />
-  <img src="https://img.shields.io/badge/regression-45%20Suites%20(44%20Auto%20%2B%20QA)-047857?style=flat-square" alt="45 Regression Suites" />
+  <img src="https://img.shields.io/badge/regression-45%20Suites%20%2B%20QA-047857?style=flat-square" alt="45 automated suites plus live QA" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -107,6 +107,58 @@ Verified: 300.08 PPI · <strong>17 editable PPTX shapes</strong> · review PASS<
 </table>
 
 > Scientific & copyright disclosure: All three benchmarks were rebuilt from scratch with zero pixels reused from the original papers. Traces, energy profiles, textures, and scale bars are illustrative layout reproductions (`schematic`) and do not represent experimental data. Full sources live in [`examples/journal_benchmark_open/`](examples/journal_benchmark_open/).
+
+### Four More Multi-Modal Fig. 1 Benchmarks in Five Formats (`04`–`07`)
+
+All four *Nature Communications* layout studies below were built **100% locally via deterministic Python, Blender Cycles, Matplotlib, and NumPy (zero AI image generation, zero watermarks, fully reproducible offline)**. Each delivers **SVG, PPTX, PDF, 300 DPI PNG, and 600 DPI TIFF**, passing strict audit, 5-format standalone `review`, and Windows PowerPoint 16.0 COM roundtrip verification ([sources, attribution, and rebuild instructions](examples/journal_benchmark_open/README.md)):
+
+<table>
+<tr>
+<td width="50%" align="center" valign="top">
+<strong>04 · Multimodal Microscopy &amp; Diffraction</strong><br/>
+<a href="examples/journal_benchmark_open/04_microscopy_multimodal/preview.jpg">
+  <img src="examples/journal_benchmark_open/04_microscopy_multimodal/preview.jpg" alt="04 Multimodal microscopy benchmark" />
+</a><br/>
+<sub>Ref: <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-37115-6</code><br/>
+Route: synthetic atomic STEM + FFT/SAED + <code>zoom_connector</code> dual-tangent inset + native <code>colorbar</code><br/>
+Verified: 600 DPI TIFF (4323×3756) · min 354.30 PPI · 5/5 format review PASS</sub><br/>
+<a href="examples/journal_benchmark_open/04_microscopy_multimodal/flow.yaml">Source YAML</a>
+</td>
+<td width="50%" align="center" valign="top">
+<strong>05 · External GLB Mesh &amp; Quantitative Bands</strong><br/>
+<a href="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/preview.jpg">
+  <img src="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/preview.jpg" alt="05 External GLB and quantitative curves benchmark" />
+</a><br/>
+<sub>Ref: <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-42457-2</code><br/>
+Route: multi-material <code>.glb</code> via Cycles + Matplotlib vector bands/cones + shared native <code>legend</code><br/>
+Verified: 600 DPI TIFF (4323×3733) · min 319.88 PPI · 5/5 format review PASS</sub><br/>
+<a href="examples/journal_benchmark_open/05_mesh_cif_data_hybrid/flow.yaml">Source YAML</a>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<strong>06 · Bilingual Photorealistic 3D Tandem Electrolyzer</strong><br/>
+<a href="examples/journal_benchmark_open/06_bilingual_process_3d/preview.jpg">
+  <img src="examples/journal_benchmark_open/06_bilingual_process_3d/preview.jpg" alt="06 Bilingual 3D tandem electrolyzer benchmark" />
+</a><br/>
+<sub>Ref: <em>Nat. Commun.</em> (2023) Fig. 1 · DOI <code>10.1038/s41467-023-41278-7</code><br/>
+Route: custom Blender Cycles twin cells + circular macro insets + Times New Roman / SimSun pairing<br/>
+Verified: 600 DPI TIFF (4323×3662) · min 455.13 PPI · 5/5 format review PASS</sub><br/>
+<a href="examples/journal_benchmark_open/06_bilingual_process_3d/flow.yaml">Source YAML</a>
+</td>
+<td width="50%" align="center" valign="top">
+<strong>07 · High-Density Single-Cell Quantitative Infographic</strong><br/>
+<a href="examples/journal_benchmark_open/07_data_infographic_all_formats/preview.jpg">
+  <img src="examples/journal_benchmark_open/07_data_infographic_all_formats/preview.jpg" alt="07 High-density single-cell infographic benchmark" />
+</a><br/>
+<sub>Ref: <em>Nat. Commun.</em> (2022) Fig. 1 · DOI <code>10.1038/s41467-022-32283-3</code><br/>
+Route: t-SNE clusters + 21-row dot matrix + 6 gene maps + stacked bars + shared <code>legend</code> &amp; dual <code>colorbar</code><br/>
+Verified: 600 DPI TIFF (4323×4016) · min 319.90 PPI · 5/5 format review PASS</sub><br/>
+<a href="examples/journal_benchmark_open/07_data_infographic_all_formats/flow.yaml">Source YAML</a>
+</td>
+</tr>
+</table>
+
 
 <a id="hero"></a>
 
@@ -382,7 +434,7 @@ This upgrade covers all 15 pure-2D editorial figures and all 15 3D/2D discipline
 .venv\Scripts\python.exe examples\disciplines_v3\render_all_disciplines.py
 ```
 
-`tests/test_phase37_visual_upgrade.py` checks native gradients on both output sides, the six new primitives, connected Voronoi paths, and the `journal_studio` configuration. The unified regression entry runs 44 automated suites across Phases 1–39 and can add the live Chrome/PowerPoint QA stage.
+`tests/test_phase37_visual_upgrade.py` checks native gradients on both output sides, the six new primitives, connected Voronoi paths, and the `journal_studio` configuration. The unified regression entry runs 45 automated suites across Phases 1–40 and can add the live Chrome/PowerPoint QA stage.
 
 ### SVG opening compatibility fix
 
@@ -805,7 +857,7 @@ Sci Scientific Drawing Workflow/
 │   └── *.figure.json / extensions/     # Flagship & domain full Figure IR examples
 ├── benchmarks/                         # CPU timing & PowerPoint COM roundtrip scripts
 └── tests/
-    ├── run_regression.py               # Unified regression runner (Phases 1–39: 44 automated suites + 1 live QA)
+    ├── run_regression.py               # Unified regression runner (Phases 1–40: 45 automated suites + 1 live QA)
     └── test_phase1..37_*.py            # Watertight mesh, sandbox, cache, native 2D & release readiness tests
 ```
 
@@ -825,7 +877,7 @@ Once a main figure is close to final, lock critical objects in out-of-band `.loc
 ```
 
 - **MCP stdio server (`scidrawing-mcp` / `scidrawing mcp`)**: Exposes **24 path-sandboxed tools**, plus `Figure IR v1` Schema and all **11 [Agent Skills](skills/)** as standard MCP Resources (`sci-fig-mcp` stays supported as an alias).
-- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 44 automated suites across Phases 1–39. Omitting `--skip-qa` adds one live Chrome + PowerPoint COM QA stage, for 45 stages total.
+- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 45 automated suites across Phases 1–40. Omitting `--skip-qa` adds one live Chrome + PowerPoint COM QA stage, for 46 stages total.
 
 <details>
 <summary><strong>Expand: All 24 MCP Tools &amp; 11 Agent Skills</strong></summary>

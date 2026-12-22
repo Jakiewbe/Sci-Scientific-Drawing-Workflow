@@ -438,7 +438,24 @@ def validate_ir_v1(
     for n in ir["layout"]["nodes"]:
         overlay_ids.update(prefix+n["node_id"] for prefix in ("image_", "label_", "panel_", "clip_image_"))
     canvas = ir["meta"]["canvas_mm"]
+    scene_ids = {n["node_id"] for n in ir["layout"]["nodes"] if n["kind"]=="scene_group"}
     for item in ir["layout"].get("overlays", []):
+        bindings = item.get("bindings",{})
+        keys = {"elbow_callout":{"target","end","elbow"}, "arrow":{"from","to"},
+                "divider":{"from","to"}, "zoom_connector":set()}.get(item["type"],{"pos"})
+        if bindings.keys() - keys:
+            errors.append(f"OVERLAY_INVALID {item['id']} unexpected anchor fields")
+        refs = [b["ref"] for b in bindings.values()]
+        if "source_uv" in item:
+            a,b,c,d = item["source_uv"]["uv"]
+            if item["type"]!="zoom_connector" or a>=c or b>=d:
+                errors.append("OVERLAY_INVALID invalid selection bounds")
+            refs.append(item["source_uv"]["ref"])
+        if "to_ref" in item:
+            refs.append(item["to_ref"])
+        for ref in refs:
+            if ref not in scene_ids:
+                errors.append(f"OVERLAY_INVALID unknown layer ref {ref!r}")
         ids = {item["id"]}
         if item["type"] != "text" and (item.get("text") or item.get("label")):
             ids.add(item["id"]+"_text")
@@ -449,7 +466,7 @@ def validate_ir_v1(
         overlay_ids.update(ids)
         for axis, dim, size in (("x", "width", "w"), ("y", "height", "h")):
             v = item[axis+"_mm"]
-            if not (0 <= v <= canvas[dim] and 0 <= item.get(axis+"2_mm", v+(item.get(size+"_mm", 0) if item["type"] == "box" else 0)) <= canvas[dim]):
+            if not (0 <= v <= canvas[dim] and 0 <= item.get(axis+"2_mm", v+(item.get(size+"_mm", 0) if item["type"] in ("box","colorbar","zoom_connector") else 0)) <= canvas[dim]):
                 errors.append(f"OVERLAY_INVALID {item['id']} outside canvas")
         if item["type"] == "ring" and any(
                 item.get("r"+axis+"_mm", 0) > min(item[axis+"_mm"], canvas[dim]-item[axis+"_mm"])

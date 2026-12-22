@@ -99,7 +99,13 @@ For specialist layouts, the 9 modular Design Skills include optoelectronic-devic
 | plot_svg | svg_file, plotting_tool, background |
 | crystal | cif, supercell, site, polyhedra |
 | free_canvas overlays | multiline text, align, bg_opacity, halo, curved dashed arrow, ring, scale_bar |
-| review | `scidrawing review figure.png` or MCP `review_external_figure` |
+| layer anchors | `pos`, `from`, `to`, `target`, `end`, `elbow` accept `{ref: pore_inset, at: [0.52, 0.48], offset_mm: [0, 1]}` in the displayed layer rectangle |
+| grid preview | `scidrawing flow build flow.yaml --out figure.project --debug-grid` writes a separate 10 mm `debug_grid.jpg` |
+| elbow_callout | `target`, optional `elbow`, `end`, `side`, multiline `text`, `dot`, `arrow`, `halo` |
+| legend | `pos`, `entries` (swatch, circle, line, dashed, arrow), `direction`, `cols`, optional background and border |
+| colorbar | `pos`, `w_mm`, `h_mm`, `orientation`, 2–7 `stops`, normalized `ticks`, `title`, `unit`. Use `display_unit` for a literal mm label. |
+| zoom_connector | `from_box: {ref: bulk, uv: [0.2, 0.2, 0.6, 0.6]}` or [x,y,w,h], `to_ref` selects the rectangular or circular inset |
+| review | `scidrawing review figure.project --journal nature_double` checks SVG, PPTX, PDF, PNG and TIFF together. A single file also works with CLI or MCP `review_external_figure`. |
 
 ### ② 可选内置快速积木（18 个模型，仅按需选用，禁止硬套）
 

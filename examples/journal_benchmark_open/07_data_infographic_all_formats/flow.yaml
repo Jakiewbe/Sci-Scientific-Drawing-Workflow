@@ -1,0 +1,843 @@
+title: Visual layout benchmark inspired by DOI 10.1038/s41467-022-32283-3 (CC BY 4.0); schematic reproduction
+layout: free_canvas
+canvas:
+- 183
+- 170
+style: flat
+font_family: Arial
+steps:
+- id: atlas
+  unit: mm
+  x: 5
+  y: 11
+  w: 74
+  h: 68
+  z_index: 0
+  chrome: none
+  label_position: none
+  asset:
+    model: plot_svg
+    svg_file: atlas.svg
+    plotting_tool: Matplotlib · schematic reproduction
+- id: matrix
+  unit: mm
+  x: 100
+  y: 11
+  w: 62
+  h: 68
+  z_index: 0
+  chrome: none
+  label_position: none
+  asset:
+    model: plot_svg
+    svg_file: matrix.svg
+    plotting_tool: Matplotlib · schematic reproduction
+- id: signatures
+  unit: mm
+  x: 5
+  y: 101
+  w: 75
+  h: 53
+  z_index: 0
+  chrome: none
+  label_position: none
+  asset:
+    model: plot_svg
+    svg_file: signatures.svg
+    plotting_tool: Matplotlib · schematic reproduction
+- id: fractions
+  unit: mm
+  x: 93
+  y: 104
+  w: 85
+  h: 53
+  z_index: 0
+  chrome: none
+  label_position: none
+  asset:
+    model: plot_svg
+    svg_file: fractions.svg
+    plotting_tool: Matplotlib · schematic reproduction
+overlays:
+- type: text
+  id: panel_a
+  unit: mm
+  z_index: 20
+  pos:
+  - 6
+  - 5
+  text: a
+  font_size_pt: 12
+  color: '#192E43'
+  bold: true
+- type: text
+  id: title_a
+  unit: mm
+  z_index: 20
+  pos:
+  - 11
+  - 5
+  text: Cell atlas
+  font_size_pt: 9.5
+  color: '#192E43'
+  bold: true
+  align: left
+- type: text
+  id: panel_b
+  unit: mm
+  z_index: 20
+  pos:
+  - 87
+  - 5
+  text: b
+  font_size_pt: 12
+  color: '#192E43'
+  bold: true
+- type: text
+  id: title_b
+  unit: mm
+  z_index: 20
+  pos:
+  - 92
+  - 5
+  text: Marker expression
+  font_size_pt: 9.5
+  color: '#192E43'
+  bold: true
+  align: left
+- type: text
+  id: panel_c
+  unit: mm
+  z_index: 20
+  pos:
+  - 6
+  - 95
+  text: c
+  font_size_pt: 12
+  color: '#192E43'
+  bold: true
+- type: text
+  id: title_c
+  unit: mm
+  z_index: 20
+  pos:
+  - 11
+  - 95
+  text: Gene signatures
+  font_size_pt: 9.5
+  color: '#192E43'
+  bold: true
+  align: left
+- type: text
+  id: panel_d
+  unit: mm
+  z_index: 20
+  pos:
+  - 87
+  - 95
+  text: d
+  font_size_pt: 12
+  color: '#192E43'
+  bold: true
+- type: text
+  id: title_d
+  unit: mm
+  z_index: 20
+  pos:
+  - 92
+  - 95
+  text: Tissue composition (%)   /   Immune cells
+  font_size_pt: 9.5
+  color: '#192E43'
+  bold: true
+  align: left
+- type: elbow_callout
+  id: focus
+  unit: mm
+  z_index: 20
+  target:
+    ref: atlas
+    at:
+    - 0.555
+    - 0.255
+  end:
+  - 36
+  - 13
+  side: left
+  text: Hepatocyte
+  color: '#192E43'
+  dot: true
+  halo: true
+  font_size_pt: 7.8
+- type: arrow
+  id: axis1
+  unit: mm
+  z_index: 20
+  from:
+  - 7
+  - 76
+  to:
+  - 16
+  - 76
+  color: '#535961'
+  width_pt: 0.6
+- type: arrow
+  id: axis2
+  unit: mm
+  z_index: 20
+  from:
+  - 7
+  - 76
+  to:
+  - 7
+  - 67
+  color: '#535961'
+  width_pt: 0.6
+- type: text
+  id: embedding
+  unit: mm
+  z_index: 20
+  pos:
+  - 23
+  - 76
+  text: t-SNE
+  font_size_pt: 7.5
+  color: '#535961'
+  bold: false
+- type: legend
+  id: classes
+  unit: mm
+  z_index: 20
+  pos:
+  - 7
+  - 83
+  font_size_pt: 7.8
+  entries:
+  - kind: circle
+    label: Hepatocyte
+    color: '#BC433B'
+  - kind: circle
+    label: T/NK
+    color: '#176E70'
+  - kind: circle
+    label: Myeloid
+    color: '#D79D28'
+  - kind: circle
+    label: B cells
+    color: '#605198'
+  - kind: circle
+    label: Endothelial
+    color: '#5198C9'
+  - kind: circle
+    label: Fibroblast
+    color: '#BF7796'
+- type: text
+  id: marker0
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 13.095238095238095
+  text: ALB
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker1
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 16.285714285714285
+  text: SERPINA1
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker2
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 19.476190476190474
+  text: HNF4A
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker3
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 22.666666666666668
+  text: EPCAM
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker4
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 25.857142857142858
+  text: CD3D
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker5
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 29.047619047619047
+  text: CD3E
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker6
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 32.23809523809524
+  text: NKG7
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker7
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 35.42857142857143
+  text: CD68
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker8
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 38.61904761904762
+  text: CD14
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker9
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 41.80952380952381
+  text: CD163
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker10
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 45.0
+  text: CLEC4C
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker11
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 48.19047619047619
+  text: KIT
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker12
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 51.38095238095239
+  text: IGHG1
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker13
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 54.57142857142858
+  text: JCHAIN
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker14
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 57.761904761904766
+  text: CD79A
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker15
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 60.952380952380956
+  text: VWF
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker16
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 64.14285714285714
+  text: PECAM1
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker17
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 67.33333333333334
+  text: FCGR2B
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker18
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 70.52380952380952
+  text: ACTA2
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker19
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 73.71428571428572
+  text: COL1A1
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: marker20
+  unit: mm
+  z_index: 20
+  pos:
+  - 99
+  - 76.90476190476191
+  text: COL1A2
+  font_size_pt: 7.1
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: clusters
+  unit: mm
+  z_index: 20
+  pos:
+  - 131
+  - 82
+  text: 53 cell clusters
+  font_size_pt: 7.6
+  color: '#192E43'
+  bold: false
+- type: colorbar
+  id: expression
+  unit: mm
+  z_index: 20
+  pos:
+  - 166
+  - 19
+  w_mm: 3.3
+  h_mm: 20
+  stops: &id001
+  - '#E8EAEC'
+  - '#192E43'
+  title: Score
+  ticks:
+  - value: 0
+    label: '0'
+  - value: 0.5
+    label: '0.5'
+  - value: 1
+    label: '1'
+  font_size_pt: 7.5
+- type: text
+  id: fraction
+  unit: mm
+  z_index: 20
+  pos:
+  - 171
+  - 44
+  text: Cells (%)
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: ring
+  id: size0
+  unit: mm
+  z_index: 20
+  pos:
+  - 167.7
+  - 49
+  r: 0.265
+  fill: '#192E43'
+  fill_opacity: 1
+  width_pt: 0.2
+  color: '#192E43'
+- type: text
+  id: percent0
+  unit: mm
+  z_index: 20
+  pos:
+  - 173.5
+  - 49
+  text: '25'
+  font_size_pt: 7.4
+  color: '#192E43'
+  bold: false
+- type: ring
+  id: size1
+  unit: mm
+  z_index: 20
+  pos:
+  - 167.7
+  - 54
+  r: 0.37476659402887025
+  fill: '#192E43'
+  fill_opacity: 1
+  width_pt: 0.2
+  color: '#192E43'
+- type: text
+  id: percent1
+  unit: mm
+  z_index: 20
+  pos:
+  - 173.5
+  - 54
+  text: '50'
+  font_size_pt: 7.4
+  color: '#192E43'
+  bold: false
+- type: ring
+  id: size2
+  unit: mm
+  z_index: 20
+  pos:
+  - 167.7
+  - 59
+  r: 0.53
+  fill: '#192E43'
+  fill_opacity: 1
+  width_pt: 0.2
+  color: '#192E43'
+- type: text
+  id: percent2
+  unit: mm
+  z_index: 20
+  pos:
+  - 173.5
+  - 59
+  text: '100'
+  font_size_pt: 7.4
+  color: '#192E43'
+  bold: false
+- type: text
+  id: gene0
+  unit: mm
+  z_index: 20
+  pos:
+  - 17.5
+  - 102.8
+  text: ALB
+  font_size_pt: 8.1
+  color: '#192E43'
+  bold: true
+- type: text
+  id: gene1
+  unit: mm
+  z_index: 20
+  pos:
+  - 42.5
+  - 102.8
+  text: CD3D
+  font_size_pt: 8.1
+  color: '#192E43'
+  bold: true
+- type: text
+  id: gene2
+  unit: mm
+  z_index: 20
+  pos:
+  - 67.5
+  - 102.8
+  text: CD68
+  font_size_pt: 8.1
+  color: '#192E43'
+  bold: true
+- type: text
+  id: gene3
+  unit: mm
+  z_index: 20
+  pos:
+  - 17.5
+  - 129.8
+  text: IGHG1
+  font_size_pt: 8.1
+  color: '#192E43'
+  bold: true
+- type: text
+  id: gene4
+  unit: mm
+  z_index: 20
+  pos:
+  - 42.5
+  - 129.8
+  text: VWF
+  font_size_pt: 8.1
+  color: '#192E43'
+  bold: true
+- type: text
+  id: gene5
+  unit: mm
+  z_index: 20
+  pos:
+  - 67.5
+  - 129.8
+  text: ACTA2
+  font_size_pt: 8.1
+  color: '#192E43'
+  bold: true
+- type: colorbar
+  id: score
+  unit: mm
+  z_index: 20
+  pos:
+  - 25
+  - 154.5
+  w_mm: 40
+  h_mm: 1.7
+  orientation: horizontal
+  stops: *id001
+  ticks:
+  - value: 0
+    label: Low
+  - value: 0.5
+    label: Mid
+  - value: 1
+    label: High
+  font_size_pt: 7.4
+- type: text
+  id: axis_1_0
+  unit: mm
+  z_index: 20
+  pos:
+  - 91.5
+  - 127
+  text: '0'
+  font_size_pt: 7.2
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: axis_1_50
+  unit: mm
+  z_index: 20
+  pos:
+  - 91.5
+  - 116.0
+  text: '50'
+  font_size_pt: 7.2
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: axis_1_100
+  unit: mm
+  z_index: 20
+  pos:
+  - 91.5
+  - 105
+  text: '100'
+  font_size_pt: 7.2
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: group0
+  unit: mm
+  z_index: 20
+  pos:
+  - 106.31
+  - 101
+  text: NTL
+  font_size_pt: 7.6
+  color: '#192E43'
+  bold: true
+- type: text
+  id: group1
+  unit: mm
+  z_index: 20
+  pos:
+  - 137.84
+  - 101
+  text: PT
+  font_size_pt: 7.6
+  color: '#192E43'
+  bold: true
+- type: text
+  id: group2
+  unit: mm
+  z_index: 20
+  pos:
+  - 162.04999999999998
+  - 101
+  text: PVTT
+  font_size_pt: 7.6
+  color: '#192E43'
+  bold: true
+- type: text
+  id: group3
+  unit: mm
+  z_index: 20
+  pos:
+  - 173.44999999999996
+  - 101
+  text: MLN
+  font_size_pt: 7.6
+  color: '#192E43'
+  bold: true
+- type: text
+  id: axis_30_0
+  unit: mm
+  z_index: 20
+  pos:
+  - 91.5
+  - 156
+  text: '0'
+  font_size_pt: 7.2
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: axis_30_50
+  unit: mm
+  z_index: 20
+  pos:
+  - 91.5
+  - 145.0
+  text: '50'
+  font_size_pt: 7.2
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: axis_30_100
+  unit: mm
+  z_index: 20
+  pos:
+  - 91.5
+  - 134
+  text: '100'
+  font_size_pt: 7.2
+  color: '#192E43'
+  bold: false
+  align: right
+- type: text
+  id: immune
+  unit: mm
+  z_index: 20
+  pos:
+  - 135
+  - 130.5
+  text: Non-immune compartment
+  font_size_pt: 7.6
+  color: '#535961'
+  bold: false
+- type: text
+  id: samples
+  unit: mm
+  z_index: 20
+  pos:
+  - 135
+  - 159.5
+  text: One bar per synthetic sample
+  font_size_pt: 7.6
+  color: '#535961'
+  bold: false
+- type: divider
+  id: rule
+  unit: mm
+  z_index: 20
+  from:
+  - 5
+  - 163
+  to:
+  - 178
+  - 163
+  color: '#AEC0CF'
+  width_pt: 0.65
+- type: text
+  id: note
+  unit: mm
+  z_index: 20
+  pos:
+  - 91.5
+  - 166.5
+  text: Schematic reproduction   •   Simulated coordinates, marker scores and cell fractions. No patient data.
+  font_size_pt: 8
+  color: '#535961'
+  bold: false

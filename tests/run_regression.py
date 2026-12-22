@@ -65,6 +65,7 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase37", "test_phase37_visual_upgrade.py", False, "native gradients, journal lookdev, shadow and aesthetic upgrade"),
     ("phase38", "test_phase38_open_workflow.py", False, "open images, mesh imports, native canvas layers and publication audit"),
     ("phase39", "test_phase39_deep_open_framework.py", False, "free canvas, crop and clip parity, cross-directory assets, CJK typography and external review"),
+    ("phase40", "test_phase40_day1_foundation.py", False, "anchors, debug grid, native scientific overlays and delivery review"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
 
