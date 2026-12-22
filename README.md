@@ -50,18 +50,10 @@
 | **Route 3 · 可选内置快速积木** | 常规烧杯、管式炉、核壳、层叠器件、能带/能垒/催化循环、纯 2D 粉彩机理图 | 按需调用[文末 18 模型与 42 个 2D 原语](#optional-builtins)快速起稿，不匹配时随时换回 Route 1/2。 |
 | **Route 4 · 仅参考工作流与独立审稿** | 习惯在 C4D / Blender / VESTA / Illustrator / PowerPoint 自行完成全图 | 不写 YAML、不编译；只用 `figure-grill-interview` 做科学访谈与规范参考，终稿直接跑 `scidrawing review finished.pptx`（或 MCP `review_external_figure`）核查 PPI、字体、字号、拉伸变形与色盲对比。 |
 
-<p align="center">
-  <a href="examples/open_workflow_hybrid/preview.jpg">
-    <img src="examples/open_workflow_hybrid/preview.jpg" alt="Phase 39 自由画布中英文混排示例" width="88%" />
-  </a><br/>
-  <sub><strong>自由画布混排最小示例（<code>examples/open_workflow_hybrid/flow.yaml</code>）</strong>：无字底图 + 圆形裁切照片 + Times New Roman / 宋体双字体多行卡片、曲线虚线双向箭头、重点圆环与标尺，PPTX 全文字可改（示例纹理与标尺均为模拟演示）。</sub>
-</p>
-
 ```powershell
-python examples/open_workflow_hybrid/generate.py
-scidrawing flow build examples/open_workflow_hybrid/flow.yaml --out examples/open_workflow_hybrid/figure.project --quality final
-scidrawing audit examples/open_workflow_hybrid/figure.project --journal nature_double --strict
-scidrawing review examples/open_workflow_hybrid/figure.project/figure_editable.pptx --journal nature_double
+scidrawing flow build examples/journal_benchmark_open/06_bilingual_process_3d/flow.yaml --out build/tandem_3d --quality final
+scidrawing audit build/tandem_3d --journal nature_double --strict
+scidrawing review build/tandem_3d/figure_editable.pptx --journal nature_double
 ```
 
 ---
@@ -294,8 +286,8 @@ py -3.12 -m venv .venv
 ### 平时怎么用
 
 ```powershell
-# 1. 开放自由画布：无字底图 + 圆形照片 + 中英文原生可编辑 PPTX/SVG（免 Blender）
-.venv/Scripts/scidrawing.exe flow build examples/open_workflow_hybrid/flow.yaml --out build/open_hybrid --quality final
+# 1. 开放自由画布：无字底图 + 圆形微距视窗 + 中英文原生可编辑 PPTX/SVG（免 Blender 重渲）
+.venv/Scripts/scidrawing.exe flow build examples/journal_benchmark_open/06_bilingual_process_3d/flow.yaml --out build/open_hybrid --quality final
 
 # 2. 独立成品体检：不写 YAML、不编译，直接审阅任意外部 PPTX / PNG / SVG
 .venv/Scripts/scidrawing.exe review build/open_hybrid/figure_editable.pptx --journal nature_double

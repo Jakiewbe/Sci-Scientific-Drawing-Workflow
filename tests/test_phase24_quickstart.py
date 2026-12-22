@@ -35,8 +35,8 @@ class QuickStart(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             # Stage the relative inputs used by the Route 1 recipe in the same sandbox.
-            for sample in ("base.png", "powder.jpg"):
-                (root/sample).write_bytes((ROOT/"examples/open_workflow_hybrid"/sample).read_bytes())
+            for sample in ("rig.png", "inlet.png"):
+                (root/sample).write_bytes((ROOT/"examples/journal_benchmark_open/06_bilingual_process_3d"/sample).read_bytes())
             asset_blocks = []
             for idx, block in enumerate(blocks):
                 is_flow = "steps:" in block

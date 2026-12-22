@@ -16,7 +16,7 @@ SciDrawing 是开放式科研绘图工作流与合成、审计框架。内置 18
 
 ## Route 1 · 混排起点
 
-在 `examples/open_workflow_hybrid/` 中使用下面的 FlowSpec。两张示例素材都是模拟图，因此明确声明示意等级。实拍照片请填写真实来源，标尺须按原始图像标定。
+在 `examples/journal_benchmark_open/06_bilingual_process_3d/` 中可参考如下自由画布 FlowSpec（模拟视图需明确声明示意等级；实拍照片请填写真实来源，标尺须按原始图像标定）。
 
 ```yaml
 layout: free_canvas
@@ -25,14 +25,14 @@ style: flat
 font_family: Times New Roman
 cjk_font_family: SimSun
 steps:
-  - {asset: {model: image, image_file: base.png, source_kind: render_3d, fit: cover}, x: 0, y: 0, w: 1, h: 1, z_index: 0}
-  - {asset: {model: photo, image_file: powder.jpg, evidence_type: schematic, clip: circle, fit: cover, crop_uv: [0.1, 0.1, 0.9, 0.9]}, x: 9, y: 28, w: 38, h: 30, z_index: 10}
+  - {asset: {model: image, image_file: rig.png, source_kind: render_3d, fit: cover}, x: 0, y: 0, w: 1, h: 1, z_index: 0}
+  - {asset: {model: photo, image_file: inlet.png, evidence_type: schematic, clip: circle, fit: cover, crop_uv: [0.1, 0.1, 0.9, 0.9]}, x: 9, y: 28, w: 38, h: 30, z_index: 10}
 overlays:
   - type: text
     pos: [10, 10]
     align: left
     text: |-
-      氟化碳 / CF_{x}
+      串联电解 / CO_{2}
       模拟视图 / Schematic
     bg_color: '#FFFFFF'
     bg_opacity: 0.8

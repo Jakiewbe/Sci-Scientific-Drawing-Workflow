@@ -42,7 +42,7 @@ class Phase39DeepOpen(unittest.TestCase):
                        "chrome": "none", "label_position": "none",
                        "asset": {"model": "image", "image_file": "large.png", "source_kind": "render_3d"}}],
             "overlays": [
-                {"type": "text", "id": "multi", "pos": [10, 10], "unit": "mm", "text": "中文说明\nCF_{x}", "align": "left", "w_mm": 30, "bg_color": "#FFFFFF", "bg_opacity": .6, "corner_radius_mm": 2, "halo": True},
+                {"type": "text", "id": "multi", "pos": [10, 10], "unit": "mm", "text": "中文说明\nCO_{2}", "align": "left", "w_mm": 30, "bg_color": "#FFFFFF", "bg_opacity": .6, "corner_radius_mm": 2, "halo": True},
                 {"type": "box", "id": "panel", "pos": [6, 23], "unit": "mm", "w": 52, "h": 12, "corner_radius_mm": 2, "fill": "#336677", "fill_opacity": .3, "dashed": True},
                 {"type": "arrow", "id": "curve", "head_size": 1.4, "label_offset_mm": [1,2], "from": [20, 30], "to": [50, 30], "unit": "mm", "bend_mm": 4, "dashed": True, "bidirectional": True},
                 {"type": "ring", "id": "ring", "pos": [55, 40], "unit": "mm", "rx": 8, "ry": 5, "dashed": True},
@@ -74,7 +74,7 @@ class Phase39DeepOpen(unittest.TestCase):
         self.assertIn(" Q ", ids["curve"].get("d"))
         self.assertTrue(ids["curve"].get("marker-start") and ids["curve"].get("marker-end"))
         shapes = {sh.name: sh for sh in prs.slides[0].shapes}
-        self.assertEqual(shapes["multi"].text, "中文说明\nCFx")
+        self.assertEqual(shapes["multi"].text, "中文说明\nCO2")
         self.assertAlmostEqual(shapes["multi"].left/36000, 10, places=3)
         self.assertEqual(shapes["multi_bg"]._element.find(".//{*}alpha").get("val"), "60000")
         self.assertEqual(shapes["panel"]._element.find(".//{*}prstGeom").get("prst"), "roundRect")

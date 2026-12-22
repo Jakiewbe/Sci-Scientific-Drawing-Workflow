@@ -49,18 +49,10 @@ Choose whichever creation route preserves your scientific fidelity—or mix rout
 | **Route 3 · Optional Quick Primitives** | Standard labware, core-shell particles, layered stacks, band/energy diagrams, or pure-2D pastel mechanisms | Pick from the [18 optional models & 42 2D primitives](#optional-builtins) when they fit; switch to Route 1/2 whenever custom fidelity matters. |
 | **Route 4 · Workflow Reference & Standalone Review** | Authors finishing figures directly in C4D, Blender, VESTA, Illustrator, or PowerPoint | No YAML or compilation required: use `figure-grill-interview` for scientific scoping and run `scidrawing review finished.pptx` (MCP `review_external_figure`) for effective PPI, font consistency, minimum type size, aspect distortion, and CVD checks. |
 
-<p align="center">
-  <a href="examples/open_workflow_hybrid/preview.jpg">
-    <img src="examples/open_workflow_hybrid/preview.jpg" alt="Free-canvas open hybrid scientific figure composite" width="88%" />
-  </a><br/>
-  <sub><strong>Free-canvas hybrid example (<code>examples/open_workflow_hybrid/flow.yaml</code>)</strong>: text-free render + circular cropped sample views + Times New Roman / SimSun multiline cards, curved dashed bidirectional arrows, dashed ring, and scale bar, all natively editable in PowerPoint (textures and scale are illustrative).</sub>
-</p>
-
 ```powershell
-python examples/open_workflow_hybrid/generate.py
-scidrawing flow build examples/open_workflow_hybrid/flow.yaml --out examples/open_workflow_hybrid/figure.project --quality final
-scidrawing audit examples/open_workflow_hybrid/figure.project --journal nature_double --strict
-scidrawing review examples/open_workflow_hybrid/figure.project/figure_editable.pptx --journal nature_double
+scidrawing flow build examples/journal_benchmark_open/06_bilingual_process_3d/flow.yaml --out build/tandem_3d --quality final
+scidrawing audit build/tandem_3d --journal nature_double --strict
+scidrawing review build/tandem_3d/figure_editable.pptx --journal nature_double
 ```
 
 ---
@@ -290,8 +282,8 @@ py -3.12 -m venv .venv
 ### Everyday Commands
 
 ```powershell
-# 1. Open free canvas: text-free baseplate + circular photos + bilingual native PPTX/SVG (no Blender)
-.venv/Scripts/scidrawing.exe flow build examples/open_workflow_hybrid/flow.yaml --out build/open_hybrid --quality final
+# 1. Open free canvas: text-free baseplate + circular macro views + bilingual native PPTX/SVG
+.venv/Scripts/scidrawing.exe flow build examples/journal_benchmark_open/06_bilingual_process_3d/flow.yaml --out build/open_hybrid --quality final
 
 # 2. Standalone review: audit any finished PPTX / PNG / SVG with zero YAML
 .venv/Scripts/scidrawing.exe review build/open_hybrid/figure_editable.pptx --journal nature_double

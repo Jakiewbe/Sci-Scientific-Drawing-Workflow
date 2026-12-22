@@ -51,7 +51,6 @@ examples/disciplines_v3/*/figure_ir.json
 examples/disciplines_v3/*/flow_spec.json
 examples/disciplines_v3/*/export_manifest.json
 examples/disciplines_v3/_review/
-examples/open_workflow_hybrid/figure.project/
 examples/journal_benchmark_open/*/figure.project/
 examples/journal_benchmark_open/03_3d/*_draft.png
 benchmarks/out/

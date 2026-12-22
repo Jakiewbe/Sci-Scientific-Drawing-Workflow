@@ -129,9 +129,9 @@ class OpenWorkflow(unittest.TestCase):
     def test_editable_layers_and_rich_text(self):
         top = dict(self.step, asset=dict(self.image, fit="cover", clip="circle", border_width_pt=1),
                    x=.1, y=.15, w=24, h=24, z_index=10,
-                   callouts=[dict(anchor=[.2, .6], pos=[.6, .8], leader=False, label="C^{+}",
+                   callouts=[dict(anchor=[.2, .6], pos=[.6, .8], leader=False, label="Li^{+}",
                                   font_size_pt=9, color="#123456", bold=True)])
-        marks = [dict(id="chem", type="text", text="CF_{x} (CF)_{n} sp^{2}-C $x$", pos=[.6, .7], z_index=20),
+        marks = [dict(id="chem", type="text", text="Fe_{3}O_{4} CO_{2} Li^{+} $x$", pos=[.6, .7], z_index=20),
                  dict(id="arr", type="arrow", **{"from": [.4, .3], "to": [.7, .3]}, z_index=5),
                  dict(id="frame", type="box", x=1, y=1, w=95, h=56, unit="mm", z_index=15)]
         ir = self.flow(steps=[top, dict(self.step, z_index=0)], font_family="Times New Roman", overlays=marks)

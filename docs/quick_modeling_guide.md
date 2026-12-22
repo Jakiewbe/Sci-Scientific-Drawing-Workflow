@@ -6,19 +6,18 @@ SciDrawing 是开放式科研绘图工作流与合成、审计框架。可以直
 
 复杂仪器与局部结构可先在 Blender、C4D 或其他合适工具中制作无字底图。用 `layout: free_canvas` 和 `model: image` 铺底，真实照片按需圆裁，在 `overlays` 中放置可编辑文字、曲线箭头、圆环和标尺。实物图层仍是图片。已有网格选 `mesh`，已有 CIF 或纯矢量图选 `crystal`、`plot_svg`。常规结构可直接用快速积木。自行绘制时也可只做科学访谈、证据分级和终稿检查。
 
-[完整示例](../examples/open_workflow_hybrid/flow.yaml) 中的照片均为模拟素材，不能作为实验数据。在仓库根目录运行以下命令。
+[完整示例](../examples/journal_benchmark_open/06_bilingual_process_3d/flow.yaml) 中的微距视图均为模拟素材，不能作为实验数据。在仓库根目录运行以下命令。
 
 ```powershell
-python examples/open_workflow_hybrid/generate.py
-scidrawing flow build examples/open_workflow_hybrid/flow.yaml --out examples/open_workflow_hybrid/figure.project --quality final
-scidrawing audit examples/open_workflow_hybrid/figure.project --journal nature_double --strict
+scidrawing flow build examples/journal_benchmark_open/06_bilingual_process_3d/flow.yaml --out build/tandem_3d --quality final
+scidrawing audit build/tandem_3d --journal nature_double --strict
 ```
 
 - 选 `layout: mechanism_canvas` 或 `layout: free_canvas` 和 `canvas: [180, 100]`。步骤与覆盖层按整数 `z_index` 从低到高绘制，同层保持声明顺序。无边距底图使用 `x: 0, y: 0, w: 1, h: 1, chrome: none, label_position: none`。字体支持西文出版字体和 `cjk_font_family: SimSun` 等中文字体配对。
 - `image_file` 支持 PNG、JPEG、TIFF 和 WebP。相对路径以配置所在目录为根，禁止绝对路径和父目录跳转。原件及 SHA-256 自动保存在项目中。`contain` 等比完整展示，`cover` 居中裁切，`fill` 拉伸。圆窗推荐 `clip: circle, fit: cover`。非正方形视窗仍按真圆裁切，椭圆视窗使用 `clip: oval`。原图局部可用 `crop_uv: [u0, v0, u1, v1]`。圆角用 `clip: rounded, corner_radius_mm: 2`，边线用 `border_color` 和 `border_width_pt`。
 - `photo` 默认绑定实拍证据，`image` 默认 `external_figure` 和 `schematic`。仅 `photo`、`microscope` 可声明 `data_derived`。AI 底图用 `ai_baseplate`，无字渲染用 `render_3d`。切勿用示意图替代原始数据。按实际显示尺寸检查每幅图，低于 300 PPI 时按审计建议补足像素。
 - `mesh_file` 支持 GLB、glTF、OBJ、STL，使用 3D 风格。附属文件放在同目录或子目录。`auto_center`、`normalize_scale` 和 `preserve_materials` 默认开启，最长边归一为 2 个场景单位。可用 `material_override: '#789ABC'` 统一着色。三维锚点使用处理后的局部坐标。
-- `overlays` 的 `type` 可用 `text`、`arrow`、`divider`、`box`、`ring` 和 `scale_bar`。文本支持多行、对齐、半透明圆角底框和 `halo`。箭头支持虚线、双向和 `bend_mm` 曲线。每个坐标默认在 0–1 内按比例，其他值为毫米。用 `unit: mm` 可消除歧义。用 `CF_{x}`、`C^{+}` 和 `$x$` 表达上下标和斜体。
+- `overlays` 的 `type` 可用 `text`、`arrow`、`divider`、`box`、`ring` 和 `scale_bar`。文本支持多行、对齐、半透明圆角底框和 `halo`。箭头支持虚线、双向和 `bend_mm` 曲线。每个坐标默认在 0–1 内按比例，其他值为毫米。用 `unit: mm` 可消除歧义。用 `CO_{2}`、`Fe^{3+}` 和 `$x$` 表达上下标和斜体。
 
 已有 PNG、SVG 或 PPTX 成品无需 YAML，直接运行 `scidrawing review figure.pptx`、`scidrawing review figure.svg` 或 `scidrawing review figure.png`。
 
