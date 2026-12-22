@@ -32,8 +32,9 @@ description: Semantic color and scientific lookdev rules.
 - **Lighting**: Favor soft studio three-point lighting and gentle contact shadows.
   Avoid neon rim glare and excessive glossy oiliness.
 
-## Phase 36 palette guard
+## Palette checks
 
+- Keep a continuous colorbar separate from categorical legend entries. Check the ramp visually and inspect discrete color boundaries.
 - Keep one semantic hue per material or state across hero, inset, legend and curve.
   Use line style and luminance for color-vision deficiency safety.
 - Use pale fills for 2D zones and medium-value structural strokes.

@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 68 44">
+  <desc>Visual layout benchmark inspired by DOI 10.1038/s41467-023-41884-5 (CC BY 4.0); schematic reproduction</desc>
+  <defs>
+    <linearGradient id="glass">
+      <stop offset="0.0" stop-color="#E4EDF0" />
+      <stop offset="0.3333333333333333" stop-color="#FFFFFF" />
+      <stop offset="0.6666666666666666" stop-color="#E4EDF0" />
+      <stop offset="1.0" stop-color="#FFFFFF" />
+    </linearGradient>
+    <linearGradient id="acrylate">
+      <stop offset="0.0" stop-color="#B66B34" />
+      <stop offset="0.5" stop-color="#FADE9C" />
+      <stop offset="1.0" stop-color="#B66B34" />
+    </linearGradient>
+    <linearGradient id="mesogen">
+      <stop offset="0.0" stop-color="#166785" />
+      <stop offset="0.5" stop-color="#8ED2D2" />
+      <stop offset="1.0" stop-color="#166785" />
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="67" height="43" rx="2" fill="#F5F8FA" stroke="#B9BFC5" stroke-width="0.27" />
+  <ellipse cx="12" cy="31.8" rx="8.3" ry="1.25" fill="#D8DFE3" />
+  <path d="M8 8 V13 Q5 15 5 17 V29 Q5 33 12 32 Q19 32 19 29 V17 Q19 15 16 13 V8 Z" fill="url(#glass)" stroke="#495058" stroke-width="0.26" stroke-linejoin="round" />
+  <rect x="5.55" y="19" width="12.9" height="12" rx="1.5" fill="url(#acrylate)" opacity="0.8" />
+  <ellipse cx="12" cy="19" rx="6.45" ry="1.35" fill="url(#acrylate)" stroke="white" stroke-width="0.23" />
+  <rect x="6.9" y="5" width="10.2" height="5.6" rx="0.9" fill="#192E43" />
+  <polyline points="7.600,5.700 7.600,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="8.320,5.700 8.320,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="9.040,5.700 9.040,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="9.760,5.700 9.760,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="10.480,5.700 10.480,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="11.200,5.700 11.200,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="11.920,5.700 11.920,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="12.640,5.700 12.640,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="13.360,5.700 13.360,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="14.080,5.700 14.080,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="14.800,5.700 14.800,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="15.520,5.700 15.520,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="16.240,5.700 16.240,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="6.600,17.400 6.600,29.000" stroke="white" fill="none" stroke-width="0.6" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="15.000,21.000 17.700,21.000" stroke="white" fill="none" stroke-width="0.23" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="15.000,23.000 17.700,23.000" stroke="white" fill="none" stroke-width="0.23" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="15.000,25.000 17.700,25.000" stroke="white" fill="none" stroke-width="0.23" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="15.000,27.000 17.700,27.000" stroke="white" fill="none" stroke-width="0.23" stroke-linejoin="round" stroke-linecap="round" />
+  <ellipse cx="34" cy="31.8" rx="8.3" ry="1.25" fill="#D8DFE3" />
+  <path d="M30 8 V13 Q27 15 27 17 V29 Q27 33 34 32 Q41 32 41 29 V17 Q41 15 38 13 V8 Z" fill="url(#glass)" stroke="#495058" stroke-width="0.26" stroke-linejoin="round" />
+  <rect x="27.55" y="19" width="12.9" height="12" rx="1.5" fill="url(#mesogen)" opacity="0.8" />
+  <ellipse cx="34" cy="19" rx="6.45" ry="1.35" fill="url(#mesogen)" stroke="white" stroke-width="0.23" />
+  <rect x="28.9" y="5" width="10.2" height="5.6" rx="0.9" fill="#192E43" />
+  <polyline points="29.600,5.700 29.600,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="30.320,5.700 30.320,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="31.040,5.700 31.040,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="31.760,5.700 31.760,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="32.480,5.700 32.480,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="33.200,5.700 33.200,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="33.920,5.700 33.920,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="34.640,5.700 34.640,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="35.360,5.700 35.360,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="36.080,5.700 36.080,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="36.800,5.700 36.800,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="37.520,5.700 37.520,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="38.240,5.700 38.240,10.100" stroke="white" fill="none" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round" opacity="0.62" />
+  <polyline points="28.600,17.400 28.600,29.000" stroke="white" fill="none" stroke-width="0.6" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="37.000,21.000 39.700,21.000" stroke="white" fill="none" stroke-width="0.23" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="37.000,23.000 39.700,23.000" stroke="white" fill="none" stroke-width="0.23" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="37.000,25.000 39.700,25.000" stroke="white" fill="none" stroke-width="0.23" stroke-linejoin="round" stroke-linecap="round" />
+  <polyline points="37.000,27.000 39.700,27.000" stroke="white" fill="none" stroke-width="0.23" stroke-linejoin="round" stroke-linecap="round" />
+  <ellipse cx="31.9" cy="22.0" rx="1.3" ry="0.42" fill="#166785" transform="rotate(0 31.9 22.0)" />
+  <ellipse cx="33.7" cy="23.12" rx="1.3" ry="0.42" fill="#166785" transform="rotate(26 33.699999999999996 23.12)" />
+  <ellipse cx="35.5" cy="24.24" rx="1.3" ry="0.42" fill="#166785" transform="rotate(52 35.5 24.240000000000002)" />
+  <ellipse cx="31.9" cy="25.36" rx="1.3" ry="0.42" fill="#166785" transform="rotate(78 31.9 25.36)" />
+  <ellipse cx="33.7" cy="26.48" rx="1.3" ry="0.42" fill="#166785" transform="rotate(104 33.699999999999996 26.48)" />
+  <ellipse cx="35.5" cy="27.6" rx="1.3" ry="0.42" fill="#166785" transform="rotate(130 35.5 27.6)" />
+  <ellipse cx="31.9" cy="28.72" rx="1.3" ry="0.42" fill="#166785" transform="rotate(156 31.9 28.72)" />
+  <ellipse cx="55" cy="31.0" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(0.0 55 31.0) scale(1 1)" />
+  <ellipse cx="55" cy="29.2" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(11.71486095617407 55 29.2) scale(1 1)" />
+  <ellipse cx="55" cy="27.4" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(21.109450026636804 55 27.4) scale(1 1)" />
+  <ellipse cx="55" cy="25.6" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(26.32305362890924 55 25.6) scale(1 1)" />
+  <ellipse cx="55" cy="23.8" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(26.32305362890924 55 23.8) scale(1 1)" />
+  <ellipse cx="55" cy="22.0" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(21.109450026636807 55 22.0) scale(1 1)" />
+  <ellipse cx="55" cy="20.2" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(11.714860956174073 55 20.2) scale(1 1)" />
+  <ellipse cx="55" cy="18.4" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(3.3065463576978537e-15 55 18.4) scale(1 1)" />
+  <ellipse cx="55" cy="16.6" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(-11.714860956174066 55 16.6) scale(1 1)" />
+  <ellipse cx="55" cy="14.8" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(-21.1094500266368 55 14.8) scale(1 1)" />
+  <ellipse cx="55" cy="13.0" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(-26.32305362890924 55 13.0) scale(1 1)" />
+  <ellipse cx="55" cy="11.2" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(-26.323053628909243 55 11.2) scale(1 1)" />
+  <ellipse cx="55" cy="9.4" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(-21.109450026636807 55 9.399999999999999) scale(1 1)" />
+  <ellipse cx="55" cy="7.6" rx="7.1" ry="1.59" fill="url(#mesogen)" stroke="#192E43" stroke-width="0.14" transform="rotate(-11.714860956174054 55 7.599999999999998) scale(1 1)" />
+</svg>

@@ -10,6 +10,8 @@ from pathlib import Path, PureWindowsPath
 
 import yaml
 
+from sci_fig import __version__
+
 STYLE_PRESETS = {
     "flat": ("flat_clay", "vector_2d"),
     "scientific_2.5d": ("nano_matte", "2.5d"),
@@ -366,7 +368,7 @@ def resolve_spec_path(
     if cand.suffix.lower() not in allowed_suffixes:
         raise ValueError(f"SPEC_PATH_INVALID_SUFFIX: {kind} must have suffix in {allowed_suffixes}, got {cand.name!r}")
     if not cand.is_file():
-        raise ValueError(f"SPEC_PATH_NOT_FOUND: {kind} file not found: {raw_path!r}")
+        raise ValueError(f"SPEC_PATH_NOT_FOUND: {kind} file not found: {raw_path!r}. Check the path relative to {spec_path.name}.")
     return cand
 
 
@@ -431,7 +433,7 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                 raise ValueError("EVIDENCE only photo/microscope images can be data_derived")
         else:
             if modality != "hybrid_3d":
-                raise ValueError("external_mesh requires a 3D style")
+                raise ValueError("external_mesh requires a 3D style. Set style: soft_3d on the mesh asset.")
             for flag in ("auto_center", "normalize_scale", "preserve_materials"):
                 p.setdefault(flag, True)
         decoded = prepare_asset(kind, p, spec_path.parent, data_dir)
@@ -680,10 +682,10 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
         keys = "svg_file plotting_tool background preserve_aspect allow_outlined_text"
         svg_src = spec.get("svg_file")
         if not isinstance(svg_src, str) or not svg_src.strip():
-            raise ValueError("plot_svg requires svg_file")
+            raise ValueError("plot_svg requires svg_file. Set svg_file: plot.svg relative to the YAML file.")
         resolved_svg = resolve_external_svg_file(svg_src, base_dir=spec_path.parent)
         if resolved_svg is None:
-            raise ValueError(f"EXTERNAL_SVG_INVALID_PATH: svg_file must resolve inside allowed root: {svg_src!r}")
+            raise ValueError(f"EXTERNAL_SVG_INVALID_PATH: svg_file {svg_src!r} must resolve inside allowed root. Use an existing relative .svg path below the spec directory.")
         path = resolve_spec_path(svg_src, spec_path, allowed_suffixes=(".svg",), kind="plot_svg")
         raw = path.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
@@ -768,7 +770,7 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
                 scene_groups=[group],anchors=[],layout=dict(nodes=[layout_node],connectors=[],annotations=[]),
                 constraints=dict(hard=dict(min_font_pt=7,forbid_text_overlap=True,require_evidence_tagging=True,
                                            forbid_hypothetical_overclaim=True),soft={}),
-                provenance=dict(engine_version="0.1.0",seeds={"global":seed},journal_ai_policy_notice="Check disclosure policy."),
+                provenance=dict(engine_version=__version__,seeds={"global":seed},journal_ai_policy_notice="Check disclosure policy."),
                 edit_state=dict(locked_objects=[],user_overrides={},render_cache={},revision_log=[]))
 
     def path_overlay(name, points, tint, *, ray=False, **kwargs):

@@ -1,29 +1,33 @@
 [
   {
-    "case": "04_microscopy_multimodal",
-    "first_author": "Lee",
-    "doi": "10.1038/s41467-023-37115-6",
-    "pmcid": "PMC10079928",
+    "case": "04_synthesis_fabrication_flow",
+    "first_author": "Shi",
+    "doi": "10.1038/s41467-023-41884-5",
+    "pmcid": "PMC10542380",
     "year": "2023",
     "journal": "Nature Communications",
-    "title": "Atomic-scale origin of the low grain-boundary resistance in perovskite solid electrolyte Li0.375Sr0.4375Ta0.75Zr0.25O3",
+    "title": "Recyclable soft photonic crystal film with overall improved circularly polarized luminescence",
     "figure": "Fig. 1",
     "license": "https://creativecommons.org/licenses/by/4.0/",
-    "original_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC10079928.1/41467_2023_37115_Fig1_HTML.jpg",
-    "credit": "Visual layout benchmark inspired by DOI 10.1038/s41467-023-37115-6 (CC BY 4.0); schematic reproduction"
+    "original_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC10542380.1/41467_2023_41884_Fig1_HTML.jpg",
+    "credit": "Visual layout benchmark inspired by DOI 10.1038/s41467-023-41884-5 (CC BY 4.0); schematic reproduction",
+    "comparison": "compare_04_synthesis_flow.jpg",
+    "scope": "Four illustrated stages from precursor components through UV curing, washing and reversible guest loading."
   },
   {
-    "case": "05_mesh_cif_data_hybrid",
-    "first_author": "Pan",
-    "doi": "10.1038/s41467-023-42457-2",
-    "pmcid": "PMC10587095",
-    "year": "2023",
+    "case": "05_interface_mechanism_3d",
+    "first_author": "Lee",
+    "doi": "10.1038/s41467-022-31943-8",
+    "pmcid": "PMC9360432",
+    "year": "2022",
     "journal": "Nature Communications",
-    "title": "Real higher-order Weyl photonic crystal",
+    "title": "Development of high-energy non-aqueous lithium-sulfur batteries via redox-active interlayer strategy",
     "figure": "Fig. 1",
     "license": "https://creativecommons.org/licenses/by/4.0/",
-    "original_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC10587095.1/41467_2023_42457_Fig1_HTML.jpg",
-    "credit": "Visual layout benchmark inspired by DOI 10.1038/s41467-023-42457-2 (CC BY 4.0); schematic reproduction"
+    "original_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC9360432.1/41467_2022_31943_Fig1_HTML.jpg",
+    "credit": "Visual layout benchmark inspired by DOI 10.1038/s41467-022-31943-8 (CC BY 4.0); schematic reproduction",
+    "comparison": "compare_05_interface_3d.jpg",
+    "scope": "Three exploded Li–S cells compare interlayer chemistry, soluble species transport and lithium anode protection."
   },
   {
     "case": "06_bilingual_process_3d",
@@ -39,16 +43,18 @@
     "credit": "Visual layout benchmark inspired by DOI 10.1038/s41467-023-41278-7 (CC BY 4.0); schematic reproduction"
   },
   {
-    "case": "07_data_infographic_all_formats",
-    "first_author": "Lu",
-    "doi": "10.1038/s41467-022-32283-3",
-    "pmcid": "PMC9357016",
-    "year": "2022",
+    "case": "07_multiscale_flowchart_2d",
+    "first_author": "Miao",
+    "doi": "10.1038/s41467-024-45254-7",
+    "pmcid": "PMC10850157",
+    "year": "2024",
     "journal": "Nature Communications",
-    "title": "A single-cell atlas of the multicellular ecosystem of primary and metastatic hepatocellular carcinoma",
+    "title": "Regulating protein corona on nanovesicles by glycosylated polyhydroxy polymer modification for efficient drug delivery",
     "figure": "Fig. 1",
     "license": "https://creativecommons.org/licenses/by/4.0/",
-    "original_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC9357016.1/41467_2022_32283_Fig1_HTML.jpg",
-    "credit": "Visual layout benchmark inspired by DOI 10.1038/s41467-022-32283-3 (CC BY 4.0); schematic reproduction"
+    "original_url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC10850157.1/41467_2024_45254_Fig1_HTML.jpg",
+    "credit": "Visual layout benchmark inspired by DOI 10.1038/s41467-024-45254-7 (CC BY 4.0); schematic reproduction",
+    "comparison": "compare_07_multiscale_flow.jpg",
+    "scope": "Vesicle design, circulation, protein adsorption and cell uptake are shown as linked molecular, tissue and cellular diagrams."
   }
 ]

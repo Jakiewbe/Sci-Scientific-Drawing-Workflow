@@ -16,7 +16,6 @@ vendor/
 *.blend
 *.blend1
 *.glb
-!examples/journal_benchmark_open/05_mesh_cif_data_hybrid/cell.glb
 *.tmp
 *.tmp.*
 *.log

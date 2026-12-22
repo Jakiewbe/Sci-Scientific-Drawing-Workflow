@@ -1,6 +1,6 @@
 # sci-fig 技术架构
 
-SciDrawing 以开放画布和独立审稿为入口。项目采用 Figure IR v1.1.0，内置的学科模型按需使用。
+SciDrawing 0.3.0 以开放画布和独立审稿为入口。项目采用 Figure IR v1.1.0，内置的学科模型按需使用。
 
 | 层次 | 责任与运行边界 |
 | --- | --- |
@@ -12,11 +12,11 @@ SciDrawing 以开放画布和独立审稿为入口。项目采用 Figure IR v1.1
 
 `pos`、`from`、`to`、`target`、`end`、`elbow` 可写成 `{ref: pore_inset, at: [0.52, 0.48], offset_mm: [0, 1]}`。左上角为原点，u 向右，v 向下。FlowSpec 将 step ID 解析成布局节点 ID，IR 同时保存绑定和初始毫米值。每次编译按实际图框重新定位，包括图片等比留白和圆窗收边。锚点描述可见图框的位置，不跟踪裁切前的像素或三维物体。移动图层后需重新编译，手动拖动 PPTX 图片不会触发重算。
 
-[共用排版几何](../sci_fig/compositor/canvas_layout.py) 将折线引线、图例、色条、放大连线展开为带 ID 的子对象，供硬约束、SVG、PPTX 和出版审计共用。色条在两端分别用 `linearGradient` 与 `a:gradFill`。独立 `--debug-grid` 预览只在 PNG 副本上绘制 10 mm 标尺、图框和 ID。浏览器渲染为每次进程分配临时用户目录和崩溃转储目录，失败即报告错误。
+[共用排版几何](../sci_fig/compositor/canvas_layout.py) 将折线引线、图例、色条、放大连线展开为带 ID 的子对象，供硬约束、SVG、PPTX 和出版审计共用。色条在两端分别用 `linearGradient` 与 `a:gradFill`。外部 SVG 的连续渐变色标单独计数。同色的独立填充与阶跃式色标仍按分类色检查；同类同级问题按面板汇总，报告最小色差与受影响的配对数。独立 `--debug-grid` 预览只在 PNG 副本上绘制 10 mm 标尺、图框和 ID。浏览器渲染为每次进程分配临时用户目录和崩溃转储目录，失败即报告错误。
 
 ### 独立成品检查
 
-项目目录按 SVG 的物理尺寸交叉核对 PPTX、PDF、300 DPI PNG 与 600 DPI TIFF。位图检查像素、RGB/RGBA 和 DPI 元数据，PDF 检查页面、绘图指令和可解析的嵌入图片。PPTX 检查同一坐标系内未旋转文本框相交面积超过较小框 25% 的情况。字号层级按面板、标题、标注的中位数推断，优先采用显式面板名称。跨组、旋转、主题继承、连续色阶和实际字体替代仍需目视核验。详见[实战基准](../examples/journal_benchmark_open/README.md)。
+目录检查优先使用项目根目录的 TIFF。若使用 CLI 默认生成的 `exports/figure_600dpi.tif`，还会核对导出清单中的源 SVG 和 TIFF 哈希，避免误用上一版图片。项目目录按 SVG 的物理尺寸交叉核对 PPTX、PDF、300 DPI PNG 与 600 DPI TIFF。位图检查像素、RGB/RGBA 和 DPI 元数据，PDF 检查页面、绘图指令和可解析的嵌入图片。PPTX 检查同一坐标系内未旋转文本框相交面积超过较小框 25% 的情况。字号层级按面板、标题、标注的中位数推断，优先采用显式面板名称。跨组、旋转、主题继承、连续色阶和实际字体替代仍需目视核验。详见[实战基准](../examples/journal_benchmark_open/README.md)。
 
 ## 1. 输入与科学证据
 

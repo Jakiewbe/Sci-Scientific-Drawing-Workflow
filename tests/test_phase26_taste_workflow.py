@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
+from sci_fig import __version__
 from sci_fig.asset_specs import MODELS, asset_to_ir, load_asset_spec
 from sci_fig.backends import render_engines
 from sci_fig.compositor.cache import compute_geometry_hash, compute_group_hash
@@ -96,7 +97,11 @@ class TasteWorkflow(unittest.TestCase):
     def test_phase25_ir_and_cache_baseline(self):
         # Captured from commit 36b78a3, before introducing any style fields.
         ir = asset_to_ir(load_asset_spec(SHELL), SHELL)
-        self.assertEqual(hashlib.sha256(json.dumps(ir, sort_keys=True).encode()).hexdigest(),
+        self.assertEqual(ir["provenance"]["engine_version"], __version__)
+        # Compare the entire IR against the original Phase 25 snapshot, including
+        # its historical release stamp. Cache and geometry checks use the live IR.
+        baseline = {**ir, "provenance": {**ir["provenance"], "engine_version": "0.1.0"}}
+        self.assertEqual(hashlib.sha256(json.dumps(baseline, sort_keys=True).encode()).hexdigest(),
                          "2cc6a96b884c15cd621be25e7bc25ba9e8eba57a42ae9d2ebc7f74ec4d73f5ed")
         vd = ir["visual_direction"]
         group = ir["scene_groups"][0]

@@ -11,34 +11,44 @@ root = Path(__file__).resolve().parent
 qa = root.parents[1]/'build'/'journal_refs'
 qa.mkdir(parents=True,exist_ok=True)
 exe = Path(sys.executable).with_name('scidrawing.exe' if sys.platform=='win32' else 'scidrawing')
-refs = {'04':'PMC10079928','05':'PMC10587095','06':'PMC10502113','07':'PMC9357016'}
+refs = {item['case'][:2]:item for item in json.loads((root/'sources40.json').read_text(encoding='utf8'))}
 
 
 def compare(folder, n):
-    ref = qa/(refs[n]+'.jpg')
+    source = refs[n]
+    ref = qa/(source['pmcid']+'.jpg')
     if not ref.exists():
         print(f'No local reference {ref.name}. Comparison omitted.')
         return
+    if source['doi'] not in (folder/'flow.yaml').read_text(encoding='utf8'):
+        raise ValueError('Source DOI does not match the schematic')
     left = Image.open(ref).convert('RGB')
     right = Image.open(folder/'preview.jpg').convert('RGB')
-    w = 1260
+    w = 864
     h = max(round(w*im.height/im.width) for im in (left,right))
-    board = Image.new('RGB',(2*w+96,h+134),'white')
+    board = Image.new('RGB',(1800,h+119),'white')
     draw = ImageDraw.Draw(board)
-    font = ImageFont.load_default(size=28)
     for i,im in enumerate((left,right)):
-        x = 32+i*(w+32)
-        height=round(w*im.height/im.width)
-        board.paste(im.resize((w,height),Image.Resampling.LANCZOS),(x,74+(h-height)//2))
-        draw.text((x,21),'AB'[i],font=font,fill='#1D3042')
-    draw.line((w+48,15,w+48,h+75),fill='#BDC9D2',width=2)
-    credit = (folder/'flow.yaml').read_text(encoding='utf8').split('DOI ')[1].split(' ')[0]
-    draw.text((32,h+91),f'Fig. 1    /    {credit}    /    CC BY 4.0    /    Layout study {n}    /    Synthetic data and illustrations',font=font,fill='#405267')
-    board.save(qa/f'compare_{n}.jpg',quality=94,subsampling=0)
+        x = 24+888*i
+        height = round(w*im.height/im.width)
+        board.paste(im.resize((w,height),Image.Resampling.LANCZOS),(x,58+(h-height)//2))
+        heading = ('Original  /  Fig. 1  /  CC BY 4.0','SciDrawing  /  Schematic reproduction')[i]
+        draw.text((x,13),heading,font=ImageFont.load_default(size=25),fill='#192E43')
+    draw.line((900,10,900,h+62),fill='#BDC9D2',width=2)
+    draw.line((24,h+69,1776,h+69),fill='#BDC9D2',width=2)
+    credit = (f"{source['first_author']} et al.  |  {source['journal']} ({source['year']})  |  "
+              f"doi.org/{source['doi']}  |  {source['license']}  |  Left resized, right redrawn")
+    draw.text((24,h+82),credit,font=ImageFont.load_default(size=20),fill='#405267')
+    dest = qa/f'compare_{n}.jpg'
+    board.save(dest,quality=95,subsampling=0)
+    if 'comparison' in source:
+        gallery = root.parents[1]/'assets/gallery/journal_benchmarks'
+        gallery.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(dest,gallery/source['comparison'])
 
 
 def run(n):
-    folder = next(root.glob(n+'_*'))
+    folder = root/refs[n]['case']
     project = folder/'figure.project'
     records = {}
     def cli(name,*args):

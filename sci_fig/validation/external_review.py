@@ -1,6 +1,8 @@
 """Static, read-only review of finished figures. No project or renderer required."""
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
 from collections import Counter
@@ -35,7 +37,7 @@ def _finding(code, message, action, severity="warning"):
 def _check_ppi(ppi, findings, name):
     if ppi < 300:
         findings.append(_finding("EFFECTIVE_PPI_BELOW_FLOOR", f"{name} yields {ppi:.1f} PPI at its target size.",
-                                 "Increase the source pixel count or reduce the print width."))
+                                 f"Use at least {math.ceil(300 / ppi * 100)}% of the source pixel dimensions or reduce print size to {ppi/3:.1f}% for 300 PPI." if ppi > 0 else "Provide an image with positive pixel dimensions."))
 
 
 def _palette(colors, findings):
@@ -260,7 +262,7 @@ def _review_svg(path, spec, width, findings):
 
     def visit(el, parent_size, family, matrix):
         tag = el.tag.rsplit("}", 1)[-1]
-        if tag in ("defs", "metadata", "script", "style") or _is_svg_element_hidden(el):
+        if tag in ("defs", "metadata", "script", "style", "linearGradient", "radialGradient", "stop") or _is_svg_element_hidden(el):
             return
         tags[tag] += 1
         matrix = _mat2_mul(matrix, _parse_svg_transform_mat2(el.get("transform")))
@@ -288,7 +290,7 @@ def _review_svg(path, spec, width, findings):
     visit(root, 16, "", (1,0,0,1))
     if not sizes:
         findings.append(_finding("SVG_NO_LIVE_TEXT", "No visible live text. Paths may include outlined labels.",
-                                 "Check labels in the source editor before delivery."))
+                                 "Re-export with live text. Outlined glyph sizes cannot be verified automatically."))
     return {"format": "svg", "font_hierarchy_pt":_hierarchy(labels,findings), "view_box": vb, "size_mm": [w, h], "text_count": tags["text"],
             "path_count": tags["path"], "image_count": tags["image"], "external_links": external,
             **_typography(fonts, sizes, spec, findings), **_palette([c for c,_ in colors.most_common()], findings)}
@@ -361,15 +363,36 @@ def _review_pdf(path, spec, width, findings):
 def _review_directory(path, journal, width, findings):
     files = {"svg":"figure_editable.svg","pptx":"figure_editable.pptx","pdf":"figure.pdf",
              "png":"figure_300dpi.png","tiff":"figure_600dpi.tiff"}
-    if not (path/files["tiff"]).exists() and (path/"figure_600dpi.tif").exists():
-        files["tiff"]="figure_600dpi.tif"
+    # Prefer an explicitly assembled delivery. The CLI exports into exports/
+    # by default, where a previous revision may still have a different TIFF.
+    for candidate in ("figure_600dpi.tiff", "figure_600dpi.tif", "exports/figure_600dpi.tif"):
+        if (path / candidate).exists():
+            files["tiff"] = candidate
+            break
     reports = {}
     physical = None
     for kind,filename in files.items():
         f = path/filename
         if not f.is_file() or not f.resolve().is_relative_to(path.resolve()):
-            findings.append(_finding("MISSING_DELIVERABLE",filename,"Provide all five files inside the project.","error"))
+            findings.append(_finding("MISSING_DELIVERABLE",filename,"Supply the missing file. For TIFF run scidrawing export <project> --formats tiff --dpi 600.","error"))
             continue
+        if filename == "exports/figure_600dpi.tif":
+            manifest = f.with_name("export_manifest.json")
+            svg = path / files["svg"]
+            try:
+                if not manifest.resolve().is_relative_to(path.resolve()) or "svg" not in reports:
+                    raise ValueError("Missing local manifest or SVG")
+                receipt = json.loads(manifest.read_text(encoding="utf8"))
+                output = receipt["outputs"]["tiff"]
+                current = (receipt["source_svg_sha256"] == hashlib.sha256(svg.read_bytes()).hexdigest()
+                           and output["filename"] == f.name
+                           and output["sha256"] == hashlib.sha256(f.read_bytes()).hexdigest())
+            except (OSError, ValueError, KeyError, TypeError, RecursionError):
+                current = False
+            if not current:
+                findings.append(_finding("EXPORT_MISMATCH", "Cannot verify the exported TIFF against this SVG.",
+                                         "Run scidrawing export <project> --formats tiff --dpi 600 again.", "error"))
+                continue
         report = review_external_figure(f,journal=journal,target_width_mm=width or (physical[0] if physical else None))
         metrics = report["metrics"]
         reports[kind]=report
@@ -400,8 +423,11 @@ def review_external_figure(path: Path, *, journal: str = "nature_double", target
         findings.append(_finding("INVALID_TARGET", "Invalid review target.", "Choose a preset and a positive width.", "error"))
     elif path.is_dir():
         metrics = _review_directory(path,journal,target_width_mm,findings)
+    elif not path.exists():
+        findings.append(_finding("FILE_NOT_FOUND", f"Figure not found: {path.name!r}.",
+                                 "Check the input path relative to the current directory.", "error"))
     elif inspect is None:
-        findings.append(_finding("UNSUPPORTED_FORMAT", "Unsupported external figure.", "Use PNG, JPEG, TIFF, WebP, SVG, PDF, PPTX or a project directory.", "error"))
+        findings.append(_finding("UNSUPPORTED_FORMAT", f"Unsupported external figure extension: {suffix!r}.", "Use PNG, JPEG, TIFF, WebP, SVG, PDF, PPTX or a project directory.", "error"))
     else:
         try:
             metrics = inspect(path, PRESETS[journal], target_width_mm, findings)

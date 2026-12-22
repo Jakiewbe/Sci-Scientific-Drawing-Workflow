@@ -1,0 +1,502 @@
+title: Visual layout benchmark inspired by DOI 10.1038/s41467-024-45254-7 (CC BY 4.0); schematic reproduction
+layout: free_canvas
+canvas:
+- 183
+- 158
+style: flat
+font_family: Arial
+steps:
+- id: vesicles
+  unit: mm
+  x: 6
+  y: 13
+  w: 31
+  h: 113
+  z_index: 0
+  chrome: none
+  label_position: none
+  asset:
+    model: plot_svg
+    svg_file: vesicles.svg
+    plotting_tool: Python · original schematic vectors
+- id: blood
+  unit: mm
+  x: 46
+  y: 11
+  w: 131
+  h: 34
+  z_index: 0
+  chrome: none
+  label_position: none
+  asset:
+    model: plot_svg
+    svg_file: blood.svg
+    plotting_tool: Python · original schematic vectors
+- id: circulation
+  unit: mm
+  x: 45
+  y: 51
+  w: 132
+  h: 37
+  z_index: 0
+  chrome: none
+  label_position: none
+  asset:
+    model: plot_svg
+    svg_file: circulation.svg
+    plotting_tool: Python · original schematic vectors
+- id: binding
+  unit: mm
+  x: 46
+  y: 101
+  w: 131
+  h: 34
+  z_index: 0
+  chrome: none
+  label_position: none
+  asset:
+    model: plot_svg
+    svg_file: binding.svg
+    plotting_tool: Python · original schematic vectors
+overlays:
+- type: box
+  id: bg_variants
+  unit: mm
+  z_index: -1
+  pos:
+  - 3
+  - 3
+  w: 37
+  h: 133
+  corner_radius_mm: 1.6
+  fill: '#F7F9FA'
+  fill_opacity: 1
+  color: '#C0C6CB'
+  width_pt: 0.58
+- type: box
+  id: bg_serum
+  unit: mm
+  z_index: -1
+  pos:
+  - 43
+  - 3
+  w: 137
+  h: 43
+  corner_radius_mm: 1.6
+  fill: '#FFFAF5'
+  fill_opacity: 1
+  color: '#C0C6CB'
+  width_pt: 0.58
+- type: box
+  id: bg_tissue
+  unit: mm
+  z_index: -1
+  pos:
+  - 43
+  - 49
+  w: 137
+  h: 41
+  corner_radius_mm: 1.6
+  fill: '#FFFFFF'
+  fill_opacity: 1
+  color: '#C0C6CB'
+  width_pt: 0.58
+- type: box
+  id: bg_tumor
+  unit: mm
+  z_index: -1
+  pos:
+  - 43
+  - 93
+  w: 137
+  h: 43
+  corner_radius_mm: 1.6
+  fill: '#F5FAFF'
+  fill_opacity: 1
+  color: '#C0C6CB'
+  width_pt: 0.58
+- type: text
+  id: variant4
+  unit: mm
+  z_index: 20
+  pos:
+  - 21.5
+  - 46
+  text: CP_{4}-LVs
+  font_size_pt: 8.6
+  color: '#192E43'
+  bold: true
+- type: text
+  id: variant2
+  unit: mm
+  z_index: 20
+  pos:
+  - 21.5
+  - 82
+  text: CP_{2}-LVs
+  font_size_pt: 8.6
+  color: '#192E43'
+  bold: true
+- type: text
+  id: variant1
+  unit: mm
+  z_index: 20
+  pos:
+  - 21.5
+  - 118
+  text: CP_{1}-LVs
+  font_size_pt: 8.6
+  color: '#192E43'
+  bold: true
+- type: text
+  id: title_variants
+  unit: mm
+  z_index: 20
+  pos:
+  - 21.5
+  - 8
+  text: Surface chemistry
+  font_size_pt: 8.9
+  color: '#192E43'
+  bold: true
+- type: text
+  id: ratio
+  unit: mm
+  z_index: 20
+  pos:
+  - 21.5
+  - 128
+  text: –NH_{2}  /  –OH
+  font_size_pt: 8.2
+  color: '#237F82'
+  bold: true
+- type: arrow
+  id: ratio_axis
+  unit: mm
+  z_index: 20
+  from:
+  - 6
+  - 21
+  to:
+  - 6
+  - 113
+  color: '#237F82'
+  width_pt: 0.76
+- type: text
+  id: title_blood
+  unit: mm
+  z_index: 20
+  pos:
+  - 47
+  - 8
+  text: Blood and liver
+  font_size_pt: 9.6
+  color: '#192E43'
+  bold: true
+  align: left
+- type: text
+  id: effect_blood
+  unit: mm
+  z_index: 20
+  pos:
+  - 176
+  - 8
+  text: Reduced phagocytosis
+  font_size_pt: 8.6
+  color: '#237F82'
+  bold: true
+  align: right
+- type: elbow_callout
+  id: ig
+  unit: mm
+  z_index: 20
+  target:
+    ref: blood
+    at:
+    - 0.3511450381679389
+    - 0.5294117647058824
+  end:
+  - 100
+  - 22
+  text: IgG
+  side: right
+  dot: true
+  color: '#192E43'
+  font_size_pt: 7.6
+- type: text
+  id: adsorption
+  unit: mm
+  z_index: 20
+  pos:
+  - 67
+  - 43.2
+  text: Sparse protein corona
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: text
+  id: macrophage
+  unit: mm
+  z_index: 20
+  pos:
+  - 153
+  - 42.8
+  text: Macrophage
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: arrow
+  id: uptake
+  unit: mm
+  z_index: 20
+  from:
+  - 106
+  - 28
+  to:
+  - 122
+  - 28
+  color: '#237F82'
+  width_pt: 1.1
+  dashed: true
+  bend_mm: -3
+- type: text
+  id: liver
+  unit: mm
+  z_index: 20
+  pos:
+  - 49
+  - 56
+  text: Liver
+  font_size_pt: 7.7
+  color: '#192E43'
+  bold: true
+  align: left
+- type: text
+  id: title_route
+  unit: mm
+  z_index: 20
+  pos:
+  - 110
+  - 54.5
+  text: Extended circulation
+  font_size_pt: 9
+  color: '#192E43'
+  bold: true
+- type: text
+  id: interstitium
+  unit: mm
+  z_index: 20
+  pos:
+  - 100
+  - 85
+  text: Tumor tissue
+  font_size_pt: 7.8
+  color: '#192E43'
+  bold: true
+- type: arrow
+  id: flow
+  unit: mm
+  z_index: 20
+  from:
+  - 81
+  - 81
+  to:
+  - 117
+  - 69
+  color: '#C54F44'
+  width_pt: 1.12
+  bend_mm: -5
+- type: arrow
+  id: extravasation
+  unit: mm
+  z_index: 20
+  from:
+  - 141
+  - 69
+  to:
+  - 146
+  - 77
+  color: '#237F82'
+  width_pt: 1.15
+  bend_mm: 1.2
+  dashed: true
+- type: arrow
+  id: selection
+  unit: mm
+  z_index: 20
+  from:
+  - 36.5
+  - 99
+  to:
+  - 51
+  - 82
+  color: '#237F82'
+  width_pt: 0.96
+  bend_mm: -6
+- type: arrow
+  id: circulate
+  unit: mm
+  z_index: 20
+  from:
+  - 67
+  - 46
+  to:
+  - 67
+  - 51
+  color: '#237F82'
+  width_pt: 0.96
+  bidirectional: true
+- type: arrow
+  id: enrich
+  unit: mm
+  z_index: 20
+  from:
+  - 146
+  - 87
+  to:
+  - 146
+  - 97
+  color: '#237F82'
+  width_pt: 0.98
+  dashed: true
+- type: text
+  id: title_tumor
+  unit: mm
+  z_index: 20
+  pos:
+  - 47
+  - 98
+  text: Tumor interstitium
+  font_size_pt: 9.6
+  color: '#192E43'
+  bold: true
+  align: left
+- type: text
+  id: effect_tumor
+  unit: mm
+  z_index: 20
+  pos:
+  - 176
+  - 98
+  text: Cell uptake
+  font_size_pt: 8.6
+  color: '#237F82'
+  bold: true
+  align: right
+- type: text
+  id: corona
+  unit: mm
+  z_index: 20
+  pos:
+  - 68
+  - 133
+  text: Protein-rich corona
+  font_size_pt: 7.5
+  color: '#192E43'
+  bold: false
+- type: elbow_callout
+  id: receptor
+  unit: mm
+  z_index: 20
+  target:
+    ref: binding
+    at:
+    - 0.6412213740458015
+    - 0.35294117647058826
+  end:
+  - 124
+  - 105
+  side: left
+  text: Integrin
+  color: '#192E43'
+  dot: true
+  font_size_pt: 7.7
+  halo: true
+- type: arrow
+  id: bind
+  unit: mm
+  z_index: 20
+  from:
+  - 102
+  - 118
+  to:
+  - 122
+  - 118
+  color: '#237F82'
+  width_pt: 1.16
+  bend_mm: -4
+- type: arrow
+  id: endocytosis
+  unit: mm
+  z_index: 20
+  from:
+  - 146
+  - 112.6
+  to:
+  - 156
+  - 124
+  color: '#237F82'
+  width_pt: 1.05
+  bend_mm: 3.6
+  dashed: true
+- type: text
+  id: cell
+  unit: mm
+  z_index: 20
+  pos:
+  - 134
+  - 131
+  text: Tumor cell
+  font_size_pt: 7.6
+  color: '#192E43'
+  bold: true
+- type: legend
+  id: key
+  unit: mm
+  z_index: 20
+  pos:
+  - 24
+  - 138
+  font_size_pt: 7.9
+  entries:
+  - kind: circle
+    label: Lipid head
+    color: '#E3A342'
+  - kind: circle
+    label: CD44
+    color: '#655198'
+  - kind: circle
+    label: Osteopontin
+    color: '#C54F44'
+  - kind: line
+    label: Polymer
+    color: '#237F82'
+  - kind: dashed
+    label: Uptake
+    color: '#237F82'
+  - kind: arrow
+    label: Circulation
+    color: '#C54F44'
+- type: divider
+  id: rule
+  unit: mm
+  z_index: 20
+  from:
+  - 4
+  - 148
+  to:
+  - 179
+  - 148
+  color: '#BEC3C9'
+  width_pt: 0.58
+- type: text
+  id: footer
+  unit: mm
+  z_index: 20
+  pos:
+  - 91.5
+  - 153
+  text: Schematic reproduction  •  Environment-dependent protein corona on nanovesicles  •  Molecular and tissue scales differ.
+  font_size_pt: 7.6
+  color: '#535961'
+  bold: false

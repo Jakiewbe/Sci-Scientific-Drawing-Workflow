@@ -18,11 +18,11 @@ MESH_FIELDS = "mesh_file mesh_sha256 auto_center normalize_scale preserve_materi
 
 def _relative(name, extensions):
     if not isinstance(name, str) or not name or ":" in name or "\x00" in name:
-        raise ValueError("Invalid external asset path")
+        raise ValueError("Invalid external asset path. Use a relative filename inside the spec directory.")
     path = PureWindowsPath(name)
     if (path.anchor or any(p.rstrip(" .") != p for p in path.parts)
             or ".." in path.parts or path.suffix.lower() not in extensions):
-        raise ValueError("External asset requires a safe relative path with a supported extension")
+        raise ValueError(f"Use a safe relative path inside the spec directory. Supported extensions: {sorted(extensions)}")
     return Path(*path.parts)
 
 
@@ -35,7 +35,7 @@ def resolve_asset(root, name, extensions):
     if (not resolved.is_relative_to(root) or not resolved.is_file()
             or (sandbox is not None and not resolved.is_relative_to(sandbox.resolve()))
             or resolved.suffix.lower() not in extensions):
-        raise ValueError("External asset missing or outside workspace")
+        raise ValueError(f"External asset missing or outside workspace: {path.name!r}. Place it beside the spec or in a subdirectory and check the relative path.")
     return resolved
 
 

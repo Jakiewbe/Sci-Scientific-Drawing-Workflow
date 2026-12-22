@@ -275,21 +275,39 @@ def audit_color_semantics(ir: Dict[str, Any], base_dir: Optional[Path] = None) -
                 "target_id": oid, "message": str(exc), "suggested_patch": {},
             })
             continue
-        external_colors[oid] = {"all": sorted(svg.colors), "chromatic": svg.chromatic_colors}
-        for ha, hb in combinations(svg.chromatic_colors, 2):
-            normal = delta_e_lab(ha, hb)
+        external_colors[oid] = {"all": sorted(svg.colors | svg.gradient_colors), "chromatic": svg.chromatic_colors,
+                                "gradient_stop_count_distinct": len(svg.gradient_colors)}
+        # Retain the worst example and count per rule/severity for dense sampled bands.
+        summaries = {}
+        palette = svg.chromatic_colors
+        labs = {c: srgb_to_lab(c) for c in palette}
+        simulated = {kind: {c: srgb_to_lab(simulate_cvd_hex(c, kind)) for c in palette}
+                     for kind in ("deuteranopia", "protanopia")}
+        for ha, hb in combinations(palette, 2):
+            normal = math.dist(labs[ha], labs[hb])
             checks = [("COLOR_NEAR_DUPLICATE" if normal < 6 else "COLOR_LOW_SEPARATION", normal, 6.0, 12.0)]
-            for kind in ("deuteranopia", "protanopia"):
-                cvd = delta_e_lab(simulate_cvd_hex(ha, kind), simulate_cvd_hex(hb, kind))
+            for kind, values in simulated.items():
+                cvd = math.dist(values[ha], values[hb])
                 checks.append((f"CVD_{kind.upper()}_COLLISION", cvd, 6.5, 9.5))
             for code, delta, error_floor, warning_floor in checks:
                 if delta < warning_floor:
-                    issues.append({
+                    severity = "error" if delta < error_floor else "warning"
+                    key = (code, severity)
+                    count, worst, previous = summaries.get(key, (0, float("inf"), None))
+                    if delta >= worst:
+                        summaries[key] = (count + 1, worst, previous)
+                        continue
+                    summaries[key] = (count + 1, delta, {
                         "layer": "L2_COLOR_CVD", "code": code,
-                        "severity": "error" if delta < error_floor else "warning",
+                        "severity": severity,
                         "target_id": f"{oid}:{ha}<->{hb}",
                         "message": f"External SVG colors {ha} and {hb} have ΔE {delta:.1f} (threshold {warning_floor:g}).",
                         "suggested_patch": {"hint": "Separate the series colors in the source plot."},
                     })
+        for count, _, issue in summaries.values():
+            if count > 1:
+                issue["message"] += f" Worst of {count} affected pairs in this panel."
+                issue["affected_pairs"] = count
+            issues.append(issue)
     metrics["external_svg_colors"] = external_colors
     return issues, metrics

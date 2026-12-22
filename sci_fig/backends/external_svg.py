@@ -6,7 +6,7 @@ import io
 import math
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
 from PIL.ImageColor import getrgb
@@ -73,6 +73,7 @@ class ExternalSvgInspection:
     texts: list[SvgText]
     colors: set[str]
     outlined_text_detected: bool
+    gradient_colors: set[str] = field(default_factory=set)
 
     @property
     def has_native_text(self) -> bool:
@@ -218,9 +219,10 @@ def _nonzero(value: str) -> bool:
         return True
 
 
-def _inspect_content(root: ET.Element, ids: dict[str, ET.Element]) -> tuple[list[SvgText], set[str]]:
+def _inspect_content(root: ET.Element, ids: dict[str, ET.Element]) -> tuple[list[SvgText], set[str], set[str]]:
     texts: list[SvgText] = []
     colors: set[str] = set()
+    gradient_colors: set[str] = set()
     visits = 0
 
     def walk(el: ET.Element, inherited: dict, parent_size: float, transforms: tuple[str, ...],
@@ -264,11 +266,21 @@ def _inspect_content(root: ET.Element, ids: dict[str, ET.Element]) -> tuple[list
                     while target.tag in {"linearGradient", "radialGradient"}:
                         stops = list(target.iter("stop"))
                         if stops or not target.get("href"):
+                            # Repeated offsets mark abrupt changes, e.g. discrete legend bins.
+                            # Only smooth stops are excluded from categorical comparisons.
+                            offsets = []
+                            for stop in stops:
+                                offset = stop.get("offset", "0").strip()
+                                try:
+                                    offsets.append(float(offset.rstrip("%")) / (100 if offset.endswith("%") else 1))
+                                except ValueError:
+                                    offsets.append(0.0)
+                            smooth = len(stops) > 1 and all(0 <= a < b <= 1 for a,b in zip(offsets, offsets[1:]))
                             for stop in stops:
                                 if _nonzero(stop.get("stop-opacity", target.get("stop-opacity", "1"))):
                                     color = _paint(stop.get("stop-color", target.get("stop-color", "#000")), computed["color"])
                                     if color:
-                                        colors.add(color)
+                                        (gradient_colors if smooth else colors).add(color)
                             break
                         next_id = target.attrib["href"][1:]
                         if next_id in seen:
@@ -299,7 +311,7 @@ def _inspect_content(root: ET.Element, ids: dict[str, ET.Element]) -> tuple[list
             walk(child, computed, size, transforms, refs)
 
     walk(root, {"fill": "#000", "stroke": "none", "color": "#000"}, 16, (), frozenset())
-    return texts, colors
+    return texts, colors, gradient_colors
 
 
 def inspect_and_sanitize_external_svg(
@@ -397,7 +409,7 @@ def inspect_and_sanitize_external_svg(
                     _reject("unresolved SVG fragment reference")
         if el.get("href", "").startswith("#") and el.attrib["href"][1:] not in ids:
             _reject("unresolved SVG href reference")
-    texts, colors = _inspect_content(root, ids)
+    texts, colors, gradient_colors = _inspect_content(root, ids)
     outlined |= not texts and glyph_like_paths >= 20
 
     for el in root.iter():
@@ -418,7 +430,7 @@ def inspect_and_sanitize_external_svg(
     root.set(XLINK_NS_DECL, "http://www.w3.org/1999/xlink")
     root.set("viewBox", " ".join(map(str, view_box)))
     root.set("overflow", "hidden")
-    return ExternalSvgInspection(root, view_box, texts, colors, outlined)
+    return ExternalSvgInspection(root, view_box, texts, colors, outlined, gradient_colors)
 
 
 def place_external_svg(inspection: ExternalSvgInspection, params: dict, box: tuple[float, float, float, float]) -> tuple[float, float, float, float]:

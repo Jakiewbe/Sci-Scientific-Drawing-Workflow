@@ -15,7 +15,7 @@ description: Check journal column dimensions, effective raster PPI, CVD accessib
 
 > Note: The `sci-fig` IR validator enforces an engine-wide hard legibility floor of `6.0 pt` (`constraints.hard.min_font_pt >= 6.0`); `7.0 pt` is recommended for all callouts and sublabels.
 
-## Mandatory Submission Gate (`sci-fig audit`)
+## Submission checks for compiled projects (`sci-fig audit`)
 1. Run `sci-fig audit <figure.project> --journal <preset>` (or MCP tool `audit`) and resolve **all `severity: "error"`** findings by routing each finding back to its owning layer (`L1_SEMANTICS` / `L2_COLOR_CVD` / `L3_RENDER` / `L4_LAYOUT` / `L5_PUBLICATION`).
 2. Confirm **Color-Vision Deficiency (CVD)** safety across BOTH Deuteranopia and Protanopia: zero collisions (`ΔE_cvd >= 9.5` for all distinct semantic color pairs with `ΔE_normal >= 6.0`).
 3. Confirm **Effective Raster Resolution**: every placed 3D raster panel must meet `>= 300 ppi` at its physical print width (`pixel_width / (panel_mm / 25.4)`).

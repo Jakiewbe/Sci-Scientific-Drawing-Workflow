@@ -21,11 +21,11 @@ The MCP server (`sci-fig-mcp --workspace <dir>` or `sci-fig mcp --workspace <dir
 | `analyze-ref` | `sci-fig analyze-ref <image_path>` | `analyze-ref({image_path, max_colors?, out?})` | Read-only on `image_path`; `out` cannot overwrite input image |
 | `export` | `sci-fig export <project_dir> --formats pdf,png,tiff --dpi 300 [--allow-draft]` | `export({project_dir, formats?, dpi?, out_dir?, allow_draft?})` | Acquires `project_exclusive_lock`; blocks `draft` renders unless `allow_draft=true` |
 
-The high-level MCP tools `asset_build`, `flow_build` and `paper_build` match the CLI build operations. Use `list_models` for open assets, optional models, layouts and parameters. Both asset and flow support `explore`, `pick`, `history` and `revert`. For compiled projects, `inspect_render` writes a comparison board and `critique_figure` combines that inspection with the project audit.
+The server exposes 24 tools. The high-level MCP tools `asset_build`, `flow_build` and `paper_build` match the CLI build operations. Use `list_models` for open assets, optional models, layouts and parameters. Both asset and flow support `explore`, `pick`, `history` and `revert`. For compiled projects, `inspect_render` writes a comparison board and `critique_figure` combines that inspection with the project audit.
 
 ### Finished-art review
 
-`review_external_figure` accepts workspace-relative PNG, JPEG, TIFF, WebP, SVG or PPTX files. Pass `journal` or a positive `target_width_mm`. The CLI also supports `--out report.json` and an optional raster `--board comparison.jpg`. A report contains `status` (PASS, WARN or FAIL), `metrics` and `findings` with suggested actions. Raster PPI uses the target column. PPTX uses physical placement after crop and group transforms. Color separation and margins are screening estimates. Inspect artwork at print size and check any inherited fonts, outlined text and source calibration manually.
+`review_external_figure` accepts workspace-relative PNG, JPEG, TIFF, WebP, SVG, PDF or PPTX files and five-format project directories. Pass `journal` or a positive `target_width_mm`. The CLI also supports `--out report.json` and an optional raster `--board comparison.jpg`. A report contains `status` (PASS, WARN or FAIL), `metrics` and `findings` with suggested actions. Raster PPI uses the target column. PPTX uses physical placement after crop and group transforms. Color separation and margins are screening estimates. Inspect artwork at print size and check any inherited fonts, outlined text and source calibration manually.
 
 ### Result & Error Contract
 - **CLI**: Exit `0` on pass (`strict` audit treats `WARN` as `1`), `1` on validation/runtime/audit fail, `2` on invalid CLI arguments.
@@ -72,7 +72,7 @@ py -3.12 -m venv .venv             # independent formal env (Python >= 3.10); ne
 .venv/Scripts/python.exe -m pip install -e .   # or `pip install dist/*.whl`
 .venv/Scripts/python.exe -m sci_fig.cli probe --redact-paths   # verify local geometry/render/QA capabilities
 .venv/Scripts/python.exe -m sci_fig.mcp --help                 # verify MCP entrypoint
-.venv/Scripts/python.exe tests/run_regression.py               # Phases 1–39 + 12-project real-machine PowerPoint/Chrome QA
-.venv/Scripts/python.exe tests/run_regression.py --skip-qa     # 44 stages including targeted Office and Chrome tests
+.venv/Scripts/python.exe tests/run_regression.py               # Phases 1–40 + 12-project real-machine PowerPoint/Chrome QA
+.venv/Scripts/python.exe tests/run_regression.py --skip-qa     # 45 automated stages only, insufficient for release sign-off
 ```
 Pinned dependency versions of the verified environment live in `requirements-lock.txt`; `.gitattributes` disables EOL conversion for scientific data files (`*.cif` etc.) so `evidence.sha256` stays byte-exact on Windows checkouts.

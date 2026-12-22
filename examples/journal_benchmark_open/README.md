@@ -1,51 +1,65 @@
 # Open-canvas journal benchmarks
 
-[01 · 2D](01_2d/flow.yaml) · [02 · 2.5D](02_25d/flow.yaml) · [03 · 3D](03_3d/flow.yaml)
+[01 · Nanopore sensing](01_2d/flow.yaml) · [02 · Ion transport](02_25d/flow.yaml) · [03 · Exciton topology](03_3d/flow.yaml)
 
 ## Fig. 1 studies 04–07
 
-All measurements, curves, textures, device views, scale bars and cell coordinates are schematic. The four studies use original artwork and synthetic data. They change the composition, palette and annotations of the cited layouts. No source pixels enter a build. The original figures are available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [source manifest](sources40.json) records the full titles, asset URLs and attribution.
+These visual studies combine independent artwork, native annotations and editable process paths. The comparisons show the original Fig. 1 on the left, resized proportionally, and a schematic reproduction on the right. The drawings change layout, geometry, labels and color. No original pixels enter the generated figures. All physical dimensions, particle counts and molecular details are illustrative.
 
-### [04_microscopy_multimodal](./04_microscopy_multimodal/preview.jpg)
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) covers the cited originals. The [manifest](sources40.json) lists the full article titles and PMC source URLs. The author credit, DOI and license appear with each comparison in the [main gallery](../../README_EN.md#journal-benchmarks).
 
-Lee et al. [Atomic-scale origin of the low grain-boundary resistance in perovskite solid electrolyte Li0.375Sr0.4375Ta0.75Zr0.25O3](https://doi.org/10.1038/s41467-023-37115-6). *Nature Communications* (2023), [Fig. 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC10079928/#Fig1). [Flow](./04_microscopy_multimodal/flow.yaml) · [Generator](./04_microscopy_multimodal/generate.py)
+### 04 · Four-stage fabrication of a chiral photonic film
 
-Visual layout benchmark inspired by DOI 10.1038/s41467-023-37115-6 (CC BY 4.0); schematic reproduction
+Shi et al. [Recyclable soft photonic crystal film with overall improved circularly polarized luminescence](https://doi.org/10.1038/s41467-023-41884-5). *Nature Communications* (2023), [Fig. 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC10542380/#Fig1) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-### [05_mesh_cif_data_hybrid](./05_mesh_cif_data_hybrid/preview.jpg)
+Four illustrated stages from precursor components through UV curing, washing and reversible guest loading. [Side by side](../../assets/gallery/journal_benchmarks/compare_04_synthesis_flow.jpg) · [Preview](04_synthesis_fabrication_flow/preview.jpg) · [Flow](04_synthesis_fabrication_flow/flow.yaml) · [Generator](04_synthesis_fabrication_flow/generate.py) · [Cycles scene](04_synthesis_fabrication_flow/render.py)
 
-Pan et al. [Real higher-order Weyl photonic crystal](https://doi.org/10.1038/s41467-023-42457-2). *Nature Communications* (2023), [Fig. 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC10587095/#Fig1). [Flow](./05_mesh_cif_data_hybrid/flow.yaml) · [Generator](./05_mesh_cif_data_hybrid/generate.py)
+Visual layout benchmark inspired by DOI 10.1038/s41467-023-41884-5 (CC BY 4.0); schematic reproduction
 
-Visual layout benchmark inspired by DOI 10.1038/s41467-023-42457-2 (CC BY 4.0); schematic reproduction
+### 05 · Polysulfide conversion at Li–S interlayers
 
-### [06_bilingual_process_3d](./06_bilingual_process_3d/preview.jpg)
+Lee et al. [Development of high-energy non-aqueous lithium-sulfur batteries via redox-active interlayer strategy](https://doi.org/10.1038/s41467-022-31943-8). *Nature Communications* (2022), [Fig. 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC9360432/#Fig1) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Möller et al. [A CO2 electrolyzer tandem cell system for CO2-CO co-feed valorization in a Ni-N-C/Cu-catalyzed reaction cascade](https://doi.org/10.1038/s41467-023-41278-7). *Nature Communications* (2023), [Fig. 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC10502113/#Fig1). [Flow](./06_bilingual_process_3d/flow.yaml) · [Generator](./06_bilingual_process_3d/generate.py)
+Three exploded Li–S cells compare interlayer chemistry, soluble species transport and lithium anode protection. [Side by side](../../assets/gallery/journal_benchmarks/compare_05_interface_3d.jpg) · [Preview](05_interface_mechanism_3d/preview.jpg) · [Flow](05_interface_mechanism_3d/flow.yaml) · [Generator](05_interface_mechanism_3d/generate.py) · [Cycles scene](05_interface_mechanism_3d/render.py)
+
+Visual layout benchmark inspired by DOI 10.1038/s41467-022-31943-8 (CC BY 4.0); schematic reproduction
+
+### 06 · Bilingual tandem electrolysis
+
+Möller et al. [A CO2 electrolyzer tandem cell system for CO2-CO co-feed valorization in a Ni-N-C/Cu-catalyzed reaction cascade](https://doi.org/10.1038/s41467-023-41278-7). *Nature Communications* (2023), [Fig. 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC10502113/#Fig1) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The two electrolyzers and macro views are simulated Cycles renders with native Chinese and English labels. [Side by side](../../assets/gallery/journal_benchmarks/compare_06_bilingual_3d.jpg) · [Preview](06_bilingual_process_3d/preview.jpg) · [Flow](06_bilingual_process_3d/flow.yaml) · [Generator](06_bilingual_process_3d/generate.py) · [Cycles scene](06_bilingual_process_3d/render.py)
 
 Visual layout benchmark inspired by DOI 10.1038/s41467-023-41278-7 (CC BY 4.0); schematic reproduction
 
-### [07_data_infographic_all_formats](./07_data_infographic_all_formats/preview.jpg)
+### 07 · Nanovesicles from circulation to cellular uptake
 
-Lu et al. [A single-cell atlas of the multicellular ecosystem of primary and metastatic hepatocellular carcinoma](https://doi.org/10.1038/s41467-022-32283-3). *Nature Communications* (2022), [Fig. 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC9357016/#Fig1). [Flow](./07_data_infographic_all_formats/flow.yaml) · [Generator](./07_data_infographic_all_formats/generate.py)
+Miao et al. [Regulating protein corona on nanovesicles by glycosylated polyhydroxy polymer modification for efficient drug delivery](https://doi.org/10.1038/s41467-024-45254-7). *Nature Communications* (2024), [Fig. 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC10850157/#Fig1) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Visual layout benchmark inspired by DOI 10.1038/s41467-022-32283-3 (CC BY 4.0); schematic reproduction
+Vesicle design, circulation, protein adsorption and cell uptake are shown as linked molecular, tissue and cellular diagrams. [Side by side](../../assets/gallery/journal_benchmarks/compare_07_multiscale_flow.jpg) · [Preview](07_multiscale_flowchart_2d/preview.jpg) · [Flow](07_multiscale_flowchart_2d/flow.yaml) · [Generator](07_multiscale_flowchart_2d/generate.py)
+
+Visual layout benchmark inspired by DOI 10.1038/s41467-024-45254-7 (CC BY 4.0); schematic reproduction
 
 ## Rebuild from the repository root
 
-Use the project environment with Chrome or Edge and Blender Cycles. Recreating the Matplotlib artwork in 05 and 07 also requires Matplotlib (tested with 3.11.2). The supplied artwork and GLB can be built directly. To regenerate them, run the appropriate generator before acceptance. For 06 the optional Blender step recreates the rig and both macro renders.
+The supplied artwork builds offline in the project environment with Chrome or Edge. Only regeneration of the text-free 3D assets needs Blender. The two new scenes use the shared [studio](studio.py) and were rendered with Blender 4.3.2 Cycles. The 05 scene builds directly in Blender. The 07 generator writes four text-free vector modules. Its composed SVG keeps the artwork as vectors. PowerPoint retains editable labels, connectors, legend keys, backgrounds and independently movable picture panels.
 
 ```powershell
 $b = 'examples/journal_benchmark_open'
 $py = '.venv/Scripts/python.exe'
-& $py "$b/04_microscopy_multimodal/generate.py"
-& $py "$b/05_mesh_cif_data_hybrid/generate.py"
-blender --background --factory-startup --python "$b/06_bilingual_process_3d/render.py"
-& $py "$b/06_bilingual_process_3d/generate.py"
-& $py "$b/07_data_infographic_all_formats/generate.py"
-& $py "$b/accept40.py" 04 05 06 07
-& "$b/office.ps1" -Cases @('04_microscopy_multimodal','05_mesh_cif_data_hybrid','06_bilingual_process_3d','07_data_infographic_all_formats')
+# Optional regeneration of the source artwork
+blender --background --factory-startup --python-exit-code 1 --python "$b/04_synthesis_fabrication_flow/render.py"
+blender --background --factory-startup --python-exit-code 1 --python "$b/05_interface_mechanism_3d/render.py"
+& $py "$b/04_synthesis_fabrication_flow/generate.py"
+& $py "$b/05_interface_mechanism_3d/generate.py"
+& $py "$b/07_multiscale_flowchart_2d/generate.py"
+# Production builds, export, strict audit and review
+& $py "$b/accept40.py" 04 05 07
+& "$b/office.ps1" -Cases @('04_synthesis_fabrication_flow','05_interface_mechanism_3d','07_multiscale_flowchart_2d')
 ```
 
-Each ignored `figure.project/` contains the five deliverables, a separate debug grid and JSON reports. The TIFF is copied byte-for-byte from the CLI's `exports/figure_600dpi.tif`. The editable SVG contains inline plot vectors. PowerPoint keeps native labels, keys, gradients and connectors, with rendered pictures and external plots movable as complete panels. Recompile to resolve layer anchors after layout changes.
+For 06 use its own `render.py` and `generate.py`, then pass `06` to `accept40.py` and `06_bilingual_process_3d` to `office.ps1`. The Office check modifies copies, reopens them and verifies both the edits and the original file hash.
 
-Only the optional comparison step reads a paper image. Save each manifest URL locally as `build/journal_refs/<PMCID>.jpg` to create the A/B boards alongside the COM copies and CLI logs. Missing originals skip comparison only. The independent Office check edits copies and verifies the original SHA-256.
+Each ignored `figure.project/` contains the five deliverables, grid preview and JSON review reports. The TIFF is copied byte-for-byte from the CLI export. Recompile to update layer anchors after editing the layout.
+
+To regenerate the 1800 px comparison boards, save the original figure from the manifest under `build/journal_refs/<PMCID>.jpg` before running acceptance. Only the comparison step reads it. A missing original skips that step. The 04, 05 and 07 boards are written to `assets/gallery/journal_benchmarks/`. CLI logs and Office screenshots stay in `build/journal_refs/`.

@@ -19,7 +19,7 @@ description: L1 Scientific Semantics Skill — extract scientific entities, caus
    - `schematic`: Illustrative morphology, apparatus, or process step. Explicitly state in `evidence.disclaimer` that pore distributions or particle sizes are illustrative, not tomographic reconstructions.
    - `hypothetical`: Proposed mechanism, unverified ion transport pathway, or theoretical model. Forbidden certainty words (`confirmed`, `proven`, `validated`, `experimentally verified`) are blocked across entities, relations, and rendered captions.
 3. **Define Scientific Relations (`scientific_relations`)**:
-   - Bind every flowchart arrow via `layout.connectors[].relation_id`.
+   - Bind semantic connectors via `layout.connectors[].relation_id`. In free-canvas illustrations, describe what overlay arrows mean and distinguish hypothetical paths with dashes.
    - Relation evidence tier cannot exceed its weakest endpoint. Hypothetical relations automatically render as dashed arrows (`style: "auto"` -> `dashed_arrow`).
 4. **Prevent Silent Evidence Upgrades**:
    - Remember: a card's rendered evidence badge reflects `min(entity_tier, member_node_tiers)`. If a `data_derived` crystal lattice is combined with a `schematic` defect overlay in the same `scene_group`, split them or accept the weaker effective badge honestly.

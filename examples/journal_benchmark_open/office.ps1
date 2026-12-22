@@ -15,10 +15,10 @@ foreach ($case in $Cases) {
         '01_2d' = 'sample_name', 'zoom'
         '02_25d' = 'material', 'image_s2_view'
         '03_3d' = 'carbon', 'image_s2_view'
-        '04_microscopy_multimodal' = 'title0', 'image_s4_view'
-        '05_mesh_cif_data_hybrid' = 'title_a', 'asset_s1_scene'
+        '04_synthesis_fabrication_flow' = 'title1', 'image_s5_view'
+        '05_interface_mechanism_3d' = 'title_conductive', 'image_s2_view'
         '06_bilingual_process_3d' = 'fitting', 'image_s2_view'
-        '07_data_infographic_all_formats' = 'title_a', 'external_svg:s1_object:whole_panel_movable'
+        '07_multiscale_flowchart_2d' = 'title_blood', 'external_svg:s1_object:whole_panel_movable'
     }[$case]
     if (!$move) { throw "Unknown case $case" }
     $deck = $powerPoint.Presentations.Open($master, $true, $false, $false)

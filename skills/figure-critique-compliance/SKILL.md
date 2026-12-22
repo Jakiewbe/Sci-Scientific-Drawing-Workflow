@@ -5,10 +5,10 @@ description: L5 Figure Critique & Publication Compliance Skill — audit rendere
 
 # L5 · Figure Critique & Publication Compliance Skill
 
-## Mandatory 4-Axis Review Protocol
-Never declare a figure complete from `exit_code == 0` alone. First run the deterministic L1–L5 auditor:
+## Four review axes
+For standalone artwork, use `scidrawing review` or `review_external_figure` and inspect the supplied file without requiring a project. For compiled projects run the L1–L5 auditor:
 `sci-fig audit <figure.project> --journal <nature_double|acs_double|custom>` (or MCP tool `audit`).
-Then inspect the actual rendered outputs (PowerPoint PNG + Chromium SVG PNG) across four axes:
+Inspect available outputs on the four axes below. Record unavailable host checks separately.
 
 1. **Scientific Fidelity & Integrity**:
    - Verify every `data_derived` panel links a real data file with matching `sha256` and displays `Data` only when all member nodes are `data_derived`.
@@ -19,6 +19,6 @@ Then inspect the actual rendered outputs (PowerPoint PNG + Chromium SVG PNG) acr
    - Confirm zero text overlap, zero connector-vs-card border collision, zero leader-vs-badge intersection, and consistent z-order (badges strictly above 3D assets).
 3. **Editability & Reproducibility Audit**:
    - Verify `.pptx` contains native editable text frames, shape-bound connectors (`stCxn`/`endCxn`), dashed styles (`prstDash`), and independent transparent 3D PNG assets.
-   - Verify `figure.project/` preserves `figure_ir.json` (portable relative paths, no host `C:\`/`D:\` leaks), `.locks.json` (out-of-band lock digests), and content-hashed asset cache.
+   - Verify `figure.project/` preserves `figure_ir.json` (portable relative paths, no host drive or home directory leaks), `.locks.json` (out-of-band lock digests), and content-hashed asset cache.
 4. **Targeted Revision Loop**:
    - When an audit fails, route the fix back to the exact responsible layer (`L1` semantics, `L2` layout/offsets, `L3` IR params, or `L4` lookdev) so unchanged 3D panels hit cache instead of blindly regenerating the entire figure.

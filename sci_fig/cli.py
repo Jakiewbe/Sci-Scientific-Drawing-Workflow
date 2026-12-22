@@ -230,7 +230,7 @@ def main(argv=None) -> int:
     p_aud.add_argument("--strict", action="store_true", help="Exit non-zero on warnings as well as errors")
     p_aud.add_argument("--strict-aesthetic", action="store_true", help="Include Phase 37 aesthetic checks in the hard verdict")
 
-    p_rev = sub.add_parser("review", help="Review an external PNG, SVG or PPTX without YAML or compilation")
+    p_rev = sub.add_parser("review", help="Review a project or PNG, JPEG, WebP, TIFF, SVG, PDF or PPTX without YAML or compilation")
     p_rev.add_argument("figure_file", type=Path)
     p_rev.add_argument("--journal", default="nature_double", choices=[*sorted(JOURNAL_PRESETS.keys()), "thesis_a4", "slide_16x9"])
     p_rev.add_argument("--target-width-mm", type=float, default=None)
@@ -304,6 +304,8 @@ def main(argv=None) -> int:
         from sci_fig.flow_specs import build_flow
         from sci_fig.modeling import build_asset, list_history, revert_project
         try:
+            if args.action in ("build", "explore") and not args.spec_file.is_file():
+                raise ValueError(f"Spec file not found: {args.spec_file}. Check the YAML/JSON path relative to the current directory.")
             if args.action == "history":
                 result = list_history(args.out_dir)
             elif args.action == "revert":

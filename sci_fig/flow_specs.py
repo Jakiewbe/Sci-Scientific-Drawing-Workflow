@@ -133,7 +133,7 @@ def load_flow_spec(path: Path) -> dict:
             if isinstance(value, dict) or (key == "to_ref" and key in overlay):
                 ref = value.get("ref") if isinstance(value, dict) else value
                 if not isinstance(ref, str) or ref not in step_ids:
-                    raise ValueError(f"OVERLAY_INVALID {key} references unknown step.id {ref!r}")
+                    raise ValueError(f"OVERLAY_INVALID {key} references unknown step.id {ref!r}. Use one of {step_ids!r}.")
     if "connections" in flow:
         if not isinstance(flow["connections"], list):
             raise ValueError("connections must be a list")
@@ -183,7 +183,7 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects):
     raw = dict(raw)
     def node_id(ref):
         if not isinstance(ref, str) or ref not in refs:
-            raise ValueError(f"OVERLAY_INVALID unknown step.id {ref!r}")
+            raise ValueError(f"OVERLAY_INVALID unknown step.id {ref!r}. Use one of {list(refs)!r}.")
         return refs[ref]
     bindings = {}
     for key in ("pos","from","to","target","end","elbow"):
