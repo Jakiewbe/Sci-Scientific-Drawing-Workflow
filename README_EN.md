@@ -13,6 +13,7 @@
 <p align="center">
   <a href="#quickstart">Quick start</a> &nbsp;·&nbsp;
   <a href="#open-workflow">Choose a workflow</a> &nbsp;·&nbsp;
+  <a href="#open-showcase">5 original showcases</a> &nbsp;·&nbsp;
   <a href="#journal-benchmarks">7 paper comparisons</a> &nbsp;·&nbsp;
   <a href="#agent">Agent setup</a> &nbsp;·&nbsp;
   <a href="#optional-builtins">30 examples</a> &nbsp;·&nbsp;
@@ -99,10 +100,10 @@ Open `build/readme-film/figure_editable.pptx` and try changing a process label o
 
 | Starting point | How to use SciDrawing | Examples |
 | --- | --- | --- |
-| ① Photos or text-free renders | Place an `image` or `photo`, crop a detail view and add labels and leaders in `overlays`. | [Film fabrication](#fig-04) · [Battery interfaces](#fig-05) |
-| ② Vector art, meshes or crystal data | Import SVG with `plot_svg`, GLB, glTF, OBJ or STL with `mesh`, and CIF with `crystal`. | [Nanovesicle delivery](#fig-07) · [Mixed panels](#disciplines) |
-| ③ A blank canvas | Pick from 18 optional models and 42 native 2D primitives. Combine them with your own assets. | [Vector gallery](#editorial-2d) |
-| ④ A finished figure or slide | Run `scidrawing review` for format-specific checks on resolution, typography, stretching and color. | [Standalone review](#quickstart) |
+| ① Photos or text-free renders | Place an `image` or `photo`, clean margins/backgrounds with `auto_trim`/`remove_bg`, crop detail views and add `end: auto` callouts. | [Moiré graphene](#show-04) · [LLZO battery](#show-03) · [Film fabrication](#fig-04) |
+| ② Vector art, meshes or crystal data | Import SVG with `plot_svg`, import or shoot studio renders of GLB/OBJ/STL with `mesh` / `scidrawing mesh shoot`, and read CIF with `crystal`. | [CAR-T synapse](#show-01) · [Quantum chip](#show-02) · [Hydrogel robot](#show-05) |
+| ③ A blank canvas or PPTX draft | Scaffold with `init`/`import`, or mix 18 optional models and 42 native 2D primitives with your own assets. | [Three-step start](#quickstart) · [Vector gallery](#editorial-2d) |
+| ④ A finished figure or slide | Run `scidrawing review` for format-specific checks; sync PowerPoint edits back into YAML via `scidrawing sync`. | [Standalone review](#quickstart) |
 
 <a id="hero"></a>
 
@@ -133,6 +134,82 @@ overlays:
     dot: true
     font_size_pt: 8
     halo: true
+```
+
+</details>
+
+<a id="open-showcase"></a>
+
+## Five original multi-modal showcases (2D, 2.5D & 3D)
+
+All five cross-discipline originals below were built locally with the open workflow (`layout: free_canvas`, declarative `grid`/relative placement, `end: auto` avoidance, `--autofix`, `auto_trim`, `scidrawing mesh shoot`, and native rich chemical text) using **zero built-in discipline models, zero legacy fixed layouts, and zero AI diffusion**. Every figure passed `scidrawing audit --journal nature_double --strict` (0 errors, 0 warnings) and five-format `scidrawing review` across SVG, PPTX, PDF, 300 DPI PNG, and 600 DPI TIFF (0 findings). Quantitative curves are illustrative.
+
+[01 CAR-T synapse (2D)](#show-01) · [02 Transmon chip (2.5D)](#show-02) · [03 LLZO battery (2.5D+3D)](#show-03) · [04 Moiré graphene (3D)](#show-04) · [05 Hydrogel robot (3D + mesh shoot)](#show-05)
+
+<a id="show-01"></a>
+
+### 01 · Pure 2D zero-bitmap vector: CAR-T immune synapse & TME remodeling
+
+<p align="center">
+  <a href="examples/open_showcase/01_2d_cart_synapse/preview.jpg">
+    <img src="examples/open_showcase/01_2d_cart_synapse/preview.jpg" alt="Pure 2D vector showcase: CAR-T immune synapse activation and tumor microenvironment remodeling" width="100%" />
+  </a><br/>
+  Zero-bitmap vector SVG + editable PPTX (27 native text boxes, 3-column declarative <code>grid</code>, <code>end: auto</code> callouts) · <a href="examples/open_showcase/01_2d_cart_synapse/flow.yaml">YAML</a> · <a href="examples/open_showcase/01_2d_cart_synapse/generate_svgs.py">Vector code</a>
+</p>
+
+<a id="show-02"></a>
+
+### 02 · 2.5D isometric hardware: 3D flip-chip superconducting transmon & cryogenic readout
+
+<p align="center">
+  <a href="examples/open_showcase/02_25d_quantum_chip/preview.jpg">
+    <img src="examples/open_showcase/02_25d_quantum_chip/preview.jpg" alt="2.5D isometric showcase: 3D flip-chip superconducting transmon architecture and cryogenic readout" width="100%" />
+  </a><br/>
+  30° exploded isometric hardware + circular Josephson junction inset (<code>zoom_connector</code>) + native <code>300 K → 10 mK</code> colorbar + 7 auto callouts · <a href="examples/open_showcase/02_25d_quantum_chip/flow.yaml">YAML</a> · <a href="examples/open_showcase/02_25d_quantum_chip/generate_assets.py">Vector code</a>
+</p>
+
+<a id="show-03"></a>
+
+### 03 · 2.5D + real 3D Cycles hybrid: Garnet LLZO grain-boundary engineering
+
+<p align="center">
+  <a href="examples/open_showcase/03_hybrid_llzo_battery/preview.jpg">
+    <img src="examples/open_showcase/03_hybrid_llzo_battery/preview.jpg" alt="2.5D + 3D Cycles hybrid showcase: Garnet LLZO solid-state electrolyte grain-boundary engineering" width="100%" />
+  </a><br/>
+  Blender 4.3.2 Cycles AgX 3D cutaways (<code>auto_trim</code>, 494–814 PPI) + <code>Li₇La₃Zr₂O₁₂</code> polyhedral cage inset + vector Nyquist/CCD curves · <a href="examples/open_showcase/03_hybrid_llzo_battery/flow.yaml">YAML</a> · <a href="examples/open_showcase/03_hybrid_llzo_battery/render_llzo_scenes.py">Cycles code</a> · <a href="examples/open_showcase/03_hybrid_llzo_battery/make_electrochem_plots.py">Plot code</a>
+</p>
+
+<a id="show-04"></a>
+
+### 04 · Full 3D condensed-matter studio: Magic-angle twisted bilayer graphene Moiré device
+
+<p align="center">
+  <a href="examples/open_showcase/04_3d_moire_graphene/preview.jpg">
+    <img src="examples/open_showcase/04_3d_moire_graphene/preview.jpg" alt="Full 3D Cycles showcase: Magic-angle twisted bilayer graphene Moire superlattice and dual-gate hBN device" width="100%" />
+  </a><br/>
+  1,654 carbon atoms &amp; 2,380 C–C bonds under cutaway translucent hBN + top-down Moiré circular inset (564 PPI) + flat-band LDOS colorbar &amp; plot · <a href="examples/open_showcase/04_3d_moire_graphene/flow.yaml">YAML</a> · <a href="examples/open_showcase/04_3d_moire_graphene/render_3d.py">Cycles code</a> · <a href="examples/open_showcase/04_3d_moire_graphene/generate_plot.py">Plot code</a>
+</p>
+
+<a id="show-05"></a>
+
+### 05 · Full 3D soft robotics + `mesh shoot`: Magneto-responsive hydrogel microrobot
+
+<p align="center">
+  <a href="examples/open_showcase/05_3d_hydrogel_robot/preview.jpg">
+    <img src="examples/open_showcase/05_3d_hydrogel_robot/preview.jpg" alt="Full 3D bio-microrobotics showcase: Magneto-responsive helical hydrogel microrobot for vascular delivery" width="100%" />
+  </a><br/>
+  3-stage translucent SSS hydrogel 3D narrative + zero-code <code>scidrawing mesh shoot</code> OBJ studio shots (705–751 PPI) + propulsion &amp; release curves · <a href="examples/open_showcase/05_3d_hydrogel_robot/flow.yaml">YAML</a> · <a href="examples/open_showcase/05_3d_hydrogel_robot/scripts/01_build_helical_mesh.py">Mesh code</a> · <a href="examples/open_showcase/05_3d_hydrogel_robot/scripts/02_render_3d_stages.py">Cycles code</a>
+</p>
+
+<details>
+<summary>Rebuild any showcase offline without Blender (reusing supplied artwork)</summary>
+
+```powershell
+# Example: rebuild 04 Moire graphene with autofix and run strict five-format checks
+.venv/Scripts/scidrawing.exe flow build examples/open_showcase/04_3d_moire_graphene/flow.yaml --out build/open-moire --autofix --journal nature_double --quality final
+.venv/Scripts/scidrawing.exe audit build/open-moire --journal nature_double --strict
+.venv/Scripts/scidrawing.exe export build/open-moire --formats pdf,png,tiff --dpi 600
+.venv/Scripts/scidrawing.exe review build/open-moire --journal nature_double
 ```
 
 </details>
@@ -604,6 +681,7 @@ These measurements cover seven built-in models. Custom scenes vary with geometry
 | `interface` | 2.937 | 14.934 | 12.602 | 0.336 | 1216.3 | 12,316 / 12,316 |
 
 - **4-step workflow local edits**: Changing step-3 shell thickness (`0.11 → 0.16`) re-rendered only step 3 while the other 3 standalone PNG hashes stayed byte-identical (`24.49 s` including full exports). Next, changing only the step-2 atmosphere text hit cache on **4/4 3D scenes (0 re-renders)** and finished SVG/PPTX/PNG/PDF export in `3.86 s`.
+- **Fast free-canvas iteration (Phase 41)**: Overlay-only edits hit content-addressed base-layer caching, speeding mixed PNG+SVG rebuilds from `924.5 ms` down to **`67.4 ms` (13.72× faster, byte-identical SVG)**. Warm 300 DPI previews via the persistent headless Chrome CDP session drop from `954.8 ms` to **`156.8 ms` (6.09× faster, mean pixel diff `0.024/255`)**, while final PDF/TIFF exports stay on fresh isolated browser processes.
 - Reproduce locally with `benchmarks/asset_performance.py`, `benchmarks/flow_performance.py`, and `benchmarks/check_flow_pptx.ps1`.
 
 <a id="mcp"></a>
@@ -638,9 +716,9 @@ Once a main figure is close to final, lock critical objects in out-of-band `.loc
 
 ### Source code and research materials
 
-- **Drawing and composition** · [Asset import](sci_fig/backends/open_assets.py) · [Free canvas](sci_fig/compositor/open_canvas.py) · [Export](sci_fig/export/) · [File review](sci_fig/validation/external_review.py)
-- **Integration** · [MCP server](sci_fig/mcp/server.py) · [Agent skills](skills/) · [Regression tests](tests/run_regression.py)
-- **Examples** · [Published figures](examples/journal_benchmark_open/) · [2D primitives](examples/editorial_2d/) · [Mixed panels](examples/disciplines_v3/) · [3D assets](examples/showcase_v3/)
+- **Drawing and composition** · [Asset import](sci_fig/backends/open_assets.py) · [Image prep](sci_fig/backends/image_prep.py) · [Mesh studio shoot](sci_fig/backends/mesh_shoot.py) · [Free canvas](sci_fig/compositor/open_canvas.py) · [Auto layout & solver](sci_fig/compositor/auto_layout.py) · [Export & fast preview](sci_fig/export/) · [File review](sci_fig/validation/external_review.py)
+- **Interactive bridges & integration** · [PPTX bridge](sci_fig/pptx_bridge.py) · [Local previewer](sci_fig/preview_server.py) · [MCP server](sci_fig/mcp/server.py) · [MCP setup](sci_fig/setup_mcp.py) · [Agent skills](skills/) · [Regression tests](tests/run_regression.py)
+- **Examples** · [Original showcases](examples/open_showcase/) · [Published figures](examples/journal_benchmark_open/) · [2D primitives](examples/editorial_2d/) · [Mixed panels](examples/disciplines_v3/) · [3D assets](examples/showcase_v3/)
 - **Literature corpus** · The [collection script](docs/research/collect_journal_figure_corpus.py) and [report](docs/journal_visual_corpus_report.md) document the metadata and selection criteria for 2,500 open-access papers in Europe PMC.
 
 ## Licensing and attribution

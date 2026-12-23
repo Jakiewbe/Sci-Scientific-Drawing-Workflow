@@ -1,0 +1,434 @@
+title: 3D Flip-Chip Superconducting Transmon Architecture and Cryogenic Readout (Illustrative Schematic)
+layout: free_canvas
+canvas: [183, 112]
+style: flat
+font_family: Arial
+margin_mm: [4.0, 4.0, 6.0, 4.0]
+gutter_mm: [5.0, 4.5]
+auto_panel_labels: "a"
+
+steps:
+  - id: flipchip_iso
+    row: 0
+    col: 0
+    w: 96.0
+    aspect: auto
+    z_index: 1
+    chrome: none
+    label_position: none
+    asset:
+      model: plot_svg
+      svg_file: flipchip_iso.svg
+      plotting_tool: Python · 2.5D isometric procedural vectors
+
+  - id: jj_loupe
+    right_of: flipchip_iso
+    gap_mm: 28.0
+    w: 44.0
+    match_height: flipchip_iso
+    z_index: 5
+    chrome: none
+    label_position: none
+    asset:
+      model: image
+      image_file: jj_loupe.png
+      source_kind: render_3d
+      evidence_type: schematic
+      fit: cover
+      clip: circle
+      border_color: "#1B5E99"
+      border_width_pt: 1.15
+
+  - id: cryo_stages
+    below: flipchip_iso
+    gap_mm: 4.5
+    w: 114.0
+    aspect: auto
+    z_index: 1
+    chrome: none
+    label_position: none
+    asset:
+      model: plot_svg
+      svg_file: cryo_stages.svg
+      plotting_tool: Python · 2.5D isometric procedural vectors
+
+  - id: readout_rabi
+    right_of: cryo_stages
+    gap_mm: 5.5
+    w: 55.0
+    aspect: auto
+    z_index: 1
+    chrome: none
+    label_position: none
+    asset:
+      model: plot_svg
+      svg_file: readout_rabi.svg
+      plotting_tool: Python · physical-mm vector plot
+
+overlays:
+  # --- Panel titles (8.3 pt bold, strictly below 9.0 pt auto_panel_labels and above 7.2-7.4 pt annotations) ---
+  - type: text
+    id: title_a
+    unit: mm
+    z_index: 20
+    pos: [10.0, 6.2]
+    align: left
+    text: "3D flip-chip superconducting transmon architecture"
+    font_size_pt: 8.4
+    color: "#192E43"
+    bold: true
+
+  - type: text
+    id: title_b
+    unit: mm
+    z_index: 20
+    pos: [134.5, 6.2]
+    align: left
+    text: "Al / AlO_{x} / Al Josephson junction"
+    font_size_pt: 8.3
+    color: "#192E43"
+    bold: true
+
+  - type: text
+    id: subtitle_b
+    unit: mm
+    z_index: 20
+    pos: [150.0, 61.2]
+    align: center
+    text: "Dolan-bridge tunnel barrier (~2 nm)"
+    font_size_pt: 7.3
+    color: "#495C70"
+
+  - type: text
+    id: title_c
+    unit: mm
+    z_index: 20
+    pos: [10.0, 72.7]
+    align: left
+    text: "Dilution refrigerator cryogenic readout chain"
+    font_size_pt: 8.3
+    color: "#192E43"
+    bold: true
+
+  - type: text
+    id: title_d
+    unit: mm
+    z_index: 20
+    pos: [152.5, 72.7]
+    align: center
+    text: "Vacuum Rabi swaps"
+    font_size_pt: 8.3
+    color: "#192E43"
+    bold: true
+
+  # --- Panel a -> Panel b circular zoom connector (outer-tangent rays to clip: circle) ---
+  - type: zoom_connector
+    id: jj_zoom
+    unit: mm
+    z_index: 12
+    from_box:
+      ref: flipchip_iso
+      uv: [0.665, 0.396, 0.732, 0.486]
+    to_ref: jj_loupe
+    color: "#1B5E99"
+    box_color: "#1B5E99"
+    width_pt: 0.85
+    dashed: true
+
+  # --- Panel a architectural elbow_callouts (Phase 41 end: auto + native chem/math markup) ---
+  - type: elbow_callout
+    id: call_cpw
+    unit: mm
+    z_index: 20
+    target: {ref: flipchip_iso, at: [0.6120, 0.2550]}
+    end: [93.0, 13.5]
+    side: right
+    text: "XY / Z control lines"
+    font_size_pt: 7.4
+    color: "#192E43"
+    dot: true
+    halo: true
+    width_pt: 0.65
+
+  - type: elbow_callout
+    id: call_sapphire
+    unit: mm
+    z_index: 20
+    target: {ref: flipchip_iso, at: [0.4938, 0.2396]}
+    end: auto
+    side: left
+    text: "Sapphire die (Al_{2}O_{3})"
+    font_size_pt: 7.4
+    color: "#192E43"
+    dot: true
+    halo: true
+    width_pt: 0.65
+
+  - type: elbow_callout
+    id: call_xmon
+    unit: mm
+    z_index: 20
+    target: {ref: flipchip_iso, at: [0.4403, 0.3883]}
+    end: auto
+    side: left
+    text: "Xmon transmon (2×2)"
+    font_size_pt: 7.4
+    color: "#192E43"
+    dot: true
+    halo: true
+    width_pt: 0.65
+
+  - type: elbow_callout
+    id: call_indium
+    unit: mm
+    z_index: 20
+    target: {ref: flipchip_iso, at: [0.3109, 0.5730]}
+    end: auto
+    side: left
+    text: "Indium (In) bumps"
+    font_size_pt: 7.4
+    color: "#192E43"
+    dot: true
+    halo: true
+    width_pt: 0.65
+
+  - type: elbow_callout
+    id: call_silicon
+    unit: mm
+    z_index: 20
+    target: {ref: flipchip_iso, at: [0.3306, 0.6598]}
+    end: auto
+    side: left
+    text: "Si interposer die"
+    font_size_pt: 7.4
+    color: "#192E43"
+    dot: true
+    halo: true
+    width_pt: 0.65
+
+  - type: elbow_callout
+    id: call_tsv
+    unit: mm
+    z_index: 20
+    target: {ref: flipchip_iso, at: [0.3869, 0.8674]}
+    end: auto
+    side: left
+    text: "Through-Si vias (TSVs)"
+    font_size_pt: 7.4
+    color: "#192E43"
+    dot: true
+    halo: true
+    width_pt: 0.65
+
+  - type: elbow_callout
+    id: call_feedline
+    unit: mm
+    z_index: 20
+    target: {ref: flipchip_iso, at: [0.6655, 0.7970]}
+    end: auto
+    side: right
+    text: "Readout feedline"
+    font_size_pt: 7.4
+    color: "#192E43"
+    dot: true
+    halo: true
+    width_pt: 0.65
+
+  - type: elbow_callout
+    id: call_resonator
+    unit: mm
+    z_index: 20
+    target: {ref: flipchip_iso, at: [0.5642, 0.7980]}
+    end: auto
+    side: right
+    text: "λ/4 CPW resonator"
+    font_size_pt: 7.4
+    color: "#192E43"
+    dot: true
+    halo: true
+    width_pt: 0.65
+
+  # --- Panel b Josephson junction loupe annotations (cleanly inside circle rim, zero crossings) ---
+  - type: text
+    id: jj_lbl_cooper
+    unit: mm
+    z_index: 25
+    pos: [150.0, 20.8]
+    align: center
+    text: "2e^{-} Cooper pair"
+    font_size_pt: 7.2
+    color: "#1B5E99"
+    bold: true
+    halo: true
+
+  - type: elbow_callout
+    id: jj_lbl_top_al
+    unit: mm
+    z_index: 25
+    target: {ref: jj_loupe, at: [0.6748, 0.3831]}
+    end: [159.0, 24.4]
+    side: right
+    text: "Top Al"
+    font_size_pt: 7.2
+    color: "#192E43"
+    dot: true
+    halo: true
+    width_pt: 0.6
+
+  - type: elbow_callout
+    id: jj_lbl_alox
+    unit: mm
+    z_index: 25
+    target: {ref: jj_loupe, at: [0.5521, 0.5380]}
+    end: [157.4, 43.2]
+    side: right
+    text: "AlO_{x}"
+    font_size_pt: 7.3
+    color: "#C24D2C"
+    bold: true
+    dot: true
+    halo: true
+    width_pt: 0.6
+
+  - type: elbow_callout
+    id: jj_lbl_bot_al
+    unit: mm
+    z_index: 25
+    target: {ref: jj_loupe, at: [0.2750, 0.4150]}
+    end: [137.4, 43.0]
+    side: bottom
+    text: "Bottom Al"
+    font_size_pt: 7.2
+    color: "#192E43"
+    dot: true
+    halo: true
+    width_pt: 0.6
+
+  - type: text
+    id: jj_lbl_sapphire
+    unit: mm
+    z_index: 25
+    pos: [150.0, 52.8]
+    align: center
+    text: "Al_{2}O_{3}"
+    font_size_pt: 7.1
+    color: "#495C70"
+    halo: true
+
+  # --- Panel c cryogenic thermal chain annotations + native colorbar ---
+  - type: text
+    id: cryo_lbl_drive
+    unit: mm
+    z_index: 20
+    pos: [24.5, 79.1]
+    align: center
+    text: "Drive in"
+    font_size_pt: 7.1
+    color: "#C24D2C"
+    bold: true
+    halo: true
+
+  - type: text
+    id: cryo_lbl_att
+    unit: mm
+    z_index: 20
+    pos: [74.5, 79.0]
+    align: center
+    text: "−20 dB atten."
+    font_size_pt: 7.1
+    color: "#192E43"
+    halo: true
+
+  - type: text
+    id: cryo_lbl_out
+    unit: mm
+    z_index: 20
+    pos: [25.0, 91.5]
+    align: center
+    text: "Readout out"
+    font_size_pt: 7.1
+    color: "#1B5E99"
+    bold: true
+    halo: true
+
+  - type: text
+    id: cryo_lbl_hemt
+    unit: mm
+    z_index: 20
+    pos: [64.0, 92.2]
+    align: center
+    text: "HEMT"
+    font_size_pt: 7.1
+    color: "#192E43"
+    bold: true
+    halo: true
+
+  - type: text
+    id: cryo_lbl_iso
+    unit: mm
+    z_index: 20
+    pos: [85.8, 92.0]
+    align: center
+    text: "Isolator"
+    font_size_pt: 7.1
+    color: "#192E43"
+    halo: true
+
+  - type: text
+    id: cryo_lbl_shield
+    unit: mm
+    z_index: 20
+    pos: [108.5, 72.7]
+    align: center
+    text: "Mag. shield"
+    font_size_pt: 7.1
+    color: "#1B5E99"
+    bold: true
+    halo: true
+
+  - type: divider
+    id: cryo_shield_tick
+    unit: mm
+    z_index: 20
+    from: [108.5, 74.3]
+    to: [108.5, 78.6]
+    color: "#1B5E99"
+    width_pt: 0.55
+
+  - type: colorbar
+    id: cryo_temp_bar
+    unit: mm
+    z_index: 20
+    pos: [13.5, 96.8]
+    w_mm: 88.0
+    h_mm: 2.3
+    orientation: horizontal
+    color: "#192E43"
+    font_size_pt: 7.3
+    stops: ["#C24D2C", "#CE7830", "#C88A2E", "#2A8FA8", "#1B5E99"]
+    ticks:
+      - {value: 0.0, label: "300 K"}
+      - {value: 0.25, label: "50 K"}
+      - {value: 0.50, label: "4 K"}
+      - {value: 0.75, label: "800 mK"}
+      - {value: 1.0, label: "10 mK"}
+
+  # --- Subtle divider rule & illustrative schematic disclosure footer ---
+  - type: divider
+    id: footer_rule
+    unit: mm
+    z_index: 20
+    from: [4.0, 106.2]
+    to: [179.0, 106.2]
+    color: "#C6CDD2"
+    width_pt: 0.5
+
+  - type: text
+    id: footer_note
+    unit: mm
+    z_index: 20
+    pos: [91.5, 109.2]
+    align: center
+    text: "Illustrative architectural schematic and simulated vacuum Rabi readout trace (not experimental data); layer thicknesses not to scale."
+    font_size_pt: 7.2
+    color: "#495C70"

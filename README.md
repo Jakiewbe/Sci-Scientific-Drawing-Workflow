@@ -13,6 +13,7 @@
 <p align="center">
   <a href="#quickstart">快速上手</a> &nbsp;·&nbsp;
   <a href="#open-workflow">选择画法</a> &nbsp;·&nbsp;
+  <a href="#open-showcase">5 张原创实战图</a> &nbsp;·&nbsp;
   <a href="#journal-benchmarks">7 组论文对照</a> &nbsp;·&nbsp;
   <a href="#agent">接入 Agent</a> &nbsp;·&nbsp;
   <a href="#optional-builtins">30 套示例</a> &nbsp;·&nbsp;
@@ -99,10 +100,10 @@ py -3.12 -m venv .venv
 
 | 手头的素材 | 在 SciDrawing 中怎么做 | 示例 |
 | --- | --- | --- |
-| ① 照片或无字渲染图 | 用 `image` 或 `photo` 放置底图，裁出局部视窗，在 `overlays` 中排字、加引线。 | [薄膜制备](#fig-04) · [电池界面](#fig-05) |
-| ② 自制矢量图、三维模型或晶体数据 | 用 `plot_svg` 接入矢量插图，`mesh` 接入 GLB、glTF、OBJ 或 STL，`crystal` 读取 CIF。 | [跨尺度递送](#fig-07) · [混排案例](#disciplines) |
-| ③ 从空白画布起稿 | 按需选用 18 个模型和 42 个二维图元，也可以和外部素材混排。 | [原生矢量图库](#editorial-2d) |
-| ④ 已完成的图或幻灯片 | `scidrawing review` 按文件类型检查分辨率、字体、拉伸和色彩等问题。 | [独立检查](#quickstart) |
+| ① 照片或无字渲染图 | 用 `image` 或 `photo` 放置底图，支持 `auto_trim`/`remove_bg` 清洗、`crop_uv` 局部视窗与 `end: auto` 自动避让引线。 | [魔角石墨烯](#show-04) · [LLZO 电池](#show-03) · [薄膜制备](#fig-04) |
+| ② 自制矢量图、三维模型或晶体数据 | 用 `plot_svg` 接入矢量插图，`mesh` / `scidrawing mesh shoot` 接入或棚拍 GLB/OBJ/STL，`crystal` 读取 CIF。 | [CAR-T 突触](#show-01) · [超导量子芯片](#show-02) · [水凝胶微机器人](#show-05) |
+| ③ 从空白画布或 PPT 草稿起稿 | 用 `init`/`import` 一键起手，或按需选用 18 个模型和 42 个二维图元与外部素材混排。 | [三步起图](#quickstart) · [原生矢量图库](#editorial-2d) |
+| ④ 已完成的图或幻灯片 | `scidrawing review` 按文件类型检查分辨率、字体、拉伸和色彩；PPTX 拖改后可用 `sync` 回写 YAML。 | [独立检查](#quickstart) |
 
 <a id="hero"></a>
 
@@ -133,6 +134,82 @@ overlays:
     dot: true
     font_size_pt: 8
     halo: true
+```
+
+</details>
+
+<a id="open-showcase"></a>
+
+## 5 张全新原创实战图（2D / 2.5D / 3D 全模态）
+
+以下 5 张跨学科原创示意图完全基于开放工作流（`layout: free_canvas` 声明式网格与相对定位、`end: auto` 自动避让、`--autofix`、`auto_trim`、`scidrawing mesh shoot` 与原生化学上下标）在本地确定性生成，**零内置学科模型、零旧版固定模板、零 AI 扩散生图**。全部 5 张均通过 `nature_double` 严格审计（0 errors, 0 warnings）与五格式联合复审（SVG / PPTX / PDF / 300 DPI PNG / 600 DPI TIFF 全部 0 findings）。数据曲线均为示意性绘制。
+
+[01 CAR-T 免疫突触（纯 2D）](#show-01) · [02 超导量子芯片（2.5D）](#show-02) · [03 LLZO 固态电池（2.5D+3D）](#show-03) · [04 魔角石墨烯（全 3D）](#show-04) · [05 水凝胶微机器人（全 3D + mesh shoot）](#show-05)
+
+<a id="show-01"></a>
+
+### 01 · 纯 2D 零位图矢量：CAR-T 免疫突触与肿瘤微环境重塑
+
+<p align="center">
+  <a href="examples/open_showcase/01_2d_cart_synapse/preview.jpg">
+    <img src="examples/open_showcase/01_2d_cart_synapse/preview.jpg" alt="纯 2D 原生矢量：CAR-T 免疫突触激活与肿瘤微环境重塑" width="100%" />
+  </a><br/>
+  零位图纯矢量 SVG + 原生 PPTX（27 文本框、3 列声明式 <code>grid</code>、<code>end: auto</code> 避让引线） · <a href="examples/open_showcase/01_2d_cart_synapse/flow.yaml">YAML</a> · <a href="examples/open_showcase/01_2d_cart_synapse/generate_svgs.py">矢量源码</a>
+</p>
+
+<a id="show-02"></a>
+
+### 02 · 2.5D 等轴测物理硬件：超导量子比特 3D 倒装焊与低温读出链路
+
+<p align="center">
+  <a href="examples/open_showcase/02_25d_quantum_chip/preview.jpg">
+    <img src="examples/open_showcase/02_25d_quantum_chip/preview.jpg" alt="2.5D 等轴测物理器件：超导 Transmon 量子比特 3D 倒装焊与低温读出链路" width="100%" />
+  </a><br/>
+  30° 等轴测爆炸图 + 约瑟夫森结圆形放大窗（<code>zoom_connector</code>）+ <code>300 K → 10 mK</code> 原生色条 + 7 条自动引线 · <a href="examples/open_showcase/02_25d_quantum_chip/flow.yaml">YAML</a> · <a href="examples/open_showcase/02_25d_quantum_chip/generate_assets.py">矢量源码</a>
+</p>
+
+<a id="show-03"></a>
+
+### 03 · 2.5D + 真 3D Cycles 混排：石榴石 LLZO 固态电池晶界工程
+
+<p align="center">
+  <a href="examples/open_showcase/03_hybrid_llzo_battery/preview.jpg">
+    <img src="examples/open_showcase/03_hybrid_llzo_battery/preview.jpg" alt="2.5D 与真 3D Cycles 混排：石榴石 LLZO 固态电池晶界工程与立方晶格多面体" width="100%" />
+  </a><br/>
+  Blender 4.3.2 Cycles AgX 3D 剖面（<code>auto_trim</code>、494–814 PPI）+ <code>Li₇La₃Zr₂O₁₂</code> 配位多面体圆窗 + Nyquist / CCD 矢量曲线 · <a href="examples/open_showcase/03_hybrid_llzo_battery/flow.yaml">YAML</a> · <a href="examples/open_showcase/03_hybrid_llzo_battery/render_llzo_scenes.py">Cycles 源码</a> · <a href="examples/open_showcase/03_hybrid_llzo_battery/make_electrochem_plots.py">曲线源码</a>
+</p>
+
+<a id="show-04"></a>
+
+### 04 · 全 3D 凝聚态棚拍：魔角扭转双层石墨烯 Moiré 超晶格与双栅极器件
+
+<p align="center">
+  <a href="examples/open_showcase/04_3d_moire_graphene/preview.jpg">
+    <img src="examples/open_showcase/04_3d_moire_graphene/preview.jpg" alt="全 3D Cycles 凝聚态棚拍：双层魔角石墨烯 Moiré 超晶格与双栅极 hBN 器件" width="100%" />
+  </a><br/>
+  1,654 颗碳原子 + 2,380 根 C–C 键透射 hBN 双栅极 Cycles 棚拍 + Moiré 俯视圆窗（564 PPI）+ 平带 LDOS 色条与曲线 · <a href="examples/open_showcase/04_3d_moire_graphene/flow.yaml">YAML</a> · <a href="examples/open_showcase/04_3d_moire_graphene/render_3d.py">Cycles 源码</a> · <a href="examples/open_showcase/04_3d_moire_graphene/generate_plot.py">能带源码</a>
+</p>
+
+<a id="show-05"></a>
+
+### 05 · 全 3D 软体机器人 + `mesh shoot`：磁响应螺旋水凝胶微机器人靶向释药
+
+<p align="center">
+  <a href="examples/open_showcase/05_3d_hydrogel_robot/preview.jpg">
+    <img src="examples/open_showcase/05_3d_hydrogel_robot/preview.jpg" alt="全 3D 生物软体机器人与 mesh shoot：磁响应螺旋水凝胶微机器人穿越血管靶向释药" width="100%" />
+  </a><br/>
+  三阶段半透明 SSS 水凝胶 3D 叙事 + <code>scidrawing mesh shoot</code> 零代码 OBJ 棚拍（705–751 PPI）+ 磁推进与按需释药曲线 · <a href="examples/open_showcase/05_3d_hydrogel_robot/flow.yaml">YAML</a> · <a href="examples/open_showcase/05_3d_hydrogel_robot/scripts/01_build_helical_mesh.py">网格源码</a> · <a href="examples/open_showcase/05_3d_hydrogel_robot/scripts/02_render_3d_stages.py">Cycles 源码</a>
+</p>
+
+<details>
+<summary>离线复现任意一张原创实战图（免 Blender，复用仓内已生成底图）</summary>
+
+```powershell
+# 以 04 魔角石墨烯为例，直接离线编译、自动避让并走严格五格式检查
+.venv/Scripts/scidrawing.exe flow build examples/open_showcase/04_3d_moire_graphene/flow.yaml --out build/open-moire --autofix --journal nature_double --quality final
+.venv/Scripts/scidrawing.exe audit build/open-moire --journal nature_double --strict
+.venv/Scripts/scidrawing.exe export build/open-moire --formats pdf,png,tiff --dpi 600
+.venv/Scripts/scidrawing.exe review build/open-moire --journal nature_double
 ```
 
 </details>
@@ -625,6 +702,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 | 固液界面（`interface`） | 2.937 | 14.934 | 12.602 | 0.336 | 1216.3 | 12,316 / 12,316 |
 
 - **四步流程实测局部修改**：把第 3 步碳壳从 `0.11` 改厚到 `0.16`，只有第 3 步重渲，另三步透明图哈希一字节没变（含导出 `24.49 s`）。接着只改第 2 步气氛文字，**4 个三维场景全中缓存、0 次重渲**，导完全套文件只要 `3.86 s`。
+- **开放画布高频微调实测（Phase 41）**：仅修改 `overlays` 文字/标注时命中底图内容寻址缓存，PNG+SVG 混排重编译由 `924.5 ms` 降至 **`67.4 ms`（13.72× 提速，SVG 字节一致）**；预览期启用常驻无头 Chrome DevTools 会话后，300 DPI 光栅预览由 `954.8 ms` 降至 **`156.8 ms`（6.09× 提速，像素均差 `0.024/255`）**，正式 PDF/TIFF 仍保持全隔离进程。
 - 想在自己机器上复测，直接跑 `benchmarks/` 目录下的 `asset_performance.py`、`flow_performance.py` 和 `check_flow_pptx.ps1`。
 
 <a id="mcp"></a>
@@ -662,9 +740,9 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 ### 源码与研究资料
 
-- **绘图与合成**　[开放素材](sci_fig/backends/open_assets.py) · [自由画布](sci_fig/compositor/open_canvas.py) · [导出](sci_fig/export/) · [成图检查](sci_fig/validation/external_review.py)
-- **集成**　[MCP 服务](sci_fig/mcp/server.py) · [Agent 技能](skills/) · [回归测试](tests/run_regression.py)
-- **示例**　[论文对照](examples/journal_benchmark_open/) · [二维图元](examples/editorial_2d/) · [跨学科混排](examples/disciplines_v3/) · [三维素材](examples/showcase_v3/)
+- **绘图与合成**　[开放素材](sci_fig/backends/open_assets.py) · [底图清洗](sci_fig/backends/image_prep.py) · [一键棚拍](sci_fig/backends/mesh_shoot.py) · [自由画布](sci_fig/compositor/open_canvas.py) · [自动排版与避让](sci_fig/compositor/auto_layout.py) · [导出与极速预览](sci_fig/export/) · [成图检查](sci_fig/validation/external_review.py)
+- **轻交互与集成**　[PPTX 双向桥](sci_fig/pptx_bridge.py) · [本地预览器](sci_fig/preview_server.py) · [MCP 服务](sci_fig/mcp/server.py) · [一键接入](sci_fig/setup_mcp.py) · [Agent 技能](skills/) · [回归测试](tests/run_regression.py)
+- **示例**　[原创全模态实战图](examples/open_showcase/) · [论文对照](examples/journal_benchmark_open/) · [二维图元](examples/editorial_2d/) · [跨学科混排](examples/disciplines_v3/) · [三维素材](examples/showcase_v3/)
 - **论文语料**　[检索脚本](docs/research/collect_journal_figure_corpus.py)和[调研报告](docs/journal_visual_corpus_report.md)记录了 Europe PMC 中 2,500 篇开放论文的元数据与筛选范围。
 
 ## 许可与署名

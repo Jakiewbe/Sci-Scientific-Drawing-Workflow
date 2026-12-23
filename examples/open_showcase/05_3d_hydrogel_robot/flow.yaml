@@ -1,0 +1,428 @@
+title: Magneto-responsive helical hydrogel microrobot for targeted vascular delivery
+layout: free_canvas
+canvas: [183, 108]
+style: flat
+font_family: Arial
+grid:
+  cols: 3
+  rows: 2
+  weights_x: [1.0, 1.15, 1.0]
+  weights_y: [1.54, 1.0]
+  margin_mm: [8.4, 4.0, 4.0, 4.0]
+  gutter_mm: [5.5, 4.5]
+auto_panel_labels: "a"
+
+steps:
+  - id: stage1_robot
+    row: 0
+    col: 0
+    aspect: auto
+    align: top
+    z_index: 1
+    chrome: none
+    label_position: none
+    asset:
+      model: image
+      image_file: stage1_robot_hero.png
+      source_kind: render_3d
+      source: Blender 4.3.2 Cycles AgX 3D studio render (schematic)
+      evidence_type: schematic
+      fit: contain
+
+  - id: stage2_vascular
+    row: 0
+    col: 1
+    aspect: auto
+    align: top
+    z_index: 1
+    chrome: none
+    label_position: none
+    asset:
+      model: image
+      image_file: stage2_vascular_nav.png
+      source_kind: render_3d
+      source: Blender 4.3.2 Cycles AgX 3D studio render (schematic)
+      evidence_type: schematic
+      fit: contain
+
+  - id: stage3_release
+    row: 0
+    col: 2
+    aspect: auto
+    align: top
+    z_index: 1
+    chrome: none
+    label_position: none
+    asset:
+      model: image
+      image_file: stage3_release.png
+      source_kind: render_3d
+      source: Blender 4.3.2 Cycles AgX 3D studio render (schematic)
+      evidence_type: schematic
+      fit: contain
+
+  - id: mesh_shoot_iso
+    row: 1
+    col: 0
+    w: 32.5
+    aspect: auto
+    align: top
+    z_index: 2
+    chrome: none
+    label_position: none
+    asset:
+      model: image
+      image_file: mesh_shots/side_elev.png
+      source_kind: render_3d
+      source: Parametric OBJ rendered via scidrawing mesh shoot (journal_studio)
+      evidence_type: schematic
+      crop_uv: [0.06, 0.14, 0.94, 0.84]
+      fit: contain
+
+  - id: mesh_shoot_axial
+    right_of: mesh_shoot_iso
+    gap_mm: 1.8
+    w: 18.0
+    aspect: auto
+    align: bottom
+    panel_label: false
+    z_index: 3
+    chrome: none
+    label_position: none
+    asset:
+      model: image
+      image_file: mesh_shots/left_iso.png
+      source_kind: render_3d
+      source: Parametric OBJ axial lumen view via scidrawing mesh shoot
+      evidence_type: schematic
+      crop_uv: [0.24, 0.22, 0.76, 0.74]
+      clip: circle
+      fit: cover
+      border_color: "#0F6684"
+      border_width_pt: 0.85
+
+  - id: delivery_metrics
+    row: 1
+    col: 1
+    col_span: 2
+    aspect: auto
+    align: top
+    z_index: 1
+    chrome: none
+    label_position: none
+    asset:
+      model: plot_svg
+      svg_file: delivery_metrics.svg
+      plotting_tool: matplotlib
+      source: Illustrative kinetic model plots (schematic)
+
+overlays:
+  # --- Top Stage Titles & Color-Coded Accent Rules ---
+  - id: hdr_s1
+    type: text
+    unit: mm
+    z_index: 20
+    pos: [4.0, 4.2]
+    align: left
+    text: "01  Helical hydrogel architecture"
+    font_size_pt: 8.5
+    bold: true
+    color: "#192E43"
+    locked: true
+
+  - id: rule_s1
+    type: divider
+    unit: mm
+    z_index: 18
+    from: [4.0, 7.1]
+    to: [56.06, 7.1]
+    color: "#0F6684"
+    width_pt: 0.9
+
+  - id: hdr_s2
+    type: text
+    unit: mm
+    z_index: 20
+    pos: [61.56, 4.2]
+    align: left
+    text: "02  Rotating B(t) vascular navigation"
+    font_size_pt: 8.5
+    bold: true
+    color: "#192E43"
+    locked: true
+
+  - id: rule_s2
+    type: divider
+    unit: mm
+    z_index: 18
+    from: [61.56, 7.1]
+    to: [121.43, 7.1]
+    color: "#192E43"
+    width_pt: 0.9
+
+  - id: hdr_s3
+    type: text
+    unit: mm
+    z_index: 20
+    pos: [126.93, 4.2]
+    align: left
+    text: "03  808 nm NIR / pH 5.5 cargo release"
+    font_size_pt: 8.5
+    bold: true
+    color: "#192E43"
+    locked: true
+
+  - id: rule_s3
+    type: divider
+    unit: mm
+    z_index: 18
+    from: [126.93, 7.1]
+    to: [179.0, 7.1]
+    color: "#C24D2C"
+    width_pt: 0.9
+
+  # --- Curved Process Arrows Strictly Inside the 5.5 mm Gutters ---
+  - id: arrow_01_02
+    type: arrow
+    unit: mm
+    z_index: 22
+    from: [56.2, 28.0]
+    to: [61.3, 28.0]
+    bend_mm: -3.2
+    color: "#0F6684"
+    width_pt: 1.25
+    head_size: 1.0
+
+  - id: lbl_01_02
+    type: text
+    unit: mm
+    z_index: 24
+    pos: [58.75, 23.8]
+    text: "B(t)"
+    font_size_pt: 7.2
+    bold: true
+    color: "#0F6684"
+    halo: true
+    locked: true
+
+  - id: arrow_02_03
+    type: arrow
+    unit: mm
+    z_index: 22
+    from: [121.6, 28.0]
+    to: [126.7, 28.0]
+    bend_mm: -3.2
+    color: "#C24D2C"
+    width_pt: 1.25
+    head_size: 1.0
+
+  - id: lbl_02_03
+    type: text
+    unit: mm
+    z_index: 24
+    pos: [124.15, 23.8]
+    text: "NIR"
+    font_size_pt: 7.2
+    bold: true
+    color: "#C24D2C"
+    halo: true
+    locked: true
+
+  # --- Stage 1 Elbow Callouts (unobstructed above legend corridor!) ---
+  - id: callout_hydrogel
+    type: elbow_callout
+    unit: mm
+    z_index: 25
+    target: {ref: stage1_robot, at: [0.68, 0.34]}
+    end: auto
+    text: "Hydrogel helix"
+    font_size_pt: 7.2
+    color: "#0F6684"
+    width_pt: 0.65
+    dot: true
+    halo: true
+
+  - id: callout_fe3o4
+    type: elbow_callout
+    unit: mm
+    z_index: 25
+    target: {ref: stage1_robot, at: [0.30, 0.56]}
+    end: [21.5, 51.8]
+    side: left
+    text: "Fe_{3}O_{4} NPs"
+    font_size_pt: 7.2
+    color: "#192E43"
+    width_pt: 0.65
+    dot: true
+    halo: true
+    locked: true
+
+  - id: callout_cargo
+    type: elbow_callout
+    unit: mm
+    z_index: 25
+    target: {ref: stage1_robot, at: [0.51, 0.52]}
+    end: [36.5, 51.8]
+    side: right
+    text: "Cargo spheres"
+    font_size_pt: 7.2
+    color: "#C24D2C"
+    width_pt: 0.65
+    dot: true
+    halo: true
+    locked: true
+
+  # --- Stage 2 Elbow Callouts (cleanly inside Col 1!) ---
+  - id: callout_bfield
+    type: elbow_callout
+    unit: mm
+    z_index: 25
+    target: {ref: stage2_vascular, at: [0.54, 0.17]}
+    end: auto
+    text: "Rotating B(t)"
+    font_size_pt: 7.2
+    color: "#0F6684"
+    width_pt: 0.65
+    dot: true
+    halo: true
+
+  - id: callout_vessel
+    type: elbow_callout
+    unit: mm
+    z_index: 25
+    target: {ref: stage2_vascular, at: [0.13, 0.78]}
+    end: [76.5, 51.8]
+    side: right
+    text: "Vessel lumen"
+    font_size_pt: 7.2
+    color: "#192E43"
+    width_pt: 0.65
+    dot: true
+    halo: true
+    locked: true
+
+  - id: callout_rbc
+    type: elbow_callout
+    unit: mm
+    z_index: 25
+    target: {ref: stage2_vascular, at: [0.80, 0.52]}
+    end: [110.5, 51.8]
+    side: right
+    text: "RBCs"
+    font_size_pt: 7.2
+    color: "#C24D2C"
+    width_pt: 0.65
+    dot: true
+    halo: true
+    locked: true
+
+  # --- Stage 3 Elbow Callouts (zero leader crossings!) ---
+  - id: callout_nir
+    type: elbow_callout
+    unit: mm
+    z_index: 25
+    target: {ref: stage3_release, at: [0.34, 0.14]}
+    end: [152.5, 11.4]
+    side: right
+    text: "808 nm NIR"
+    font_size_pt: 7.2
+    color: "#192E43"
+    width_pt: 0.65
+    dot: true
+    halo: true
+    locked: true
+
+  - id: callout_degrade
+    type: elbow_callout
+    unit: mm
+    z_index: 25
+    target: {ref: stage3_release, at: [0.60, 0.38]}
+    end: [161.2, 16.4]
+    side: right
+    text: "pH 5.5 swelling"
+    font_size_pt: 7.2
+    color: "#0F6684"
+    width_pt: 0.65
+    dot: true
+    halo: true
+    locked: true
+
+  - id: callout_lesion
+    type: elbow_callout
+    unit: mm
+    z_index: 25
+    target: {ref: stage3_release, at: [0.48, 0.88]}
+    end: [154.0, 54.4]
+    side: right
+    text: "Drug penetration"
+    font_size_pt: 7.2
+    color: "#C24D2C"
+    width_pt: 0.65
+    dot: true
+    halo: true
+    locked: true
+
+  # --- Shared Native Material Legend (cleanly centered below all callouts!) ---
+  - id: material_legend
+    type: legend
+    unit: mm
+    z_index: 20
+    pos: [21.5, 58.0]
+    direction: horizontal
+    font_size_pt: 7.1
+    color: "#192E43"
+    bg_color: "#FFFFFF"
+    bg_opacity: 0.98
+    border_color: "#CBD5E1"
+    border_width_pt: 0.5
+    corner_radius_mm: 1.4
+    entries:
+      - {kind: swatch, color: "#0F6684", label: "Porous hydrogel"}
+      - {kind: circle, color: "#192E43", label: "Fe_{3}O_{4} NPs"}
+      - {kind: circle, color: "#C24D2C", label: "Cargo spheres"}
+      - {kind: swatch, color: "#D9932B", label: "808 nm NIR"}
+      - {kind: dashed, color: "#0F6684", label: "B(t) streamlines"}
+
+  - id: section_divider
+    type: divider
+    unit: mm
+    z_index: 15
+    from: [4.0, 65.6]
+    to: [179.0, 65.6]
+    color: "#CBD5E1"
+    width_pt: 0.55
+
+  # --- Panel d: scidrawing mesh shoot annotations & scale bar ---
+  - id: title_mesh_shoot
+    type: text
+    unit: mm
+    z_index: 20
+    pos: [10.0, 70.1]
+    align: left
+    text: "Studio mesh shoot (OBJ)"
+    font_size_pt: 8.0
+    bold: true
+    color: "#192E43"
+    locked: true
+
+  - id: lbl_axial
+    type: text
+    unit: mm
+    z_index: 20
+    pos: [47.3, 98.8]
+    text: "Axial bore"
+    font_size_pt: 7.1
+    color: "#192E43"
+    locked: true
+
+  - id: scale_mesh
+    type: scale_bar
+    unit: mm
+    z_index: 20
+    pos: [7.0, 96.4]
+    length_mm: 12.0
+    bar_height_mm: 0.45
+    color: "#192E43"
+    font_size_pt: 7.1
+    label: "50 μm (schematic)"
+    position: below

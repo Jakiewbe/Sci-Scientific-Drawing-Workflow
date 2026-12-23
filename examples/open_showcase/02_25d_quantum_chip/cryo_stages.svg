@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="114mm" height="25mm" viewBox="0 0 114 25">
+<defs>
+<linearGradient id="cryo_shell" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#F8FAFC"/>
+  <stop offset="0.5" stop-color="#EDF3F7"/>
+  <stop offset="1" stop-color="#E4ECF2"/>
+</linearGradient>
+<linearGradient id="cryo_rod" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#CBD5E1"/>
+  <stop offset="0.45" stop-color="#FFFFFF"/>
+  <stop offset="1" stop-color="#8392A2"/>
+</linearGradient>
+<linearGradient id="att_body" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#8F5A12"/>
+  <stop offset="0.35" stop-color="#F6DE9F"/>
+  <stop offset="0.65" stop-color="#CE8F32"/>
+  <stop offset="1" stop-color="#6E430D"/>
+</linearGradient>
+<linearGradient id="hemt_top" x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0" stop-color="#F7E2AA"/>
+  <stop offset="1" stop-color="#C98C31"/>
+</linearGradient>
+<linearGradient id="hemt_front" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#D39638"/>
+  <stop offset="1" stop-color="#9E671A"/>
+</linearGradient>
+<linearGradient id="iso_box" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#4BA8C1"/>
+  <stop offset="1" stop-color="#1D618C"/>
+</linearGradient>
+<linearGradient id="can_outer" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#1B3A5C"/>
+  <stop offset="0.32" stop-color="#4F7FA8"/>
+  <stop offset="0.65" stop-color="#235382"/>
+  <stop offset="1" stop-color="#132942"/>
+</linearGradient>
+<linearGradient id="can_inner" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#0F263D"/>
+  <stop offset="0.5" stop-color="#1D446B"/>
+  <stop offset="1" stop-color="#0E2236"/>
+</linearGradient>
+<linearGradient id="qpu_mini" x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0" stop-color="#E3F4FC"/>
+  <stop offset="0.5" stop-color="#C88A2E"/>
+  <stop offset="1" stop-color="#495C70"/>
+</linearGradient>
+<linearGradient id="pf_0" x1="0" y1="0" x2="0.8" y2="1">
+  <stop offset="0" stop-color="#E59373"/>
+  <stop offset="0.55" stop-color="#C24D2C"/>
+  <stop offset="1" stop-color="#8E341A"/>
+</linearGradient>
+<linearGradient id="pr_0" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#E59373"/>
+  <stop offset="0.5" stop-color="#C24D2C"/>
+  <stop offset="1" stop-color="#8E341A"/>
+</linearGradient>
+<linearGradient id="pf_1" x1="0" y1="0" x2="0.8" y2="1">
+  <stop offset="0" stop-color="#EBB06E"/>
+  <stop offset="0.55" stop-color="#CE7830"/>
+  <stop offset="1" stop-color="#96511A"/>
+</linearGradient>
+<linearGradient id="pr_1" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#EBB06E"/>
+  <stop offset="0.5" stop-color="#CE7830"/>
+  <stop offset="1" stop-color="#96511A"/>
+</linearGradient>
+<linearGradient id="pf_2" x1="0" y1="0" x2="0.8" y2="1">
+  <stop offset="0" stop-color="#F3D188"/>
+  <stop offset="0.55" stop-color="#C88A2E"/>
+  <stop offset="1" stop-color="#8F5F19"/>
+</linearGradient>
+<linearGradient id="pr_2" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#F3D188"/>
+  <stop offset="0.5" stop-color="#C88A2E"/>
+  <stop offset="1" stop-color="#8F5F19"/>
+</linearGradient>
+<linearGradient id="pf_3" x1="0" y1="0" x2="0.8" y2="1">
+  <stop offset="0" stop-color="#85CBD9"/>
+  <stop offset="0.55" stop-color="#2A8FA8"/>
+  <stop offset="1" stop-color="#1C667A"/>
+</linearGradient>
+<linearGradient id="pr_3" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#85CBD9"/>
+  <stop offset="0.5" stop-color="#2A8FA8"/>
+  <stop offset="1" stop-color="#1C667A"/>
+</linearGradient>
+<linearGradient id="pf_4" x1="0" y1="0" x2="0.8" y2="1">
+  <stop offset="0" stop-color="#75AEDB"/>
+  <stop offset="0.55" stop-color="#1B5E99"/>
+  <stop offset="1" stop-color="#123F6B"/>
+</linearGradient>
+<linearGradient id="pr_4" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#75AEDB"/>
+  <stop offset="0.5" stop-color="#1B5E99"/>
+  <stop offset="1" stop-color="#123F6B"/>
+</linearGradient>
+<linearGradient id="coax_in" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#C24D2C"/>
+  <stop offset="0.45" stop-color="#C88A2E"/>
+  <stop offset="0.75" stop-color="#2A8FA8"/>
+  <stop offset="1" stop-color="#1B5E99"/>
+</linearGradient>
+<linearGradient id="coax_out" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#495C70"/>
+  <stop offset="0.5" stop-color="#2A8FA8"/>
+  <stop offset="1" stop-color="#1B5E99"/>
+</linearGradient>
+</defs>
+<rect x="3.5" y="4.4" width="108.5" height="20" fill="url(#cryo_shell)" rx="2.2" ry="2.2" stroke="#C6CDD2" stroke-width="0.22"/>
+<rect x="8" y="5.76" width="91" height="0.68" fill="url(#cryo_rod)" stroke="#787E84" stroke-width="0.11"/>
+<rect x="8" y="22.56" width="91" height="0.68" fill="url(#cryo_rod)" stroke="#787E84" stroke-width="0.11"/>
+<rect x="2" y="11.06" width="101" height="0.68" fill="url(#coax_in)" rx="0.25" ry="0.25" stroke="#262B30" stroke-width="0.1"/>
+<rect x="2" y="17.26" width="101" height="0.68" fill="url(#coax_out)" rx="0.25" ry="0.25" stroke="#262B30" stroke-width="0.1"/>
+<ellipse cx="10.9" cy="14.9" rx="2.25" ry="7.296" fill="#262B30" fill-opacity="0.08"/>
+<polygon points="10.3,6.8 10.691,6.894 11.073,7.172 11.435,7.628 11.769,8.251 12.068,9.026 12.323,9.933 12.528,10.95 12.678,12.051 12.769,13.211 12.8,14.4 12.769,15.589 12.678,16.749 12.528,17.85 12.323,18.867 12.068,19.774 11.769,20.549 11.435,21.172 11.073,21.628 10.691,21.906 10.3,22 8.7,22 9.091,21.906 9.473,21.628 9.835,21.172 10.169,20.549 10.468,19.774 10.723,18.867 10.928,17.85 11.078,16.749 11.169,15.589 11.2,14.4 11.169,13.211 11.078,12.051 10.928,10.95 10.723,9.933 10.468,9.026 10.169,8.251 9.835,7.628 9.473,7.172 9.091,6.894 8.7,6.8" fill="url(#pr_0)" stroke="#262B30" stroke-width="0.16" stroke-linejoin="round"/>
+<ellipse cx="8.7" cy="14.4" rx="2.5" ry="7.6" fill="url(#pf_0)" stroke="#262B30" stroke-width="0.16"/>
+<ellipse cx="8.7" cy="14.4" rx="1.9" ry="6.384" fill="none" stroke="#FFFFFF" stroke-width="0.18" opacity="0.5"/>
+<ellipse cx="8.7" cy="11.4" rx="0.72" ry="1.05" fill="url(#cryo_rod)" stroke="#262B30" stroke-width="0.12"/>
+<ellipse cx="8.7" cy="17.6" rx="0.72" ry="1.05" fill="url(#cryo_rod)" stroke="#262B30" stroke-width="0.12"/>
+<ellipse cx="32.9" cy="14.9" rx="2.25" ry="7.296" fill="#262B30" fill-opacity="0.08"/>
+<polygon points="32.3,6.8 32.691,6.894 33.073,7.172 33.435,7.628 33.769,8.251 34.068,9.026 34.323,9.933 34.528,10.95 34.678,12.051 34.769,13.211 34.8,14.4 34.769,15.589 34.678,16.749 34.528,17.85 34.323,18.867 34.068,19.774 33.769,20.549 33.435,21.172 33.073,21.628 32.691,21.906 32.3,22 30.7,22 31.091,21.906 31.473,21.628 31.835,21.172 32.169,20.549 32.468,19.774 32.723,18.867 32.928,17.85 33.078,16.749 33.169,15.589 33.2,14.4 33.169,13.211 33.078,12.051 32.928,10.95 32.723,9.933 32.468,9.026 32.169,8.251 31.835,7.628 31.473,7.172 31.091,6.894 30.7,6.8" fill="url(#pr_1)" stroke="#262B30" stroke-width="0.16" stroke-linejoin="round"/>
+<ellipse cx="30.7" cy="14.4" rx="2.5" ry="7.6" fill="url(#pf_1)" stroke="#262B30" stroke-width="0.16"/>
+<ellipse cx="30.7" cy="14.4" rx="1.9" ry="6.384" fill="none" stroke="#FFFFFF" stroke-width="0.18" opacity="0.5"/>
+<ellipse cx="30.7" cy="11.4" rx="0.72" ry="1.05" fill="url(#cryo_rod)" stroke="#262B30" stroke-width="0.12"/>
+<ellipse cx="30.7" cy="17.6" rx="0.72" ry="1.05" fill="url(#cryo_rod)" stroke="#262B30" stroke-width="0.12"/>
+<ellipse cx="54.9" cy="14.9" rx="2.25" ry="7.296" fill="#262B30" fill-opacity="0.08"/>
+<polygon points="54.3,6.8 54.691,6.894 55.073,7.172 55.435,7.628 55.769,8.251 56.068,9.026 56.323,9.933 56.528,10.95 56.678,12.051 56.769,13.211 56.8,14.4 56.769,15.589 56.678,16.749 56.528,17.85 56.323,18.867 56.068,19.774 55.769,20.549 55.435,21.172 55.073,21.628 54.691,21.906 54.3,22 52.7,22 53.091,21.906 53.473,21.628 53.835,21.172 54.169,20.549 54.468,19.774 54.723,18.867 54.928,17.85 55.078,16.749 55.169,15.589 55.2,14.4 55.169,13.211 55.078,12.051 54.928,10.95 54.723,9.933 54.468,9.026 54.169,8.251 53.835,7.628 53.473,7.172 53.091,6.894 52.7,6.8" fill="url(#pr_2)" stroke="#262B30" stroke-width="0.16" stroke-linejoin="round"/>
+<ellipse cx="52.7" cy="14.4" rx="2.5" ry="7.6" fill="url(#pf_2)" stroke="#262B30" stroke-width="0.16"/>
+<ellipse cx="52.7" cy="14.4" rx="1.9" ry="6.384" fill="none" stroke="#FFFFFF" stroke-width="0.18" opacity="0.5"/>
+<ellipse cx="52.7" cy="11.4" rx="0.72" ry="1.05" fill="url(#cryo_rod)" stroke="#262B30" stroke-width="0.12"/>
+<ellipse cx="52.7" cy="17.6" rx="0.72" ry="1.05" fill="url(#cryo_rod)" stroke="#262B30" stroke-width="0.12"/>
+<ellipse cx="76.9" cy="14.9" rx="2.25" ry="7.296" fill="#262B30" fill-opacity="0.08"/>
+<polygon points="76.3,6.8 76.691,6.894 77.073,7.172 77.435,7.628 77.769,8.251 78.068,9.026 78.323,9.933 78.528,10.95 78.678,12.051 78.769,13.211 78.8,14.4 78.769,15.589 78.678,16.749 78.528,17.85 78.323,18.867 78.068,19.774 77.769,20.549 77.435,21.172 77.073,21.628 76.691,21.906 76.3,22 74.7,22 75.091,21.906 75.473,21.628 75.835,21.172 76.169,20.549 76.468,19.774 76.723,18.867 76.928,17.85 77.078,16.749 77.169,15.589 77.2,14.4 77.169,13.211 77.078,12.051 76.928,10.95 76.723,9.933 76.468,9.026 76.169,8.251 75.835,7.628 75.473,7.172 75.091,6.894 74.7,6.8" fill="url(#pr_3)" stroke="#262B30" stroke-width="0.16" stroke-linejoin="round"/>
+<ellipse cx="74.7" cy="14.4" rx="2.5" ry="7.6" fill="url(#pf_3)" stroke="#262B30" stroke-width="0.16"/>
+<ellipse cx="74.7" cy="14.4" rx="1.9" ry="6.384" fill="none" stroke="#FFFFFF" stroke-width="0.18" opacity="0.5"/>
+<ellipse cx="74.7" cy="11.4" rx="0.72" ry="1.05" fill="url(#cryo_rod)" stroke="#262B30" stroke-width="0.12"/>
+<ellipse cx="74.7" cy="17.6" rx="0.72" ry="1.05" fill="url(#cryo_rod)" stroke="#262B30" stroke-width="0.12"/>
+<ellipse cx="98.9" cy="14.9" rx="2.25" ry="7.296" fill="#262B30" fill-opacity="0.08"/>
+<polygon points="98.3,6.8 98.691,6.894 99.073,7.172 99.435,7.628 99.769,8.251 100.068,9.026 100.323,9.933 100.528,10.95 100.678,12.051 100.769,13.211 100.8,14.4 100.769,15.589 100.678,16.749 100.528,17.85 100.323,18.867 100.068,19.774 99.769,20.549 99.435,21.172 99.073,21.628 98.691,21.906 98.3,22 96.7,22 97.091,21.906 97.473,21.628 97.835,21.172 98.169,20.549 98.468,19.774 98.723,18.867 98.928,17.85 99.078,16.749 99.169,15.589 99.2,14.4 99.169,13.211 99.078,12.051 98.928,10.95 98.723,9.933 98.468,9.026 98.169,8.251 97.835,7.628 97.473,7.172 97.091,6.894 96.7,6.8" fill="url(#pr_4)" stroke="#262B30" stroke-width="0.16" stroke-linejoin="round"/>
+<ellipse cx="96.7" cy="14.4" rx="2.5" ry="7.6" fill="url(#pf_4)" stroke="#262B30" stroke-width="0.16"/>
+<ellipse cx="96.7" cy="14.4" rx="1.9" ry="6.384" fill="none" stroke="#FFFFFF" stroke-width="0.18" opacity="0.5"/>
+<ellipse cx="96.7" cy="11.4" rx="0.72" ry="1.05" fill="url(#cryo_rod)" stroke="#262B30" stroke-width="0.12"/>
+<ellipse cx="96.7" cy="17.6" rx="0.72" ry="1.05" fill="url(#cryo_rod)" stroke="#262B30" stroke-width="0.12"/>
+<rect x="56" y="10.1" width="6.6" height="2.6" fill="url(#att_body)" rx="0.55" ry="0.55" stroke="#262B30" stroke-width="0.16"/>
+<rect x="55.5" y="10.45" width="0.9" height="1.9" fill="url(#cryo_rod)" rx="0.2" ry="0.2" stroke="#262B30" stroke-width="0.12"/>
+<rect x="62.2" y="10.45" width="0.9" height="1.9" fill="url(#cryo_rod)" rx="0.2" ry="0.2" stroke="#262B30" stroke-width="0.12"/>
+<line x1="56.7" y1="10.75" x2="61.9" y2="10.75" stroke="#FFFFFF" stroke-width="0.25" stroke-linecap="round" opacity="0.72"/>
+<rect x="78" y="10.1" width="6.6" height="2.6" fill="url(#att_body)" rx="0.55" ry="0.55" stroke="#262B30" stroke-width="0.16"/>
+<rect x="77.5" y="10.45" width="0.9" height="1.9" fill="url(#cryo_rod)" rx="0.2" ry="0.2" stroke="#262B30" stroke-width="0.12"/>
+<rect x="84.2" y="10.45" width="0.9" height="1.9" fill="url(#cryo_rod)" rx="0.2" ry="0.2" stroke="#262B30" stroke-width="0.12"/>
+<line x1="78.7" y1="10.75" x2="83.9" y2="10.75" stroke="#FFFFFF" stroke-width="0.25" stroke-linecap="round" opacity="0.72"/>
+<rect x="88.4" y="10.1" width="6.6" height="2.6" fill="url(#att_body)" rx="0.55" ry="0.55" stroke="#262B30" stroke-width="0.16"/>
+<rect x="87.9" y="10.45" width="0.9" height="1.9" fill="url(#cryo_rod)" rx="0.2" ry="0.2" stroke="#262B30" stroke-width="0.12"/>
+<rect x="94.6" y="10.45" width="0.9" height="1.9" fill="url(#cryo_rod)" rx="0.2" ry="0.2" stroke="#262B30" stroke-width="0.12"/>
+<line x1="89.1" y1="10.75" x2="94.3" y2="10.75" stroke="#FFFFFF" stroke-width="0.25" stroke-linecap="round" opacity="0.72"/>
+<polygon points="55.5,15.5 63.7,15.5 64.8,14.5 56.6,14.5" fill="url(#hemt_top)" stroke="#262B30" stroke-width="0.16" stroke-linejoin="round"/>
+<polygon points="63.7,15.5 64.8,14.5 64.8,18.7 63.7,19.7" fill="url(#att_body)" stroke="#262B30" stroke-width="0.16" stroke-linejoin="round"/>
+<rect x="55.5" y="15.5" width="8.2" height="4.2" fill="url(#hemt_front)" rx="0.3" ry="0.3" stroke="#262B30" stroke-width="0.18"/>
+<polygon points="58.1,17.6 61.3,16.25 61.3,18.95" fill="#FFFFFF" stroke="#192E43" stroke-width="0.18" stroke-linejoin="round"/>
+<polygon points="78.9,15.8 84.5,15.8 85.4,15 79.8,15" fill="url(#iso_box)" stroke="#262B30" stroke-width="0.14" stroke-linejoin="round"/>
+<rect x="78.9" y="15.8" width="5.6" height="3.6" fill="url(#iso_box)" rx="0.35" ry="0.35" stroke="#262B30" stroke-width="0.16"/>
+<circle cx="81.7" cy="17.6" r="1.15" fill="none" stroke="#FFFFFF" stroke-width="0.22"/>
+<polygon points="81,17.6 82.35,16.95 82.35,18.25" fill="#FFFFFF"/>
+<rect x="101.2" y="8.3" width="6.6" height="12.2" fill="url(#can_outer)" rx="1.4" ry="1.4" stroke="#262B30" stroke-width="0.2"/>
+<rect x="102.5" y="9.7" width="4.4" height="9.4" fill="url(#can_inner)" rx="0.7" ry="0.7" stroke="#8EC2DF" stroke-width="0.18"/>
+<polygon points="104.7,11.5 106.3,13 104.7,14.6 103.1,13" fill="url(#qpu_mini)" stroke="#FFFFFF" stroke-width="0.15" stroke-linejoin="round"/>
+<polygon points="104.7,14.1 106.3,15.6 104.7,17.2 103.1,15.6" fill="url(#hemt_top)" stroke="#262B30" stroke-width="0.14" stroke-linejoin="round"/>
+<polyline points="102.2,11.4 104.7,11.4 104.7,11.5" fill="none" stroke="#2A8FA8" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="104.7,17.2 104.7,17.6 102.2,17.6" fill="none" stroke="#1B5E99" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="4.6,11.4 3.1,10.6 3.1,12.2" fill="#C24D2C"/>
+<polygon points="2.5,17.6 4,16.8 4,18.4" fill="#1B5E99"/>
+</svg>

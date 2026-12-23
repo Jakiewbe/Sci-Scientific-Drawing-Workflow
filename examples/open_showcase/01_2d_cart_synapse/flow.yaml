@@ -1,0 +1,306 @@
+title: CAR-T immune synapse activation, TME remodeling, and cytolytic kinetics
+layout: free_canvas
+canvas: [183, 104]
+style: flat
+font_family: Arial
+margin_mm: 4.5
+gutter_mm: 4.5
+grid:
+  cols: 3
+  rows: 1
+  weights_x: [1.35, 1.15, 1.05]
+  margin_mm: 4.5
+  gutter_mm: 4.5
+auto_panel_labels: "a"
+
+steps:
+  - id: synapse
+    row: 0
+    col: 0
+    aspect: auto
+    chrome: none
+    label_position: none
+    asset:
+      model: plot_svg
+      svg_file: synapse.svg
+      plotting_tool: Python · pure 2D editorial vector
+
+  - id: tme
+    row: 0
+    col: 1
+    aspect: auto
+    chrome: none
+    label_position: none
+    asset:
+      model: plot_svg
+      svg_file: tme_remodeling.svg
+      plotting_tool: Python · pure 2D editorial vector
+
+  - id: kinetics
+    row: 0
+    col: 2
+    aspect: auto
+    chrome: none
+    label_position: none
+    asset:
+      model: plot_svg
+      svg_file: kinetics_plot.svg
+      plotting_tool: Python · pure 2D scientific plot vector
+
+overlays:
+  # --- Panel titles (8.4 pt bold, strictly below 9.0 pt auto panel letters a/b/c) ---
+  - id: title_synapse
+    type: text
+    unit: mm
+    pos: {ref: synapse, at: [0.10, 0.028]}
+    text: CAR-T immune synapse
+    font_size_pt: 8.4
+    bold: true
+    align: left
+    color: "#192E43"
+
+  - id: title_tme
+    type: text
+    unit: mm
+    pos: {ref: tme, at: [0.11, 0.028]}
+    text: TME remodeling
+    font_size_pt: 8.4
+    bold: true
+    align: left
+    color: "#192E43"
+
+  - id: title_kinetics
+    type: text
+    unit: mm
+    pos: {ref: kinetics, at: [0.12, 0.028]}
+    text: Cytolytic kinetics
+    font_size_pt: 8.4
+    bold: true
+    align: left
+    color: "#192E43"
+
+  # --- Panel a: Native editable labels & Phase 41 auto callouts ---
+  - id: lbl_cart_cell
+    type: text
+    unit: mm
+    pos: {ref: synapse, at: [0.18, 0.145]}
+    text: CAR-T cell
+    font_size_pt: 7.6
+    bold: true
+    align: center
+    color: "#166785"
+    halo: true
+
+  - id: lbl_tumor_cell
+    type: text
+    unit: mm
+    pos: {ref: synapse, at: [0.17, 0.890]}
+    text: Tumor cell
+    font_size_pt: 7.6
+    bold: true
+    align: center
+    color: "#C24D2C"
+    halo: true
+
+  # Left-rail Phase 41 auto callouts (end: auto solved via PAVA, open canvas left flank)
+  - id: call_granules
+    type: elbow_callout
+    unit: mm
+    target: {ref: synapse, at: [0.356, 0.264]}
+    end: auto
+    side: left
+    text: "Lytic\ngranules"
+    dot: true
+    halo: true
+    width_pt: 0.65
+    font_size_pt: 7.2
+    color: "#192E43"
+
+  - id: call_lfa
+    type: elbow_callout
+    unit: mm
+    target: {ref: synapse, at: [0.281, 0.505]}
+    end: auto
+    side: left
+    text: "LFA-1 /\nICAM-1"
+    dot: true
+    halo: true
+    width_pt: 0.65
+    font_size_pt: 7.2
+    color: "#192E43"
+
+  - id: call_apop_nuc
+    type: elbow_callout
+    unit: mm
+    target: {ref: synapse, at: [0.388, 0.845]}
+    end: auto
+    side: left
+    text: "Apoptotic\nnucleus"
+    dot: true
+    halo: true
+    width_pt: 0.65
+    font_size_pt: 7.2
+    color: "#6A539B"
+
+  # Right-side callouts — unobstructed secretory flank, strictly inside Panel a width
+  - id: call_cd3z
+    type: elbow_callout
+    unit: mm
+    target: {ref: synapse, at: [0.552, 0.306]}
+    end: {ref: synapse, at: [0.70, 0.180]}
+    side: right
+    text: "CD28 / CD3ζ\n(pY)"
+    dot: true
+    halo: true
+    width_pt: 0.65
+    font_size_pt: 7.2
+    color: "#192E43"
+
+  - id: call_scfv
+    type: elbow_callout
+    unit: mm
+    target: {ref: synapse, at: [0.556, 0.515]}
+    end: {ref: synapse, at: [0.75, 0.435]}
+    side: right
+    text: "scFv–Ag"
+    dot: true
+    halo: true
+    width_pt: 0.65
+    font_size_pt: 7.2
+    color: "#166785"
+
+  - id: call_perforin
+    type: elbow_callout
+    unit: mm
+    target: {ref: synapse, at: [0.698, 0.630]}
+    end: {ref: synapse, at: [0.77, 0.625]}
+    side: right
+    text: "Perforin\npore"
+    dot: true
+    halo: true
+    width_pt: 0.65
+    font_size_pt: 7.2
+    color: "#192E43"
+
+  - id: call_grzb
+    type: elbow_callout
+    unit: mm
+    target: {ref: synapse, at: [0.678, 0.692]}
+    end: {ref: synapse, at: [0.76, 0.728]}
+    side: right
+    text: "Granzyme B"
+    dot: true
+    halo: true
+    width_pt: 0.65
+    font_size_pt: 7.2
+    color: "#6A539B"
+
+  - id: call_casp3
+    type: elbow_callout
+    unit: mm
+    target: {ref: synapse, at: [0.718, 0.785]}
+    end: {ref: synapse, at: [0.76, 0.870]}
+    side: right
+    text: "Cleaved\ncaspase-3"
+    dot: true
+    halo: true
+    width_pt: 0.65
+    font_size_pt: 7.2
+    color: "#C24D2C"
+
+  # --- Panel b: TME state headers, transition arrow & clean compartment captions ---
+  - id: lbl_cold_tme
+    type: text
+    unit: mm
+    pos: {ref: tme, at: [0.05, 0.115]}
+    text: Cold / suppressive TME
+    font_size_pt: 7.5
+    bold: true
+    align: left
+    color: "#6A539B"
+    halo: true
+
+  - id: lbl_ecm_wall
+    type: text
+    unit: mm
+    pos: {ref: tme, at: [0.50, 0.448]}
+    text: "Excluded T · dense ECM · M2 · lactate"
+    font_size_pt: 7.2
+    align: center
+    color: "#192E43"
+    halo: true
+
+  - id: arrow_reprog
+    type: arrow
+    unit: mm
+    from: {ref: tme, at: [0.16, 0.490]}
+    to: {ref: tme, at: [0.16, 0.585]}
+    color: "#2A9D8F"
+    width_pt: 1.55
+    head_size: 1.15
+
+  - id: lbl_reprog
+    type: text
+    unit: mm
+    pos: {ref: tme, at: [0.23, 0.518]}
+    text: "Metabolic & chemokine\nreprogramming"
+    font_size_pt: 7.2
+    bold: true
+    align: left
+    color: "#166785"
+
+  - id: lbl_hot_tme
+    type: text
+    unit: mm
+    pos: {ref: tme, at: [0.05, 0.625]}
+    text: Hot / infiltrated TME
+    font_size_pt: 7.5
+    bold: true
+    align: left
+    color: "#166785"
+    halo: true
+
+  - id: lbl_cxcl
+    type: text
+    unit: mm
+    pos: {ref: tme, at: [0.52, 0.954]}
+    text: "CXCL9/10 · M1 · DC · tumor lysis"
+    font_size_pt: 7.2
+    align: center
+    color: "#192E43"
+    halo: true
+
+  # --- Shared Bottom Legend (centered cleanly), Hairline Rule & Editorial Footer ---
+  - id: fig_legend
+    type: legend
+    unit: mm
+    pos: [30.5, 87.2]
+    font_size_pt: 7.2
+    color: "#192E43"
+    bg_color: "#F8FAFB"
+    border_color: "#CCD2D8"
+    border_width_pt: 0.45
+    corner_radius_mm: 1.2
+    entries:
+      - {kind: circle, label: CAR-T cell, color: "#166785"}
+      - {kind: circle, label: Tumor cell, color: "#C24D2C"}
+      - {kind: circle, label: "Perforin / DC", color: "#D9932B"}
+      - {kind: circle, label: "M1 / LFA-1", color: "#2A9D8F"}
+      - {kind: circle, label: "Granzyme B / M2", color: "#6A539B"}
+
+  - id: footer_rule
+    type: divider
+    unit: mm
+    from: [4.5, 96.2]
+    to: [178.5, 96.2]
+    color: "#CCD2D8"
+    width_pt: 0.5
+
+  - id: footer_caption
+    type: text
+    unit: mm
+    pos: [91.5, 99.8]
+    text: "CAR-T immune synapse activation, TME reprogramming, and cytolytic kinetics (c, illustrative)  •  Schematic, not to scale."
+    font_size_pt: 7.2
+    color: "#545A60"
+    align: center

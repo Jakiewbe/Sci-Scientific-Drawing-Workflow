@@ -1,0 +1,399 @@
+title: Garnet LLZO solid-state electrolyte grain-boundary engineering
+layout: free_canvas
+canvas: [183, 112]
+style: flat
+font_family: Arial
+
+grid:
+  cols: 3
+  weights_x: [1.0, 1.0, 1.07]
+  margin_mm: [14.0, 3.5, 16.0, 3.5]
+  gutter_mm: [4.2, 4.0]
+
+auto_panel_labels:
+  style: a
+  font_size_pt: 11.0
+  color: "#192E43"
+  offset_mm: [0.3, -9.2]
+
+steps:
+  - id: bare_llzo
+    row: 0
+    col: 0
+    aspect: auto
+    chrome: none
+    label_position: none
+    asset:
+      model: image
+      image_file: bare_llzo_3d.png
+      source_kind: render_3d
+      evidence_type: schematic
+      source: Original Blender 4.3.2 Cycles AgX 3D cutaway of uncoated Li|LLZO interface
+      auto_trim: true
+      pad_px: 8
+      fit: contain
+
+  - id: engineered_llzo
+    row: 0
+    col: 1
+    aspect: auto
+    chrome: none
+    label_position: none
+    asset:
+      model: image
+      image_file: engineered_llzo_3d.png
+      source_kind: render_3d
+      evidence_type: schematic
+      source: Original Blender 4.3.2 Cycles AgX 3D cutaway of Li3N/Ag grain-boundary engineered LLZO
+      auto_trim: true
+      pad_px: 8
+      fit: contain
+
+  - id: electrochem_plots
+    row: 0
+    col: 2
+    aspect: auto
+    chrome: none
+    label_position: none
+    asset:
+      model: plot_svg
+      svg_file: electrochem_plots.svg
+      plotting_tool: SciDrawing Python Vector SVG (illustrative)
+
+  - id: garnet_inset
+    below: engineered_llzo
+    align: right
+    gap_mm: 7.5
+    w: 26.2
+    aspect: auto
+    panel_label: false
+    chrome: none
+    label_position: none
+    asset:
+      model: image
+      image_file: garnet_cage_3d.png
+      source_kind: render_3d
+      evidence_type: schematic
+      source: Original Blender 4.3.2 Cycles AgX 3D cubic garnet Li7La3Zr2O12 polyhedral cluster
+      clip: circle
+      border_color: "#166785"
+      border_width_pt: 1.2
+      fit: contain
+
+overlays:
+  # --- Panel Headers & Editorial Hairlines ---
+  - type: text
+    id: title_bare
+    unit: mm
+    pos: [8.2, 4.8]
+    text: "Bare Li | LLZO"
+    font_size_pt: 8.6
+    color: "#192E43"
+    bold: true
+    align: left
+    locked: true
+
+  - type: text
+    id: title_engineered
+    unit: mm
+    pos: [67.0, 4.8]
+    text: "Engineered Li | LLZO"
+    font_size_pt: 8.6
+    color: "#192E43"
+    bold: true
+    align: left
+    locked: true
+
+  - type: text
+    id: title_electrochem
+    unit: mm
+    pos: [125.8, 4.8]
+    text: "Electrochemical metrics"
+    font_size_pt: 8.6
+    color: "#192E43"
+    bold: true
+    align: left
+    locked: true
+
+  - type: divider
+    id: rule_bare
+    unit: mm
+    from: [3.5, 8.2]
+    to: [58.1, 8.2]
+    color: "#B8C8D6"
+    width_pt: 0.65
+
+  - type: divider
+    id: rule_engineered
+    unit: mm
+    from: [62.3, 8.2]
+    to: [116.9, 8.2]
+    color: "#B8C8D6"
+    width_pt: 0.65
+
+  - type: divider
+    id: rule_electrochem
+    unit: mm
+    from: [121.1, 8.2]
+    to: [179.5, 8.2]
+    color: "#B8C8D6"
+    width_pt: 0.65
+
+  - type: divider
+    id: sep_plots
+    unit: mm
+    from: [119.0, 10.5]
+    to: [119.0, 93.6]
+    color: "#CBD5E1"
+    width_pt: 0.55
+    dashed: true
+
+  # Transition arrow between Bare (a) and Engineered (b)
+  - type: arrow
+    id: upgrade_arrow
+    unit: mm
+    from: [58.4, 36.2]
+    to: [61.9, 36.2]
+    color: "#166785"
+    width_pt: 1.35
+
+  # --- Direct On-Anode Surface Labels ---
+  - type: text
+    id: lbl_li_bare
+    unit: mm
+    pos: {ref: bare_llzo, at: [0.38, 0.17]}
+    text: "Li metal anode"
+    font_size_pt: 7.5
+    color: "#192E43"
+    bold: true
+    halo: true
+    locked: true
+
+  - type: text
+    id: lbl_li_eng
+    unit: mm
+    pos: {ref: engineered_llzo, at: [0.48, 0.18]}
+    text: "Void-free Li anode"
+    font_size_pt: 7.5
+    color: "#192E43"
+    bold: true
+    halo: true
+    locked: true
+
+  # --- Panel a Callouts (upper clean corridor + Phase 41 end: auto lower corridor) ---
+  - type: elbow_callout
+    id: callout_void
+    unit: mm
+    target: {ref: bare_llzo, at: [0.65, 0.42]}
+    end: [43.5, 13.0]
+    side: top
+    text: "Interfacial void"
+    color: "#C24D2C"
+    dot: true
+    halo: true
+    bold: true
+    font_size_pt: 7.4
+    width_pt: 0.80
+    locked: true
+
+  - type: elbow_callout
+    id: callout_dendrite
+    unit: mm
+    target: {ref: bare_llzo, at: [0.39, 0.54]}
+    end: auto
+    text: "Li dendrite (GB)"
+    color: "#C24D2C"
+    dot: true
+    halo: true
+    bold: true
+    font_size_pt: 7.4
+    width_pt: 0.80
+
+  - type: elbow_callout
+    id: callout_gb_bare
+    unit: mm
+    target: {ref: bare_llzo, at: [0.76, 0.72]}
+    end: auto
+    text: "Resistive GB"
+    color: "#192E43"
+    dot: true
+    halo: true
+    font_size_pt: 7.3
+    width_pt: 0.75
+
+  # --- Panel b Callouts (upper clean corridor + Phase 41 end: auto lower-left) ---
+  - type: elbow_callout
+    id: callout_li_flux
+    unit: mm
+    target: {ref: engineered_llzo, at: [0.18, 0.44]}
+    end: [71.8, 13.0]
+    side: top
+    text: "Li^{+} flux"
+    color: "#2B84B8"
+    dot: true
+    halo: true
+    bold: true
+    font_size_pt: 7.4
+    width_pt: 0.80
+    locked: true
+
+  - type: elbow_callout
+    id: callout_interlayer
+    unit: mm
+    target: {ref: engineered_llzo, at: [0.78, 0.44]}
+    end: [106.2, 13.0]
+    side: top
+    text: "Li_{3}N/Ag layer"
+    color: "#166785"
+    dot: true
+    halo: true
+    bold: true
+    font_size_pt: 7.4
+    width_pt: 0.80
+    locked: true
+
+  - type: elbow_callout
+    id: callout_gb_eng
+    unit: mm
+    target: {ref: engineered_llzo, at: [0.18, 0.76]}
+    end: auto
+    text: "Coated GB"
+    color: "#166785"
+    dot: true
+    halo: true
+    bold: true
+    font_size_pt: 7.3
+    width_pt: 0.75
+
+  # --- Zoom Connector: Panel b Bulk Grain -> Circular Garnet Polyhedral Cage ---
+  - type: zoom_connector
+    id: zoom_garnet
+    unit: mm
+    from_box:
+      ref: engineered_llzo
+      uv: [0.58, 0.57, 0.74, 0.74]
+    to_ref: garnet_inset
+    color: "#166785"
+    box_color: "#166785"
+    dashed: true
+    width_pt: 0.82
+
+  # --- Lower-Left Failure Summary Card (aligned to bottom baseline y=93.2 mm) ---
+  - type: box
+    id: bare_summary_card
+    unit: mm
+    x: 3.8
+    y: 67.2
+    w: 54.0
+    h: 26.0
+    fill: "#FCF7F5"
+    fill_opacity: 1.0
+    color: "#E3C5BA"
+    width_pt: 0.65
+    corner_radius_mm: 1.6
+
+  - type: text
+    id: bare_summary_head
+    unit: mm
+    pos: [6.2, 70.8]
+    text: "Failure mechanism (bare)"
+    font_size_pt: 7.8
+    color: "#C24D2C"
+    bold: true
+    align: left
+    locked: true
+
+  - type: text
+    id: bare_summary_body
+    unit: mm
+    pos: [6.2, 75.8]
+    text: "• Poor wetting creates interfacial voids\n• Current focusing at void rim\n• Metallic Li penetrates resistive GBs\n• High R_{int} (~480 Ω cm^{2}), early short"
+    font_size_pt: 7.2
+    color: "#192E43"
+    align: left
+    line_spacing: 1.28
+    locked: true
+
+  # --- Lower-Center Crystallographic Key (clear white margin before circular loupe!) ---
+  - type: text
+    id: garnet_head
+    unit: mm
+    pos: [62.2, 70.2]
+    text: "Cubic garnet cage"
+    font_size_pt: 7.8
+    color: "#166785"
+    bold: true
+    align: left
+    locked: true
+
+  - type: text
+    id: garnet_formula
+    unit: mm
+    pos: [62.2, 74.6]
+    text: "Li_{7}La_{3}Zr_{2}O_{12}"
+    font_size_pt: 7.5
+    color: "#192E43"
+    bold: true
+    align: left
+    locked: true
+
+  - type: legend
+    id: garnet_key
+    unit: mm
+    pos: [60.2, 77.6]
+    direction: vertical
+    font_size_pt: 7.1
+    color: "#192E43"
+    entries:
+      - kind: swatch
+        label: "ZrO_{6} octahedra"
+        color: "#0D524E"
+      - kind: swatch
+        label: "LaO_{8} dodecahedra"
+        color: "#D48A29"
+      - kind: circle
+        label: "3D Li^{+} pathway"
+        color: "#2B84B8"
+
+  # --- Bottom Global Legend & Caption Strip ---
+  - type: divider
+    id: footer_rule
+    unit: mm
+    from: [3.5, 96.2]
+    to: [179.5, 96.2]
+    color: "#CBD5E1"
+    width_pt: 0.60
+
+  - type: legend
+    id: global_legend
+    unit: mm
+    pos: [18.0, 97.6]
+    direction: horizontal
+    font_size_pt: 7.6
+    color: "#192E43"
+    entries:
+      - kind: swatch
+        label: "Li metal"
+        color: "#94A3B8"
+      - kind: swatch
+        label: "LLZO ceramic grain"
+        color: "#D9CCB9"
+      - kind: swatch
+        label: "Li_{3}N/Ag coating"
+        color: "#166785"
+      - kind: circle
+        label: "Li dendrite"
+        color: "#C24D2C"
+      - kind: circle
+        label: "Li^{+} hopping"
+        color: "#2B84B8"
+
+  - type: text
+    id: footer_caption
+    unit: mm
+    pos: [91.5, 108.0]
+    text: "Conformal Li_{3}N/Ag grain-boundary engineering enables void-free plating, low R_{int} and dendrite-free cycling  •  Curves are illustrative."
+    font_size_pt: 7.1
+    color: "#476077"
+    align: center
+    locked: true

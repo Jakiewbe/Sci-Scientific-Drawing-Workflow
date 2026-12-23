@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48.80mm" height="81.00mm" viewBox="0 0 48.80 81.00">
+  <desc>Panel c: Illustrative tumor lysis and IFN-gamma secretion kinetics (pure vector plot).</desc>
+  <defs />
+  <rect x="0.4" y="6.4" width="48" height="74.2" rx="1.8" ry="1.8" fill="#FFFFFF" stroke="#CCD2D8" stroke-width="0.32" />
+  <line x1="11.6" y1="39.8" x2="12.6" y2="39.8" stroke="#192E43" stroke-width="0.32" />
+  <text x="11" y="40.65" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="normal">0</text>
+  <line x1="12.6" y1="32.5" x2="45.8" y2="32.5" stroke="#E0E4E8" stroke-width="0.22" />
+  <line x1="11.6" y1="32.5" x2="12.6" y2="32.5" stroke="#192E43" stroke-width="0.32" />
+  <text x="11" y="33.35" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="normal">25</text>
+  <line x1="12.6" y1="25.2" x2="45.8" y2="25.2" stroke="#E0E4E8" stroke-width="0.22" />
+  <line x1="11.6" y1="25.2" x2="12.6" y2="25.2" stroke="#192E43" stroke-width="0.32" />
+  <text x="11" y="26.05" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="normal">50</text>
+  <line x1="12.6" y1="17.9" x2="45.8" y2="17.9" stroke="#E0E4E8" stroke-width="0.22" />
+  <line x1="11.6" y1="17.9" x2="12.6" y2="17.9" stroke="#192E43" stroke-width="0.32" />
+  <text x="11" y="18.75" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="normal">75</text>
+  <line x1="12.6" y1="10.6" x2="45.8" y2="10.6" stroke="#E0E4E8" stroke-width="0.22" />
+  <line x1="11.6" y1="10.6" x2="12.6" y2="10.6" stroke="#192E43" stroke-width="0.32" />
+  <text x="11" y="11.45" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="normal">100</text>
+  <line x1="12.6" y1="39.8" x2="12.6" y2="40.8" stroke="#192E43" stroke-width="0.32" />
+  <line x1="20.9" y1="39.8" x2="20.9" y2="40.8" stroke="#192E43" stroke-width="0.32" />
+  <line x1="29.2" y1="39.8" x2="29.2" y2="40.8" stroke="#192E43" stroke-width="0.32" />
+  <line x1="37.5" y1="39.8" x2="37.5" y2="40.8" stroke="#192E43" stroke-width="0.32" />
+  <line x1="45.8" y1="39.8" x2="45.8" y2="40.8" stroke="#192E43" stroke-width="0.32" />
+  <polygon points="12.600,38.574 16.750,38.252 20.900,37.902 25.050,37.581 29.200,37.289 37.500,36.938 45.800,36.646 45.800,37.698 37.500,37.990 29.200,38.223 25.050,38.515 20.900,38.778 16.750,39.012 12.600,39.274" fill="#7C8288" fill-opacity="0.16" stroke="none" stroke-linejoin="round" />
+  <polygon points="12.600,38.194 16.750,35.946 20.900,31.858 25.050,28.529 29.200,26.134 37.500,25.054 45.800,25.550 45.800,27.770 37.500,27.098 29.200,28.354 25.050,30.631 20.900,33.726 16.750,37.230 12.600,39.070" fill="#C24D2C" fill-opacity="0.16" stroke="none" stroke-linejoin="round" />
+  <polygon points="12.600,38.194 16.750,33.376 20.900,25.726 25.050,18.630 29.200,14.688 37.500,12.060 45.800,11.126 45.800,12.410 37.500,13.812 29.200,17.024 25.050,21.258 20.900,28.178 16.750,35.128 12.600,39.070" fill="#166785" fill-opacity="0.16" stroke="none" stroke-linejoin="round" />
+  <polyline points="12.600,10.600 12.600,39.800 45.800,39.800" stroke="#192E43" stroke-width="0.4" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+  <polyline points="12.600,38.924 16.750,38.632 20.900,38.340 25.050,38.048 29.200,37.756 37.500,37.464 45.800,37.172" stroke="#7C8288" stroke-width="0.52" stroke-dasharray="1.5,1.0" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+  <polygon points="12.600,37.944 13.580,38.924 12.600,39.904 11.620,38.924" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polygon points="16.750,37.652 17.730,38.632 16.750,39.612 15.770,38.632" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polygon points="20.900,37.360 21.880,38.340 20.900,39.320 19.920,38.340" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polygon points="25.050,37.068 26.030,38.048 25.050,39.028 24.070,38.048" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polygon points="29.200,36.776 30.180,37.756 29.200,38.736 28.220,37.756" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polygon points="37.500,36.484 38.480,37.464 37.500,38.444 36.520,37.464" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polygon points="45.800,36.192 46.780,37.172 45.800,38.152 44.820,37.172" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polyline points="12.600,38.632 16.750,36.588 20.900,32.792 25.050,29.580 29.200,27.244 37.500,26.076 45.800,26.660" stroke="#C24D2C" stroke-width="0.68" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="11.81" y="37.842" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <rect x="15.96" y="35.798" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <rect x="20.11" y="32.002" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <rect x="24.26" y="28.79" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <rect x="28.41" y="26.454" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <rect x="36.71" y="25.286" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <rect x="45.01" y="25.87" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <polyline points="12.600,38.632 16.750,34.252 20.900,26.952 25.050,19.944 29.200,15.856 37.500,12.936 45.800,11.768" stroke="#166785" stroke-width="0.68" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="12.6" cy="38.632" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <circle cx="16.75" cy="34.252" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <circle cx="20.9" cy="26.952" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <circle cx="25.05" cy="19.944" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <circle cx="29.2" cy="15.856" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <circle cx="37.5" cy="12.936" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <circle cx="45.8" cy="11.768" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <text x="3.9" y="25.2" fill="#192E43" font-family="Arial" font-size="2.611" text-anchor="middle" font-weight="bold" transform="rotate(-90.0 3.900 25.200)">Tumor lysis (%)</text>
+  <text x="45.8" y="22" fill="#166785" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="bold">CAR-T + Reprog.</text>
+  <text x="45.8" y="32" fill="#C24D2C" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="bold">Conv. CAR-T</text>
+  <text x="45.8" y="36" fill="#545A60" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="normal">Control</text>
+  <text x="13.8" y="13.6" fill="#545A60" font-family="Arial" font-size="2.54" text-anchor="start" font-weight="normal">Mean ± SD</text>
+  <line x1="11.6" y1="72.2" x2="12.6" y2="72.2" stroke="#192E43" stroke-width="0.32" />
+  <text x="11" y="73.05" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="normal">0</text>
+  <line x1="12.6" y1="63.533" x2="45.8" y2="63.533" stroke="#E0E4E8" stroke-width="0.22" />
+  <line x1="11.6" y1="63.533" x2="12.6" y2="63.533" stroke="#192E43" stroke-width="0.32" />
+  <text x="11" y="64.383" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="normal">5</text>
+  <line x1="12.6" y1="54.867" x2="45.8" y2="54.867" stroke="#E0E4E8" stroke-width="0.22" />
+  <line x1="11.6" y1="54.867" x2="12.6" y2="54.867" stroke="#192E43" stroke-width="0.32" />
+  <text x="11" y="55.717" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="normal">10</text>
+  <line x1="12.6" y1="46.2" x2="45.8" y2="46.2" stroke="#E0E4E8" stroke-width="0.22" />
+  <line x1="11.6" y1="46.2" x2="12.6" y2="46.2" stroke="#192E43" stroke-width="0.32" />
+  <text x="11" y="47.05" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="normal">15</text>
+  <line x1="12.6" y1="72.2" x2="12.6" y2="73.2" stroke="#192E43" stroke-width="0.32" />
+  <text x="12.6" y="75.65" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="middle" font-weight="normal">0</text>
+  <line x1="20.9" y1="72.2" x2="20.9" y2="73.2" stroke="#192E43" stroke-width="0.32" />
+  <text x="20.9" y="75.65" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="middle" font-weight="normal">12</text>
+  <line x1="29.2" y1="72.2" x2="29.2" y2="73.2" stroke="#192E43" stroke-width="0.32" />
+  <text x="29.2" y="75.65" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="middle" font-weight="normal">24</text>
+  <line x1="37.5" y1="72.2" x2="37.5" y2="73.2" stroke="#192E43" stroke-width="0.32" />
+  <text x="37.5" y="75.65" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="middle" font-weight="normal">36</text>
+  <line x1="45.8" y1="72.2" x2="45.8" y2="73.2" stroke="#192E43" stroke-width="0.32" />
+  <text x="45.8" y="75.65" fill="#192E43" font-family="Arial" font-size="2.54" text-anchor="middle" font-weight="normal">48</text>
+  <polygon points="12.600,71.680 16.750,71.472 20.900,71.264 25.050,71.073 29.200,70.883 37.500,70.675 45.800,70.883 45.800,71.437 37.500,71.299 29.200,71.437 25.050,71.593 20.900,71.749 16.750,71.888 12.600,72.027" fill="#7C8288" fill-opacity="0.16" stroke="none" stroke-linejoin="round" />
+  <polygon points="12.600,71.420 16.750,69.860 20.900,65.995 25.050,62.805 29.200,61.488 37.500,62.407 45.800,64.053 45.800,66.133 37.500,64.660 29.200,63.845 25.050,64.955 20.900,67.659 16.750,70.727 12.600,71.940" fill="#C24D2C" fill-opacity="0.16" stroke="none" stroke-linejoin="round" />
+  <polygon points="12.600,71.420 16.750,67.607 20.900,59.720 25.050,52.353 29.200,48.193 37.500,47.067 45.800,48.020 45.800,51.313 37.500,50.187 29.200,51.833 25.050,55.647 20.900,62.493 16.750,69.167 12.600,71.940" fill="#166785" fill-opacity="0.16" stroke="none" stroke-linejoin="round" />
+  <polyline points="12.600,46.200 12.600,72.200 45.800,72.200" stroke="#192E43" stroke-width="0.4" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+  <polyline points="12.600,71.853 16.750,71.680 20.900,71.507 25.050,71.333 29.200,71.160 37.500,70.987 45.800,71.160" stroke="#7C8288" stroke-width="0.52" stroke-dasharray="1.5,1.0" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+  <polygon points="12.600,70.873 13.580,71.853 12.600,72.833 11.620,71.853" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polygon points="16.750,70.700 17.730,71.680 16.750,72.660 15.770,71.680" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polygon points="20.900,70.527 21.880,71.507 20.900,72.487 19.920,71.507" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polygon points="25.050,70.353 26.030,71.333 25.050,72.313 24.070,71.333" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polygon points="29.200,70.180 30.180,71.160 29.200,72.140 28.220,71.160" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polygon points="37.500,70.007 38.480,70.987 37.500,71.967 36.520,70.987" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polygon points="45.800,70.180 46.780,71.160 45.800,72.140 44.820,71.160" fill="#FFFFFF" stroke="#7C8288" stroke-width="0.38" stroke-linejoin="round" />
+  <polyline points="12.600,71.680 16.750,70.293 20.900,66.827 25.050,63.880 29.200,62.667 37.500,63.533 45.800,65.093" stroke="#C24D2C" stroke-width="0.68" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="11.81" y="70.89" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <rect x="15.96" y="69.503" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <rect x="20.11" y="66.037" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <rect x="24.26" y="63.09" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <rect x="28.41" y="61.877" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <rect x="36.71" y="62.743" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <rect x="45.01" y="64.303" width="1.58" height="1.58" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.24" />
+  <polyline points="12.600,71.680 16.750,68.387 20.900,61.107 25.050,54.000 29.200,50.013 37.500,48.627 45.800,49.667" stroke="#166785" stroke-width="0.68" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="12.6" cy="71.68" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <circle cx="16.75" cy="68.387" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <circle cx="20.9" cy="61.107" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <circle cx="25.05" cy="54" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <circle cx="29.2" cy="50.013" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <circle cx="37.5" cy="48.627" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <circle cx="45.8" cy="49.667" r="0.92" fill="#166785" stroke="#FFFFFF" stroke-width="0.24" />
+  <text x="3.9" y="59.2" fill="#192E43" font-family="Arial" font-size="2.611" text-anchor="middle" font-weight="bold" transform="rotate(-90.0 3.900 59.200)">IFN-γ (ng/mL)</text>
+  <text x="45.5" y="55.8" fill="#166785" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="bold">Sustained</text>
+  <text x="45.5" y="60.8" fill="#C24D2C" font-family="Arial" font-size="2.54" text-anchor="end" font-weight="normal">Exhausted</text>
+  <text x="13.8" y="49" fill="#545A60" font-family="Arial" font-size="2.54" text-anchor="start" font-weight="normal">Illustrative</text>
+  <text x="29.2" y="78.8" fill="#192E43" font-family="Arial" font-size="2.611" text-anchor="middle" font-weight="bold">Co-culture time (h)</text>
+</svg>
