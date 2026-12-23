@@ -48,7 +48,7 @@ _CONNECTION_STYLES = ("auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "cur
 
 def load_flow_spec(path: Path) -> dict:
     flow = load_spec_document(path)
-    allowed(flow, "font_family cjk_font_family canvas_preset overlays title style layout journal_style card_bg card_border steps connections zones canvas paper_style finish lighting ground_shadow lookdev_preset")
+    allowed(flow, "font_family cjk_font_family canvas_preset overlays title style layout journal_style card_bg card_border steps connections zones canvas paper_style finish lighting ground_shadow lookdev_preset grid margin_mm gutter_mm auto_panel_labels")
     from sci_fig.compositor.chem_text import normalize_font_family, normalize_cjk_font_family
     normalize_font_family(flow.get("font_family", "Arial"))
     if flow.get("cjk_font_family") is not None:
@@ -80,7 +80,7 @@ def load_flow_spec(path: Path) -> dict:
     if not isinstance(flow.get("steps"), list) or not flow["steps"]:
         raise ValueError("FLOW_SPEC_INVALID requires a non-empty steps list")
     for step in flow["steps"]:
-        allowed(step, "unit z_index id asset name condition arrow set callouts subtitle chrome label_position zoom_box bg_color border_color row col x y w h numbering panel_letter stage_color panel_aspect")
+        allowed(step, "unit z_index id asset name condition arrow set callouts subtitle chrome label_position zoom_box bg_color border_color row col row_span col_span right_of left_of below above gap_mm align match_height match_width aspect panel_label x y w h numbering panel_letter stage_color panel_aspect")
         if type(step.get("z_index", 0)) is not int:
             raise ValueError("z_index must be an integer")
         if not isinstance(step.get("asset"), (str, dict)):
@@ -164,6 +164,8 @@ def load_flow_spec(path: Path) -> dict:
             for key in ("fill", "border"):
                 if key in zone:
                     color(zone[key])
+    from sci_fig.compositor.auto_layout import validate_declarative_flow_fields
+    validate_declarative_flow_fields(flow)
     return flow
 
 
@@ -178,7 +180,7 @@ def _check_callout(callout):
         raise ValueError("leader must be boolean")
 
 
-def _canvas_element(raw, canvas, index, default_z, refs, rects):
+def _canvas_element(raw, canvas, index, default_z, refs, rects, *, auto_ids=None, locked_ids=None):
     from sci_fig.compositor.canvas_layout import anchored, resolve_mark
     raw = dict(raw)
     def node_id(ref):
@@ -198,7 +200,10 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects):
             raise ValueError(f"{key}.at must be normalized to [0,1]")
         bindings[key] = dict(binding, ref=node_id(binding.get("ref")))
         raw[key] = list(anchored(bindings[key],rects))
-    allowed(raw, "type kind id z_index unit units pos x y w h from to x1 y1 x2 y2 color fill width_pt text font_size_pt bold align line_spacing w_mm bg_color bg_opacity border_color border_width_pt corner_radius_mm pad_mm halo dashed bidirectional bend_mm head_size label_offset_mm r rx ry fill_opacity length_mm label bar_height_mm position cjk_font_family target elbow end side dot arrow direction cols entries h_mm orientation stops ticks title from_box to_ref box_color display_unit")
+    allowed(raw, "type kind id z_index unit units pos x y w h from to x1 y1 x2 y2 color fill width_pt text font_size_pt bold align line_spacing w_mm bg_color bg_opacity border_color border_width_pt corner_radius_mm pad_mm halo dashed bidirectional bend_mm head_size label_offset_mm r rx ry fill_opacity length_mm label bar_height_mm position cjk_font_family target elbow end side dot arrow direction cols entries h_mm orientation stops ticks title from_box to_ref box_color display_unit locked")
+    is_locked = raw.pop("locked", False)
+    if type(is_locked) is not bool:
+        raise ValueError("OVERLAY_INVALID overlay locked must be boolean")
     kind = raw.get("type", raw.get("kind"))
     unit = raw.get("unit", raw.get("units", "auto"))
     if kind=="colorbar" and unit not in ("auto","relative","mm"):
@@ -206,6 +211,10 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects):
         unit = raw.get("units","mm")
     if kind not in ("text", "arrow", "box", "divider", "ring", "scale_bar","legend","colorbar","elbow_callout","zoom_connector") or unit not in ("auto", "mm", "relative"):
         raise ValueError("Invalid overlay type or unit")
+    if raw.get("end") == "auto" and kind != "elbow_callout":
+        raise ValueError("OVERLAY_INVALID end: 'auto' is only supported on elbow_callout overlays")
+    if raw.get("pos") == "auto" and kind != "text":
+        raise ValueError("OVERLAY_INVALID pos: 'auto' is only supported on text overlays")
     def point(pair):
         if not isinstance(pair, list) or len(pair) != 2:
             raise ValueError("Expected an overlay coordinate pair")
@@ -215,6 +224,8 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects):
             result.append(v * limit if unit != "mm" and v <= 1 else v)
         return result
     obj = dict(id=raw.get("id", f"canvas_{index}"), type=kind, z_index=raw.get("z_index", default_z))
+    if is_locked and locked_ids is not None:
+        locked_ids.add(obj["id"])
     obj.update({k: raw[k] for k in ("color", "fill", "width_pt", "text", "font_size_pt", "bold", "align", "line_spacing", "w_mm", "bg_color", "bg_opacity", "border_color", "border_width_pt", "corner_radius_mm", "pad_mm", "halo", "dashed", "bidirectional", "bend_mm", "head_size", "label_offset_mm", "fill_opacity", "label", "bar_height_mm", "position", "cjk_font_family") if k in raw})
     if bindings:
         obj["bindings"] = bindings
@@ -228,7 +239,14 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects):
         obj["x2_mm"], obj["y2_mm"] = coord("to", [raw.get("x2"),raw.get("y2")])
     elif kind=="elbow_callout":
         obj["x_mm"], obj["y_mm"] = coord("target")
-        obj["x2_mm"], obj["y2_mm"] = coord("end")
+        if raw.get("end") == "auto":
+            seed_x = min(max(obj["x_mm"] + 4.0, 2.0), max(2.0, canvas["width"] - 2.0))
+            seed_y = min(max(obj["y_mm"], 2.0), max(2.0, canvas["height"] - 2.0))
+            obj["x2_mm"], obj["y2_mm"] = seed_x, seed_y
+            if auto_ids is not None:
+                auto_ids.add(obj["id"])
+        else:
+            obj["x2_mm"], obj["y2_mm"] = coord("end")
         if "elbow" in raw:
             obj["elbow_mm"] = coord("elbow")
     elif kind in ("legend","colorbar"):
@@ -250,7 +268,12 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects):
         else:
             raise ValueError("zoom_connector requires from_box")
     elif kind in ("text", "box"):
-        obj["x_mm"], obj["y_mm"] = coord("pos", [raw.get("x"), raw.get("y")])
+        if kind == "text" and raw.get("pos") == "auto":
+            obj["x_mm"], obj["y_mm"] = canvas["width"] * 0.5, canvas["height"] * 0.5
+            if auto_ids is not None:
+                auto_ids.add(obj["id"])
+        else:
+            obj["x_mm"], obj["y_mm"] = coord("pos", [raw.get("x"), raw.get("y")])
         if kind == "box":
             obj["w_mm"], obj["h_mm"] = point([raw.get("w"), raw.get("h")])
     elif kind == "ring":
@@ -358,7 +381,7 @@ def _add_stage_track(node, params, ir_profile, steps, paints, index):
                                  arrow=steps[index].get("arrow") != "none")
 
 
-def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
+def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None, autofix=False, journal="nature_double", solver_report=None):
     steps = flow["steps"]
     explicit_z = any("z_index" in s for s in steps)
     if "paper_style" in flow:
@@ -367,6 +390,10 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
         flow = apply_paper_style_to_flow(flow, flow["paper_style"], inline=False)
     validate_controls(flow)
     layout_mode = flow.get("layout", "row")
+    if layout_mode == "free_canvas":
+        from sci_fig.compositor.auto_layout import resolve_declarative_free_canvas
+        flow, _decl_meta = resolve_declarative_free_canvas(flow, flow_path, data_dir=data_dir)
+        steps = flow["steps"]
     journal_style = flow.get("journal_style", "advanced_materials")
     if layout_mode != "continuous_process" and any("stage_color" in step for step in steps):
         raise ValueError("stage_color requires layout: continuous_process")
@@ -767,12 +794,29 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None):
     wanted = {refs[v["ref"]] for m in overlays for v in m.values()
               if isinstance(v,dict) and isinstance(v.get("ref"),str) and v["ref"] in refs}
     rects = layer_rects(ir,data_dir or flow_path.parent,wanted=wanted) if wanted else {}
+    auto_ids = set()
+    locked_ids = set()
     for i, item in enumerate(overlays):
-        ir["layout"].setdefault("overlays", []).append(_canvas_element(item, canvas, i, top+i, refs, rects))
+        ir["layout"].setdefault("overlays", []).append(
+            _canvas_element(item, canvas, i, top+i, refs, rects, auto_ids=auto_ids, locked_ids=locked_ids)
+        )
+    if auto_ids or autofix:
+        from sci_fig.compositor.auto_layout import solve_canvas_overlays
+        report = solve_canvas_overlays(
+            ir,
+            data_dir or flow_path.parent,
+            auto_ids=auto_ids,
+            locked_ids=locked_ids,
+            autofix=autofix,
+            journal=journal,
+        )
+        if solver_report is not None:
+            solver_report.update(report)
     return ir
 
 
-def compile_flow_spec(flow, path, out, quality, style, changes, samples, paper_style):
+def compile_flow_spec(flow, path, out, quality, style, changes, samples, paper_style, *,
+                      autofix=False, write_back=False, journal="nature_double"):
     """Compile the same IR for contact-sheet previews and full publication builds."""
     embed_paper_style(flow, path, paper_style)
     if style:
@@ -801,16 +845,31 @@ def compile_flow_spec(flow, path, out, quality, style, changes, samples, paper_s
         value = flow.get(key, default)
         if value not in choices:
             raise ValueError("Invalid flow layout or journal_style" + choice_hint(key, value, choices))
-    ir = flow_to_ir(flow, path, data_dir=out, resolved_steps=resolved)
+    solver_report = {}
+    ir = flow_to_ir(
+        flow, path, data_dir=out, resolved_steps=resolved,
+        autofix=autofix, journal=journal, solver_report=solver_report,
+    )
     result = compile_spec(ir, out, quality, samples)
+    if solver_report:
+        result["autofix"] = solver_report
+    if write_back and path is not None and Path(path).is_file():
+        from sci_fig.compositor.auto_layout import write_back_resolved_yaml
+        result["write_back"] = write_back_resolved_yaml(
+            Path(path), resolved, ir["layout"].get("overlays", []), backup=True,
+        )
     return ir, result, {**flow, "steps": resolved}
 
 
 def build_flow(path: Path, out: Path, quality="final", style=None, changes=(), samples=None,
-               paper_style=None, *, _spec=None, _reverted_from=None, debug_grid=False):
+               paper_style=None, *, _spec=None, _reverted_from=None, debug_grid=False,
+               autofix=False, write_back=False, journal="nature_double"):
     flow = load_flow_spec(path) if _spec is None else _spec
     changes = tuple(changes)
-    ir, result, snapshot = compile_flow_spec(flow, path, out, quality, style, changes, samples, paper_style)
+    ir, result, snapshot = compile_flow_spec(
+        flow, path, out, quality, style, changes, samples, paper_style,
+        autofix=autofix, write_back=write_back, journal=journal,
+    )
     export_figure_project(out, formats=("png","pdf"), dpi=300, out_dir=out, allow_draft=quality=="preview")
     standalone = out/"assets_standalone"
     staged = {}
