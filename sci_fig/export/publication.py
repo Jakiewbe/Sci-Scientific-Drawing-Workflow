@@ -201,6 +201,54 @@ def _run_chrome_raster(
             return cropped.convert("RGB")
 
 
+def rasterize_svg_fast(
+    svg_text: str,
+    width_mm: float,
+    height_mm: float,
+    dpi: int = 150,
+    *,
+    transparent: bool = False,
+    minimum_pixels: bool = False,
+    timeout_sec: float = 30.0,
+    chrome_bin: Optional[Path] = None,
+) -> Image.Image:
+    """Fast SVG->PNG rasterization via persistent headless Chrome CDP.
+
+    Transparently falls back to fresh isolated `_run_chrome_raster` if CDP is
+    unavailable in a restricted environment. Strictly for preview / inspect_render
+    workflows; publication PDF and TIFF exports remain on isolated subprocesses.
+    """
+    from sci_fig.export.chrome_session import ChromeSessionUnavailable, get_preview_chrome
+
+    chrome = Path(chrome_bin) if chrome_bin is not None else find_chrome_bin()
+    if chrome is None:
+        raise RuntimeError(
+            "EXPORT_BACKEND_MISSING: headless Chrome/Edge binary not found; "
+            "install Chrome/Edge or set SCI_FIG_CHROME_BIN for PNG rasterization."
+        )
+    try:
+        return get_preview_chrome(chrome).render_svg_png(
+            svg_text,
+            width_mm,
+            height_mm,
+            dpi,
+            transparent=transparent,
+            minimum_pixels=minimum_pixels,
+            timeout_sec=timeout_sec,
+        )
+    except ChromeSessionUnavailable:
+        return _run_chrome_raster(
+            chrome,
+            svg_text,
+            width_mm,
+            height_mm,
+            dpi,
+            timeout_sec=max(10, int(math.ceil(timeout_sec))),
+            transparent=transparent,
+            minimum_pixels=minimum_pixels,
+        )
+
+
 def _encode_clean_png(im: Image.Image, dpi: int) -> bytes:
     """Encode RGB PNG with exact pHYs DPI metadata and zero text/host chunks."""
     buf = io.BytesIO()
@@ -305,6 +353,7 @@ def export_figure_project(
     out_dir: Optional[Path] = None,
     lock_timeout_sec: float = 15.0,
     allow_draft: bool = False,
+    fast_preview: bool = False,
 ) -> Dict[str, Any]:
     """Deterministically export compiled figure.project/ to PDF and/or exact-DPI PNG/TIFF.
 
@@ -393,11 +442,30 @@ def export_figure_project(
             }
 
         if "png" in norm_formats or "tiff" in norm_formats:
-            im = _run_chrome_raster(chrome, svg_text, width_mm, height_mm, dpi,
-                                    minimum_pixels="overlays" in (ir_data or {}).get("layout", {}))
+            min_px = "overlays" in (ir_data or {}).get("layout", {})
             tol_mm = 25.4 / float(dpi) + 1e-4
+            isolated_im: Optional[Image.Image] = None
+            if not fast_preview or "tiff" in norm_formats:
+                # Publication exports (and ALL TIFF exports, even if fast_preview=True)
+                # MUST use the fresh isolated Chrome subprocess for deterministic auditability.
+                isolated_im = _run_chrome_raster(
+                    chrome, svg_text, width_mm, height_mm, dpi, minimum_pixels=min_px
+                )
             if "png" in norm_formats:
-                png_bytes = _encode_clean_png(im, dpi)
+                if fast_preview:
+                    png_im = rasterize_svg_fast(
+                        svg_text,
+                        width_mm,
+                        height_mm,
+                        dpi=dpi,
+                        transparent=False,
+                        minimum_pixels=min_px,
+                        chrome_bin=chrome,
+                    )
+                else:
+                    assert isolated_im is not None
+                    png_im = isolated_im
+                png_bytes = _encode_clean_png(png_im, dpi)
                 png_out = target_dir / f"figure_{dpi}dpi.png"
                 staged[png_out] = png_bytes
                 with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
@@ -415,7 +483,8 @@ def export_figure_project(
                     **p_info,
                 }
             if "tiff" in norm_formats:
-                tif_bytes = _encode_clean_tiff(im, dpi)
+                assert isolated_im is not None
+                tif_bytes = _encode_clean_tiff(isolated_im, dpi)
                 tif_out = target_dir / f"figure_{dpi}dpi.tif"
                 staged[tif_out] = tif_bytes
                 with tempfile.NamedTemporaryFile(suffix=".tif", delete=False) as tf:

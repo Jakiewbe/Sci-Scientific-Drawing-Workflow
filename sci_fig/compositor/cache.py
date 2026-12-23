@@ -1,12 +1,21 @@
 """Content-addressed cache, host-path metadata sanitization, and tamper-resistant out-of-band lock store (.locks.json)."""
 from __future__ import annotations
 
+import base64
+import collections
 import copy
 import hashlib
+import io
 import json
 import math
+import os
+import re
+import tempfile
+import threading
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from xml.etree import ElementTree as ET
 
 from PIL import Image
 
@@ -450,3 +459,555 @@ def enforce_locks_and_apply_overrides(ir: Dict[str, Any], project_dir: Path) -> 
     if pending is not None:
         save_out_of_band_locks(project_dir, pending)
     return eff
+
+
+# ---------------------------------------------------------------------------
+# Overlay-Only Incremental Base-Layer Cache (external_image & external_svg)
+# ---------------------------------------------------------------------------
+
+OPEN_LAYER_CACHE_VERSION = "1"
+MAX_OPEN_LAYER_LRU_ENTRIES = 64
+MAX_OPEN_LAYER_LRU_BYTES = 128 * 1024 * 1024  # 128 MiB in-process cap
+_HEX_SHA_PREFIX_RE = re.compile(r"^[0-9a-fA-F]{16,64}$")
+
+
+class _SizedLruCache:
+    """Thread-safe bounded in-process LRU cache for prepared open-canvas base layers."""
+
+    def __init__(self, max_entries: int = MAX_OPEN_LAYER_LRU_ENTRIES, max_bytes: int = MAX_OPEN_LAYER_LRU_BYTES) -> None:
+        self._max_entries = max(1, int(max_entries))
+        self._max_bytes = max(1024 * 1024, int(max_bytes))
+        self._lock = threading.RLock()
+        self._items: "collections.OrderedDict[str, Tuple[Any, int]]" = collections.OrderedDict()
+        self._total_bytes: int = 0
+
+    def get(self, key: str) -> Any:
+        with self._lock:
+            pair = self._items.get(key)
+            if pair is None:
+                return None
+            self._items.move_to_end(key)
+            return pair[0]
+
+    def put(self, key: str, value: Any, size_bytes: int) -> None:
+        sz = max(0, int(size_bytes))
+        if sz > self._max_bytes:
+            return
+        with self._lock:
+            old = self._items.pop(key, None)
+            if old is not None:
+                self._total_bytes -= old[1]
+            self._items[key] = (value, sz)
+            self._total_bytes += sz
+            while len(self._items) > self._max_entries or self._total_bytes > self._max_bytes:
+                _, (_, ev_sz) = self._items.popitem(last=False)
+                self._total_bytes -= ev_sz
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+            self._total_bytes = 0
+
+    def stats(self) -> Dict[str, int]:
+        with self._lock:
+            return {"entries": len(self._items), "bytes": self._total_bytes}
+
+
+_OPEN_IMAGE_LRU = _SizedLruCache()
+_OPEN_SVG_LRU = _SizedLruCache()
+
+
+def clear_open_layer_cache() -> None:
+    """Clear in-process LRU caches for prepared external_image and external_svg base layers."""
+    _OPEN_IMAGE_LRU.clear()
+    _OPEN_SVG_LRU.clear()
+
+
+def open_layer_cache_stats() -> Dict[str, Dict[str, int]]:
+    """Return in-process LRU cache telemetry for external_image and external_svg layers."""
+    return {
+        "external_image": _OPEN_IMAGE_LRU.stats(),
+        "external_svg": _OPEN_SVG_LRU.stats(),
+    }
+
+
+def resolve_open_layer_cache_dir(project_dir: Optional[Path]) -> Optional[Path]:
+    """Safely resolve `<project_dir>/.cache/open_layers` rejecting symlinks escaping `project_dir`."""
+    if project_dir is None:
+        return None
+    try:
+        proj_root = Path(project_dir).resolve()
+        dot_cache = proj_root / ".cache"
+        if dot_cache.is_symlink():
+            return None
+        open_layers = dot_cache / "open_layers"
+        if open_layers.is_symlink():
+            return None
+        resolved = open_layers.resolve()
+        resolved.relative_to(proj_root)
+        return resolved
+    except Exception:
+        return None
+
+
+def _atomic_write_bytes(dest: Path, data: bytes) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(str(tmp_path), str(dest))
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
+def _normalized_open_params(params: Dict[str, Any], file_key: str) -> Dict[str, Any]:
+    norm = {k: v for k, v in params.items() if k != file_key}
+    raw_path = params.get(file_key)
+    if isinstance(raw_path, str):
+        norm["_file_ext"] = Path(raw_path).suffix.lower()
+    return norm
+
+
+def compute_external_image_layer_key(
+    source_sha256: str,
+    params: Dict[str, Any],
+    rect: Sequence[float],
+    tier: str,
+    name: str,
+) -> str:
+    """Content-addressed cache key for a prepared external_image layer."""
+    payload = {
+        "cache_version": OPEN_LAYER_CACHE_VERSION,
+        "compiler_version": COMPILER_VERSION,
+        "kind": "external_image",
+        "file_sha256": str(source_sha256).lower(),
+        "params": _normalized_open_params(params, "image_file"),
+        "rect": list(rect),
+        "tier": str(tier),
+        "name": str(name),
+    }
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:24]
+
+
+def compute_external_svg_layer_key(
+    source_sha256: str,
+    params: Dict[str, Any],
+    rect: Sequence[float],
+    vector_id: str,
+    oid: str,
+    dpi: int,
+) -> str:
+    """Content-addressed cache key for a prepared external_svg layer (SVG + PPTX raster)."""
+    payload = {
+        "cache_version": OPEN_LAYER_CACHE_VERSION,
+        "compiler_version": COMPILER_VERSION,
+        "kind": "external_svg",
+        "file_sha256": str(source_sha256).lower(),
+        "params": _normalized_open_params(params, "svg_file"),
+        "rect": list(rect),
+        "vector_id": str(vector_id),
+        "oid": str(oid),
+        "dpi": max(320, int(dpi)),
+    }
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:24]
+
+
+def _et_to_dict(el: ET.Element) -> Dict[str, Any]:
+    """Serialize ElementTree node preserving literal attribute names (e.g. xlink:href, xmlns:xlink)."""
+    return {
+        "t": el.tag,
+        "a": list(el.attrib.items()),
+        "x": el.text,
+        "l": el.tail,
+        "c": [_et_to_dict(ch) for ch in el],
+    }
+
+
+def _et_from_dict(data: Dict[str, Any]) -> ET.Element:
+    el = ET.Element(data["t"], dict(data["a"]))
+    el.text = data["x"]
+    el.tail = data["l"]
+    for ch in data["c"]:
+        el.append(_et_from_dict(ch))
+    return el
+
+
+@dataclass(frozen=True)
+class CachedImageLayer:
+    """Pre-encoded external_image layer with byte-identical SVG and PPTX emitters."""
+
+    key: str
+    name: str
+    tier: str
+    rect: Tuple[Any, Any, Any, Any]
+    crop: Tuple[Any, Any]
+    clip: str
+    fit: str
+    color: str
+    stroke: Any
+    radius: Any
+    source: bytes
+    png_b64: str
+
+    def byte_size(self) -> int:
+        return len(self.source) + len(self.png_b64)
+
+    def svg(self, parent: ET.Element, defs: ET.Element) -> None:
+        x, y, w, h = self.rect
+        rect = dict(x=str(x), y=str(y), width=str(w), height=str(h))
+        attrs = {
+            **rect,
+            "id": self.name,
+            "data-evidence-tier": self.tier,
+            "xlink:href": "data:image/png;base64," + self.png_b64,
+            "preserveAspectRatio": {"contain": "xMidYMid meet", "cover": "xMidYMid slice", "fill": "none"}[self.fit],
+        }
+        tag, outline = "rect", rect
+        if self.clip == "circle":
+            d = min(w, h)
+            tag, outline = "circle", dict(cx=str(x + w / 2), cy=str(y + h / 2), r=str(d / 2))
+        if self.clip == "oval":
+            tag, outline = "ellipse", dict(cx=str(x + w / 2), cy=str(y + h / 2), rx=str(w / 2), ry=str(h / 2))
+        if self.clip == "rounded":
+            outline = dict(rect, rx=str(self.radius), ry=str(self.radius))
+        if self.clip != "none":
+            clip_id = "clip_" + self.name
+            ET.SubElement(ET.SubElement(defs, "clipPath", id=clip_id), tag, outline)
+            attrs["clip-path"] = f"url(#{clip_id})"
+        ET.SubElement(parent, "image", attrs)
+        if self.stroke:
+            ET.SubElement(
+                parent,
+                tag,
+                {**outline, "fill": "none", "stroke": self.color, "stroke-width": str(self.stroke * 25.4 / 72)},
+            )
+
+    def pptx(self, slide: Any) -> Any:
+        from pptx.dml.color import RGBColor
+        from pptx.oxml.xmlchemy import OxmlElement
+        from pptx.util import Mm, Pt
+
+        from sci_fig.compositor.chem_text import hex_to_rgb
+
+        pic = slide.shapes.add_picture(io.BytesIO(self.source), *(Mm(v) for v in self.rect))
+        pic.name = self.name
+        pic._element.nvPicPr.cNvPr.set("descr", f"evidence-tier:{self.tier}")
+        pic.crop_left = pic.crop_right = self.crop[0]
+        pic.crop_top = pic.crop_bottom = self.crop[1]
+        geom = pic._element.spPr.find("{*}prstGeom")
+        if self.clip != "none":
+            geom.set("prst", "ellipse" if self.clip in ("circle", "oval") else "roundRect")
+        if self.clip == "rounded":
+            guide = OxmlElement("a:gd")
+            guide.set("name", "adj")
+            guide.set("fmla", f"val {round(100000 * self.radius / min(self.rect[2:]))}")
+            geom.find("{*}avLst").append(guide)
+        if self.stroke:
+            pic.line.color.rgb = RGBColor(*hex_to_rgb(self.color))
+            pic.line.width = Pt(self.stroke)
+        return pic
+
+
+def _load_image_layer_from_disk(cache_dir: Path, key: str) -> Optional[CachedImageLayer]:
+    meta_path = cache_dir / f"img_{key}.meta.json"
+    src_path = cache_dir / f"img_{key}.src"
+    b64_path = cache_dir / f"img_{key}.b64"
+    if not (meta_path.is_file() and src_path.is_file() and b64_path.is_file()):
+        return None
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        if meta.get("version") != OPEN_LAYER_CACHE_VERSION or meta.get("key") != key:
+            return None
+        src_bytes = src_path.read_bytes()
+        b64_bytes = b64_path.read_bytes()
+        if (
+            hashlib.sha256(src_bytes).hexdigest() != meta.get("source_sha256")
+            or hashlib.sha256(b64_bytes).hexdigest() != meta.get("png_b64_sha256")
+        ):
+            return None
+        rect = meta["rect"]
+        crop = meta["crop"]
+        if len(rect) != 4 or len(crop) != 2:
+            return None
+        return CachedImageLayer(
+            key=key,
+            name=str(meta["name"]),
+            tier=str(meta["tier"]),
+            rect=(rect[0], rect[1], rect[2], rect[3]),
+            crop=(crop[0], crop[1]),
+            clip=str(meta["clip"]),
+            fit=str(meta["fit"]),
+            color=str(meta["color"]),
+            stroke=meta["stroke"],
+            radius=meta["radius"],
+            source=src_bytes,
+            png_b64=b64_bytes.decode("ascii"),
+        )
+    except Exception:
+        return None
+
+
+def _save_image_layer_to_disk(cache_dir: Path, layer: CachedImageLayer) -> None:
+    try:
+        b64_bytes = layer.png_b64.encode("ascii")
+        _atomic_write_bytes(cache_dir / f"img_{layer.key}.src", layer.source)
+        _atomic_write_bytes(cache_dir / f"img_{layer.key}.b64", b64_bytes)
+        meta = {
+            "version": OPEN_LAYER_CACHE_VERSION,
+            "key": layer.key,
+            "name": layer.name,
+            "tier": layer.tier,
+            "rect": list(layer.rect),
+            "crop": list(layer.crop),
+            "clip": layer.clip,
+            "fit": layer.fit,
+            "color": layer.color,
+            "stroke": layer.stroke,
+            "radius": layer.radius,
+            "source_sha256": hashlib.sha256(layer.source).hexdigest(),
+            "png_b64_sha256": hashlib.sha256(b64_bytes).hexdigest(),
+        }
+        _atomic_write_bytes(
+            cache_dir / f"img_{layer.key}.meta.json",
+            json.dumps(meta, sort_keys=True, ensure_ascii=False).encode("utf-8"),
+        )
+    except OSError:
+        pass
+
+
+def get_or_build_cached_image_layer(
+    params: Dict[str, Any],
+    base_dir: Optional[Path],
+    rect: Sequence[Any],
+    name: str,
+    tier: str,
+    *,
+    cache_dir: Optional[Path] = None,
+    use_cache: bool = True,
+) -> Tuple[CachedImageLayer, bool]:
+    """Return `(CachedImageLayer, cache_hit)` for an external_image node.
+
+    Always verifies source file path containment and SHA-256 on disk before
+    accepting a cache hit so any underlying file edit invalidates immediately.
+    """
+    from sci_fig.backends.open_assets import IMAGE_TYPES, resolve_asset
+    from sci_fig.compositor.open_canvas import Picture
+
+    resolved = resolve_asset(base_dir, params["image_file"], IMAGE_TYPES)
+    actual_sha = file_sha256(resolved)
+    if not actual_sha:
+        raise ValueError("Invalid external image")
+    if str(params.get("image_sha256", actual_sha)).lower() != actual_sha:
+        raise ValueError("image_sha256 mismatch")
+
+    key = compute_external_image_layer_key(actual_sha, params, rect, tier, name)
+    if use_cache:
+        mem = _OPEN_IMAGE_LRU.get(key)
+        if isinstance(mem, CachedImageLayer):
+            return mem, True
+        if cache_dir is not None:
+            disk = _load_image_layer_from_disk(cache_dir, key)
+            if disk is not None:
+                _OPEN_IMAGE_LRU.put(key, disk, disk.byte_size())
+                return disk, True
+
+    pic = Picture(params, base_dir, rect, name, tier)
+    layer = CachedImageLayer(
+        key=key,
+        name=pic.name,
+        tier=pic.tier,
+        rect=pic.rect,
+        crop=pic.crop,
+        clip=pic.clip,
+        fit=pic.fit,
+        color=pic.color,
+        stroke=pic.stroke,
+        radius=pic.radius,
+        source=pic.source,
+        png_b64=base64.b64encode(pic.png).decode("ascii"),
+    )
+    if use_cache:
+        _OPEN_IMAGE_LRU.put(key, layer, layer.byte_size())
+        if cache_dir is not None:
+            _save_image_layer_to_disk(cache_dir, layer)
+    return layer, False
+
+
+@dataclass(frozen=True)
+class CachedExternalSvgLayer:
+    """Pre-sanitized external_svg panel (exact SVG ElementTree + PPTX raster PNG/SVG)."""
+
+    key: str
+    oid: str
+    vector_id: str
+    panel_tree: Dict[str, Any]
+    pptx_rect: Tuple[float, float, float, float]
+    pptx_svg_bytes: bytes
+    pptx_png_bytes: bytes
+
+    def build_svg_panel(self) -> ET.Element:
+        return _et_from_dict(self.panel_tree)
+
+    def byte_size(self) -> int:
+        return len(self.pptx_svg_bytes) + len(self.pptx_png_bytes) + 4096
+
+
+def _load_svg_layer_from_disk(cache_dir: Path, key: str) -> Optional[CachedExternalSvgLayer]:
+    meta_path = cache_dir / f"svg_{key}.meta.json"
+    png_path = cache_dir / f"svg_{key}.pptx.png"
+    svg_path = cache_dir / f"svg_{key}.pptx.svg"
+    if not (meta_path.is_file() and png_path.is_file() and svg_path.is_file()):
+        return None
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        if meta.get("version") != OPEN_LAYER_CACHE_VERSION or meta.get("key") != key:
+            return None
+        png_bytes = png_path.read_bytes()
+        svg_bytes = svg_path.read_bytes()
+        if (
+            hashlib.sha256(png_bytes).hexdigest() != meta.get("pptx_png_sha256")
+            or hashlib.sha256(svg_bytes).hexdigest() != meta.get("pptx_svg_sha256")
+        ):
+            return None
+        pr = meta["pptx_rect"]
+        if len(pr) != 4:
+            return None
+        return CachedExternalSvgLayer(
+            key=key,
+            oid=str(meta["oid"]),
+            vector_id=str(meta["vector_id"]),
+            panel_tree=meta["panel_tree"],
+            pptx_rect=(float(pr[0]), float(pr[1]), float(pr[2]), float(pr[3])),
+            pptx_svg_bytes=svg_bytes,
+            pptx_png_bytes=png_bytes,
+        )
+    except Exception:
+        return None
+
+
+def _save_svg_layer_to_disk(cache_dir: Path, layer: CachedExternalSvgLayer) -> None:
+    try:
+        _atomic_write_bytes(cache_dir / f"svg_{layer.key}.pptx.png", layer.pptx_png_bytes)
+        _atomic_write_bytes(cache_dir / f"svg_{layer.key}.pptx.svg", layer.pptx_svg_bytes)
+        meta = {
+            "version": OPEN_LAYER_CACHE_VERSION,
+            "key": layer.key,
+            "oid": layer.oid,
+            "vector_id": layer.vector_id,
+            "panel_tree": layer.panel_tree,
+            "pptx_rect": list(layer.pptx_rect),
+            "pptx_png_sha256": hashlib.sha256(layer.pptx_png_bytes).hexdigest(),
+            "pptx_svg_sha256": hashlib.sha256(layer.pptx_svg_bytes).hexdigest(),
+        }
+        _atomic_write_bytes(
+            cache_dir / f"svg_{layer.key}.meta.json",
+            json.dumps(meta, sort_keys=True, ensure_ascii=False).encode("utf-8"),
+        )
+    except OSError:
+        pass
+
+
+def get_or_build_cached_external_svg_layer(
+    params: Dict[str, Any],
+    base_dir: Optional[Path],
+    rect: Sequence[float],
+    vector_id: str,
+    oid: str,
+    dpi: int,
+    *,
+    cache_dir: Optional[Path] = None,
+    use_cache: bool = True,
+) -> Tuple[CachedExternalSvgLayer, bool]:
+    """Return `(CachedExternalSvgLayer, cache_hit)` for an external_svg node.
+
+    Caches sanitized inline SVG panel tree, PPTX SVG blip bytes, and Chrome-rasterized
+    PPTX fallback PNG bytes keyed by actual file SHA-256 + params + rect + vector_id + oid + dpi.
+    """
+    from sci_fig.backends.external_svg import (
+        ExternalSvgError,
+        SVG_NS,
+        load_external_svg,
+        place_external_svg,
+        rasterize_external_svg_to_png,
+        resolve_external_svg_file,
+    )
+
+    svg_path = resolve_external_svg_file(params.get("svg_file"), base_dir)
+    if svg_path is None:
+        raise ExternalSvgError(
+            "EXTERNAL_SVG_INVALID_PATH",
+            "svg_file must resolve inside its allowed root to a relative .svg file",
+        )
+    actual_sha = file_sha256(svg_path)
+    if not actual_sha:
+        raise ExternalSvgError("EXTERNAL_SVG_INVALID_PATH", f"could not read {svg_path.name}")
+    expected_sha = params.get("svg_sha256", "")
+    if (
+        not isinstance(expected_sha, str)
+        or not _HEX_SHA_PREFIX_RE.fullmatch(expected_sha)
+        or not actual_sha.startswith(expected_sha.lower())
+    ):
+        raise ExternalSvgError(
+            "EXTERNAL_SVG_HASH_MISMATCH",
+            f"{svg_path.name} has SHA-256 prefix {actual_sha[:16]}",
+        )
+
+    key = compute_external_svg_layer_key(actual_sha, params, rect, vector_id, oid, dpi)
+    if use_cache:
+        mem = _OPEN_SVG_LRU.get(key)
+        if isinstance(mem, CachedExternalSvgLayer):
+            return mem, True
+        if cache_dir is not None:
+            disk = _load_svg_layer_from_disk(cache_dir, key)
+            if disk is not None:
+                _OPEN_SVG_LRU.put(key, disk, disk.byte_size())
+                return disk, True
+
+    box = (rect[0], rect[1], rect[2], rect[3])
+    inspection_svg = load_external_svg(params, base_dir, repr((vector_id, oid)))
+    place_external_svg(inspection_svg, params, box)
+    panel = ET.Element(
+        "g",
+        {
+            "id": f"external_svg_{vector_id}_{oid}",
+            "data-external-svg": "true",
+            "data-object-id": oid,
+            "data-placement-id": vector_id,
+            "data-plotting-tool": params["plotting_tool"],
+            "data-svg-sha256": params["svg_sha256"],
+            "data-editability-svg": "vector_inline",
+            "data-editability-pptx": "whole_panel_movable",
+            "data-text-mode": inspection_svg.text_mode,
+            "data-text-editability-verified": str(inspection_svg.text_editability_verified).lower(),
+        },
+    )
+    panel.append(inspection_svg.root)
+
+    inspection_pptx = load_external_svg(params, base_dir, oid)
+    px, py, pw, ph = place_external_svg(inspection_pptx, params, box)
+    inspection_pptx.root.attrib.update({"xmlns": SVG_NS, "x": "0", "y": "0"})
+    pptx_svg_text = ET.tostring(inspection_pptx.root, encoding="unicode")
+    pptx_png_bytes = rasterize_external_svg_to_png(pptx_svg_text, pw, ph, dpi)
+
+    layer = CachedExternalSvgLayer(
+        key=key,
+        oid=oid,
+        vector_id=vector_id,
+        panel_tree=_et_to_dict(panel),
+        pptx_rect=(px, py, pw, ph),
+        pptx_svg_bytes=pptx_svg_text.encode("utf-8"),
+        pptx_png_bytes=pptx_png_bytes,
+    )
+    if use_cache:
+        _OPEN_SVG_LRU.put(key, layer, layer.byte_size())
+        if cache_dir is not None:
+            _save_svg_layer_to_disk(cache_dir, layer)
+    return layer, False

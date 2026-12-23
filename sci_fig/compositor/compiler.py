@@ -50,6 +50,7 @@ from sci_fig.backends.render_engines import (
 from sci_fig.backends.render_ospray import render_scene_ir_with_ospray
 from sci_fig.backends.render_scene_ir import build_render_scene_ir
 from sci_fig.backends.render_vector2d import (
+    _embed_svg_blip_with_png_fallback,
     project_anchor_vector2d,
     render_pptx_vector2d,
     render_svg_vector2d,
@@ -59,6 +60,9 @@ from sci_fig.compositor.atomic import atomic_commit_files
 from sci_fig.compositor.cache import (
     compute_geometry_hash,
     compute_group_hash,
+    get_or_build_cached_external_svg_layer,
+    get_or_build_cached_image_layer,
+    resolve_open_layer_cache_dir,
     sanitize_render_meta,
     serialize_out_of_band_locks,
     validate_locks_and_apply_overrides,
@@ -1357,6 +1361,7 @@ def compile_figure_v1(
     allow_extensions: bool = False,
     trust_mode: str = "cli",
     approval_registry_path: Optional[Path] = None,
+    use_open_layer_cache: bool = True,
 ) -> Dict[str, Any]:
     """Deterministically compile Figure IR v1 into layered SVG, native PPTX, and persistent figure.project/."""
     t0 = time.perf_counter()
@@ -1711,6 +1716,9 @@ def compile_figure_v1(
     if layered or any("z_index" in n for n in nodes):
         paint_order = [n for i, n in sorted(enumerate(paint_order), key=lambda pair: pair[1].get("z_index", pair[0]))]
     pictures = {}
+    cached_ext_svgs: Dict[str, List[Any]] = {}
+    base_layers_cached: List[str] = []
+    open_layer_cache_dir = resolve_open_layer_cache_dir(project_dir) if use_open_layer_cache else None
     svg_arrow_markers = {}
     layers = g_panels, g_assets, g_badges, g_labels
     for node in paint_order:
@@ -1773,8 +1781,23 @@ def compile_figure_v1(
                 params = obj_map[grp["member_object_ids"][0]]["params"]
                 if chrome_kind == "loupe":
                     params = dict(params, clip="circle")
-                pictures[nid] = Picture(params, resolve_base, ch["img_rect"], "image_"+nid, tier)
-                pictures[nid].svg(asset_parent, defs)
+                if use_open_layer_cache:
+                    layer, hit = get_or_build_cached_image_layer(
+                        params,
+                        resolve_base,
+                        ch["img_rect"],
+                        "image_" + nid,
+                        tier,
+                        cache_dir=open_layer_cache_dir,
+                        use_cache=True,
+                    )
+                    if hit:
+                        base_layers_cached.append(nid)
+                    pictures[nid] = layer
+                    layer.svg(asset_parent, defs)
+                else:
+                    pictures[nid] = Picture(params, resolve_base, ch["img_rect"], "image_" + nid, tier)
+                    pictures[nid].svg(asset_parent, defs)
             elif not _is_vector_group(grp, obj_map, modality):
                 payload = crop_pngs[nid] if nid in crop_pngs else group_pngs[gid].read_bytes()
                 b64 = base64.b64encode(payload).decode("ascii")
@@ -1784,27 +1807,66 @@ def compile_figure_v1(
                     {"id": asset_id, "x": f"{img_x:.2f}", "y": f"{img_y:.2f}", "width": f"{img_w:.2f}", "height": f"{img_h:.2f}", "xlink:href": f"data:image/png;base64,{b64}", "preserveAspectRatio": "xMidYMid meet"},
                 )
             else:
-                asset_parent.append(
-                    render_svg_vector2d(
-                        grp,
-                        obj_map,
-                        colors,
-                        img_x,
-                        img_y,
-                        img_w,
-                        img_h,
-                        modality="vector_2d" if modality in RASTER_3D_MODALITIES else modality,
-                        evidence_map=evidence_map,
-                        entity_map=entity_map,
-                        base_dir=resolve_base,
-                        ext_map=ext_map,
-                        allow_extensions=allow_extensions,
-                        trust_mode=trust_mode,
-                        approval_registry_path=approval_registry_path,
-                        font_family=nfont,
-                        placement_id=nid,
-                    )
+                vec_modality = "vector_2d" if modality in RASTER_3D_MODALITIES else modality
+                member_ids = grp["member_object_ids"]
+                can_cache_ext_svg = (
+                    use_open_layer_cache
+                    and bool(member_ids)
+                    and all(obj_map[oid]["generator"] == "external_svg" for oid in member_ids)
+                    and (len(member_ids) == 1 or vec_modality != "2.5d")
                 )
+                if can_cache_ext_svg:
+                    vector_id = nid or grp["group_id"]
+                    kind_label = ",".join("external_svg" for _ in member_ids)
+                    vec_g = ET.Element(
+                        "g",
+                        {"id": f"vec2d_{vector_id}", "data-kind": kind_label, "data-modality": vec_modality},
+                    )
+                    svg_layers_for_node = []
+                    all_members_hit = True
+                    for oid in member_ids:
+                        svg_layer, hit = get_or_build_cached_external_svg_layer(
+                            obj_map[oid]["params"],
+                            resolve_base,
+                            (img_x, img_y, img_w, img_h),
+                            vector_id,
+                            oid,
+                            int(eff["meta"]["dpi"]),
+                            cache_dir=open_layer_cache_dir,
+                            use_cache=use_open_layer_cache,
+                        )
+                        if not hit:
+                            all_members_hit = False
+                        elif len(member_ids) > 1:
+                            base_layers_cached.append(f"{nid}:{oid}")
+                        vec_g.append(svg_layer.build_svg_panel())
+                        svg_layers_for_node.append(svg_layer)
+                    if len(member_ids) == 1 and all_members_hit:
+                        base_layers_cached.append(nid)
+                    cached_ext_svgs[nid] = svg_layers_for_node
+                    asset_parent.append(vec_g)
+                else:
+                    asset_parent.append(
+                        render_svg_vector2d(
+                            grp,
+                            obj_map,
+                            colors,
+                            img_x,
+                            img_y,
+                            img_w,
+                            img_h,
+                            modality=vec_modality,
+                            evidence_map=evidence_map,
+                            entity_map=entity_map,
+                            base_dir=resolve_base,
+                            ext_map=ext_map,
+                            allow_extensions=allow_extensions,
+                            trust_mode=trust_mode,
+                            approval_registry_path=approval_registry_path,
+                            font_family=nfont,
+                            placement_id=nid,
+                        )
+                    )
 
             if ch["numbering"] == "step" and ch["num_badge_bbox"] is not None:
                 ET.SubElement(g_badges, "circle", {"cx": f"{x + 3.4:.2f}", "cy": f"{y + 3.4:.2f}", "r": "2.1", "fill": "#1E293B"})
@@ -2253,6 +2315,22 @@ def compile_figure_v1(
                             {"prst": "ellipse"},
                         )
                         lxml_et.SubElement(pg, "{http://schemas.openxmlformats.org/drawingml/2006/main}avLst")
+            elif nid in cached_ext_svgs:
+                vec_start_idx = len(slide.shapes)
+                for svg_layer in cached_ext_svgs[nid]:
+                    px, py, pw, ph = svg_layer.pptx_rect
+                    picture = slide.shapes.add_picture(
+                        io.BytesIO(svg_layer.pptx_png_bytes), Mm(px), Mm(py), Mm(pw), Mm(ph)
+                    )
+                    picture.name = f"external_svg:{svg_layer.oid}:whole_panel_movable"
+                    _embed_svg_blip_with_png_fallback(slide, picture, svg_layer.pptx_svg_bytes)
+                    strip_pptx_shadow(picture)
+                if len(slide.shapes) > vec_start_idx:
+                    c_nv = slide.shapes[vec_start_idx]._element.find(
+                        ".//{http://schemas.openxmlformats.org/presentationml/2006/main}cNvPr"
+                    )
+                    if c_nv is not None and not c_nv.get("descr"):
+                        c_nv.set("descr", f"evidence-tier:{tier}")
             else:
                 vec_start_idx = len(slide.shapes)
                 render_pptx_vector2d(
@@ -2644,6 +2722,7 @@ def compile_figure_v1(
         "rendered_groups": rendered_groups,
         "cached_groups": cached_groups,
         "geometry_cached_groups": geometry_cached_groups,
+        "base_layers_cached": base_layers_cached,
         "anchor_canvas_mm": {k: [round(v[0], 2), round(v[1], 2)] for k, v in anchor_canvas_mm.items()},
         "hard_constraints": {"min_font_pt_seen": min(eff_fonts, default=None), "violations": []},
         "compile_ms": round((time.perf_counter() - t0) * 1000.0, 2),

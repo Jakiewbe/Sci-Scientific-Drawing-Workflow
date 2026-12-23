@@ -1,0 +1,808 @@
+"""Persistent headless Chrome/Edge DevTools (CDP) preview rasterizer.
+
+Designed strictly for fast interactive preview / inspection PNG rasterization
+(`fast_preview=True`). Publication PDF and 600 DPI TIFF exports MUST remain on
+the fresh isolated subprocess paths in `sci_fig.export.publication`.
+
+Zero external networking or WebSocket dependencies: communicates strictly over
+loopback `127.0.0.1` using a compact stdlib RFC 6455 WebSocket client.
+"""
+from __future__ import annotations
+
+import atexit
+import base64
+import collections
+import hashlib
+import io
+import json
+import math
+import os
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any, Deque, Dict, List, Optional, Tuple
+
+import psutil
+from PIL import Image
+
+from sci_fig.backends.capabilities import find_chrome_bin
+
+_WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+_DEVTOOLS_PORT_RE = re.compile(
+    r"DevTools listening on ws://(?:127\.0\.0\.1|localhost|\[::1\]):(\d+)/"
+)
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+_MASK_CHUNK_BYTES = 65536
+
+
+class ChromeSessionUnavailable(RuntimeError):
+    """Raised when persistent headless Chrome CDP cannot start or serve frames."""
+
+
+class _CdpCommandError(RuntimeError):
+    """Raised when a CDP command returns a protocol-level error payload."""
+
+
+def _mask_payload(data: bytes, mask_key: bytes) -> bytes:
+    """Fast O(N) RFC 6455 XOR masking in pure Python stdlib (64 KiB C-speed int chunks)."""
+    n = len(data)
+    if n == 0:
+        return b""
+    out = bytearray(n)
+    full_mask_int = int.from_bytes(mask_key * (_MASK_CHUNK_BYTES // 4), "little")
+    for offset in range(0, n, _MASK_CHUNK_BYTES):
+        chunk = data[offset : offset + _MASK_CHUNK_BYTES]
+        clen = len(chunk)
+        if clen == _MASK_CHUNK_BYTES:
+            mask_int = full_mask_int
+        else:
+            repeated = (mask_key * ((clen + 3) // 4))[:clen]
+            mask_int = int.from_bytes(repeated, "little")
+        xored = int.from_bytes(chunk, "little") ^ mask_int
+        out[offset : offset + clen] = xored.to_bytes(clen, "little")
+    return bytes(out)
+
+
+class _SimpleWebSocket:
+    """Compact RFC 6455 client over stdlib socket for loopback Chrome DevTools."""
+
+    def __init__(self, sock: socket.socket, initial_buf: bytes = b"") -> None:
+        self._sock: Optional[socket.socket] = sock
+        self._buf = bytearray(initial_buf)
+
+    @classmethod
+    def connect(cls, ws_url: str, timeout: float = 10.0) -> "_SimpleWebSocket":
+        parsed = urllib.parse.urlparse(ws_url)
+        if parsed.scheme != "ws":
+            raise ChromeSessionUnavailable(f"Unsupported WebSocket scheme: {parsed.scheme!r}")
+        host = (parsed.hostname or "").lower()
+        if host not in _LOOPBACK_HOSTS:
+            raise ChromeSessionUnavailable(f"Refusing non-loopback CDP WebSocket host: {host!r}")
+        port = parsed.port
+        if not port:
+            raise ChromeSessionUnavailable(f"Missing port in CDP WebSocket URL: {ws_url!r}")
+        target = parsed.path or "/"
+        if parsed.query:
+            target = f"{target}?{parsed.query}"
+
+        deadline = time.monotonic() + max(0.5, float(timeout))
+        sock: Optional[socket.socket] = None
+        try:
+            sock = socket.create_connection((host, port), timeout=max(0.5, deadline - time.monotonic()))
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                pass
+
+            ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
+            req = (
+                f"GET {target} HTTP/1.1\r\n"
+                f"Host: {host}:{port}\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {ws_key}\r\n"
+                "Sec-WebSocket-Version: 13\r\n"
+                "\r\n"
+            ).encode("ascii")
+            sock.settimeout(max(0.1, deadline - time.monotonic()))
+            sock.sendall(req)
+
+            raw = bytearray()
+            header_end = -1
+            while header_end < 0:
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    raise TimeoutError("Timed out waiting for WebSocket handshake response")
+                sock.settimeout(rem)
+                chunk = sock.recv(4096)
+                if not chunk:
+                    raise ConnectionError("EOF during WebSocket handshake")
+                raw.extend(chunk)
+                header_end = raw.find(b"\r\n\r\n")
+                if len(raw) > 65536 and header_end < 0:
+                    raise ConnectionError("WebSocket handshake headers exceeded 64 KiB")
+
+            header_bytes = bytes(raw[:header_end])
+            leftover = bytes(raw[header_end + 4 :])
+            lines = header_bytes.decode("iso-8859-1").split("\r\n")
+            if not lines or " 101 " not in lines[0]:
+                raise ConnectionError(f"WebSocket upgrade rejected: {lines[0] if lines else 'empty'}")
+
+            headers: Dict[str, str] = {}
+            for line in lines[1:]:
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    headers[k.strip().lower()] = v.strip()
+
+            expected_accept = base64.b64encode(
+                hashlib.sha1((ws_key + _WS_GUID).encode("ascii")).digest()
+            ).decode("ascii")
+            if headers.get("sec-websocket-accept") != expected_accept:
+                raise ConnectionError("Invalid Sec-WebSocket-Accept in WebSocket handshake")
+
+            return cls(sock, initial_buf=leftover)
+        except Exception:
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+            raise
+
+    def _send_frame(self, opcode: int, payload: bytes, timeout: float = 15.0) -> None:
+        if self._sock is None:
+            raise ConnectionError("WebSocket is closed")
+        n = len(payload)
+        header = bytearray()
+        header.append(0x80 | (opcode & 0x0F))
+        if n < 126:
+            header.append(0x80 | n)
+        elif n < 65536:
+            header.append(0x80 | 126)
+            header.extend(struct.pack("!H", n))
+        else:
+            header.append(0x80 | 127)
+            header.extend(struct.pack("!Q", n))
+        mask_key = os.urandom(4)
+        header.extend(mask_key)
+        masked = _mask_payload(payload, mask_key)
+        self._sock.settimeout(max(0.5, float(timeout)))
+        self._sock.sendall(bytes(header) + masked)
+
+    def send_text(self, text: str, timeout: float = 15.0) -> None:
+        self._send_frame(0x1, text.encode("utf-8"), timeout=timeout)
+
+    def _recv_exact(self, n: int, deadline: float) -> bytes:
+        if self._sock is None:
+            raise ConnectionError("WebSocket is closed")
+        while len(self._buf) < n:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                raise TimeoutError("WebSocket receive timed out")
+            self._sock.settimeout(rem)
+            need = max(4096, n - len(self._buf))
+            chunk = self._sock.recv(min(need, 262144))
+            if not chunk:
+                raise ConnectionError("WebSocket closed unexpectedly (EOF)")
+            self._buf.extend(chunk)
+        data = bytes(self._buf[:n])
+        del self._buf[:n]
+        return data
+
+    def _read_single_frame(self, deadline: float) -> Tuple[bool, int, bytes]:
+        b0, b1 = self._recv_exact(2, deadline)
+        fin = bool(b0 & 0x80)
+        opcode = b0 & 0x0F
+        masked = bool(b1 & 0x80)
+        length = b1 & 0x7F
+        if length == 126:
+            length = struct.unpack("!H", self._recv_exact(2, deadline))[0]
+        elif length == 127:
+            length = struct.unpack("!Q", self._recv_exact(8, deadline))[0]
+        mask_key = self._recv_exact(4, deadline) if masked else b""
+        payload = self._recv_exact(length, deadline) if length else b""
+        if masked and payload:
+            payload = _mask_payload(payload, mask_key)
+        return fin, opcode, payload
+
+    def recv_text(self, timeout: float = 30.0) -> str:
+        deadline = time.monotonic() + max(0.1, float(timeout))
+        fragments: List[bytes] = []
+        expecting_continuation = False
+        while True:
+            fin, opcode, payload = self._read_single_frame(deadline)
+            if opcode == 0x9:  # PING
+                try:
+                    self._send_frame(0xA, payload, timeout=max(0.5, deadline - time.monotonic()))
+                except OSError:
+                    pass
+                continue
+            if opcode == 0xA:  # PONG
+                continue
+            if opcode == 0x8:  # CLOSE
+                try:
+                    self._send_frame(0x8, payload[:2], timeout=1.0)
+                except OSError:
+                    pass
+                self.close()
+                raise ConnectionError("WebSocket closed by remote peer")
+            if opcode == 0x1:  # TEXT
+                if expecting_continuation:
+                    raise ConnectionError("Unexpected TEXT frame during fragmented message")
+                fragments.append(payload)
+                if fin:
+                    return b"".join(fragments).decode("utf-8")
+                expecting_continuation = True
+            elif opcode == 0x0:  # CONTINUATION
+                if not expecting_continuation:
+                    raise ConnectionError("Unexpected CONTINUATION frame")
+                fragments.append(payload)
+                if fin:
+                    return b"".join(fragments).decode("utf-8")
+            elif opcode == 0x2:  # BINARY
+                if not fin:
+                    expecting_continuation = True
+                else:
+                    raise ConnectionError("Unexpected BINARY WebSocket frame from CDP")
+            else:
+                raise ConnectionError(f"Unsupported WebSocket opcode: 0x{opcode:x}")
+
+    def close(self) -> None:
+        sock = self._sock
+        self._sock = None
+        if sock is not None:
+            try:
+                sock.settimeout(0.25)
+                # Best-effort masked close frame
+                mask_key = os.urandom(4)
+                sock.sendall(b"\x88\x80" + mask_key)
+            except OSError:
+                pass
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+
+def _fetch_local_json(url: str, timeout: float) -> Any:
+    """Fetch local CDP discovery endpoint while bypassing all system/env proxies."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    with opener.open(req, timeout=max(0.2, float(timeout))) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def _terminate_process_tree(pid: int) -> None:
+    """Deterministically terminate a process and every descendant via psutil."""
+    try:
+        root = psutil.Process(pid)
+    except psutil.NoSuchProcess:
+        return
+    try:
+        children = root.children(recursive=True)
+    except psutil.Error:
+        children = []
+    procs = children + [root]
+    for p in procs:
+        try:
+            p.terminate()
+        except psutil.Error:
+            pass
+    _, alive = psutil.wait_procs(procs, timeout=3.0)
+    if alive:
+        for p in alive:
+            try:
+                p.kill()
+            except psutil.Error:
+                pass
+        psutil.wait_procs(alive, timeout=2.0)
+
+
+def _remove_dir_with_retries(path: Path, attempts: int = 15, delay_sec: float = 0.05) -> None:
+    """Remove temporary Chrome user-data/crash-dumps dir cleanly on Windows."""
+    if not path.exists():
+        return
+    for i in range(attempts):
+        try:
+            shutil.rmtree(path)
+            return
+        except OSError:
+            if i == attempts - 1:
+                shutil.rmtree(path, ignore_errors=True)
+                return
+            time.sleep(delay_sec)
+
+
+class PersistentChromePreview:
+    """Thread-safe persistent headless Chrome/Edge CDP worker for fast PNG previews."""
+
+    def __init__(
+        self,
+        chrome_bin: Optional[Path] = None,
+        *,
+        startup_timeout_sec: float = 12.0,
+        idle_timeout_sec: float = 300.0,
+    ) -> None:
+        self._chrome_bin = Path(chrome_bin) if chrome_bin is not None else None
+        self._startup_timeout_sec = float(startup_timeout_sec)
+        self._idle_timeout_sec = float(idle_timeout_sec)
+        self._lock = threading.RLock()
+        self._proc: Optional[subprocess.Popen[str]] = None
+        self._ws: Optional[_SimpleWebSocket] = None
+        self._temp_dir: Optional[Path] = None
+        self._port: Optional[int] = None
+        self._frame_id: Optional[str] = None
+        self._cmd_id: int = 0
+        self._stderr_thread: Optional[threading.Thread] = None
+        self._stderr_tail: Deque[str] = collections.deque(maxlen=40)
+        self._idle_timer: Optional[threading.Timer] = None
+        self._last_used: float = 0.0
+
+    @property
+    def pid(self) -> Optional[int]:
+        with self._lock:
+            return self._proc.pid if self._proc is not None else None
+
+    @property
+    def temp_dir(self) -> Optional[Path]:
+        with self._lock:
+            return self._temp_dir
+
+    @property
+    def is_alive(self) -> bool:
+        with self._lock:
+            return (
+                self._proc is not None
+                and self._proc.poll() is None
+                and self._ws is not None
+                and self._frame_id is not None
+            )
+
+    def _cancel_idle_timer_unlocked(self) -> None:
+        if self._idle_timer is not None:
+            self._idle_timer.cancel()
+            self._idle_timer = None
+
+    def _schedule_idle_timer_unlocked(self) -> None:
+        self._cancel_idle_timer_unlocked()
+        if self._idle_timeout_sec <= 0:
+            return
+        timer = threading.Timer(self._idle_timeout_sec, self._close_if_idle)
+        timer.daemon = True
+        self._idle_timer = timer
+        timer.start()
+
+    def _close_if_idle(self) -> None:
+        with self._lock:
+            if self._proc is None:
+                return
+            if (time.monotonic() - self._last_used) >= (self._idle_timeout_sec - 0.1):
+                self._close_unlocked()
+
+    def _close_unlocked(self) -> None:
+        self._cancel_idle_timer_unlocked()
+        ws = self._ws
+        self._ws = None
+        self._frame_id = None
+        self._port = None
+        if ws is not None:
+            ws.close()
+
+        proc = self._proc
+        self._proc = None
+        if proc is not None:
+            _terminate_process_tree(proc.pid)
+            try:
+                proc.wait(timeout=2.0)
+            except Exception:
+                pass
+            if proc.stderr is not None:
+                try:
+                    proc.stderr.close()
+                except OSError:
+                    pass
+
+        t = self._stderr_thread
+        self._stderr_thread = None
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=1.0)
+
+        td = self._temp_dir
+        self._temp_dir = None
+        if td is not None:
+            _remove_dir_with_retries(td)
+
+    def close(self) -> None:
+        """Deterministically shut down Chrome, kill process tree, and delete temp profile dir."""
+        with self._lock:
+            self._close_unlocked()
+
+    def _cdp_call_unlocked(
+        self, method: str, params: Optional[Dict[str, Any]] = None, *, timeout: float = 30.0
+    ) -> Dict[str, Any]:
+        if self._ws is None:
+            raise ConnectionError("CDP WebSocket is not connected")
+        self._cmd_id += 1
+        cid = self._cmd_id
+        payload = json.dumps({"id": cid, "method": method, "params": params or {}}, ensure_ascii=False)
+        deadline = time.monotonic() + max(0.5, float(timeout))
+        self._ws.send_text(payload, timeout=max(0.5, deadline - time.monotonic()))
+        while True:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                raise TimeoutError(f"CDP command {method} timed out after {timeout:.1f}s")
+            raw = self._ws.recv_text(timeout=rem)
+            msg = json.loads(raw)
+            if msg.get("id") == cid:
+                if "error" in msg:
+                    raise _CdpCommandError(f"CDP {method} failed: {msg['error']}")
+                result = msg.get("result")
+                return result if isinstance(result, dict) else {}
+
+    def _discover_page_ws_url(self, port: int, deadline: float) -> str:
+        list_url = f"http://127.0.0.1:{port}/json"
+        last_err: Optional[Exception] = None
+        while time.monotonic() < deadline:
+            if self._proc is not None and self._proc.poll() is not None:
+                raise ChromeSessionUnavailable(
+                    f"Chrome exited (code={self._proc.returncode}) during CDP discovery"
+                )
+            rem = max(0.2, min(2.0, deadline - time.monotonic()))
+            try:
+                targets = _fetch_local_json(list_url, timeout=rem)
+                if isinstance(targets, list):
+                    for entry in targets:
+                        if (
+                            isinstance(entry, dict)
+                            and entry.get("type") == "page"
+                            and isinstance(entry.get("webSocketDebuggerUrl"), str)
+                            and entry["webSocketDebuggerUrl"].startswith("ws://")
+                        ):
+                            return entry["webSocketDebuggerUrl"]
+            except (OSError, urllib.error.URLError, ValueError) as exc:
+                last_err = exc
+            time.sleep(0.05)
+        raise ChromeSessionUnavailable(
+            f"Could not discover CDP page target at {list_url}: {last_err or 'no page target found'}"
+        )
+
+    def _ensure_started_unlocked(self) -> None:
+        if (
+            self._proc is not None
+            and self._proc.poll() is None
+            and self._ws is not None
+            and self._frame_id is not None
+        ):
+            return
+
+        self._close_unlocked()
+        chrome = self._chrome_bin or find_chrome_bin()
+        if chrome is None or not chrome.is_file():
+            raise ChromeSessionUnavailable(
+                "Headless Chrome/Edge binary not found for persistent preview session."
+            )
+
+        temp_dir = Path(tempfile.mkdtemp(prefix="scifig_cdp_"))
+        profile_dir = temp_dir / "chrome_profile"
+        dumps_dir = temp_dir / "crash_dumps"
+        profile_dir.mkdir()
+        dumps_dir.mkdir()
+        self._temp_dir = temp_dir
+        self._stderr_tail.clear()
+
+        cmd = [
+            str(chrome),
+            "--headless=new",
+            "--disable-gpu",
+            "--remote-debugging-port=0",
+            f"--user-data-dir={profile_dir.resolve()}",
+            f"--crash-dumps-dir={dumps_dir.resolve()}",
+            "--host-resolver-rules=MAP * ~NOTFOUND",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-networking",
+            "--disable-extensions",
+            "about:blank",
+        ]
+        popen_kwargs: Dict[str, Any] = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.PIPE,
+            "encoding": "utf-8",
+            "errors": "replace",
+        }
+        if os.name == "nt":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+        try:
+            proc = subprocess.Popen(cmd, **popen_kwargs)
+        except OSError as exc:
+            self._close_unlocked()
+            raise ChromeSessionUnavailable(f"Failed to launch {chrome.name}: {exc}") from exc
+
+        self._proc = proc
+        port_holder: Dict[str, Optional[int]] = {"port": None}
+        port_ready = threading.Event()
+        stderr_eof = threading.Event()
+
+        def _drain_stderr(stream: Any) -> None:
+            try:
+                for line in stream:
+                    cleaned = line.rstrip("\r\n")
+                    if cleaned:
+                        self._stderr_tail.append(cleaned)
+                    if port_holder["port"] is None:
+                        m = _DEVTOOLS_PORT_RE.search(cleaned)
+                        if m:
+                            port_holder["port"] = int(m.group(1))
+                            port_ready.set()
+            except Exception:
+                pass
+            finally:
+                stderr_eof.set()
+
+        reader = threading.Thread(
+            target=_drain_stderr,
+            args=(proc.stderr,),
+            name="scifig-chrome-stderr",
+            daemon=True,
+        )
+        self._stderr_thread = reader
+        reader.start()
+
+        deadline = time.monotonic() + self._startup_timeout_sec
+        try:
+            while not port_ready.is_set():
+                if proc.poll() is not None or stderr_eof.is_set():
+                    tail = " | ".join(list(self._stderr_tail)[-5:])
+                    raise ChromeSessionUnavailable(
+                        f"{chrome.name} exited before CDP became ready (code={proc.poll()}): {tail}"
+                    )
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    tail = " | ".join(list(self._stderr_tail)[-5:])
+                    raise ChromeSessionUnavailable(
+                        f"Timed out waiting {self._startup_timeout_sec:.1f}s for DevTools listening port: {tail}"
+                    )
+                port_ready.wait(timeout=min(0.1, rem))
+
+            port = port_holder["port"]
+            if not port:
+                raise ChromeSessionUnavailable("Failed to parse DevTools port from Chrome stderr")
+            self._port = port
+
+            ws_url = self._discover_page_ws_url(port, deadline)
+            rem = max(1.0, deadline - time.monotonic())
+            self._ws = _SimpleWebSocket.connect(ws_url, timeout=rem)
+
+            tree = self._cdp_call_unlocked("Page.getFrameTree", timeout=rem)
+            frame_id = tree.get("frameTree", {}).get("frame", {}).get("id")
+            if not isinstance(frame_id, str) or not frame_id:
+                raise ChromeSessionUnavailable("CDP Page.getFrameTree returned no main frameId")
+            self._frame_id = frame_id
+            self._last_used = time.monotonic()
+        except ChromeSessionUnavailable:
+            self._close_unlocked()
+            raise
+        except Exception as exc:
+            self._close_unlocked()
+            raise ChromeSessionUnavailable(f"Chrome CDP startup failed: {exc}") from exc
+
+    def _render_once_unlocked(
+        self,
+        html: str,
+        pw: int,
+        ph: int,
+        scale: int,
+        css_w: float,
+        css_h: float,
+        *,
+        transparent: bool,
+        timeout_sec: float,
+    ) -> Image.Image:
+        deadline = time.monotonic() + max(1.0, float(timeout_sec))
+
+        def _rem() -> float:
+            r = deadline - time.monotonic()
+            if r <= 0:
+                raise TimeoutError(f"CDP render timed out after {timeout_sec:.1f}s")
+            return r
+
+        vp_w = max(1, int(math.ceil(css_w)))
+        vp_h = max(1, int(math.ceil(css_h)))
+        self._cdp_call_unlocked(
+            "Emulation.setDeviceMetricsOverride",
+            {
+                "width": vp_w,
+                "height": vp_h,
+                "deviceScaleFactor": float(scale),
+                "mobile": False,
+            },
+            timeout=_rem(),
+        )
+        if transparent:
+            bg_params: Dict[str, Any] = {"color": {"r": 0, "g": 0, "b": 0, "a": 0}}
+        else:
+            bg_params = {}
+        self._cdp_call_unlocked(
+            "Emulation.setDefaultBackgroundColorOverride",
+            bg_params,
+            timeout=_rem(),
+        )
+        self._cdp_call_unlocked(
+            "Page.setDocumentContent",
+            {"frameId": self._frame_id, "html": html},
+            timeout=_rem(),
+        )
+        self._cdp_call_unlocked(
+            "Runtime.evaluate",
+            {
+                "expression": (
+                    "(async () => {"
+                    "  if (document.fonts && document.fonts.ready) { await document.fonts.ready; }"
+                    "  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));"
+                    "  return true;"
+                    "})()"
+                ),
+                "awaitPromise": True,
+                "returnByValue": True,
+            },
+            timeout=_rem(),
+        )
+        # Capture using vp_w/vp_h (ceil of css_w/css_h) at scale=1 so odd device pixel
+        # dimensions (e.g. pw=2127 @ scale=2 -> css_w=1063.5) never truncate by 1 px,
+        # then crop strictly to (0, 0, pw, ph) matching `_run_chrome_raster`.
+        shot = self._cdp_call_unlocked(
+            "Page.captureScreenshot",
+            {
+                "format": "png",
+                "clip": {
+                    "x": 0,
+                    "y": 0,
+                    "width": vp_w,
+                    "height": vp_h,
+                    "scale": 1,
+                },
+                "fromSurface": True,
+            },
+            timeout=_rem(),
+        )
+        b64_data = shot.get("data")
+        if not isinstance(b64_data, str) or not b64_data:
+            raise RuntimeError("CDP Page.captureScreenshot returned empty PNG payload")
+        raw_png = base64.b64decode(b64_data)
+        with Image.open(io.BytesIO(raw_png)) as im:
+            im.load()
+            if im.width < pw or im.height < ph:
+                raise RuntimeError(
+                    f"EXPORT_RASTER_TRUNCATED Chrome CDP screenshot {im.size} smaller than target {(pw, ph)}"
+                )
+            cropped = im.crop((0, 0, pw, ph))
+            if transparent:
+                return cropped.convert("RGBA")
+            if cropped.mode in ("RGBA", "LA"):
+                bg = Image.new("RGB", (pw, ph), (255, 255, 255))
+                bg.paste(cropped, mask=cropped.split()[-1])
+                return bg
+            return cropped.convert("RGB")
+
+    def render_svg_png(
+        self,
+        svg_text: str,
+        width_mm: float,
+        height_mm: float,
+        dpi: int,
+        *,
+        transparent: bool = False,
+        minimum_pixels: bool = False,
+        timeout_sec: float = 30.0,
+    ) -> Image.Image:
+        """Render SVG markup into an exact `(pw, ph)` Pillow Image over persistent CDP."""
+        from sci_fig.export.publication import MAX_EXPORT_MEGAPIXELS, _build_inline_svg_html
+
+        if width_mm <= 0 or height_mm <= 0 or dpi <= 0:
+            raise ValueError(
+                f"EXPORT_INVALID_SVG_SIZE invalid render dimensions ({width_mm}x{height_mm} mm @ {dpi} DPI)"
+            )
+        pixels = math.ceil if minimum_pixels else round
+        pw = max(1, pixels(width_mm * dpi / 25.4))
+        ph = max(1, pixels(height_mm * dpi / 25.4))
+        mp = (pw * ph) / 1_000_000.0
+        if mp > MAX_EXPORT_MEGAPIXELS:
+            raise ValueError(
+                f"EXPORT_TOO_LARGE target raster {pw}x{ph} ({mp:.1f} MP) exceeds {MAX_EXPORT_MEGAPIXELS:.0f} MP limit"
+            )
+        scale = 4 if max(pw, ph) > 4000 else (2 if max(pw, ph) > 2000 else 1)
+        css_w = pw / float(scale)
+        css_h = ph / float(scale)
+        html = _build_inline_svg_html(
+            svg_text,
+            width_mm,
+            height_mm,
+            css_w=css_w,
+            css_h=css_h,
+            transparent=transparent,
+        )
+
+        with self._lock:
+            self._cancel_idle_timer_unlocked()
+            last_exc: Optional[Exception] = None
+            for attempt in range(2):
+                self._ensure_started_unlocked()
+                try:
+                    im = self._render_once_unlocked(
+                        html,
+                        pw,
+                        ph,
+                        scale,
+                        css_w,
+                        css_h,
+                        transparent=transparent,
+                        timeout_sec=timeout_sec,
+                    )
+                    self._last_used = time.monotonic()
+                    self._schedule_idle_timer_unlocked()
+                    return im
+                except ValueError:
+                    self._last_used = time.monotonic()
+                    self._schedule_idle_timer_unlocked()
+                    raise
+                except Exception as exc:
+                    last_exc = exc
+                    self._close_unlocked()
+                    if attempt == 0:
+                        continue
+            raise ChromeSessionUnavailable(
+                f"Persistent Chrome CDP render failed after restart retry: {last_exc}"
+            ) from last_exc
+
+
+_SINGLETON_LOCK = threading.Lock()
+_PREVIEW_CHROME: Optional[PersistentChromePreview] = None
+
+
+def get_preview_chrome(
+    chrome_bin: Optional[Path] = None,
+    *,
+    startup_timeout_sec: float = 12.0,
+    idle_timeout_sec: float = 300.0,
+) -> PersistentChromePreview:
+    """Return the process-wide thread-safe PersistentChromePreview singleton."""
+    global _PREVIEW_CHROME
+    with _SINGLETON_LOCK:
+        if _PREVIEW_CHROME is None:
+            _PREVIEW_CHROME = PersistentChromePreview(
+                chrome_bin=chrome_bin,
+                startup_timeout_sec=startup_timeout_sec,
+                idle_timeout_sec=idle_timeout_sec,
+            )
+        elif chrome_bin is not None and _PREVIEW_CHROME._chrome_bin != Path(chrome_bin):
+            _PREVIEW_CHROME.close()
+            _PREVIEW_CHROME = PersistentChromePreview(
+                chrome_bin=chrome_bin,
+                startup_timeout_sec=startup_timeout_sec,
+                idle_timeout_sec=idle_timeout_sec,
+            )
+        return _PREVIEW_CHROME
+
+
+def shutdown_preview_chrome() -> None:
+    """Shut down the singleton preview Chrome session and clean all child PIDs + temp files."""
+    global _PREVIEW_CHROME
+    with _SINGLETON_LOCK:
+        inst = _PREVIEW_CHROME
+        _PREVIEW_CHROME = None
+    if inst is not None:
+        inst.close()
+
+
+atexit.register(shutdown_preview_chrome)
