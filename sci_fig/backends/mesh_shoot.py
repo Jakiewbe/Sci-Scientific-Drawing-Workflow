@@ -259,7 +259,19 @@ def shoot_external_mesh(
     - `out_dir/contact_sheet.jpg`: white-backdrop 2x2 labeled overview
     - `out_dir/shoot_manifest.json`: structured manifest + ready-to-paste `free_canvas` YAML
     """
+    from sci_fig.ir.validator import _RESTRICTED_DATA_ROOT
+
     resolved_mesh, _workspace_root = _resolve_workspace_mesh(Path(mesh_file), base_dir)
+    out_raw = str(out_dir)
+    if not out_raw.strip() or "\x00" in out_raw:
+        raise ValueError("MESH_OUT_DIR_INVALID: out_dir must be a non-empty path")
+    out_win = PureWindowsPath(out_raw)
+    if (out_win.drive and not out_win.is_absolute()) or out_raw.replace("/", "\\").startswith("\\\\"):
+        raise ValueError(f"MESH_OUT_DIR_OUTSIDE_WORKSPACE: unsupported path form {out_raw!r}")
+    out_path = Path(out_dir)
+    sandbox = _RESTRICTED_DATA_ROOT.get()
+    if sandbox is not None and not out_path.resolve().is_relative_to(sandbox.resolve()):
+        raise ValueError("MESH_OUT_DIR_OUTSIDE_WORKSPACE: out_dir escapes restricted workspace root.")
     if preset not in LOOKDEV_PRESETS:
         raise ValueError(f"MESH_SHOOT_INVALID_PRESET: {preset!r} not in {LOOKDEV_PRESETS}")
     if isinstance(resolution, bool) or not isinstance(resolution, int) or not (64 <= resolution <= 4096):
@@ -291,7 +303,6 @@ def shoot_external_mesh(
             "Install Blender 4.3+ (set BLENDER_BIN) or official `bpy` (set SCI_FIG_BPY_PYTHON)."
         )
 
-    out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
     source_sha256 = hashlib.sha256(resolved_mesh.read_bytes()).hexdigest()
 

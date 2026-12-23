@@ -477,8 +477,9 @@ def resolve_declarative_free_canvas(
         for ref_key in ("right_of", "left_of", "below", "above", "match_height", "match_width"):
             if ref_key in s:
                 target = s[ref_key]
-                deps[sid].add(target)
-                rev_deps[target].append(sid)
+                if target not in deps[sid]:
+                    deps[sid].add(target)
+                    rev_deps[target].append(sid)
 
     in_deg = {sid: len(deps[sid]) for sid in step_ids}
     queue = [sid for sid in step_ids if in_deg[sid] == 0]
@@ -1186,6 +1187,10 @@ def _apply_pos_update(item: Dict[str, Any], new_x: float, new_y: float) -> None:
     dx, dy = new_x - old_x, new_y - old_y
     item["x_mm"] = round(new_x, 2)
     item["y_mm"] = round(new_y, 2)
+    if item.get("type") == "scale_bar" and "x2_mm" in item and "y2_mm" in item:
+        length = float(item["x2_mm"]) - old_x
+        item["x2_mm"] = round(item["x_mm"] + length, 2)
+        item["y2_mm"] = item["y_mm"]
     bindings = item.get("bindings")
     if isinstance(bindings, dict) and "pos" in bindings:
         off = list(bindings["pos"].get("offset_mm", [0.0, 0.0]))
@@ -1879,10 +1884,7 @@ def _clamp_overlay_to_canvas(
         dx = (_EDGE_PAD_MM - xmin) if xmin < _EDGE_PAD_MM else ((W - _EDGE_PAD_MM - xmax) if xmax > W - _EDGE_PAD_MM else 0.0)
         dy = (_EDGE_PAD_MM - ymin) if ymin < _EDGE_PAD_MM else ((H - _EDGE_PAD_MM - ymax) if ymax > H - _EDGE_PAD_MM else 0.0)
         if abs(dx) > 1e-4 or abs(dy) > 1e-4:
-            length = float(item["x2_mm"]) - float(item["x_mm"])
             _apply_pos_update(item, float(item["x_mm"]) + dx, float(item["y_mm"]) + dy)
-            item["x2_mm"] = round(float(item["x_mm"]) + length, 2)
-            item["y2_mm"] = item["y_mm"]
 
     return _snapshot_overlay(item) != before
 
@@ -2198,7 +2200,7 @@ def solve_canvas_overlays(
                             ky = max(0.2, min(H - 0.2, min_v - stub))
                             ea, eb = (ub, ky), (ua, ky)
 
-                        prev_a, prev_b = _snapshot_overlay(oa), _snapshot_overlay(ob)
+                        prev_a, prev_b = copy.deepcopy(oa), copy.deepcopy(ob)
                         _apply_callout_update(oa, ub, vb, sb, elbow=ea)
                         _apply_callout_update(ob, ua, va, sa, elbow=eb)
                         sa_segs = _callout_geometry(oa, font, {})[0]
@@ -2209,7 +2211,9 @@ def solve_canvas_overlays(
                             changed_this_iter = True
                             break
                         # Revert and fall through to escape search if swap did not uncross
+                        oa.clear()
                         oa.update(prev_a)
+                        ob.clear()
                         ob.update(prev_b)
                 # Otherwise relocate whichever one is movable
                 mover = b_id if _can_move(b_id) else (a_id if _can_move(a_id) else None)
@@ -2354,11 +2358,9 @@ def solve_canvas_overlays(
 
 
 def _flow_pair(a: float, b: float) -> Any:
-    from ruamel.yaml.comments import CommentedSeq
+    from sci_fig import yaml_roundtrip
 
-    seq = CommentedSeq([round(float(a), 2), round(float(b), 2)])
-    seq.fa.set_flow_style()
-    return seq
+    return yaml_roundtrip._to_rt_value([round(float(a), 2), round(float(b), 2)])
 
 
 def _coords_differ(existing: Any, target: Sequence[float], tol: float = 1e-2) -> bool:
@@ -2378,6 +2380,8 @@ def write_back_resolved_yaml(
     backup: bool = True,
 ) -> Dict[str, Any]:
     """Patch ONLY changed coordinates/font sizes in flow.yaml while preserving comments and key order."""
+    from sci_fig import yaml_roundtrip
+
     yaml_path = Path(yaml_path)
     raw_bytes = yaml_path.read_bytes()
     backup_path: Optional[Path] = None
@@ -2389,11 +2393,7 @@ def write_back_resolved_yaml(
     if is_json:
         doc = json.loads(raw_bytes.decode("utf-8-sig"))
     else:
-        from ruamel.yaml import YAML
-
-        yml = YAML(typ="rt")
-        yml.preserve_quotes = True
-        doc = yml.load(raw_bytes.decode("utf-8-sig"))
+        doc = yaml_roundtrip.load_yaml_rt(yaml_path)
 
     if not isinstance(doc, dict):
         raise ValueError(f"Expected a mapping in {yaml_path}")
@@ -2458,6 +2458,7 @@ def write_back_resolved_yaml(
             kind = ov.get("type", ov.get("kind", sov.get("type")))
             ov_changed = False
             needs_mm = False
+            updated_keys: Set[str] = set()
 
             if kind == "elbow_callout":
                 if "x2_mm" in src and "y2_mm" in src:
@@ -2465,17 +2466,41 @@ def write_back_resolved_yaml(
                     if ov.get("end") == "auto" or _coords_differ(ov.get("end"), target_end):
                         ov["end"] = list(target_end) if is_json else _flow_pair(*target_end)
                         ov_changed = True
+                        updated_keys.add("end")
                         if target_end[0] <= 1.0 or target_end[1] <= 1.0:
                             needs_mm = True
                 if "side" in src and ov.get("side") != src["side"]:
                     ov["side"] = src["side"]
                     ov_changed = True
+                    updated_keys.add("side")
                 if "elbow_mm" in src and isinstance(src["elbow_mm"], (list, tuple)) and len(src["elbow_mm"]) == 2:
                     target_elbow = (round(float(src["elbow_mm"][0]), 2), round(float(src["elbow_mm"][1]), 2))
                     if _coords_differ(ov.get("elbow"), target_elbow):
                         ov["elbow"] = list(target_elbow) if is_json else _flow_pair(*target_elbow)
                         ov_changed = True
+                        updated_keys.add("elbow")
                         if target_elbow[0] <= 1.0 or target_elbow[1] <= 1.0:
+                            needs_mm = True
+            elif kind in ("arrow", "divider"):
+                if "x_mm" in src and "y_mm" in src and not isinstance(ov.get("from"), dict):
+                    target_from = (round(float(src["x_mm"]), 2), round(float(src["y_mm"]), 2))
+                    if _coords_differ(ov.get("from"), target_from):
+                        ov["from"] = list(target_from) if is_json else _flow_pair(*target_from)
+                        ov.pop("x1", None)
+                        ov.pop("y1", None)
+                        ov_changed = True
+                        updated_keys.add("from")
+                        if target_from[0] <= 1.0 or target_from[1] <= 1.0:
+                            needs_mm = True
+                if "x2_mm" in src and "y2_mm" in src and not isinstance(ov.get("to"), dict):
+                    target_to = (round(float(src["x2_mm"]), 2), round(float(src["y2_mm"]), 2))
+                    if _coords_differ(ov.get("to"), target_to):
+                        ov["to"] = list(target_to) if is_json else _flow_pair(*target_to)
+                        ov.pop("x2", None)
+                        ov.pop("y2", None)
+                        ov_changed = True
+                        updated_keys.add("to")
+                        if target_to[0] <= 1.0 or target_to[1] <= 1.0:
                             needs_mm = True
             elif kind in ("text", "legend", "colorbar", "box", "ring", "scale_bar"):
                 if "x_mm" in src and "y_mm" in src:
@@ -2488,10 +2513,12 @@ def write_back_resolved_yaml(
                             if _coords_differ(ov["pos"].get("offset_mm"), off):
                                 ov["pos"]["offset_mm"] = list(off) if is_json else _flow_pair(*off)
                                 ov_changed = True
+                                updated_keys.add("pos")
                     elif "pos" in ov or ("x" not in ov and "y" not in ov):
                         if ov.get("pos") == "auto" or _coords_differ(ov.get("pos"), target_pos):
                             ov["pos"] = list(target_pos) if is_json else _flow_pair(*target_pos)
                             ov_changed = True
+                            updated_keys.add("pos")
                             if target_pos[0] <= 1.0 or target_pos[1] <= 1.0:
                                 needs_mm = True
                     else:
@@ -2499,6 +2526,7 @@ def write_back_resolved_yaml(
                             ov["x"] = target_pos[0]
                             ov["y"] = target_pos[1]
                             ov_changed = True
+                            updated_keys.update({"x", "y"})
                             if target_pos[0] <= 1.0 or target_pos[1] <= 1.0:
                                 needs_mm = True
 
@@ -2508,15 +2536,40 @@ def write_back_resolved_yaml(
                 if old_pt is not None and _is_finite_num(old_pt) and abs(float(old_pt) - new_pt) > 1e-2:
                     ov["font_size_pt"] = new_pt
                     ov_changed = True
+                    updated_keys.add("font_size_pt")
 
             if ov_changed:
-                if ov.get("unit") == "relative":
-                    if kind == "elbow_callout" and not isinstance(ov.get("target"), dict) and "x_mm" in sov and "y_mm" in sov:
-                        t_pt = (round(float(sov["x_mm"]), 2), round(float(sov["y_mm"]), 2))
-                        ov["target"] = list(t_pt) if is_json else _flow_pair(*t_pt)
+                raw_unit = ov.get("unit", ov.get("units", "auto"))
+                if kind == "colorbar" and raw_unit not in ("auto", "relative", "mm"):
+                    raw_unit = ov.get("units", "mm")
+                if raw_unit == "relative" or (needs_mm and raw_unit != "mm"):
+                    sibling_patch: Dict[str, Any] = {"unit": "mm"}
+                    for k_done in updated_keys:
+                        if k_done in ov:
+                            sibling_patch[k_done] = ov[k_done]
+                    ir_ref = {**sov, **src} if src is not sov else sov
+                    yaml_roundtrip.complete_overlay_mm_patch(ov, ir_ref, sibling_patch)
+                    for sk, sv in sibling_patch.items():
+                        if sk in updated_keys or sk == "unit":
+                            continue
+                        if isinstance(sv, list) and len(sv) == 2:
+                            ov[sk] = list(sv) if is_json else _flow_pair(sv[0], sv[1])
+                        else:
+                            ov[sk] = sv
+                        if sk == "pos":
+                            ov.pop("x", None)
+                            ov.pop("y", None)
+                        elif sk == "from":
+                            ov.pop("x1", None)
+                            ov.pop("y1", None)
+                        elif sk == "to":
+                            ov.pop("x2", None)
+                            ov.pop("y2", None)
+                        elif sk in ("rx", "ry"):
+                            ov.pop("r", None)
                     ov["unit"] = "mm"
-                elif needs_mm:
-                    ov["unit"] = "mm"
+                    if kind != "colorbar" and "units" in ov:
+                        ov.pop("units", None)
                 updated_overlays.append(str(oid))
 
     changed = bool(updated_steps or updated_overlays)
@@ -2524,9 +2577,7 @@ def write_back_resolved_yaml(
         if is_json:
             yaml_path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         else:
-            buf = io.StringIO()
-            yml.dump(doc, buf)
-            yaml_path.write_text(buf.getvalue(), encoding="utf-8")
+            yaml_roundtrip.dump_yaml_rt(doc, yaml_path, backup=False)
 
     return {
         "yaml_path": str(yaml_path),

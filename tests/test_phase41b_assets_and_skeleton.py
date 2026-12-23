@@ -187,6 +187,11 @@ class Phase41BAssetsAndSkeleton(unittest.TestCase):
         _make_diagram_with_cavity((255, 255, 255)).save(photo_path)
         spec_path = self.root / "photo.yaml"
 
+        base_ir = asset_to_ir(
+            {"model": "photo", "image_file": "microscopy.png", "source_kind": "microscope"},
+            spec_path,
+            data_dir=self.out,
+        )
         for bad_opts in (
             {"remove_bg": "white"},
             {"remove_bg": "edge"},
@@ -194,11 +199,18 @@ class Phase41BAssetsAndSkeleton(unittest.TestCase):
             {"match_exposure": "auto"},
         ):
             with self.subTest(bad_opts=bad_opts):
-                ir = asset_to_ir(
-                    {"model": "photo", "image_file": "microscopy.png", "source_kind": "microscope", **bad_opts},
-                    spec_path,
-                    data_dir=self.out,
-                )
+                # Early guard at AssetSpec lowering blocks data_derived pixel mutation immediately
+                with self.assertRaisesRegex(ValueError, "DATA_DERIVED_PIXEL_MUTATION_BLOCKED"):
+                    asset_to_ir(
+                        {"model": "photo", "image_file": "microscopy.png", "source_kind": "microscope", **bad_opts},
+                        spec_path,
+                        data_dir=self.out,
+                    )
+                # Defense-in-depth: validator, Picture, and apply_image_prep also block mutated IR
+                import copy
+
+                ir = copy.deepcopy(base_ir)
+                ir["geometry_nodes"][0]["params"].update(bad_opts)
                 errs = validate_ir_v1(ir, self.out)
                 self.assertTrue(
                     any("DATA_DERIVED_PIXEL_MUTATION_BLOCKED" in e for e in errs),

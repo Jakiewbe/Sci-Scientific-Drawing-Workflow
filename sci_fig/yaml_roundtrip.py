@@ -150,6 +150,102 @@ def dump_yaml_rt(data: Any, path: Path, *, backup: bool = False) -> Path:
     return p
 
 
+def _r2(val: float) -> float:
+    v = round(float(val), 2)
+    return 0.0 if v == 0.0 else v
+
+
+def _has_relative_number(val: Any) -> bool:
+    if isinstance(val, bool):
+        return False
+    if isinstance(val, (int, float)):
+        return float(val) <= 1.0
+    if isinstance(val, (list, tuple)):
+        return any(isinstance(v, (int, float)) and not isinstance(v, bool) and float(v) <= 1.0 for v in val)
+    return False
+
+
+def complete_overlay_mm_patch(
+    raw_ov: Mapping[str, Any] | None,
+    ir_ov: Mapping[str, Any] | None,
+    patch: dict[str, Any],
+) -> dict[str, Any]:
+    """Populate non-binding sibling geometry keys in mm when switching an overlay to ``unit: "mm"``.
+
+    Prevents sibling fields on ``unit: relative`` overlays (or ``unit: auto`` overlays whose
+    sibling coordinates are ``<= 1``) from teleporting or shrinking when ``unit: "mm"`` is written.
+    """
+    if not isinstance(raw_ov, Mapping) or not isinstance(ir_ov, Mapping):
+        return patch
+    if patch.get("unit") != "mm":
+        return patch
+
+    kind = str(raw_ov.get("type", raw_ov.get("kind", ir_ov.get("type", ""))))
+    raw_unit = raw_ov.get("unit", raw_ov.get("units", "auto"))
+    if kind == "colorbar" and raw_unit not in ("auto", "relative", "mm"):
+        raw_unit = raw_ov.get("units", "mm")
+    if raw_unit == "mm":
+        return patch
+    is_rel = raw_unit == "relative"
+
+    def _need_pair(keys: tuple[str, ...]) -> bool:
+        if any(k in patch for k in keys):
+            return False
+        if any(isinstance(raw_ov.get(k), Mapping) for k in keys):
+            return False
+        if is_rel:
+            return True
+        return any(_has_relative_number(raw_ov.get(k)) for k in keys if k in raw_ov)
+
+    def _need_scalar(key: str) -> bool:
+        if key in patch or key not in raw_ov:
+            return False
+        return is_rel or _has_relative_number(raw_ov.get(key))
+
+    if kind == "elbow_callout":
+        if _need_pair(("target",)) and "x_mm" in ir_ov and "y_mm" in ir_ov:
+            patch["target"] = [_r2(ir_ov["x_mm"]), _r2(ir_ov["y_mm"])]
+        if _need_pair(("end",)) and "x2_mm" in ir_ov and "y2_mm" in ir_ov:
+            patch["end"] = [_r2(ir_ov["x2_mm"]), _r2(ir_ov["y2_mm"])]
+        if (
+            "elbow" in raw_ov
+            and _need_pair(("elbow",))
+            and isinstance(ir_ov.get("elbow_mm"), (list, tuple))
+            and len(ir_ov["elbow_mm"]) == 2
+        ):
+            patch["elbow"] = [_r2(ir_ov["elbow_mm"][0]), _r2(ir_ov["elbow_mm"][1])]
+    elif kind in ("arrow", "divider"):
+        if _need_pair(("from", "x1", "y1")) and "x_mm" in ir_ov and "y_mm" in ir_ov:
+            patch["from"] = [_r2(ir_ov["x_mm"]), _r2(ir_ov["y_mm"])]
+        if _need_pair(("to", "x2", "y2")) and "x2_mm" in ir_ov and "y2_mm" in ir_ov:
+            patch["to"] = [_r2(ir_ov["x2_mm"]), _r2(ir_ov["y2_mm"])]
+    elif kind == "box":
+        if _need_pair(("pos", "x", "y")) and "x_mm" in ir_ov and "y_mm" in ir_ov:
+            patch["pos"] = [_r2(ir_ov["x_mm"]), _r2(ir_ov["y_mm"])]
+        if _need_scalar("w") and "w_mm" in ir_ov:
+            patch["w"] = _r2(ir_ov["w_mm"])
+        if _need_scalar("h") and "h_mm" in ir_ov:
+            patch["h"] = _r2(ir_ov["h_mm"])
+    elif kind == "ring":
+        if _need_pair(("pos", "x", "y")) and "x_mm" in ir_ov and "y_mm" in ir_ov:
+            patch["pos"] = [_r2(ir_ov["x_mm"]), _r2(ir_ov["y_mm"])]
+        if "r" not in patch and "rx_mm" in ir_ov and "ry_mm" in ir_ov:
+            raw_r = raw_ov.get("r")
+            r_is_rel_list = isinstance(raw_r, (list, tuple)) and (is_rel or _has_relative_number(raw_r))
+            r_is_rel_scalar = isinstance(raw_r, (int, float)) and not isinstance(raw_r, bool) and is_rel
+            rx_needs = "rx" not in patch and (r_is_rel_list or r_is_rel_scalar or _need_scalar("rx"))
+            ry_needs = "ry" not in patch and (r_is_rel_list or r_is_rel_scalar or _need_scalar("ry"))
+            if rx_needs or ry_needs:
+                if "rx" not in patch:
+                    patch["rx"] = _r2(ir_ov["rx_mm"])
+                if "ry" not in patch:
+                    patch["ry"] = _r2(ir_ov["ry_mm"])
+    elif kind in ("text", "legend", "colorbar", "scale_bar"):
+        if _need_pair(("pos", "x", "y")) and "x_mm" in ir_ov and "y_mm" in ir_ov:
+            patch["pos"] = [_r2(ir_ov["x_mm"]), _r2(ir_ov["y_mm"])]
+    return patch
+
+
 def _apply_mapping_updates(target: Any, updates: Mapping[str, Any], *, is_overlay: bool) -> bool:
     """Apply only provided keys onto ``target``, preserving existing YAML comments."""
     changed = False
@@ -178,6 +274,26 @@ def _apply_mapping_updates(target: Any, updates: Mapping[str, Any], *, is_overla
                     if alias in target:
                         del target[alias]
                         changed = True
+            elif key in ("rx", "ry"):
+                if "r" in target:
+                    other = "ry" if key == "rx" else "rx"
+                    if other not in target and other not in updates:
+                        old_r = target["r"]
+                        if isinstance(old_r, (list, tuple)) and len(old_r) == 2:
+                            target[other] = _to_rt_value(old_r[1 if other == "ry" else 0])
+                        elif isinstance(old_r, (int, float)) and not isinstance(old_r, bool):
+                            target[other] = _to_rt_value(old_r)
+                    del target["r"]
+                    changed = True
+            elif key == "r":
+                for alias in ("rx", "ry"):
+                    if alias in target:
+                        del target[alias]
+                        changed = True
+            elif key == "unit" and target.get("type", target.get("kind")) != "colorbar":
+                if "units" in target:
+                    del target["units"]
+                    changed = True
     return changed
 
 

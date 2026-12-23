@@ -7,6 +7,7 @@ skeletons (exact mm slots + CVD-safe palette) with ZERO pixel copying.
 """
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -574,12 +575,98 @@ def extract_layout_skeleton(
             }
         )
 
+    from sci_fig.compositor.canvas_layout import _parts as _canvas_parts
+    from sci_fig.compositor.layout_guard import boxes_overlap as _boxes_overlap
+    from sci_fig.compositor.open_canvas import mark_bounds as _mark_bounds
+
     extracted_hexes = [p["hex"] for p in brief["dominant_palette"]]
     safe_palette, safe_cvd_check = _build_cvd_safe_palette(extracted_hexes, max_colors=max_colors)
 
+    legend_entries = [
+        {"kind": "swatch", "label": f"Series {i + 1}", "color": hx}
+        for i, hx in enumerate(safe_palette)
+    ]
+
+    def _measure_legend(
+        lx: float, ly: float, n_cols: int, pt: float
+    ) -> Tuple[float, float, List[Tuple[float, float, float, float]]]:
+        probe = {
+            "id": "palette_legend",
+            "type": "legend",
+            "x_mm": lx,
+            "y_mm": ly,
+            "z_index": 20,
+            "cols": n_cols,
+            "font_size_pt": pt,
+            "entries": legend_entries,
+            "bg_color": "#FFFFFF",
+            "border_color": "#CBD5E1",
+            "corner_radius_mm": 1.0,
+        }
+        parts = list(_canvas_parts(probe, "Arial", {}))
+        max_x, max_y = lx, ly
+        text_bbs: List[Tuple[float, float, float, float]] = []
+        for part in parts:
+            if part["type"] == "box":
+                max_x = max(max_x, float(part["x_mm"]) + float(part["w_mm"]))
+                max_y = max(max_y, float(part["y_mm"]) + float(part["h_mm"]))
+            elif part.get("text"):
+                bb = _mark_bounds(part, "Arial")
+                text_bbs.append(bb)
+                max_x = max(max_x, bb[2])
+                max_y = max(max_y, bb[3])
+        return max_x - lx, max_y - ly, text_bbs
+
+    avail_w = max(10.0, cw - 2.0 * margin_floor)
+    avail_h = max(8.0, ch - 2.0 * margin_floor)
+    n_entries = max(1, len(legend_entries))
+    chosen_cols = min(4, n_entries)
+    chosen_pt = 7.5 if cw <= 100.0 else 8.5
+    leg_w, leg_h, _ = _measure_legend(0.0, 0.0, chosen_cols, chosen_pt)
+    if leg_w > avail_w or leg_h > avail_h:
+        found_fit = False
+        for pt_cand in ((7.5, 7.0) if cw <= 100.0 else (8.5, 7.5, 7.0)):
+            for cols_cand in range(min(4, n_entries), 0, -1):
+                tw, th, _ = _measure_legend(0.0, 0.0, cols_cand, pt_cand)
+                if tw <= avail_w and th <= avail_h:
+                    chosen_cols, chosen_pt, leg_w, leg_h = cols_cand, pt_cand, tw, th
+                    found_fit = True
+                    break
+            if found_fit:
+                break
+        if not found_fit:
+            chosen_pt = 7.0
+            chosen_cols = 1
+            leg_w, leg_h, _ = _measure_legend(0.0, 0.0, chosen_cols, chosen_pt)
+
     leg_u, leg_v, _leg_w, _leg_h = skel["suggested_legend_zone_uv"]
-    leg_x = round(max(margin_floor, min(cw - 40.0, leg_u * cw)), 1)
-    leg_y = round(max(margin_floor, min(ch - 8.0, leg_v * ch)), 1)
+    max_x = max(margin_floor, math.floor((cw - margin_floor - leg_w) * 10.0) / 10.0)
+    max_y = max(margin_floor, math.floor((ch - margin_floor - leg_h) * 10.0) / 10.0)
+    base_x = round(max(margin_floor, min(max_x, leg_u * cw)), 1)
+    base_y = round(max(margin_floor, min(max_y, leg_v * ch)), 1)
+
+    existing_text_bbs = [
+        _mark_bounds({**ov, "x_mm": ov["pos"][0], "y_mm": ov["pos"][1]}, "Arial")
+        for ov in overlays
+        if ov.get("type") == "text"
+    ]
+    candidates = [
+        (base_x, base_y),
+        (margin_floor, max_y),
+        (max_x, max_y),
+        (round((margin_floor + max_x) * 0.5, 1), max_y),
+        (max_x, margin_floor),
+        (round((margin_floor + max_x) * 0.5, 1), margin_floor),
+    ]
+    leg_x, leg_y = base_x, base_y
+    for cx, cy in candidates:
+        cx_c = round(max(margin_floor, min(max_x, cx)), 1)
+        cy_c = round(max(margin_floor, min(max_y, cy)), 1)
+        _, _, leg_bbs = _measure_legend(cx_c, cy_c, chosen_cols, chosen_pt)
+        if not any(_boxes_overlap(lb, eb, pad=0.2) for lb in leg_bbs for eb in existing_text_bbs):
+            leg_x, leg_y = cx_c, cy_c
+            break
+
     overlays.append(
         {
             "id": "palette_legend",
@@ -587,11 +674,9 @@ def extract_layout_skeleton(
             "unit": "mm",
             "z_index": 20,
             "pos": [leg_x, leg_y],
-            "cols": min(4, len(safe_palette)),
-            "entries": [
-                {"kind": "swatch", "label": f"Series {i + 1}", "color": hx}
-                for i, hx in enumerate(safe_palette)
-            ],
+            "cols": chosen_cols,
+            "font_size_pt": chosen_pt,
+            "entries": legend_entries,
             "bg_color": "#FFFFFF",
             "border_color": "#CBD5E1",
             "corner_radius_mm": 1.0,

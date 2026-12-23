@@ -332,7 +332,7 @@ class PersistentChromePreview:
         startup_timeout_sec: float = 12.0,
         idle_timeout_sec: float = 300.0,
     ) -> None:
-        self._chrome_bin = Path(chrome_bin) if chrome_bin is not None else None
+        self._chrome_bin = Path(chrome_bin).resolve() if chrome_bin is not None else None
         self._startup_timeout_sec = float(startup_timeout_sec)
         self._idle_timeout_sec = float(idle_timeout_sec)
         self._lock = threading.RLock()
@@ -778,17 +778,19 @@ def get_preview_chrome(
 ) -> PersistentChromePreview:
     """Return the process-wide thread-safe PersistentChromePreview singleton."""
     global _PREVIEW_CHROME
+    raw_bin = Path(chrome_bin) if chrome_bin is not None else find_chrome_bin()
+    eff_bin = raw_bin.resolve() if raw_bin is not None else None
     with _SINGLETON_LOCK:
         if _PREVIEW_CHROME is None:
             _PREVIEW_CHROME = PersistentChromePreview(
-                chrome_bin=chrome_bin,
+                chrome_bin=eff_bin,
                 startup_timeout_sec=startup_timeout_sec,
                 idle_timeout_sec=idle_timeout_sec,
             )
-        elif chrome_bin is not None and _PREVIEW_CHROME._chrome_bin != Path(chrome_bin):
+        elif eff_bin is not None and _PREVIEW_CHROME._chrome_bin != eff_bin:
             _PREVIEW_CHROME.close()
             _PREVIEW_CHROME = PersistentChromePreview(
-                chrome_bin=chrome_bin,
+                chrome_bin=eff_bin,
                 startup_timeout_sec=startup_timeout_sec,
                 idle_timeout_sec=idle_timeout_sec,
             )

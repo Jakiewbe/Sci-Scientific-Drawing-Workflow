@@ -425,12 +425,16 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
             raise ValueError(f"{kind}_file is required")
         width = 3.6
         if image:
+            from sci_fig.backends.image_prep import data_derived_mutation_error
             p.setdefault("source_kind", "photo" if model == "photo" else "external_figure")
             p.setdefault("fit", "contain")
             p.setdefault("clip", "none")
             tier = spec.get("evidence_type", "data_derived" if model == "photo" else "schematic")
             if tier == "data_derived" and p["source_kind"] not in ("photo", "microscope"):
                 raise ValueError("EVIDENCE only photo/microscope images can be data_derived")
+            mut_err = data_derived_mutation_error(p, tier)
+            if mut_err:
+                raise ValueError(mut_err)
         else:
             if modality != "hybrid_3d":
                 raise ValueError("external_mesh requires a 3D style. Set style: soft_3d on the mesh asset.")

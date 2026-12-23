@@ -11,10 +11,12 @@ def layer_rects(ir, base, chrome=None, wanted=None):
     from sci_fig.compositor.compiler import _build_node_chrome_map
     from sci_fig.compositor.open_canvas import Picture
     from sci_fig.backends.external_svg import load_external_svg, place_external_svg
+    from sci_fig.ir.ssot import effective_node_evidence_tier
     groups = {g["group_id"]: g for g in ir["scene_groups"]}
     objs = {o["object_id"]: o for o in ir["geometry_nodes"]}
+    entities = {e["id"]: e for e in ir["scientific_entities"]}
     if chrome is None:
-        chrome = _build_node_chrome_map(ir, groups, objs, {e["id"]: e for e in ir["scientific_entities"]})
+        chrome = _build_node_chrome_map(ir, groups, objs, entities)
     result = {}
     for node in ir["layout"]["nodes"]:
         nid = node["node_id"]
@@ -24,7 +26,8 @@ def layer_rects(ir, base, chrome=None, wanted=None):
         obj = objs[groups[node["ref_id"]]["member_object_ids"][0]]
         params = obj["params"]
         if obj["generator"] == "external_image":
-            rect = Picture(params, base, rect, nid, "schematic").rect
+            tier = effective_node_evidence_tier(node, groups, objs, entities)
+            rect = Picture(params, base, rect, nid, tier).rect
         elif obj["generator"] == "external_svg":
             rect = place_external_svg(load_external_svg(params, base), params, rect)
         result[nid] = (rect, params.get("clip") == "circle")

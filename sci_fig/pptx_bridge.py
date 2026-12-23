@@ -23,7 +23,13 @@ from sci_fig.compositor.layout_guard import boxes_overlap
 from sci_fig.compositor.open_canvas import _text_layout, mark_bounds
 from sci_fig.flow_specs import CANVAS_PRESETS, build_flow, flow_to_ir, load_flow_spec
 from sci_fig.validation.publication_audit import JOURNAL_PRESETS
-from sci_fig.yaml_roundtrip import HAS_RUAMEL, dump_yaml_rt, load_yaml_rt, patch_flow_yaml
+from sci_fig.yaml_roundtrip import (
+    HAS_RUAMEL,
+    complete_overlay_mm_patch,
+    dump_yaml_rt,
+    load_yaml_rt,
+    patch_flow_yaml,
+)
 
 EMU_PER_MM = 36000.0
 EMU_PER_PT = 12700.0
@@ -716,21 +722,48 @@ def import_from_pptx(
         w = w_emu / EMU_PER_MM * scale
         h = h_emu / EMU_PER_MM * scale
 
-        # 1. Embedded pictures -> free_canvas image steps
-        if sh.shape_type == MSO_SHAPE_TYPE.PICTURE:
+        is_placeholder = sh.shape_type == MSO_SHAPE_TYPE.PLACEHOLDER
+        is_pic_placeholder = is_placeholder and sh._element.tag.endswith("}pic")
+
+        # 1. Embedded pictures (and populated picture placeholders) -> free_canvas image steps
+        if sh.shape_type in (MSO_SHAPE_TYPE.PICTURE, MSO_SHAPE_TYPE.LINKED_PICTURE) or is_pic_placeholder:
             if w <= 0.2 or h <= 0.2:
                 warnings.append(f"Skipped degenerate picture '{sh.name}' ({w:.2f}x{h:.2f} mm).")
                 continue
-            blob = sh.image.blob
-            raw_ext = "." + (sh.image.ext or "png").lower().lstrip(".")
+            try:
+                blob = sh.image.blob
+                raw_ext = "." + (sh.image.ext or "png").lower().lstrip(".")
+            except Exception as exc:
+                part_hint = ""
+                try:
+                    blip = sh._element.find(f".//{_A_NS}blip")
+                    if blip is not None:
+                        rid = blip.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed") or blip.get(
+                            "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}link"
+                        )
+                        if rid and rid in sh.part.rels:
+                            target_ref = str(sh.part.rels[rid].target_ref)
+                            suffix = Path(target_ref).suffix.lower()
+                            if suffix:
+                                part_hint = f" (format '{suffix}')"
+                except Exception:
+                    part_hint = ""
+                warnings.append(f"Skipped unreadable or linked picture '{sh.name}'{part_hint}: {exc}")
+                continue
             if raw_ext == ".jpeg":
                 raw_ext = ".jpg"
             if raw_ext not in _SUPPORTED_IMAGE_EXTS:
-                with Image.open(io.BytesIO(blob)) as conv_im:
-                    buf = io.BytesIO()
-                    conv_im.convert("RGBA").save(buf, format="PNG")
-                    blob = buf.getvalue()
-                raw_ext = ".png"
+                try:
+                    with Image.open(io.BytesIO(blob)) as conv_im:
+                        buf = io.BytesIO()
+                        conv_im.convert("RGBA").save(buf, format="PNG")
+                        blob = buf.getvalue()
+                    raw_ext = ".png"
+                except Exception as exc:
+                    warnings.append(
+                        f"Skipped unsupported picture '{sh.name}' (format '{raw_ext}'): {exc}"
+                    )
+                    continue
             digest = hashlib.sha256(blob).hexdigest()
             if digest not in extracted_by_sha:
                 fname = f"img_{digest[:16]}{raw_ext}"
@@ -830,8 +863,13 @@ def import_from_pptx(
             overlays.append(ov)
             continue
 
-        # 3. Text boxes -> native text overlay
-        if sh.shape_type == MSO_SHAPE_TYPE.TEXT_BOX:
+        # 3. Text boxes & text placeholders -> native text overlay
+        if sh.shape_type == MSO_SHAPE_TYPE.TEXT_BOX or (
+            is_placeholder
+            and getattr(sh, "has_text_frame", False)
+            and not getattr(sh, "has_table", False)
+            and not getattr(sh, "has_chart", False)
+        ):
             if not sh.has_text_frame:
                 continue
             rich_txt, raw_pt, is_bold, text_col, align = _extract_rich_text(sh.text_frame)
@@ -997,6 +1035,15 @@ def import_from_pptx(
             overlays.append(ov_box)
             continue
 
+        # 5. Warn on unsupported shapes (TABLE, FREEFORM, CHART, etc.)
+        if getattr(sh, "has_table", False):
+            shape_kind = "TABLE"
+        elif getattr(sh, "has_chart", False):
+            shape_kind = "CHART"
+        else:
+            shape_kind = getattr(sh.shape_type, "name", str(sh.shape_type))
+        warnings.append(f"Skipped unsupported PPTX shape '{sh.name}' (type={shape_kind}).")
+
     # Resolve accidental text-overlay overlaps (e.g. after clamping tiny PPTX fonts up to 7 pt)
     # so the imported flow.yaml always builds cleanly without HARD_CONSTRAINT_FAIL.
     text_ovs = [ov for ov in overlays if ov.get("type") == "text"]
@@ -1129,6 +1176,7 @@ def sync_from_pptx(
 
     # Compute exact expected emitted geometry via flow_to_ir + layer_rects + canvas_marks.
     expected_step_rects: dict[str, tuple[float, float, float, float]] = {}
+    resolved_step_slots: dict[str, tuple[float, float, float, float]] = {}
     expected_overlays_ir: dict[str, dict[str, Any]] = {}
     expected_parts_by_id: dict[str, dict[str, Any]] = {}
     fig_font = flow.get("font_family", "Arial")
@@ -1140,15 +1188,17 @@ def sync_from_pptx(
         for idx, (step, node) in enumerate(zip(flow.get("steps", []), scene_nodes)):
             canon = str(step.get("id") if step.get("id") is not None else idx + 1)
             nid = node["node_id"]
+            slot_rect = (
+                float(node["x_mm"]),
+                float(node["y_mm"]),
+                float(node["w_mm"]),
+                float(node["h_mm"]),
+            )
+            resolved_step_slots[canon] = slot_rect
             if nid in rects:
                 expected_step_rects[canon] = tuple(float(v) for v in rects[nid][0])
             else:
-                expected_step_rects[canon] = (
-                    float(node["x_mm"]),
-                    float(node["y_mm"]),
-                    float(node["w_mm"]),
-                    float(node["h_mm"]),
-                )
+                expected_step_rects[canon] = slot_rect
         for ov_ir in ir["layout"].get("overlays", []):
             expected_overlays_ir[ov_ir["id"]] = ov_ir
         for part in canvas_marks(ir, yaml_path.parent):
@@ -1198,7 +1248,7 @@ def sync_from_pptx(
         nh = h_emu / EMU_PER_MM * sy
 
         ex, ey, ew, eh = expected_step_rects.get(canon, _step_yaml_rect_mm(step, canvas_w, canvas_h))
-        yx, yy, yw, yh = _step_yaml_rect_mm(step, canvas_w, canvas_h)
+        yx, yy, yw, yh = resolved_step_slots.get(canon, _step_yaml_rect_mm(step, canvas_w, canvas_h))
 
         dx = nx - ex
         dy = ny - ey
@@ -1445,6 +1495,8 @@ def sync_from_pptx(
                     patch["pos"] = [_r2(_clamp(nx, 0.0, canvas_w - 1.0)), _r2(_clamp(ny, 0.0, canvas_h - 1.0))]
 
         if patch:
+            if patch.get("unit") == "mm":
+                complete_overlay_mm_patch(ov, ir_ov, patch)
             overlay_updates[oid] = patch
             changes.append({"kind": "overlay", "id": oid, "updates": patch})
 

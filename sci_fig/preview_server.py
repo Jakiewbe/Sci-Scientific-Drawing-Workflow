@@ -20,7 +20,7 @@ from sci_fig.compositor.layout_guard import boxes_overlap, outside_canvas
 from sci_fig.compositor.open_canvas import mark_bounds
 from sci_fig.flow_specs import CANVAS_PRESETS, compile_flow_spec, flow_to_ir, load_flow_spec
 from sci_fig.validation.critique import audit_figure_project
-from sci_fig.yaml_roundtrip import load_yaml_rt, patch_flow_yaml
+from sci_fig.yaml_roundtrip import complete_overlay_mm_patch, load_yaml_rt, patch_flow_yaml
 
 _MAX_BODY_BYTES = 1024 * 1024  # 1 MiB safety limit for local JSON patches
 _STEP_ALLOWED_KEYS = frozenset({"x", "y", "w", "h", "unit", "z_index", "name", "condition", "subtitle", "panel_letter"})
@@ -168,10 +168,13 @@ def _fallback_autofix_overlays(
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Deterministic fallback autofix when Wave 1A's ``auto_layout`` solver is not yet present."""
     raw_flow = load_yaml_rt(flow_yaml)
-    locked_ids = {
-        str(ov.get("id", f"canvas_{idx}"))
+    raw_ov_by_id = {
+        str(ov.get("id", f"canvas_{idx}")): ov
         for idx, ov in enumerate(raw_flow.get("overlays") or [])
-        if isinstance(ov, dict) and ov.get("locked") is True
+        if isinstance(ov, dict)
+    }
+    locked_ids = {
+        oid for oid, ov in raw_ov_by_id.items() if ov.get("locked") is True
     }
     canvas_w = float(ir["meta"]["canvas_mm"]["width"])
     canvas_h = float(ir["meta"]["canvas_mm"]["height"])
@@ -211,7 +214,9 @@ def _fallback_autofix_overlays(
                 ov["y_mm"] = max(margin, min(canvas_h - margin, ov["y_mm"] + dy))
                 new_pos = [_r2(ov["x_mm"]), _r2(ov["y_mm"])]
                 if new_pos != old_pos:
-                    overlay_updates.setdefault(oid, {}).update({"unit": "mm", "pos": new_pos})
+                    upd = overlay_updates.setdefault(oid, {})
+                    upd.update({"unit": "mm", "pos": new_pos})
+                    complete_overlay_mm_patch(raw_ov_by_id.get(oid), ov, upd)
                     moved.append({"id": oid, "reason": "outside_canvas", "before": old_pos, "after": new_pos})
         elif otype == "elbow_callout":
             old_end = [_r2(ov["x2_mm"]), _r2(ov["y2_mm"])]
@@ -220,7 +225,9 @@ def _fallback_autofix_overlays(
             new_end = [_r2(nx), _r2(ny)]
             if new_end != old_end:
                 ov["x2_mm"], ov["y2_mm"] = nx, ny
-                overlay_updates.setdefault(oid, {}).update({"unit": "mm", "end": new_end})
+                upd = overlay_updates.setdefault(oid, {})
+                upd.update({"unit": "mm", "end": new_end})
+                complete_overlay_mm_patch(raw_ov_by_id.get(oid), ov, upd)
                 moved.append({"id": oid, "reason": "outside_canvas", "before": old_end, "after": new_end})
 
     # 3. Separate overlapping non-locked text overlays vertically.
@@ -253,7 +260,9 @@ def _fallback_autofix_overlays(
                     old_pos = [_r2(target["x_mm"]), _r2(target["y_mm"])]
                     target["y_mm"] = new_y
                     new_pos = [_r2(target["x_mm"]), _r2(target["y_mm"])]
-                    overlay_updates.setdefault(target["id"], {}).update({"unit": "mm", "pos": new_pos})
+                    upd = overlay_updates.setdefault(target["id"], {})
+                    upd.update({"unit": "mm", "pos": new_pos})
+                    complete_overlay_mm_patch(raw_ov_by_id.get(target["id"]), target, upd)
                     moved.append({"id": target["id"], "reason": "text_overlap", "before": old_pos, "after": new_pos})
                     any_shift = True
         if not any_shift:
@@ -1177,20 +1186,37 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {{
 
   function renderCritique() {{
     const cr = (state.meta && state.meta.critique) || {{ overall_status: "PASS", errors: 0, warnings: 0, issues: [] }};
-    elCritiquePill.textContent = cr.overall_status || "PASS";
-    elCritiquePill.className = `status-pill ${{cr.overall_status || "PASS"}}`;
+    const safeStatus = ["PASS", "WARN", "FAIL"].includes(cr.overall_status) ? cr.overall_status : "PASS";
+    elCritiquePill.textContent = safeStatus;
+    elCritiquePill.className = `status-pill ${{safeStatus}}`;
     elCritiqueSummary.textContent = `${{cr.errors || 0}} errors · ${{cr.warnings || 0}} warnings`;
-    elIssueList.innerHTML = "";
+    elIssueList.replaceChildren();
     const issues = cr.issues || [];
     if (!issues.length) {{
-      elIssueList.innerHTML = '<li class="empty-note">No layout or publication warnings detected.</li>';
+      const emptyLi = document.createElement("li");
+      emptyLi.className = "empty-note";
+      emptyLi.textContent = "No layout or publication warnings detected.";
+      elIssueList.appendChild(emptyLi);
       return;
     }}
     for (const issue of issues) {{
       const li = document.createElement("li");
       li.className = "issue-item";
-      li.innerHTML = `<div class="issue-head"><span class="issue-sev ${{issue.severity || "warning"}}">${{issue.code || "ISSUE"}}</span><span>${{issue.target_id || ""}}</span></div><div class="issue-msg"></div>`;
-      li.querySelector(".issue-msg").textContent = issue.message || "";
+      const head = document.createElement("div");
+      head.className = "issue-head";
+      const sev = document.createElement("span");
+      const sevClass = issue.severity === "error" ? "error" : "warning";
+      sev.className = `issue-sev ${{sevClass}}`;
+      sev.textContent = issue.code || "ISSUE";
+      const target = document.createElement("span");
+      target.textContent = issue.target_id || "";
+      head.appendChild(sev);
+      head.appendChild(target);
+      const msg = document.createElement("div");
+      msg.className = "issue-msg";
+      msg.textContent = issue.message || "";
+      li.appendChild(head);
+      li.appendChild(msg);
       li.onclick = () => {{
         state.highlightId = issue.target_id || null;
         renderOverlayLayer();
@@ -1727,6 +1753,30 @@ class PreviewSession:
         clean_steps = _validate_patch_dict(step_updates, _STEP_ALLOWED_KEYS, "step_updates")
         clean_overlays = _validate_patch_dict(overlay_updates, _OVERLAY_ALLOWED_KEYS, "overlay_updates")
         with self._lock:
+            if any(upd.get("unit") == "mm" for upd in clean_overlays.values()):
+                try:
+                    raw_flow = load_yaml_rt(self.flow_yaml)
+                    ref_ir: dict[str, Any] | None = None
+                    try:
+                        ref_ir = flow_to_ir(load_flow_spec(self.flow_yaml), self.flow_yaml, data_dir=self.out_dir)
+                    except Exception:
+                        ref_ir = self._last_ir
+                    if isinstance(raw_flow, dict) and isinstance(ref_ir, dict):
+                        raw_ov_by_id = {
+                            str(ov.get("id") if ov.get("id") is not None else f"canvas_{idx}"): ov
+                            for idx, ov in enumerate(raw_flow.get("overlays") or [])
+                            if isinstance(ov, dict)
+                        }
+                        ir_ov_by_id = {
+                            ov["id"]: ov
+                            for ov in (ref_ir.get("layout", {}).get("overlays") or [])
+                            if isinstance(ov, dict) and "id" in ov
+                        }
+                        for oid, upd in clean_overlays.items():
+                            if upd.get("unit") == "mm":
+                                complete_overlay_mm_patch(raw_ov_by_id.get(oid), ir_ov_by_id.get(oid), upd)
+                except Exception:
+                    pass
             patch_res = patch_flow_yaml(
                 self.flow_yaml,
                 step_updates=clean_steps,
@@ -1776,10 +1826,13 @@ class PreviewSession:
 
                 ir_copy = copy.deepcopy(target_ir)
                 raw_flow = load_yaml_rt(self.flow_yaml)
-                locked_ids = {
-                    str(ov.get("id", f"canvas_{idx}"))
+                raw_ov_by_id = {
+                    str(ov.get("id", f"canvas_{idx}")): ov
                     for idx, ov in enumerate(raw_flow.get("overlays") or [])
-                    if isinstance(ov, dict) and ov.get("locked") is True
+                    if isinstance(ov, dict)
+                }
+                locked_ids = {
+                    oid for oid, ov in raw_ov_by_id.items() if ov.get("locked") is True
                 }
                 report = solve_canvas_overlays(ir_copy, self.out_dir, locked_ids=locked_ids, autofix=True)
                 moved = list(report.get("moved", []))
@@ -1789,14 +1842,42 @@ class PreviewSession:
                     oid = rec.get("id")
                     if oid in by_id:
                         ov = by_id[oid]
+                        raw_ov = raw_ov_by_id.get(oid, {})
+                        upd = overlay_updates.setdefault(oid, {})
                         if ov["type"] == "elbow_callout":
-                            overlay_updates.setdefault(oid, {}).update(
-                                {"unit": "mm", "end": [_r2(ov["x2_mm"]), _r2(ov["y2_mm"])]}
-                            )
+                            upd["unit"] = "mm"
+                            upd["end"] = [_r2(ov["x2_mm"]), _r2(ov["y2_mm"])]
+                            if "side" in ov:
+                                upd["side"] = ov["side"]
+                            if (
+                                "elbow_mm" in ov
+                                and isinstance(ov["elbow_mm"], (list, tuple))
+                                and len(ov["elbow_mm"]) == 2
+                            ):
+                                upd["elbow"] = [_r2(ov["elbow_mm"][0]), _r2(ov["elbow_mm"][1])]
+                            complete_overlay_mm_patch(raw_ov, ov, upd)
                         else:
-                            overlay_updates.setdefault(oid, {}).update(
-                                {"unit": "mm", "pos": [_r2(ov["x_mm"]), _r2(ov["y_mm"])]}
+                            raw_pos = raw_ov.get("pos") if isinstance(raw_ov, dict) else None
+                            src_bind = (
+                                (ov.get("bindings") or {}).get("pos")
+                                if isinstance(ov.get("bindings"), dict)
+                                else None
                             )
+                            if (
+                                isinstance(raw_pos, dict)
+                                and isinstance(src_bind, dict)
+                                and "offset_mm" in src_bind
+                            ):
+                                new_bind = dict(raw_pos)
+                                new_bind["offset_mm"] = [
+                                    _r2(src_bind["offset_mm"][0]),
+                                    _r2(src_bind["offset_mm"][1]),
+                                ]
+                                upd["pos"] = new_bind
+                            else:
+                                upd["unit"] = "mm"
+                                upd["pos"] = [_r2(ov["x_mm"]), _r2(ov["y_mm"])]
+                                complete_overlay_mm_patch(raw_ov, ov, upd)
                 for rec in resized:
                     oid = rec.get("id")
                     if oid in by_id and "font_size_pt" in by_id[oid]:
@@ -1847,6 +1928,31 @@ class PreviewSession:
                 raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self._send_bytes(code, raw, "application/json; charset=utf-8")
 
+            def _allowed_hosts(self) -> set[str]:
+                p = session.port
+                hosts = {f"127.0.0.1:{p}", f"localhost:{p}", f"[::1]:{p}"}
+                if p == 80:
+                    hosts.update({"127.0.0.1", "localhost", "[::1]"})
+                return hosts
+
+            def _allowed_origins(self) -> set[str]:
+                return {f"http://{h}" for h in self._allowed_hosts()}
+
+            def _check_host(self) -> bool:
+                host = (self.headers.get("Host") or "").strip().lower()
+                if host not in self._allowed_hosts():
+                    self._send_json(403, {"ok": False, "error": "FORBIDDEN invalid Host header"})
+                    return False
+                return True
+
+            def _check_origin(self) -> bool:
+                if "Origin" in self.headers:
+                    origin = (self.headers.get("Origin") or "").strip().lower()
+                    if origin not in self._allowed_origins():
+                        self._send_json(403, {"ok": False, "error": "FORBIDDEN invalid Origin header"})
+                        return False
+                return True
+
             def _check_csrf(self) -> bool:
                 provided = self.headers.get("X-SciDrawing-Token", "")
                 if not provided or not hmac.compare_digest(provided, session.token):
@@ -1876,6 +1982,8 @@ class PreviewSession:
                 return parsed
 
             def do_GET(self) -> None:
+                if not self._check_host():
+                    return
                 path = urlparse(self.path).path
                 if path == "/":
                     page = _render_inspector_html(session.token, session.flow_yaml.name).encode("utf-8")
@@ -1897,6 +2005,10 @@ class PreviewSession:
                 self._send_json(404, {"ok": False, "error": f"Not found: {path}"})
 
             def do_POST(self) -> None:
+                if not self._check_host():
+                    return
+                if not self._check_origin():
+                    return
                 path = urlparse(self.path).path
                 if path not in ("/api/patch", "/api/rebuild", "/api/autofix"):
                     self._send_json(404, {"ok": False, "error": f"Not found: {path}"})
