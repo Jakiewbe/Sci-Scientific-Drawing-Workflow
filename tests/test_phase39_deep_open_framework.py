@@ -328,6 +328,61 @@ class Phase39DeepOpen(unittest.TestCase):
         self.assertIn("bend_mm", data["canvas"]["overlay_parameters"]["arrow"])
         self.assertIn("scale_bar", data["canvas"]["overlays"])
 
+    def test_frozen_template_counts_and_zero_template_benchmarks(self):
+        import yaml
+        from sci_fig.asset_specs import BUILTIN_MODELS
+        from sci_fig.flow_specs import FLOW_LAYOUTS, JOURNAL_LAYOUTS
+
+        open_entry_models = {"image", "photo", "mesh", "plot_svg", "crystal"}
+
+        def assert_open_guard(builtin_models, flow_layouts, journal_layouts, benchmark_specs):
+            if len(builtin_models) != 18:
+                raise AssertionError(
+                    f"BUILTIN_MODELS is frozen at 18 (got {len(builtin_models)}). "
+                    "Fix: do not add new closed discipline models; extend L1 free_canvas/overlays/open assets instead."
+                )
+            if len(flow_layouts) != 15:
+                raise AssertionError(
+                    f"FLOW_LAYOUTS is frozen at 15 (got {len(flow_layouts)}). "
+                    "Fix: do not add new fixed business layouts; use layout: free_canvas."
+                )
+            if len(journal_layouts) != 12:
+                raise AssertionError(
+                    f"JOURNAL_LAYOUTS is frozen at 12 (got {len(journal_layouts)}). "
+                    "Fix: do not add new fixed journal templates; use layout: free_canvas."
+                )
+            if len(benchmark_specs) < 7:
+                raise AssertionError(
+                    f"Expected >= 7 real external open-workflow benchmarks (got {len(benchmark_specs)})."
+                )
+            closed_models = set(builtin_models) - open_entry_models
+            for name, spec in benchmark_specs:
+                if spec.get("layout") != "free_canvas":
+                    raise AssertionError(
+                        f"Benchmark {name} uses layout={spec.get('layout')!r} instead of 'free_canvas'. "
+                        "Fix: keep external benchmarks on free_canvas with 0 legacy fixed layouts."
+                    )
+                for idx, step in enumerate(spec.get("steps", [])):
+                    model = (step.get("asset") or {}).get("model")
+                    if model in closed_models or (model and model not in open_entry_models):
+                        raise AssertionError(
+                            f"Benchmark {name} step[{idx}] calls non-open model {model!r}. "
+                            "Fix: external benchmarks must use 0 closed discipline models (only image/photo/mesh/plot_svg/crystal)."
+                        )
+
+        root = Path(__file__).resolve().parents[1]
+        bm_paths = sorted((root / "examples" / "journal_benchmark_open").glob("*/flow.yaml"))
+        bm_specs = [(p.parent.name, yaml.safe_load(p.read_text(encoding="utf8"))) for p in bm_paths]
+        assert_open_guard(BUILTIN_MODELS, FLOW_LAYOUTS, JOURNAL_LAYOUTS, bm_specs)
+
+        # Red-case self-check: verify guard actually rejects a 19th model or a closed-template benchmark
+        closed_sample = next(iter(sorted(set(BUILTIN_MODELS) - open_entry_models)))
+        with self.assertRaisesRegex(AssertionError, "BUILTIN_MODELS is frozen at 18"):
+            assert_open_guard({**BUILTIN_MODELS, "fake_19th": {}}, FLOW_LAYOUTS, JOURNAL_LAYOUTS, bm_specs)
+        with self.assertRaisesRegex(AssertionError, "non-open model"):
+            bad_bms = bm_specs + [("fake_bm", {"layout": "free_canvas", "steps": [{"asset": {"model": closed_sample}}]})]
+            assert_open_guard(BUILTIN_MODELS, FLOW_LAYOUTS, JOURNAL_LAYOUTS, bad_bms)
+
 
 if __name__ == "__main__":
     unittest.main()

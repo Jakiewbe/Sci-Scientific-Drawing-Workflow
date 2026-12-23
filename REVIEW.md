@@ -1,4 +1,4 @@
-# SciDrawing review baseline · 0.3.0 · Phases 1–41
+# SciDrawing review baseline · 0.4.0 · Phases 1–41
 
 ## Verify
 - Run `.venv/Scripts/python.exe -m pip install -e . --no-deps`, `scidrawing probe`, and `sci-fig probe`.

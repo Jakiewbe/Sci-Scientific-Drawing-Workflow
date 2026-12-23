@@ -528,7 +528,7 @@ overlays:
 ## 技术参考
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.3.0-1D4ED8?style=flat-square" alt="Version 0.3.0" />
+  <img src="https://img.shields.io/badge/version-0.4.0-1D4ED8?style=flat-square" alt="Version 0.4.0" />
   <img src="https://img.shields.io/badge/Open_Workflow-Free_Canvas_%C2%B7_Review-0F766E?style=flat-square" alt="Open workflow · Free canvas · Review" />
   <img src="https://img.shields.io/badge/2D_Native-Zero_Blender_%C2%B7_0_Bitmap-047857?style=flat-square" alt="Pure 2D Zero Blender · 0 Bitmap" />
   <img src="https://img.shields.io/badge/Blender_Cycles-4.3%2B%20(CPU%20verified)-0F766E?style=flat-square" alt="Blender Cycles 4.3+ CPU verified" />
