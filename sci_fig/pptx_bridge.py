@@ -734,6 +734,52 @@ def import_from_pptx(
                 blob = sh.image.blob
                 raw_ext = "." + (sh.image.ext or "png").lower().lstrip(".")
             except Exception as exc:
+                # Office 16 / PowerPoint 365 may store SVG pictures via <asvg:svgBlip r:embed="..."/>
+                # with no fallback raster on <a:blip>. Extract the native vector SVG losslessly!
+                svg_blob = None
+                try:
+                    for sub in sh._element.iter():
+                        if sub.tag.rsplit("}", 1)[-1] == "svgBlip":
+                            rid = sub.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")
+                            if rid and rid in sh.part.rels:
+                                rel_obj = sh.part.rels[rid]
+                                if not getattr(rel_obj, "is_external", False):
+                                    cand = rel_obj.target_part.blob
+                                    head = cand.lstrip()[:256].lower()
+                                    if b"<svg" in head or str(rel_obj.target_ref).lower().endswith(".svg"):
+                                        svg_blob = cand
+                                        break
+                except Exception:
+                    svg_blob = None
+                if svg_blob is not None:
+                    digest = hashlib.sha256(svg_blob).hexdigest()
+                    if digest not in extracted_by_sha:
+                        fname = f"svg_{digest[:16]}.svg"
+                        (assets_dir / fname).write_bytes(svg_blob)
+                        extracted_by_sha[digest] = f"assets/{fname}"
+                    rel_svg = extracted_by_sha[digest]
+                    x_c = _r2(_clamp(x, 0.0, max(0.0, canvas_w - 0.5)))
+                    y_c = _r2(_clamp(y, 0.0, max(0.0, canvas_h - 0.5)))
+                    w_c = _r2(_clamp(w, 0.5, canvas_w - x_c))
+                    h_c = _r2(_clamp(h, 0.5, canvas_h - y_c))
+                    step_id = _sanitize_id(sh.name.lower().removeprefix("external_svg:"), f"svg_{len(steps) + 1}", used_step_ids)
+                    steps.append({
+                        "id": step_id,
+                        "unit": "mm",
+                        "x": x_c,
+                        "y": y_c,
+                        "w": w_c,
+                        "h": h_c,
+                        "z_index": z_idx,
+                        "chrome": "none",
+                        "label_position": "none",
+                        "asset": {
+                            "model": "plot_svg",
+                            "svg_file": rel_svg,
+                            "plotting_tool": "PowerPoint imported SVG",
+                        },
+                    })
+                    continue
                 part_hint = ""
                 try:
                     blip = sh._element.find(f".//{_A_NS}blip")

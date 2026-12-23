@@ -277,6 +277,32 @@ def _review_svg(path, spec, width, findings):
             return
         tags[tag] += 1
         matrix = _mat2_mul(matrix, _parse_svg_transform_mat2(el.get("transform")))
+        if el is not root and tag == "svg":
+            nvb_raw = (el.get("viewBox") or "").replace(",", " ").split()
+            if len(nvb_raw) == 4:
+                try:
+                    nvb = [float(v) for v in nvb_raw]
+                except ValueError:
+                    nvb = []
+                if len(nvb) == 4 and all(map(math.isfinite, nvb)) and min(nvb[2:]) > 0:
+                    def _nested_user_len(raw):
+                        if not raw:
+                            return None
+                        s = raw.strip()
+                        if re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)", s):
+                            return float(s)
+                        val_mm = _parse_svg_length_mm(s)
+                        return (val_mm / mm) if (val_mm is not None and mm > 0) else None
+                    nw = _nested_user_len(el.get("width"))
+                    nh = _nested_user_len(el.get("height"))
+                    if nw and nh and nw > 0 and nh > 0:
+                        sx, sy = nw / nvb[2], nh / nvb[3]
+                        par = (el.get("preserveAspectRatio") or "").strip().lower()
+                        if par.startswith("none"):
+                            matrix = _mat2_mul(matrix, (sx, 0.0, 0.0, sy))
+                        else:
+                            s = min(sx, sy)
+                            matrix = _mat2_mul(matrix, (s, 0.0, 0.0, s))
         size = _parse_svg_font_size_user(_get_svg_prop(el, "font-size"), parent_size)
         size = parent_size if size is None else size
         family = _get_svg_prop(el, "font-family") or family

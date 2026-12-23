@@ -994,6 +994,90 @@ class TestPhase41AuditFixes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "DATA_DERIVED_PIXEL_MUTATION_BLOCKED"):
             layer_rects(ir, sandbox)
 
+    # ------------------------------------------------------------------
+    # Finding 12 (E2E): external_review nested <svg viewBox> font-size scaling
+    # ------------------------------------------------------------------
+    def test_12_external_review_nested_svg_viewbox_font_scale(self) -> None:
+        from sci_fig.validation.external_review import review_external_figure
+
+        src = self.root / "f12_nested_svg"
+        src.mkdir()
+        # Outer canvas is 183x84 mm; nested 96dpi plot SVG has viewBox 0 0 226.77 204.09
+        # placed into 60x54 mm box -> 11.5px text inside nested SVG is ~8.6 pt, NOT 32.6 pt!
+        svg_path = src / "composed.svg"
+        svg_path.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="183mm" height="84mm" viewBox="0 0 183 84">'
+            '<text id="panel_a" x="5" y="10" font-family="Arial" font-size="3.175" font-weight="bold" fill="#192E43">a</text>'
+            '<svg x="115" y="10" width="60" height="54" viewBox="0 0 226.77 204.09">'
+            '<rect x="10" y="10" width="200" height="180" fill="none" stroke="#192E43" stroke-width="1"/>'
+            '<text x="30" y="100" font-family="Arial" font-size="11.5px" fill="#192E43">Uptake (cm3/g)</text>'
+            '</svg>'
+            '</svg>',
+            encoding="utf-8",
+        )
+        rep = review_external_figure(svg_path, journal="nature_double")
+        self.assertEqual(rep["status"], "PASS", rep)
+        self.assertLess(rep["metrics"]["font_hierarchy_pt"]["annotation"], 10.0, rep["metrics"])
+        self.assertGreater(rep["metrics"]["min_font_pt"], 7.0, rep["metrics"])
+
+    # ------------------------------------------------------------------
+    # Finding 13 (E2E): import_from_pptx extracts Office 16 <asvg:svgBlip> losslessly
+    # ------------------------------------------------------------------
+    def test_13_import_from_pptx_office16_svg_blip_lossless(self) -> None:
+        from pptx import Presentation
+        from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+        from pptx.opc.packuri import PackURI
+        from pptx.opc.package import Part
+        from pptx.oxml.ns import qn
+        from pptx.oxml.xmlchemy import OxmlElement
+        from pptx.util import Mm
+
+        src = self.root / "f13_svgblip"
+        src.mkdir()
+        img_png = _make_png(src / "seed.png", (200, 200), "#1D4ED8")
+        prs = Presentation()
+        prs.slide_width = Mm(183)
+        prs.slide_height = Mm(90)
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        pic = slide.shapes.add_picture(str(img_png), Mm(10), Mm(10), Mm(60), Mm(50))
+        pic.name = "external_svg:s3_object:whole_panel_movable"
+
+        # Simulate Office 16 saving an SVG-only picture (<asvg:svgBlip r:embed=.../> without <a:blip r:embed>)
+        svg_bytes = (
+            b'<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="50mm" viewBox="0 0 60 50">'
+            b'<rect x="2" y="2" width="56" height="46" fill="#F8FAFC" stroke="#192E43" stroke-width="0.5"/>'
+            b'<text x="30" y="26" font-family="Arial" font-size="3.0" text-anchor="middle" fill="#192E43">Curve</text>'
+            b'</svg>'
+        )
+        svg_part = Part(PackURI("/ppt/media/image99.svg"), "image/svg+xml", prs.part.package, svg_bytes)
+        svg_rid = slide.part.relate_to(svg_part, RT.IMAGE)
+        blip = pic._element.find(f".//{qn('a:blip')}")
+        for attr in list(blip.attrib):
+            del blip.attrib[attr]
+        ext_lst = OxmlElement("a:extLst")
+        ext = OxmlElement("a:ext")
+        ext.set("uri", "{96DAC541-7B7A-43D3-8B79-37D633B846F1}")
+        svg_blip = OxmlElement("asvg:svgBlip") if False else None
+        from lxml import etree
+        asvg_ns = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
+        svg_blip = etree.Element(f"{{{asvg_ns}}}svgBlip")
+        svg_blip.set(qn("r:embed"), svg_rid)
+        ext.append(svg_blip)
+        ext_lst.append(ext)
+        blip.append(ext_lst)
+
+        pptx_path = src / "office16_svg.pptx"
+        prs.save(pptx_path)
+
+        out_dir = src / "imported"
+        res = import_from_pptx(pptx_path, out_dir, journal="nature_double")
+        self.assertEqual(res["steps"], 1, res)
+        self.assertEqual(res["warnings"], [], res)
+        flow = load_flow_spec(Path(res["flow_yaml"]))
+        self.assertEqual(flow["steps"][0]["asset"]["model"], "plot_svg")
+        built = build_flow(Path(res["flow_yaml"]), out_dir / "figure.project", quality="preview")
+        self.assertEqual(built["hard_constraints"]["violations"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
