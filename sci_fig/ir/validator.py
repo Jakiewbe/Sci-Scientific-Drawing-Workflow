@@ -560,6 +560,10 @@ def validate_ir_v1(
                         if (entity.get("evidence_ref") not in verified_raw_evidence
                                 or not hashlib.sha256(raw).hexdigest().startswith(evidence.get("sha256", "").lower())):
                             errors.append(f"EVIDENCE external_image '{oid}' must match verified image data")
+                        from sci_fig.backends.image_prep import data_derived_mutation_error
+                        mut_err = data_derived_mutation_error(params, "data_derived", node_id=oid)
+                        if mut_err is not None:
+                            errors.append(mut_err)
                 elif (ir["visual_direction"]["modality"] in ("vector_2d", "2.5d")
                       or node.get("preferred_render_backend") == "vector2d"):
                     errors.append("BACKEND_UNSUPPORTED_FEATURE external_mesh requires 3D")

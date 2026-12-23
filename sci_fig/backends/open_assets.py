@@ -12,7 +12,7 @@ from PIL import Image, ImageOps
 
 IMAGE_TYPES = {".png": "PNG", ".jpeg": "JPEG", ".jpg": "JPEG", ".tif": "TIFF", ".tiff": "TIFF", ".webp": "WEBP"}
 MESH_TYPES = (".glb", ".gltf", ".obj", ".stl")
-IMAGE_FIELDS = "image_file image_sha256 source_kind fit clip crop_uv corner_radius_mm border_color border_width_pt"
+IMAGE_FIELDS = "image_file image_sha256 source_kind fit clip crop_uv corner_radius_mm border_color border_width_pt auto_trim pad_px remove_bg bg_tolerance match_exposure"
 MESH_FIELDS = "mesh_file mesh_sha256 auto_center normalize_scale preserve_materials material_override"
 
 

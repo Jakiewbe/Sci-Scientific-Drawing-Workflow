@@ -173,7 +173,12 @@
                     "corner_radius_mm": {"type": "number", "minimum": 0},
                     "border_color": {"type": "string", "pattern": "^#[a-fA-F0-9]{6}$"},
                     "border_width_pt": {"type": "number", "minimum": 0, "maximum": 6},
-                    "crop_uv": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 4, "maxItems": 4}
+                    "crop_uv": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 4, "maxItems": 4},
+                    "auto_trim": {"type": "boolean", "default": false},
+                    "pad_px": {"type": "integer", "minimum": 0, "maximum": 64, "default": 2},
+                    "remove_bg": {"enum": ["none", "white", "edge"], "default": "none"},
+                    "bg_tolerance": {"type": "number", "minimum": 1, "maximum": 100, "default": 24.0},
+                    "match_exposure": {"enum": ["none", "auto"], "default": "none"}
                   }
                 }
               }

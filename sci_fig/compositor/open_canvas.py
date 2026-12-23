@@ -12,6 +12,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Mm, Pt
 
+from sci_fig.backends.image_prep import apply_image_prep
 from sci_fig.backends.open_assets import image_bytes, read_asset
 from sci_fig.compositor.chem_text import add_pptx_rich_text, append_svg_rich_text, hex_to_rgb
 
@@ -42,6 +43,9 @@ class Picture:
             if box[0] >= box[2] or box[1] >= box[3]:
                 raise ValueError("CROP_INVALID crop_uv contains no pixels")
             im = im.crop(box)
+            upright = False
+        im, mutated = apply_image_prep(im, params, evidence_type=tier)
+        if mutated:
             upright = False
         self.source = raw if path.suffix.lower() in (".jpg", ".jpeg") and upright else image_bytes(im)
         self.png = raw if path.suffix.lower() == ".png" and upright else image_bytes(im)

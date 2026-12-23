@@ -56,7 +56,7 @@ def _palette(colors, findings):
     return {"palette": palette, "cvd_min_delta_e": cvd}
 
 
-def _review_image(path, spec, width, findings):
+def _review_image(path, spec, width, findings, *, check_text_residue=True):
     with Image.open(path) as source:
         dpi = source.info.get("dpi")
         if dpi:
@@ -103,11 +103,22 @@ def _review_image(path, spec, width, findings):
     pal = quant.getpalette()
     colors = ["#%02x%02x%02x" % tuple(pal[3*i:3*i+3]) for n,i in sorted(quant.getcolors(), reverse=True)
               if n >= .003*im.width*im.height]
+    extra = {}
+    if check_text_residue:
+        from sci_fig.backends.image_prep import detect_text_residue
+        residue = detect_text_residue(rgb)
+        extra["text_residue"] = residue
+        if residue["suspected"]:
+            findings.append(_finding(
+                "TEXT_RESIDUE_SUSPECTED",
+                residue["warning"] or "Suspected baked-in raster text or pseudo-text labels detected.",
+                "Strip baked-in raster text from the baseplate and add editable text labels via free_canvas overlays.",
+            ))
     return {"format": "raster", "color_mode":mode, "pixels": pixels, "declared_dpi": dpi,
             "target_width_mm": width or spec["max_width_mm"], "effective_ppi": round(ppi, 2),
             "sample_pixels": list(im.size), "edge_margin_sample_px": margin, "foreground_bbox_fraction": round(occupancy, 4),
             "foreground_background_contrast": round(contrast, 2) if contrast is not None else None,
-            **_palette(colors, findings)}
+            **extra, **_palette(colors, findings)}
 
 
 def _typography(fonts, sizes, spec, findings):
@@ -393,7 +404,12 @@ def _review_directory(path, journal, width, findings):
                 findings.append(_finding("EXPORT_MISMATCH", "Cannot verify the exported TIFF against this SVG.",
                                          "Run scidrawing export <project> --formats tiff --dpi 600 again.", "error"))
                 continue
-        report = review_external_figure(f,journal=journal,target_width_mm=width or (physical[0] if physical else None))
+        report = review_external_figure(
+            f,
+            journal=journal,
+            target_width_mm=width or (physical[0] if physical else None),
+            _standalone=False,
+        )
         metrics = report["metrics"]
         reports[kind]=report
         if kind=="svg" and metrics.get("size_mm") and all(metrics["size_mm"]):
@@ -413,10 +429,20 @@ def _review_directory(path, journal, width, findings):
 RASTERS = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp")
 
 
-def review_external_figure(path: Path, *, journal: str = "nature_double", target_width_mm: float | None = None) -> dict:
+def review_external_figure(
+    path: Path,
+    *,
+    journal: str = "nature_double",
+    target_width_mm: float | None = None,
+    _standalone: bool = True,
+) -> dict:
     path = Path(path)
     suffix = path.suffix.lower()
-    inspect = _review_image if suffix in RASTERS else {".svg": _review_svg, ".pptx": _review_pptx, ".pdf": _review_pdf}.get(suffix)
+    inspect = (
+        (lambda p, s, w, f: _review_image(p, s, w, f, check_text_residue=_standalone))
+        if suffix in RASTERS
+        else {".svg": _review_svg, ".pptx": _review_pptx, ".pdf": _review_pdf}.get(suffix)
+    )
     findings, metrics = [], {}
     if journal not in PRESETS or (target_width_mm is not None and
                                   (not math.isfinite(target_width_mm) or target_width_mm <= 0)):
