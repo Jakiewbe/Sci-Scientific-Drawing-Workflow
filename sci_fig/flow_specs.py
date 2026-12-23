@@ -863,14 +863,25 @@ def compile_flow_spec(flow, path, out, quality, style, changes, samples, paper_s
 
 def build_flow(path: Path, out: Path, quality="final", style=None, changes=(), samples=None,
                paper_style=None, *, _spec=None, _reverted_from=None, debug_grid=False,
-               autofix=False, write_back=False, journal="nature_double"):
+               autofix=False, write_back=False, journal="nature_double",
+               fast_preview: bool | None = None):
     flow = load_flow_spec(path) if _spec is None else _spec
     changes = tuple(changes)
     ir, result, snapshot = compile_flow_spec(
         flow, path, out, quality, style, changes, samples, paper_style,
         autofix=autofix, write_back=write_back, journal=journal,
     )
-    export_figure_project(out, formats=("png","pdf"), dpi=300, out_dir=out, allow_draft=quality=="preview")
+    # Keep quality="final" strictly isolated on fresh headless Chrome subprocesses.
+    # Only preview PNG rasterization may use the persistent CDP fast-preview path.
+    eff_fast_preview = False if quality == "final" else (True if fast_preview is None else bool(fast_preview))
+    export_figure_project(
+        out,
+        formats=("png", "pdf"),
+        dpi=300,
+        out_dir=out,
+        allow_draft=quality == "preview",
+        fast_preview=eff_fast_preview,
+    )
     standalone = out/"assets_standalone"
     staged = {}
     for i, group in enumerate(ir["scene_groups"], 1):

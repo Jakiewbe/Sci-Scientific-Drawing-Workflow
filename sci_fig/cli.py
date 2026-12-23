@@ -13,6 +13,7 @@ from sci_fig.backends.extension_runner import (
     check_extension_determinism,
     compute_script_sha256,
 )
+from sci_fig.backends.lookdev import LOOKDEV_PRESETS
 from sci_fig.backends.runtime_installer import (
     DEFAULT_BPY_VERSION,
     DEFAULT_OSPRAY_VERSION,
@@ -23,20 +24,65 @@ from sci_fig.compositor.atomic import atomic_write_text
 from sci_fig.compositor.cache import unlock_out_of_band_object
 from sci_fig.compositor.compiler import compile_figure_v1
 from sci_fig.compositor.editor import apply_incremental_edit
-from sci_fig.design.reference_analyzer import analyze_reference_image
+from sci_fig.design.reference_analyzer import (
+    analyze_reference_image,
+    extract_layout_skeleton,
+    write_layout_skeleton_yaml,
+)
 from sci_fig.export.publication import export_figure_project
+from sci_fig.flow_specs import CANVAS_PRESETS
 from sci_fig.ir.validator import validate_ir_v1
 from sci_fig.compositor.chrome import STYLE_PROFILES
 from sci_fig.layout.presets import LAYOUT_PRESETS, generate_layout_preset
 from sci_fig.layout.narrative import plan_narrative_layout
 from sci_fig.mcp.sandbox import SandboxError
 from sci_fig.mcp.server import run_mcp_server
+from sci_fig.setup_mcp import SUPPORTED_MCP_CLIENTS, SUPPORTED_MCP_PROFILES, setup_mcp_client
 from sci_fig.validation.critique import audit_figure_project
 from sci_fig.validation.external_review import review_external_figure
 from sci_fig.validation.publication_audit import JOURNAL_PRESETS
 from sci_fig.asset_specs import STYLE_PRESETS
 from sci_fig.paper_style import (BUILTIN_PAPER_STYLES, FINISH_PRESETS, JOURNAL_STYLES, LIGHTING_MOODS,
                                  reference_brief_to_paper_style, save_paper_style)
+
+
+_ALL_JOURNAL_CHOICES = sorted(set(JOURNAL_PRESETS.keys()) | set(CANVAS_PRESETS.keys()))
+
+
+def _parse_mesh_views(raw_views: List[str] | None) -> List[tuple[str, float, float]] | None:
+    if not raw_views:
+        return None
+    parsed: List[tuple[str, float, float]] = []
+    idx = 1
+    for raw in raw_views:
+        text = str(raw).strip()
+        if not text:
+            continue
+        if text.startswith("["):
+            loaded = json.loads(text)
+            if not isinstance(loaded, list):
+                raise ValueError("--views JSON must be a list of [name, azimuth_deg, elevation_deg]")
+            for item in loaded:
+                if not isinstance(item, (list, tuple)) or len(item) != 3:
+                    raise ValueError(f"Invalid --views JSON entry: {item!r}")
+                parsed.append((str(item[0]), float(item[1]), float(item[2])))
+                idx += 1
+            continue
+        for token in text.split(","):
+            tok = token.strip()
+            if not tok:
+                continue
+            parts = [p.strip() for p in tok.split(":")]
+            if len(parts) == 3:
+                parsed.append((parts[0], float(parts[1]), float(parts[2])))
+            elif len(parts) == 2:
+                parsed.append((f"view_{idx}", float(parts[0]), float(parts[1])))
+            else:
+                raise ValueError(
+                    f"Invalid --views token {tok!r}; expected name:azimuth:elevation (e.g. front_iso:35:25)"
+                )
+            idx += 1
+    return parsed or None
 
 
 def _parse_json_scalar(raw: str) -> Any:
@@ -168,6 +214,10 @@ def main(argv=None) -> int:
         build = actions.add_parser("build")
         if kind == "flow":
             build.add_argument("--debug-grid","--grid",action="store_true",help="Separate 10 mm preview with step boundaries")
+            build.add_argument("--autofix", action="store_true", help="Deterministically resolve overlay overlaps, bounds, and minimum font floors")
+            build.add_argument("--write-back", action="store_true", help="Patch solved coordinates/font sizes back into flow.yaml (with .bak)")
+            build.add_argument("--journal", default="nature_double", choices=_ALL_JOURNAL_CHOICES, help="Journal preset for autofix font/margin rules (default: nature_double)")
+            build.add_argument("--fast-preview", action="store_true", help="Use persistent headless Chrome CDP for fast preview PNG rasterization (preview mode only)")
         explore = actions.add_parser("explore", help="Compare up to six previews")
         pick = actions.add_parser("pick", help="Build a selected preview")
         history = actions.add_parser("history")
@@ -183,7 +233,7 @@ def main(argv=None) -> int:
             action.add_argument("--samples", type=int)
         for action in (build, pick, revert):
             action.add_argument("--quality", choices=["preview", "final"],
-                                default=None if action is revert or (kind=="asset" and action is build) else "final")
+                                default=None if action is revert or action is build else "final")
         axes = ASSET_AXES if kind == "asset" else FLOW_AXES
         explore.add_argument("--vary", choices=axes, default=axes[0])
         explore.add_argument("--variants", help="Comma-separated choices, view uses azimuth:elevation offsets")
@@ -237,11 +287,60 @@ def main(argv=None) -> int:
     p_rev.add_argument("--out", type=Path, default=None)
     p_rev.add_argument("--board", type=Path, help="Optional white/gray raster comparison JPEG")
 
+    p_init = sub.add_parser("init", help="Scaffold a free_canvas flow.yaml from a folder of images, SVGs, meshes, or CIFs")
+    p_init.add_argument("source_dir", type=Path)
+    p_init.add_argument("--out", type=Path, default=None, help="Output flow.yaml path (default: <source_dir>/flow.yaml)")
+    p_init.add_argument("--journal", default="nature_double", choices=_ALL_JOURNAL_CHOICES)
+    p_init.add_argument("--paper-style", default=None, help="Built-in name or local YAML/JSON")
+    p_init.add_argument("--cols", type=int, default=None, help="Override column count")
+    p_init.add_argument("--preview", action="store_true", help="Immediately build a preview figure.project/")
+
+    p_imp = sub.add_parser("import", help="Import a PowerPoint draft (.pptx) into an editable free_canvas project")
+    p_imp.add_argument("pptx_file", type=Path)
+    p_imp.add_argument("--out", type=Path, required=True, help="Output directory for flow.yaml and extracted assets/")
+    p_imp.add_argument("--journal", default="nature_double", choices=_ALL_JOURNAL_CHOICES)
+    p_imp.add_argument("--paper-style", default=None, help="Built-in name or local YAML/JSON")
+    p_imp.add_argument("--slide", type=int, default=0, help="0-based slide index (default: 0)")
+
+    p_sync = sub.add_parser("sync", help="Sync moved shapes and edited text from an edited PPTX back into flow.yaml")
+    p_sync.add_argument("pptx_file", type=Path)
+    p_sync.add_argument("--to", dest="flow_yaml", type=Path, required=True, help="Target flow.yaml to patch")
+    p_sync.add_argument("--slide", type=int, default=0, help="0-based slide index (default: 0)")
+    p_sync.add_argument("--dry-run", action="store_true", help="Compute sync diff without writing flow.yaml")
+    p_sync.add_argument("--no-backup", action="store_true", help="Skip creating a .bak backup before patching")
+
+    p_prev = sub.add_parser("preview", help="Start local live-reload SVG inspector, anchor picker, and drag-to-edit server")
+    p_prev.add_argument("flow_yaml", type=Path)
+    p_prev.add_argument("--out", type=Path, default=None, help="Build directory (default: <flow_yaml_dir>/figure.project)")
+    p_prev.add_argument("--port", type=int, default=8765, help="Localhost port (default: 8765; 0 for ephemeral)")
+    p_prev.add_argument("--no-open", action="store_true", help="Do not launch the default web browser")
+
+    p_mesh = sub.add_parser("mesh", help="Studio photography utilities for external 3D meshes and CIF crystals")
+    mesh_sub = p_mesh.add_subparsers(dest="mesh_cmd", required=True)
+    p_mesh_shoot = mesh_sub.add_parser("shoot", help="Render multi-view transparent Cycles studio PNGs and contact sheet")
+    p_mesh_shoot.add_argument("mesh_file", type=Path)
+    p_mesh_shoot.add_argument("--out", type=Path, required=True, help="Output directory for studio PNGs and manifest")
+    p_mesh_shoot.add_argument("--preset", default="journal_studio", choices=list(LOOKDEV_PRESETS))
+    p_mesh_shoot.add_argument("--views", action="append", default=None, help="Comma-separated or repeatable name:az:el view specs")
+    p_mesh_shoot.add_argument("--resolution", type=int, default=1024, help="Square render resolution in [64, 4096]")
+    p_mesh_shoot.add_argument("--samples", type=int, default=24, help="Cycles samples (default: 24)")
+    p_mesh_shoot.add_argument("--material", default=None, help="Optional '#RRGGBB' material override")
+    p_mesh_shoot.add_argument("--perspective", action="store_true", help="Use perspective camera instead of orthographic")
+
+    p_smcp = sub.add_parser("setup-mcp", help="Generate or atomically merge MCP client configuration for scidrawing")
+    p_smcp.add_argument("--client", default="generic", choices=list(SUPPORTED_MCP_CLIENTS))
+    p_smcp.add_argument("--workspace", type=Path, default=Path("."), help="Workspace root directory (default: .)")
+    p_smcp.add_argument("--profile", default="core", choices=list(SUPPORTED_MCP_PROFILES), help="MCP tool profile: core (8 tools) or full (28 tools)")
+    p_smcp.add_argument("--write", action="store_true", help="Atomically merge into the target client config JSON")
+    p_smcp.add_argument("--config-path", type=Path, default=None, help="Explicit JSON config file path")
+
     p_ref = sub.add_parser("analyze-ref", help="Extract quantitative design grammar from a reference figure image")
     p_ref.add_argument("image_path", type=Path)
     p_ref.add_argument("--max-colors", type=int, default=5)
     p_ref.add_argument("--out", type=Path, default=None, help="Optional path to save reference_style_brief.json")
     p_ref.add_argument("--paper-style-out", type=Path)
+    p_ref.add_argument("--skeleton-out", type=Path, default=None, help="Optional path to write a free_canvas layout skeleton YAML")
+    p_ref.add_argument("--canvas-preset", default="nature_double", choices=sorted(CANVAS_PRESETS.keys()))
     p_ref.add_argument("--style", choices=list(STYLE_PRESETS))
     p_ref.add_argument("--journal-style", choices=JOURNAL_STYLES)
 
@@ -274,6 +373,7 @@ def main(argv=None) -> int:
     p_mcp = sub.add_parser("mcp", help="Run lightweight deterministic MCP stdio server")
     p_mcp.add_argument("--workspace", type=Path, default=Path("."), help="Workspace root directory (default: .)")
     p_mcp.add_argument("--lock-timeout", type=float, default=15.0, help="Exclusive project lock timeout in seconds")
+    p_mcp.add_argument("--profile", default="full", choices=list(SUPPORTED_MCP_PROFILES), help="Exposed tool profile: core (8 tools) or full (28 tools)")
     p_mcp.add_argument("--enable-extensions", action="store_true", help="Allow human-approved SHA-256 extensions in MCP mode")
     p_mcp.add_argument("--approval-registry", type=Path, default=None, help="Path to approved_extensions.json outside workspace")
 
@@ -320,9 +420,133 @@ def main(argv=None) -> int:
                                           style=args.style, save_style=args.save_style, **opts)
                 else:
                     build_spec = build_asset if args.cmd == "asset" else build_flow
+                    eff_quality = args.quality
                     if args.cmd == "flow":
+                        eff_quality = args.quality or ("preview" if args.fast_preview else "final")
                         opts["debug_grid"] = args.debug_grid
-                    result = build_spec(args.spec_file, quality=args.quality, style=args.style, **opts)
+                        opts["autofix"] = bool(args.autofix)
+                        opts["write_back"] = bool(args.write_back)
+                        opts["journal"] = args.journal
+                        if args.fast_preview:
+                            opts["fast_preview"] = True
+                    result = build_spec(args.spec_file, quality=eff_quality, style=args.style, **opts)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    if args.cmd == "init":
+        try:
+            from sci_fig.pptx_bridge import init_from_folder
+
+            result = init_from_folder(
+                args.source_dir,
+                out_yaml=args.out,
+                journal=args.journal,
+                paper_style=args.paper_style,
+                cols=args.cols,
+                build_preview=bool(args.preview),
+            )
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    if args.cmd == "import":
+        try:
+            from sci_fig.pptx_bridge import import_from_pptx
+
+            result = import_from_pptx(
+                args.pptx_file,
+                args.out,
+                journal=args.journal,
+                paper_style=args.paper_style,
+                slide_index=args.slide,
+            )
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    if args.cmd == "sync":
+        try:
+            from sci_fig.pptx_bridge import sync_from_pptx
+
+            result = sync_from_pptx(
+                args.pptx_file,
+                args.flow_yaml,
+                slide_index=args.slide,
+                dry_run=bool(args.dry_run),
+                backup=not bool(args.no_backup),
+            )
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    if args.cmd == "preview":
+        try:
+            from sci_fig.export.chrome_session import shutdown_preview_chrome
+            from sci_fig.preview_server import serve_preview
+
+            try:
+                session = serve_preview(
+                    args.flow_yaml,
+                    out_dir=args.out,
+                    port=args.port,
+                    open_browser=not bool(args.no_open),
+                    block=True,
+                )
+            finally:
+                shutdown_preview_chrome()
+            if session is not None:
+                print(
+                    json.dumps(
+                        {"ok": True, "url": session.url, "flow_yaml": str(args.flow_yaml)},
+                        indent=2,
+                        ensure_ascii=False,
+                    )
+                )
+            return 0
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    if args.cmd == "mesh":
+        try:
+            if args.mesh_cmd == "shoot":
+                from sci_fig.backends.mesh_shoot import shoot_external_mesh
+
+                views = _parse_mesh_views(args.views)
+                result = shoot_external_mesh(
+                    args.mesh_file,
+                    args.out,
+                    preset=args.preset,
+                    views=views,
+                    resolution=args.resolution,
+                    samples=args.samples,
+                    ortho=not bool(args.perspective),
+                    material_override=args.material,
+                )
+                print(json.dumps(result, indent=2, ensure_ascii=False))
+                return 0
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    if args.cmd == "setup-mcp":
+        try:
+            result = setup_mcp_client(
+                args.client,
+                args.workspace,
+                profile=args.profile,
+                write=bool(args.write),
+                config_path=args.config_path,
+            )
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0
         except Exception as exc:
@@ -366,6 +590,7 @@ def main(argv=None) -> int:
             return run_mcp_server(
                 args.workspace,
                 lock_timeout_sec=args.lock_timeout,
+                profile=args.profile,
                 enable_extensions=bool(args.enable_extensions),
                 approval_registry_path=args.approval_registry,
             )
@@ -607,11 +832,32 @@ def main(argv=None) -> int:
                 file=sys.stderr,
             )
             return 2
+        if args.skeleton_out is not None:
+            skel_res = args.skeleton_out.resolve()
+            other_paths = [
+                p.resolve()
+                for p in (args.image_path, args.out, args.paper_style_out)
+                if p is not None
+            ]
+            if skel_res in other_paths:
+                print(
+                    f"ERROR: --skeleton-out '{args.skeleton_out}' must not overwrite image, --out, or --paper-style-out",
+                    file=sys.stderr,
+                )
+                return 2
         brief = analyze_reference_image(args.image_path, max_colors=args.max_colors)
-        payload = json.dumps(brief, indent=2, ensure_ascii=False)
         if args.paper_style_out:
             ps = reference_brief_to_paper_style(brief, style=args.style, journal_style=args.journal_style)
             save_paper_style(args.paper_style_out, ps)
+        if args.skeleton_out is not None:
+            skeleton = extract_layout_skeleton(
+                args.image_path,
+                canvas_preset=args.canvas_preset,
+                max_colors=args.max_colors,
+            )
+            write_layout_skeleton_yaml(skeleton, args.skeleton_out)
+            brief = {**brief, "skeleton_out": str(args.skeleton_out), "canvas_preset": args.canvas_preset}
+        payload = json.dumps(brief, indent=2, ensure_ascii=False)
         if args.out is not None:
             atomic_write_text(args.out, payload)
         print(payload)

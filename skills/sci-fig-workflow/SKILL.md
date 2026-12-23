@@ -43,9 +43,17 @@ overlays:
 ```
 
 ```sh
-scidrawing flow build flow.yaml --quality final --out figure.project
+scidrawing init assets_folder/ --journal nature_double --out flow.yaml
+scidrawing import draft.pptx --out imported_fig --journal nature_double
+scidrawing preview flow.yaml
+scidrawing flow build flow.yaml --autofix --write-back --quality final --out figure.project
+scidrawing sync edited.pptx --to flow.yaml
+scidrawing mesh shoot model.glb --out shots/ --preset journal_studio
+scidrawing analyze-ref ref.png --skeleton-out skeleton.yaml
 scidrawing review figure.project/figure_editable.pptx --journal nature_double
 ```
+
+Over MCP (`scidrawing-mcp --profile core`), prefer the 4 high-cohesion Facade tools: `figure_init` (folder / PPTX / ref_image), `figure_compose` (build + autofix + critique), `figure_sync` (`pptx_sync` / `mesh_shoot`), and `figure_deliver` (audit + export + 5-format review), configured via `scidrawing setup-mcp --client <client> --profile core`.
 
 ## 构建与迭代（按需）
 
@@ -101,6 +109,9 @@ For specialist layouts, the 9 modular Design Skills include optoelectronic-devic
 | free_canvas overlays | multiline text, align, bg_opacity, halo, curved dashed arrow, ring, scale_bar |
 | layer anchors | `pos`, `from`, `to`, `target`, `end`, `elbow` accept `{ref: pore_inset, at: [0.52, 0.48], offset_mm: [0, 1]}` in the displayed layer rectangle |
 | grid preview | `scidrawing flow build flow.yaml --out figure.project --debug-grid` writes a separate 10 mm `debug_grid.jpg` |
+| init / import / sync / preview | `scidrawing init <dir>`, `import <pptx> --out <dir>`, `sync <pptx> --to flow.yaml`, `preview flow.yaml`, and `flow build --autofix --write-back` |
+| mesh shoot / skeleton | `scidrawing mesh shoot <mesh> --out <dir>` renders studio RGBA views; `analyze-ref <img.png> --skeleton-out skel.yaml` extracts a non-overlapping layout skeleton |
+| MCP Facades (`--profile core`) | `figure_init`, `figure_compose`, `figure_sync`, `figure_deliver` (+ `review_external_figure`, `critique_figure`, `list_models`, `probe`) |
 | elbow_callout | `target`, optional `elbow`, `end`, `side`, multiline `text`, `dot`, `arrow`, `halo` |
 | legend | `pos`, `entries` (swatch, circle, line, dashed, arrow), `direction`, `cols`, optional background and border |
 | colorbar | `pos`, `w_mm`, `h_mm`, `orientation`, 2–7 `stops`, normalized `ticks`, `title`, `unit`. Use `display_unit` for a literal mm label. |

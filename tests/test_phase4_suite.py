@@ -28,6 +28,10 @@ from sci_fig.mcp.sandbox import SandboxError, WorkspaceSandbox
 from sci_fig.skills_catalog import list_skills, read_schema_v1, read_skill
 
 _EXPECTED_TOOLS = {
+    "figure_init",
+    "figure_compose",
+    "figure_sync",
+    "figure_deliver",
     "probe",
     "validate",
     "build",

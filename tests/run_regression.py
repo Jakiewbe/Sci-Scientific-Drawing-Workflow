@@ -66,6 +66,11 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase38", "test_phase38_open_workflow.py", False, "open images, mesh imports, native canvas layers and publication audit"),
     ("phase39", "test_phase39_deep_open_framework.py", False, "free canvas, crop and clip parity, cross-directory assets, CJK typography and external review"),
     ("phase40", "test_phase40_day1_foundation.py", False, "anchors, debug grid, native scientific overlays and delivery review"),
+    ("phase41a", "test_phase41a_layout_solver.py", False, "declarative free_canvas layout, overlay avoidance solver and autofix write-back"),
+    ("phase41b", "test_phase41b_assets_and_skeleton.py", False, "image prep, text-residue screening, mesh studio shots and layout skeleton extraction"),
+    ("phase41c", "test_phase41c_bridge_and_preview.py", False, "comment-preserving YAML roundtrip, folder init, PPTX import/sync and live preview server"),
+    ("phase41d", "test_phase41d_fast_preview_cache.py", False, "persistent Chrome CDP fast preview and incremental base-layer cache"),
+    ("phase41e", "test_phase41e_cli_mcp_facade.py", False, "unified CLI subcommands, setup-mcp, MCP --profile core|full and 4 Facade tools"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
 

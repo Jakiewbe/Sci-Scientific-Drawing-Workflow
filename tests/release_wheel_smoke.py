@@ -82,7 +82,7 @@ def verify(workspace: Path) -> dict:
             process.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
             process.stdin.flush()
             tools = request("tools/list", {})["tools"]
-            assert len(tools) == len({t["name"] for t in tools}) == 24
+            assert len(tools) == len({t["name"] for t in tools}) == 28
             for tool in tools:
                 schema = tool["inputSchema"]
                 validator_for(schema).check_schema(schema)

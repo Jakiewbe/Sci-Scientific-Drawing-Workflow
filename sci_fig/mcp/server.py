@@ -18,12 +18,18 @@ import jsonschema
 from sci_fig import __version__
 from sci_fig.backends.capabilities import probe_capabilities
 from sci_fig.backends.extension_runner import default_approval_registry_path
+from sci_fig.backends.lookdev import LOOKDEV_PRESETS
 from sci_fig.compositor.atomic import atomic_commit_files, atomic_write_text, file_sha256, project_exclusive_lock
 from sci_fig.compositor.cache import unlock_out_of_band_object
 from sci_fig.compositor.compiler import compile_figure_v1
 from sci_fig.compositor.editor import apply_incremental_edit
-from sci_fig.design.reference_analyzer import analyze_reference_image
+from sci_fig.design.reference_analyzer import (
+    analyze_reference_image,
+    extract_layout_skeleton,
+    write_layout_skeleton_yaml,
+)
 from sci_fig.export.publication import export_figure_project
+from sci_fig.flow_specs import CANVAS_PRESETS
 from sci_fig.ir.validator import restrict_data_file_root, validate_ir_v1
 from sci_fig.mcp.sandbox import SandboxError, WorkspaceSandbox
 from sci_fig.skills_catalog import list_skills, read_schema_v1, read_skill
@@ -39,6 +45,20 @@ MAX_LINE_BYTES = 16 * 1024 * 1024
 _BACKEND_CHOICES = ["auto", "blender", "ospray", "jolteon", "vector2d"]
 _MODALITY_CHOICES = ["vector_2d", "2.5d", "hybrid_3d", "full_3d"]
 _JOURNAL_CHOICES = sorted(JOURNAL_PRESETS.keys())
+_ALL_JOURNAL_CHOICES = sorted(set(JOURNAL_PRESETS.keys()) | set(CANVAS_PRESETS.keys()))
+_CANVAS_PRESET_CHOICES = sorted(CANVAS_PRESETS.keys())
+
+CORE_PROFILE_TOOLS: Tuple[str, ...] = (
+    "figure_init",
+    "figure_compose",
+    "figure_sync",
+    "figure_deliver",
+    "review_external_figure",
+    "critique_figure",
+    "list_models",
+    "probe",
+)
+SUPPORTED_PROFILES: Tuple[str, ...] = ("core", "full")
 
 
 _CRITIQUE_LAYER_ZH = {
@@ -132,6 +152,25 @@ def _classify_error_code(exc: Exception) -> str:
         "SPEC_PATH_INVALID",
         "FLOW_SPEC_INVALID",
         "PAPER_MANIFEST_INVALID",
+        "LAYOUT_INVALID",
+        "LAYOUT_CYCLE",
+        "LAYOUT_OUT_OF_CANVAS",
+        "OVERLAY_INVALID",
+        "MESH_PATH_OUTSIDE_WORKSPACE",
+        "MESH_PATH_INVALID",
+        "MESH_UNSUPPORTED_FORMAT",
+        "MESH_NOT_FOUND",
+        "MESH_SHOOT_INVALID_PRESET",
+        "MESH_SHOOT_INVALID_RESOLUTION",
+        "MESH_SHOOT_INVALID_SAMPLES",
+        "MESH_SHOOT_INVALID_COLOR",
+        "MESH_SHOOT_INVALID_VIEWS",
+        "MESH_SHOOT_INVALID_VIEW_NAME",
+        "MESH_SHOOT_DUPLICATE_VIEW",
+        "MESH_SHOOT_INVALID_ANGLE",
+        "MESH_SHOOT_RENDER_FAILED",
+        "BACKEND_UNAVAILABLE",
+        "IMAGE_PREP_",
     )
     for pref in prefixes:
         if msg.startswith(pref) or pref in msg:
@@ -141,8 +180,124 @@ def _classify_error_code(exc: Exception) -> str:
     return "EXECUTION_ERROR"
 
 
-def _build_tool_specs() -> List[Dict[str, Any]]:
-    specs = [
+def _build_facade_tool_specs() -> List[Dict[str, Any]]:
+    """High-cohesion Facade tools placed first for low-token-overhead agent workflows."""
+    return [
+        {
+            "name": "figure_init",
+            "description": (
+                "Unified figure starter: scaffold a free_canvas flow.yaml from a workspace folder "
+                "(source_dir), import a PowerPoint draft (pptx_file), or extract a reference style + "
+                "non-overlapping layout skeleton YAML (ref_image)."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "out_path": _path_schema(),
+                    "source_dir": _path_schema(),
+                    "pptx_file": _path_schema(),
+                    "ref_image": _path_schema(),
+                    "journal": {"type": "string", "enum": _ALL_JOURNAL_CHOICES},
+                    "paper_style": {"type": "string", "minLength": 1},
+                    "cols": {"type": "integer", "minimum": 1, "maximum": 12},
+                    "build_preview": {"type": "boolean"},
+                },
+                "required": ["out_path"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "figure_compose",
+            "description": (
+                "Build a flow.yaml into SVG/PPTX/PDF/PNG with deterministic autofix enabled by default, "
+                "optional YAML write-back and debug grid, plus a lightweight critique summary."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "spec_file": _path_schema(),
+                    "out_dir": _path_schema(),
+                    "autofix": {"type": "boolean"},
+                    "write_back": {"type": "boolean"},
+                    "quality": {"type": "string", "enum": ["preview", "final"]},
+                    "journal": {"type": "string", "enum": _ALL_JOURNAL_CHOICES},
+                    "paper_style": {"type": "string", "minLength": 1},
+                    "changes": {"type": "array", "items": {"type": "string"}, "maxItems": 64},
+                    "debug_grid": {"type": "boolean"},
+                    "samples": {"type": "integer", "minimum": 1, "maximum": 256},
+                    "style": {"type": "string"},
+                },
+                "required": ["spec_file", "out_dir"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "figure_sync",
+            "description": (
+                "Synchronize edited PPTX geometry/text back into flow.yaml (mode='pptx_sync') "
+                "or shoot multi-view transparent studio PNGs from a 3D mesh/CIF (mode='mesh_shoot')."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "mode": {"type": "string", "enum": ["pptx_sync", "mesh_shoot"]},
+                    "pptx_file": _path_schema(),
+                    "flow_yaml": _path_schema(),
+                    "slide_index": {"type": "integer", "minimum": 0},
+                    "dry_run": {"type": "boolean"},
+                    "backup": {"type": "boolean"},
+                    "mesh_file": _path_schema(),
+                    "out_dir": _path_schema(),
+                    "preset": {"type": "string", "enum": list(LOOKDEV_PRESETS)},
+                    "views": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 12,
+                        "items": {"type": "array", "minItems": 3, "maxItems": 3},
+                    },
+                    "resolution": {"type": "integer", "minimum": 64, "maximum": 4096},
+                    "samples": {"type": "integer", "minimum": 1, "maximum": 256},
+                    "ortho": {"type": "boolean"},
+                    "transparent": {"type": "boolean"},
+                    "material_override": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+                },
+                "required": ["mode"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "figure_deliver",
+            "description": (
+                "One-shot strict publication delivery: audit project against a journal preset, "
+                "export publication formats (PDF/PNG/TIFF via isolated Chrome), and verify all "
+                "five deliverables with review_external_figure."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_dir": _path_schema(),
+                    "journal": {"type": "string", "enum": _ALL_JOURNAL_CHOICES},
+                    "formats": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["pdf", "png", "tiff", "tif"]},
+                        "minItems": 1,
+                    },
+                    "dpi": {"type": "integer", "minimum": 150, "maximum": 1200},
+                    "out_dir": _path_schema(),
+                    "allow_draft": {"type": "boolean"},
+                    "strict": {"type": "boolean"},
+                },
+                "required": ["project_dir"],
+                "additionalProperties": False,
+            },
+        },
+    ]
+
+
+def _build_tool_specs(profile: str = "full") -> List[Dict[str, Any]]:
+    if profile not in SUPPORTED_PROFILES:
+        raise ValueError(f"Unsupported MCP profile {profile!r}; choose from {SUPPORTED_PROFILES}")
+    specs = _build_facade_tool_specs() + [
         {
             "name": "probe",
             "description": "Probe available local geometry/render backends and QA viewers with host absolute paths redacted.",
@@ -252,13 +407,15 @@ def _build_tool_specs() -> List[Dict[str, Any]]:
         },
         {
             "name": "analyze-ref",
-            "description": "Extract quantitative design grammar from a reference figure image without pixel copying.",
+            "description": "Extract quantitative design grammar and optional free_canvas layout skeleton from a reference figure image without pixel copying.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "image_path": {"type": "string", "minLength": 1},
                     "max_colors": {"type": "integer", "minimum": 1, "maximum": 12},
                     "out": {"type": "string", "minLength": 1},
+                    "skeleton_out": {"type": "string", "minLength": 1},
+                    "canvas_preset": {"type": "string", "enum": _CANVAS_PRESET_CHOICES},
                 },
                 "required": ["image_path"],
                 "additionalProperties": False,
@@ -285,7 +442,11 @@ def _build_tool_specs() -> List[Dict[str, Any]]:
             },
         },
     ]
-    return specs + _build_high_level_tool_specs()
+    all_specs = specs + _build_high_level_tool_specs()
+    if profile == "core":
+        by_name = {t["name"]: t for t in all_specs}
+        return [by_name[name] for name in CORE_PROFILE_TOOLS]
+    return all_specs
 
 
 def _path_schema() -> Dict[str, Any]:
@@ -303,8 +464,18 @@ def _build_high_level_tool_specs() -> List[Dict[str, Any]]:
     }
     out: List[Dict[str, Any]] = []
     for kind in ("asset", "flow"):
+        build_props = dict(common_build)
+        if kind == "flow":
+            build_props.update(
+                {
+                    "autofix": {"type": "boolean"},
+                    "write_back": {"type": "boolean"},
+                    "journal": {"type": "string", "enum": _ALL_JOURNAL_CHOICES},
+                    "debug_grid": {"type": "boolean"},
+                }
+            )
         out.append({"name": f"{kind}_build", "description": f"Build a short-form {kind} spec inside the MCP workspace.",
-                    "inputSchema": {"type": "object", "properties": common_build,
+                    "inputSchema": {"type": "object", "properties": build_props,
                                     "required": ["spec_file", "out_dir"], "additionalProperties": False}})
         explore_props = {"spec_file": _path_schema(), "out_dir": _path_schema(),
                          "vary": {"type": "string"}, "variants": {"oneOf": [
@@ -363,13 +534,17 @@ class McpServer:
         workspace_root: Path,
         lock_timeout_sec: float = 15.0,
         *,
+        profile: str = "full",
         enable_extensions: bool = False,
         approval_registry_path: Optional[Path] = None,
     ) -> None:
         if lock_timeout_sec <= 0:
             raise ValueError("lock_timeout_sec must be > 0")
+        if profile not in SUPPORTED_PROFILES:
+            raise ValueError(f"Unsupported MCP profile {profile!r}; choose from {SUPPORTED_PROFILES}")
         self.sandbox = WorkspaceSandbox(workspace_root)
         self.lock_timeout_sec = float(lock_timeout_sec)
+        self.profile = profile
         self.enable_extensions = bool(enable_extensions)
         eff_reg_path = (
             Path(approval_registry_path).resolve()
@@ -386,7 +561,7 @@ class McpServer:
         else:
             self.approval_registry_path = None
         self.protocol_version = DEFAULT_PROTOCOL_VERSION
-        self._tool_specs = _build_tool_specs()
+        self._tool_specs = _build_tool_specs(profile=self.profile)
         self._tool_map = {t["name"]: t for t in self._tool_specs}
         self._tool_validators = {
             t["name"]: jsonschema.Draft202012Validator(t["inputSchema"]) for t in self._tool_specs
@@ -705,6 +880,25 @@ class McpServer:
                     "PROTECTED_OUTPUT_PATH",
                     f"Output path '{self.sandbox.to_rel_posix(out_path)}' cannot overwrite input image",
                 )
+        skeleton_out: Optional[Path] = None
+        if "skeleton_out" in args:
+            skeleton_out = self.sandbox.resolve_path(
+                args["skeleton_out"],
+                must_exist=False,
+                expect_dir=False,
+                allow_write=True,
+                forbid_root=True,
+            )
+            if skeleton_out.resolve(strict=False) == image_path.resolve(strict=False):
+                raise SandboxError(
+                    "PROTECTED_OUTPUT_PATH",
+                    f"Output path '{self.sandbox.to_rel_posix(skeleton_out)}' cannot overwrite input image",
+                )
+            if out_path is not None and skeleton_out.resolve(strict=False) == out_path.resolve(strict=False):
+                raise SandboxError(
+                    "PROTECTED_OUTPUT_PATH",
+                    "skeleton_out and out must use separate paths",
+                )
 
         brief = analyze_reference_image(image_path, max_colors=max_colors)
         clean_brief = self.sandbox.sanitize_value(brief)
@@ -713,6 +907,16 @@ class McpServer:
             "image_path": self.sandbox.to_rel_posix(image_path),
             **clean_brief,
         }
+        if skeleton_out is not None:
+            canvas_preset = str(args.get("canvas_preset", "nature_double"))
+            skeleton = extract_layout_skeleton(
+                image_path,
+                canvas_preset=canvas_preset,
+                max_colors=max_colors,
+            )
+            write_layout_skeleton_yaml(skeleton, skeleton_out)
+            payload["skeleton_out"] = self.sandbox.to_rel_posix(skeleton_out)
+            payload["canvas_preset"] = canvas_preset
         if out_path is not None:
             atomic_write_text(out_path, json.dumps(payload, indent=2, ensure_ascii=False))
             payload["out_path"] = self.sandbox.to_rel_posix(out_path)
@@ -818,9 +1022,22 @@ class McpServer:
                                      paper_style=self._resolve_paper_style_arg(args.get("paper_style")))
             else:
                 from sci_fig.flow_specs import build_flow
+                write_back = bool(args.get("write_back", False))
+                if write_back:
+                    self.sandbox.resolve_path(
+                        args["spec_file"],
+                        must_exist=True,
+                        expect_dir=False,
+                        allow_write=True,
+                        forbid_root=True,
+                    )
                 result = build_flow(spec_path, out_dir, quality=args.get("quality", "final"), style=args.get("style"),
                                     changes=changes, samples=args.get("samples"),
-                                    paper_style=self._resolve_paper_style_arg(args.get("paper_style")))
+                                    paper_style=self._resolve_paper_style_arg(args.get("paper_style")),
+                                    debug_grid=bool(args.get("debug_grid", False)),
+                                    autofix=bool(args.get("autofix", False)),
+                                    write_back=write_back,
+                                    journal=args.get("journal", "nature_double"))
         return self._high_level_result(result, out_dir)
 
     def _tool_short_explore(self, kind: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -907,6 +1124,15 @@ class McpServer:
         return {"open_asset_models": open_models,
                 "builtin_quick_primitives": sorted(set(MODELS) - set(open_models)),
                 "description": "Freely combine external images, photos, meshes, data, and optional primitives. Manual design review needs no YAML.",
+                "open_workflow_helpers": {
+                    "init": "scidrawing init <folder> (MCP: figure_init with source_dir) scaffolds a free_canvas flow.yaml from images, SVGs, meshes, and CIFs.",
+                    "import": "scidrawing import <draft.pptx> --out <dir> (MCP: figure_init with pptx_file) imports PowerPoint drafts into editable free_canvas YAML.",
+                    "sync": "scidrawing sync <edited.pptx> --to flow.yaml (MCP: figure_sync mode='pptx_sync') syncs moved shapes and edited text back into YAML preserving comments.",
+                    "preview": "scidrawing preview flow.yaml starts a localhost live-reload SVG inspector, anchor picker, and drag-to-edit editor.",
+                    "mesh_shoot": "scidrawing mesh shoot <mesh> --out <dir> (MCP: figure_sync mode='mesh_shoot') renders multi-view transparent Cycles studio PNGs and contact sheets.",
+                    "autofix": "scidrawing flow build --autofix [--write-back] (MCP: figure_compose) deterministically resolves overlay collisions, bounds, and minimum font floors.",
+                    "image_prep": "image/photo assets support auto_trim, remove_bg, background_color, and text-residue screening via sci_fig.backends.image_prep.",
+                },
                 "review_external_figure": {"figure_file": "workspace-relative project directory, PNG/JPEG/TIFF/WebP, PDF, SVG or PPTX",
                                            "options": ["journal", "target_width_mm"]},
                 "canvas": {"font_family": ["Arial", "Helvetica", "Times New Roman", "Calibri", "DejaVu Sans", "DejaVu Serif"],
@@ -1028,6 +1254,424 @@ class McpServer:
         return {"ok": True, "verdict": verdict, "out_dir": rel, "inspection": inspection,
                 "audit": audit, "recommended_actions": actions}
 
+    def _require_workspace_relative(self, raw: str, field: str) -> None:
+        if Path(raw).is_absolute() or PureWindowsPath(raw).anchor:
+            raise SandboxError("PATH_OUTSIDE_WORKSPACE", f"{field} must be workspace-relative")
+
+    def _tool_figure_init(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        sources = [k for k in ("source_dir", "pptx_file", "ref_image") if k in args]
+        if len(sources) != 1:
+            raise SandboxError(
+                "INVALID_ARGUMENTS",
+                "Provide exactly one of 'source_dir', 'pptx_file', or 'ref_image'",
+            )
+        mode_key = sources[0]
+        self._require_workspace_relative(args["out_path"], "out_path")
+        self._require_workspace_relative(args[mode_key], mode_key)
+
+        raw_out = args["out_path"]
+        out_is_yaml = raw_out.lower().endswith((".yaml", ".yml"))
+        journal = str(args.get("journal", "nature_double"))
+        build_preview = bool(args.get("build_preview", False))
+
+        raw_ps = args.get("paper_style")
+        resolved_ps: Any = None
+        if raw_ps is not None:
+            from sci_fig.paper_style import BUILTIN_PAPER_STYLES
+            if raw_ps in BUILTIN_PAPER_STYLES:
+                resolved_ps = raw_ps
+            else:
+                self._require_workspace_relative(raw_ps, "paper_style")
+                resolved_ps = self.sandbox.resolve_path(raw_ps, must_exist=True, expect_dir=False)
+
+        if mode_key == "source_dir":
+            from sci_fig.pptx_bridge import init_from_folder
+
+            src_dir = self.sandbox.resolve_path(args["source_dir"], must_exist=True, expect_dir=True)
+            for entry in src_dir.iterdir():
+                if entry.is_symlink():
+                    target = entry.resolve(strict=False)
+                    if not (target == self.sandbox.root or target.is_relative_to(self.sandbox.root)):
+                        raise SandboxError(
+                            "SYMLINK_ESCAPE",
+                            f"Symlink '{entry.name}' in source_dir escapes workspace boundary",
+                        )
+            if out_is_yaml:
+                out_yaml = self.sandbox.resolve_path(
+                    raw_out, must_exist=False, expect_dir=False, allow_write=True, forbid_root=True
+                )
+            else:
+                out_dir = self.sandbox.resolve_path(
+                    raw_out, must_exist=False, expect_dir=True, allow_write=True, forbid_root=True
+                )
+                out_yaml = self.sandbox.resolve_path(
+                    f"{self.sandbox.to_rel_posix(out_dir)}/flow.yaml",
+                    must_exist=False,
+                    expect_dir=False,
+                    allow_write=True,
+                    forbid_root=True,
+                )
+            ps_for_yaml: Optional[str] = None
+            if isinstance(resolved_ps, Path):
+                try:
+                    ps_for_yaml = resolved_ps.relative_to(out_yaml.parent.resolve()).as_posix()
+                except ValueError:
+                    ps_for_yaml = self.sandbox.to_rel_posix(resolved_ps)
+            elif isinstance(resolved_ps, str):
+                ps_for_yaml = resolved_ps
+            with restrict_data_file_root(self.sandbox.root):
+                res = init_from_folder(
+                    src_dir,
+                    out_yaml=out_yaml,
+                    journal=journal,
+                    paper_style=ps_for_yaml,
+                    cols=args.get("cols"),
+                    build_preview=build_preview,
+                )
+            return {"ok": True, "mode": "folder", **self._relativize_value(res)}
+
+        if mode_key == "pptx_file":
+            from sci_fig.flow_specs import build_flow
+            from sci_fig.pptx_bridge import import_from_pptx
+
+            pptx_path = self.sandbox.resolve_path(args["pptx_file"], must_exist=True, expect_dir=False)
+            if out_is_yaml:
+                out_yaml_cand = self.sandbox.resolve_path(
+                    raw_out, must_exist=False, expect_dir=False, allow_write=True, forbid_root=True
+                )
+                out_dir = out_yaml_cand.parent
+                if out_dir == self.sandbox.root:
+                    raise SandboxError(
+                        "WORKSPACE_ROOT_FORBIDDEN",
+                        "pptx_file import target directory cannot be the workspace root itself",
+                    )
+            else:
+                out_dir = self.sandbox.resolve_path(
+                    raw_out, must_exist=False, expect_dir=True, allow_write=True, forbid_root=True
+                )
+            ps_for_yaml = None
+            if isinstance(resolved_ps, Path):
+                try:
+                    ps_for_yaml = resolved_ps.relative_to(out_dir.resolve()).as_posix()
+                except ValueError:
+                    ps_for_yaml = self.sandbox.to_rel_posix(resolved_ps)
+            elif isinstance(resolved_ps, str):
+                ps_for_yaml = resolved_ps
+            with restrict_data_file_root(self.sandbox.root):
+                res = import_from_pptx(
+                    pptx_path,
+                    out_dir,
+                    journal=journal,
+                    paper_style=ps_for_yaml,
+                )
+                if build_preview:
+                    proj_dir = out_dir / "figure.project"
+                    build_res = build_flow(Path(res["flow_yaml"]), proj_dir, quality="preview")
+                    res["preview_project"] = str(proj_dir)
+                    res["build_result"] = build_res
+            return {
+                "ok": True,
+                "mode": "pptx",
+                "out_dir": self.sandbox.to_rel_posix(out_dir),
+                **self._relativize_value(res),
+            }
+
+        # mode_key == "ref_image"
+        from sci_fig.paper_style import reference_brief_to_paper_style, save_paper_style
+
+        ref_path = self.sandbox.resolve_path(args["ref_image"], must_exist=True, expect_dir=False)
+        if out_is_yaml:
+            skeleton_yaml = self.sandbox.resolve_path(
+                raw_out, must_exist=False, expect_dir=False, allow_write=True, forbid_root=True
+            )
+            style_name = "reference_paper_style.yaml" if skeleton_yaml.name == "paper_style.yaml" else "paper_style.yaml"
+            rel_parent = self.sandbox.to_rel_posix(skeleton_yaml.parent)
+            style_rel = style_name if rel_parent == "." else f"{rel_parent}/{style_name}"
+            paper_style_yaml = self.sandbox.resolve_path(
+                style_rel, must_exist=False, expect_dir=False, allow_write=True, forbid_root=True
+            )
+        else:
+            out_dir = self.sandbox.resolve_path(
+                raw_out, must_exist=False, expect_dir=True, allow_write=True, forbid_root=True
+            )
+            rel_dir = self.sandbox.to_rel_posix(out_dir)
+            skeleton_yaml = self.sandbox.resolve_path(
+                f"{rel_dir}/flow.yaml", must_exist=False, expect_dir=False, allow_write=True, forbid_root=True
+            )
+            paper_style_yaml = self.sandbox.resolve_path(
+                f"{rel_dir}/paper_style.yaml", must_exist=False, expect_dir=False, allow_write=True, forbid_root=True
+            )
+
+        if skeleton_yaml.resolve(strict=False) == ref_path.resolve(strict=False) or (
+            paper_style_yaml.resolve(strict=False) == ref_path.resolve(strict=False)
+        ):
+            raise SandboxError("PROTECTED_OUTPUT_PATH", "Output path cannot overwrite input reference image")
+
+        canvas_preset = journal if journal in CANVAS_PRESETS else "nature_double"
+        brief = analyze_reference_image(ref_path)
+        ps = reference_brief_to_paper_style(brief)
+        save_paper_style(paper_style_yaml, ps)
+        skeleton = extract_layout_skeleton(ref_path, canvas_preset=canvas_preset)
+        write_layout_skeleton_yaml(skeleton, skeleton_yaml)
+        return self._relativize_value(
+            {
+                "ok": True,
+                "mode": "ref_image",
+                "ref_image": self.sandbox.to_rel_posix(ref_path),
+                "flow_yaml": self.sandbox.to_rel_posix(skeleton_yaml),
+                "paper_style_yaml": self.sandbox.to_rel_posix(paper_style_yaml),
+                "canvas_preset": canvas_preset,
+                "canvas_mm": skeleton["canvas_mm"],
+                "panels_mm": skeleton["panels_mm"],
+                "palette": skeleton["palette"],
+                "palette_cvd_check": skeleton["palette_cvd_check"],
+                "reference_brief": brief,
+            }
+        )
+
+    def _tool_figure_compose(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        self._require_workspace_relative(args["spec_file"], "spec_file")
+        self._require_workspace_relative(args["out_dir"], "out_dir")
+        write_back = bool(args.get("write_back", False))
+        spec_path = self.sandbox.resolve_path(
+            args["spec_file"],
+            must_exist=True,
+            expect_dir=False,
+            allow_write=write_back,
+            forbid_root=write_back,
+        )
+        out_dir = self._resolve_output_dir(args["out_dir"])
+        autofix = bool(args.get("autofix", True))
+        quality = str(args.get("quality", "preview"))
+        journal = str(args.get("journal", "nature_double"))
+        debug_grid = bool(args.get("debug_grid", False))
+        changes = tuple(args.get("changes", ()))
+        paper_style = self._resolve_paper_style_arg(args.get("paper_style"))
+
+        with restrict_data_file_root(self.sandbox.root):
+            from sci_fig.flow_specs import build_flow
+
+            build_res = build_flow(
+                spec_path,
+                out_dir,
+                quality=quality,
+                style=args.get("style"),
+                changes=changes,
+                samples=args.get("samples"),
+                paper_style=paper_style,
+                debug_grid=debug_grid,
+                autofix=autofix,
+                write_back=write_back,
+                journal=journal,
+            )
+
+        audit_journal = journal if journal in JOURNAL_PRESETS else "custom"
+        rel_out = self.sandbox.to_rel_posix(out_dir)
+        critique = self._tool_critique_figure({"out_dir": rel_out, "journal": audit_journal})
+        actions = list(critique.get("recommended_actions", []))
+        autofix_summary = self._relativize_value(
+            build_res.get(
+                "autofix",
+                {"moved": [], "resized": [], "remaining_violations": [], "solved_count": 0},
+            )
+        )
+
+        payload: Dict[str, Any] = {
+            "ok": True,
+            "out_dir": rel_out,
+            "verdict": critique.get("verdict", "PASS"),
+            "quality": quality,
+            "journal": journal,
+            "png": self.sandbox.to_rel_posix(Path(build_res["png"])),
+            "pdf": self.sandbox.to_rel_posix(Path(build_res["pdf"])),
+            "svg_path": self.sandbox.to_rel_posix(Path(build_res["svg_path"])),
+            "pptx_path": self.sandbox.to_rel_posix(Path(build_res["pptx_path"])),
+            "autofix": autofix_summary,
+            "issue_count": len(actions),
+            "top_actions": actions[:5],
+        }
+        if "debug_grid" in build_res:
+            payload["debug_grid"] = self.sandbox.to_rel_posix(Path(build_res["debug_grid"]))
+        if "write_back" in build_res:
+            payload["write_back"] = self._relativize_value(build_res["write_back"])
+        return _critique_workspace_relative(self.sandbox.sanitize_value(payload))
+
+    def _tool_figure_sync(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        mode = str(args["mode"])
+        if mode == "pptx_sync":
+            if "pptx_file" not in args or "flow_yaml" not in args:
+                raise SandboxError(
+                    "INVALID_ARGUMENTS",
+                    "mode='pptx_sync' requires both 'pptx_file' and 'flow_yaml'",
+                )
+            self._require_workspace_relative(args["pptx_file"], "pptx_file")
+            self._require_workspace_relative(args["flow_yaml"], "flow_yaml")
+            dry_run = bool(args.get("dry_run", False))
+            backup = bool(args.get("backup", True))
+            pptx_path = self.sandbox.resolve_path(args["pptx_file"], must_exist=True, expect_dir=False)
+            flow_path = self.sandbox.resolve_path(
+                args["flow_yaml"],
+                must_exist=True,
+                expect_dir=False,
+                allow_write=not dry_run,
+                forbid_root=not dry_run,
+            )
+            with restrict_data_file_root(self.sandbox.root):
+                from sci_fig.pptx_bridge import sync_from_pptx
+
+                res = sync_from_pptx(
+                    pptx_path,
+                    flow_path,
+                    slide_index=int(args.get("slide_index", 0)),
+                    dry_run=dry_run,
+                    backup=backup,
+                )
+            return {"ok": True, "mode": "pptx_sync", **self._relativize_value(res)}
+
+        # mode == "mesh_shoot"
+        if "mesh_file" not in args or "out_dir" not in args:
+            raise SandboxError(
+                "INVALID_ARGUMENTS",
+                "mode='mesh_shoot' requires both 'mesh_file' and 'out_dir'",
+            )
+        self._require_workspace_relative(args["mesh_file"], "mesh_file")
+        self._require_workspace_relative(args["out_dir"], "out_dir")
+        mesh_path = self.sandbox.resolve_path(args["mesh_file"], must_exist=True, expect_dir=False)
+        out_dir = self._resolve_output_dir(args["out_dir"])
+        raw_views = args.get("views")
+        parsed_views = None
+        if raw_views is not None:
+            parsed_views = [(str(v[0]), float(v[1]), float(v[2])) for v in raw_views]
+        with restrict_data_file_root(self.sandbox.root):
+            from sci_fig.backends.mesh_shoot import shoot_external_mesh
+
+            res = shoot_external_mesh(
+                mesh_path,
+                out_dir,
+                preset=str(args.get("preset", "journal_studio")),
+                views=parsed_views,
+                resolution=int(args.get("resolution", 1024)),
+                samples=int(args.get("samples", 24)),
+                ortho=bool(args.get("ortho", True)),
+                transparent=bool(args.get("transparent", True)),
+                material_override=args.get("material_override"),
+                base_dir=self.sandbox.root,
+            )
+        return {"ok": True, "mode": "mesh_shoot", **self._relativize_value(res)}
+
+    def _tool_figure_deliver(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        self._require_workspace_relative(args["project_dir"], "project_dir")
+        project_dir = self.sandbox.resolve_path(
+            args["project_dir"],
+            must_exist=True,
+            expect_dir=True,
+            allow_write=True,
+            forbid_root=True,
+        )
+        out_dir: Optional[Path] = None
+        if "out_dir" in args:
+            self._require_workspace_relative(args["out_dir"], "out_dir")
+            out_dir = self.sandbox.resolve_path(
+                args["out_dir"],
+                must_exist=False,
+                expect_dir=True,
+                allow_write=True,
+                forbid_root=True,
+            )
+            assets_res = (project_dir / "assets").resolve()
+            if out_dir == assets_res or out_dir.is_relative_to(assets_res):
+                raise SandboxError("SANDBOX_VIOLATION", "export out_dir cannot target project assets/")
+
+        journal = str(args.get("journal", "nature_double"))
+        audit_journal = journal if journal in JOURNAL_PRESETS else "custom"
+        formats = list(args.get("formats") or ["pdf", "png", "tiff"])
+        dpi = int(args.get("dpi", 600))
+        allow_draft = bool(args.get("allow_draft", False))
+        strict = bool(args.get("strict", False))
+
+        with restrict_data_file_root(self.sandbox.root):
+            audit_report = audit_figure_project(
+                project_dir,
+                journal_preset=audit_journal,
+                base_dir=project_dir,
+            )
+
+        # Ensure standard root PDF & 300 DPI PNG exist when delivering a raw IR project
+        if out_dir is None:
+            missing_root = [
+                fmt
+                for fmt, fname in (("pdf", "figure.pdf"), ("png", "figure_300dpi.png"))
+                if not (project_dir / fname).is_file()
+            ]
+            if missing_root:
+                export_figure_project(
+                    project_dir,
+                    formats=missing_root,
+                    dpi=300,
+                    out_dir=project_dir,
+                    lock_timeout_sec=self.lock_timeout_sec,
+                    allow_draft=allow_draft,
+                    fast_preview=False,
+                )
+
+        export_res = export_figure_project(
+            project_dir,
+            formats=formats,
+            dpi=dpi,
+            out_dir=out_dir,
+            lock_timeout_sec=self.lock_timeout_sec,
+            allow_draft=allow_draft,
+            fast_preview=False,
+        )
+        review_report = review_external_figure(project_dir, journal=journal)
+
+        target_export_dir = Path(export_res["out_dir"])
+        exported_files: Dict[str, str] = {}
+        for key, fname in (("svg", "figure_editable.svg"), ("pptx", "figure_editable.pptx")):
+            cand = project_dir / fname
+            if cand.is_file():
+                exported_files[key] = self.sandbox.to_rel_posix(cand)
+        for fmt, info in export_res.get("outputs", {}).items():
+            exported_files[fmt] = self.sandbox.to_rel_posix(target_export_dir / info["filename"])
+        if export_res.get("manifest_path"):
+            exported_files["manifest"] = self.sandbox.to_rel_posix(Path(export_res["manifest_path"]))
+
+        audit_status = str(audit_report.get("overall_status", "FAIL"))
+        review_status = str(review_report.get("status", "FAIL"))
+        delivery_ready = (
+            (audit_status == "PASS" and review_status == "PASS")
+            if strict
+            else (audit_status != "FAIL" and review_status != "FAIL")
+        )
+
+        audit_issues = list(audit_report.get("issues", []))
+        review_findings = list(review_report.get("findings", []))
+        findings_summary = {
+            "audit_errors": int(audit_report.get("summary", {}).get("errors", 0)),
+            "audit_warnings": int(audit_report.get("summary", {}).get("warnings", 0)),
+            "review_errors": sum(1 for f in review_findings if f.get("severity") == "error"),
+            "review_warnings": sum(1 for f in review_findings if f.get("severity") == "warning"),
+            "audit_codes": [i.get("code") for i in audit_issues if i.get("severity") in ("error", "warning")],
+            "review_codes": [f.get("code") for f in review_findings if f.get("severity") in ("error", "warning")],
+            "findings": review_findings[:10],
+        }
+
+        return _critique_workspace_relative(
+            self.sandbox.sanitize_value(
+                {
+                    "ok": True,
+                    "delivery_ready": delivery_ready,
+                    "project_dir": self.sandbox.to_rel_posix(project_dir),
+                    "journal": journal,
+                    "dpi": dpi,
+                    "audit_status": audit_status,
+                    "review_status": review_status,
+                    "exported_files": exported_files,
+                    "findings_summary": findings_summary,
+                }
+            )
+        )
+
     def _tool_review_external_figure(self, args: Dict[str, Any]) -> Dict[str, Any]:
         if PureWindowsPath(args["figure_file"]).anchor:
             raise SandboxError("PATH_OUTSIDE_WORKSPACE", "figure_file must be workspace-relative")
@@ -1052,6 +1696,10 @@ class McpServer:
             )
 
         handlers = {
+            "figure_init": self._tool_figure_init,
+            "figure_compose": self._tool_figure_compose,
+            "figure_sync": self._tool_figure_sync,
+            "figure_deliver": self._tool_figure_deliver,
             "probe": self._tool_probe,
             "validate": self._tool_validate,
             "build": self._tool_build,
@@ -1265,6 +1913,7 @@ def run_mcp_server(
     workspace_root: Path,
     lock_timeout_sec: float = 15.0,
     *,
+    profile: str = "full",
     in_stream: Optional[BinaryIO] = None,
     out_stream: Optional[BinaryIO] = None,
     enable_extensions: bool = False,
@@ -1274,6 +1923,7 @@ def run_mcp_server(
     server = McpServer(
         workspace_root=workspace_root,
         lock_timeout_sec=lock_timeout_sec,
+        profile=profile,
         enable_extensions=enable_extensions,
         approval_registry_path=approval_registry_path,
     )
@@ -1354,6 +2004,12 @@ def run_mcp_server(
                 shutdown_ospray_runtimes()
             except Exception:
                 pass
+            try:
+                from sci_fig.export.chrome_session import shutdown_preview_chrome
+
+                shutdown_preview_chrome()
+            except Exception:
+                pass
     return 0
 
 
@@ -1375,6 +2031,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Exclusive project lock timeout in seconds (default: 15.0)",
     )
     parser.add_argument(
+        "--profile",
+        choices=list(SUPPORTED_PROFILES),
+        default="full",
+        help="Exposed MCP tool profile: 'core' (8 high-cohesion tools) or 'full' (all 28 tools, default)",
+    )
+    parser.add_argument(
         "--enable-extensions",
         action="store_true",
         help="Allow executing human-approved SHA-256 extensions (still requires approval registry outside workspace)",
@@ -1393,6 +2055,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return run_mcp_server(
             args.workspace,
             lock_timeout_sec=args.lock_timeout,
+            profile=args.profile,
             enable_extensions=bool(args.enable_extensions),
             approval_registry_path=args.approval_registry,
         )

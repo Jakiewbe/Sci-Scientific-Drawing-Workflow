@@ -50,6 +50,27 @@ py -3.12 -m venv .venv
 .venv/Scripts/scidrawing.exe probe
 ```
 
+### 三步低门槛出图（从文件夹或 PPT 草稿起手）
+
+手头已有实验图、SVG、3D 模型或 PowerPoint 草稿时，不必从零手写 YAML：
+
+```powershell
+# 1. 一键起手：扫描素材文件夹，或直接导入 PPTX 草稿
+.venv/Scripts/scidrawing.exe init my_figures/ --journal nature_double --out my_figures/flow.yaml
+.venv/Scripts/scidrawing.exe import draft.pptx --out build/imported --journal nature_double
+
+# 2. 可视化微调：本地实时预览拖拽 / 自动避让回写 / 把 PPT 改好的位置同步回 YAML
+.venv/Scripts/scidrawing.exe preview my_figures/flow.yaml
+.venv/Scripts/scidrawing.exe flow build my_figures/flow.yaml --out build/fig1 --autofix --write-back --journal nature_double
+.venv/Scripts/scidrawing.exe sync edited.pptx --to my_figures/flow.yaml
+
+# 3. 交付检查：一站式审计、导出 600 DPI TIFF 与五格式体检
+.venv/Scripts/scidrawing.exe export build/fig1 --formats tiff --dpi 600
+.venv/Scripts/scidrawing.exe review build/fig1 --journal nature_double
+```
+
+此外，对外部 3D 模型可用 `scidrawing mesh shoot model.glb --out build/shots` 批量拍摄多视角透明棚拍图，对参考顶刊图可用 `scidrawing analyze-ref ref.png --skeleton-out skeleton.yaml` 提取无像素拷贝的 `free_canvas` 布局骨架。
+
 ### 已有成图，直接检查
 
 把 `finished.pptx` 换成自己的文件。独立检查无需 YAML，也可用于 SVG、PDF、PNG、JPEG 和 TIFF。
@@ -214,14 +235,21 @@ overlays:
 
 ## 用 Agent 绘图或审阅成品
 
-在支持 stdio MCP 的客户端加入以下配置。将 `<your-workspace>` 换成项目绝对路径。如果客户端没有激活虚拟环境，把 `command` 换成 `.venv/Scripts/scidrawing-mcp.exe` 的绝对路径。
+支持一键生成或安全合并 MCP 客户端配置（默认 `--profile core` 只暴露 8 个高内聚核心工具以省上下文；加 `--profile full` 暴露全部 28 个工具；默认干跑，加 `--write` 原子合并，绝不覆盖已有其他服务）：
+
+```powershell
+.venv/Scripts/scidrawing.exe setup-mcp --client claude-code --workspace "<your-workspace>" --profile core
+# 确认输出无误后加 --write 写入客户端配置（也支持 claude-desktop / cursor / antigravity / codex / opencode / generic）
+```
+
+如需手动配置，可在支持 stdio MCP 的客户端加入以下片段（未激活虚拟环境时将 `command` 换成 `.venv/Scripts/scidrawing-mcp.exe` 绝对路径）：
 
 ```json
 {
   "mcpServers": {
     "scidrawing": {
       "command": "scidrawing-mcp",
-      "args": ["--workspace", "<your-workspace>"]
+      "args": ["--workspace", "<your-workspace>", "--profile", "core"]
     }
   }
 }
@@ -429,8 +457,8 @@ overlays:
   <img src="https://img.shields.io/badge/Blender_Cycles-4.3%2B%20(CPU%20verified)-0F766E?style=flat-square" alt="Blender Cycles 4.3+ CPU verified" />
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-15%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="15 Layouts · 7 Journal Styles" />
-  <img src="https://img.shields.io/badge/MCP-24%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="24 MCP Tools · 11 Skills" />
-  <img src="https://img.shields.io/badge/regression-45%20Suites%20%2B%20QA-047857?style=flat-square" alt="45 automated suites plus live QA" />
+  <img src="https://img.shields.io/badge/MCP-28%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="28 MCP Tools · 11 Skills" />
+  <img src="https://img.shields.io/badge/regression-50%20Suites%20%2B%20QA-047857?style=flat-square" alt="50 automated suites plus live QA" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -612,16 +640,17 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 .venv/Scripts/scidrawing.exe unlock build/perovskite.project device_stack
 ```
 
-- **MCP 服务（`scidrawing-mcp` / `scidrawing mcp`）**：通过 stdio 暴露 **24 个带路径沙箱的工具**，并保留 `sci-fig-mcp` 兼容别名。同时把 `Figure IR v1` Schema 和 **11 个 [Agent Skills](skills/)** 作为标准 MCP Resources 暴露出来。
-- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` 可执行全部 45 项自动回归（Phase 1–40）。去掉 `--skip-qa` 会再执行 1 项真机 Chrome + PowerPoint COM QA，共 46 个阶段。
+- **MCP 服务（`scidrawing-mcp` / `scidrawing mcp`）**：通过 stdio 暴露 **28 个带路径沙箱的工具**（支持 `--profile core` 精简为 **8 个核心工具**），并保留 `sci-fig-mcp` 兼容别名。同时把 `Figure IR v1` Schema 和 **11 个 [Agent Skills](skills/)** 作为标准 MCP Resources 暴露出来。
+- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` 可执行全部 50 项自动回归（Phase 1–41）。去掉 `--skip-qa` 会再执行 1 项真机 Chrome + PowerPoint COM QA，共 51 个阶段。
 
 <details>
-<summary><strong>展开：全部 24 个 MCP 工具与 11 个 Agent Skills 清单</strong></summary>
+<summary><strong>展开：全部 28 个 MCP 工具与 11 个 Agent Skills 清单</strong></summary>
 
-- **24 个 MCP 工具**：
+- **28 个 MCP 工具**：
+  - 高内聚核心门面（4 个，含于 `--profile core`）：`figure_init`、`figure_compose`、`figure_sync`、`figure_deliver`。
   - 高阶建模与探索（11 个）：`asset_build`、`asset_explore`、`asset_pick`、`asset_history`、`asset_revert`。以及 `flow_build`、`flow_explore`、`flow_pick`、`flow_history`、`flow_revert`、`paper_build`。
-  - 发现、体检与审稿（4 个）：`review_external_figure`、`list_models`、`inspect_render`、`critique_figure`。
-  - 底层 Figure IR、锁定与导出（9 个）：`probe`、`validate`、`build`、`edit`、`lock`、`unlock`、`audit`、`analyze-ref`、`export`。
+  - 发现、体检与审稿（4 个，其中 3 个含于 `--profile core`）：`review_external_figure`、`list_models`、`inspect_render`、`critique_figure`。
+  - 底层 Figure IR、锁定与导出（9 个，其中 `probe` 含于 `--profile core`）：`probe`、`validate`、`build`、`edit`、`lock`、`unlock`、`audit`、`analyze-ref`、`export`。
 - **11 个 Agent Skills**：
   - 入口与审阅：`figure-grill-interview`、`sci-fig-workflow`、`figure-critique-compliance`、`publication-compliance`。
   - 领域与视觉：`reference-analysis`、`scientific-semantics`、`semantic-color-lookdev`、`typography-chem-notation`。

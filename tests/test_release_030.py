@@ -32,7 +32,7 @@ def test_version_gallery_and_resources():
     for skill in skills:
         source = ROOT / "skills" / skill["id"] / "SKILL.md"
         assert read_skill(skill["id"]) == source.read_text(encoding="utf8")
-    assert "45 automated stages" in (ROOT / "docs/agent_contract.md").read_text(encoding="utf8")
+    assert "50 automated stages" in (ROOT / "docs/agent_contract.md").read_text(encoding="utf8")
     assert "67 built-in molecules" in (ROOT / "REVIEW.md").read_text(encoding="utf8")
     for lang in ("README.md", "README_EN.md"):
         doc = (ROOT / lang).read_text(encoding="utf8")

@@ -33,6 +33,7 @@ dependencies = [
   "jsonschema>=4.20",
   "psutil>=5.9",
   "PyYAML>=6.0.2",
+  "ruamel.yaml>=0.18",
 ]
 
 [project.optional-dependencies]

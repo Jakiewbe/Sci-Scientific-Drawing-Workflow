@@ -50,6 +50,27 @@ py -3.12 -m venv .venv
 .venv/Scripts/scidrawing.exe probe
 ```
 
+### Three-step low-barrier workflow (from a folder or PPTX draft)
+
+Already have plots, photos, meshes, or a PowerPoint draft? Skip writing YAML from scratch:
+
+```powershell
+# 1. Start fast: scaffold from an asset folder or import an existing PPTX draft
+.venv/Scripts/scidrawing.exe init my_figures/ --journal nature_double --out my_figures/flow.yaml
+.venv/Scripts/scidrawing.exe import draft.pptx --out build/imported --journal nature_double
+
+# 2. Iterate interactively: live SVG inspector, deterministic autofix + write-back, or PPTX sync
+.venv/Scripts/scidrawing.exe preview my_figures/flow.yaml
+.venv/Scripts/scidrawing.exe flow build my_figures/flow.yaml --out build/fig1 --autofix --write-back --journal nature_double
+.venv/Scripts/scidrawing.exe sync edited.pptx --to my_figures/flow.yaml
+
+# 3. Deliver cleanly: 600 DPI TIFF export + five-format review
+.venv/Scripts/scidrawing.exe export build/fig1 --formats tiff --dpi 600
+.venv/Scripts/scidrawing.exe review build/fig1 --journal nature_double
+```
+
+You can also shoot multi-view transparent Cycles studio PNGs from any workspace 3D mesh via `scidrawing mesh shoot model.glb --out build/shots`, or extract a zero-pixel-copy `free_canvas` layout skeleton from a reference figure via `scidrawing analyze-ref ref.png --skeleton-out skeleton.yaml`.
+
 ### Check an existing figure
 
 Replace `finished.pptx` with your file. Standalone review also accepts SVG, PDF, PNG, JPEG and TIFF. No YAML is required.
@@ -214,14 +235,21 @@ Each pair shows the original Fig. 1 at left, scaled proportionally, and an indep
 
 ## Draw or review with an agent
 
-Add this configuration to a client that supports stdio MCP. Replace `<your-workspace>` with the absolute project path. If the client runs outside the virtual environment, set `command` to the absolute path of `.venv/Scripts/scidrawing-mcp.exe`.
+Generate or atomically merge your MCP client configuration in one command (`--profile core` exposes 8 high-cohesion core tools to keep context lean; `--profile full` exposes all 28 tools; dry-run by default, pass `--write` to merge safely without touching unrelated servers):
+
+```powershell
+.venv/Scripts/scidrawing.exe setup-mcp --client claude-code --workspace "<your-workspace>" --profile core
+# Add --write to merge into the client config (supports claude-desktop, cursor, antigravity, codex, opencode, generic)
+```
+
+Or add the snippet manually to any stdio MCP client (set `command` to the absolute path of `.venv/Scripts/scidrawing-mcp.exe` if the client runs outside the virtual environment):
 
 ```json
 {
   "mcpServers": {
     "scidrawing": {
       "command": "scidrawing-mcp",
-      "args": ["--workspace", "<your-workspace>"]
+      "args": ["--workspace", "<your-workspace>", "--profile", "core"]
     }
   }
 }
@@ -421,8 +449,8 @@ Edit Figure IR JSON directly to place individual objects or extend the geometry.
   <img src="https://img.shields.io/badge/Blender_Cycles-4.3%2B%20(CPU%20verified)-0F766E?style=flat-square" alt="Blender Cycles 4.3+ CPU verified" />
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-15%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="15 Layouts · 7 Journal Styles" />
-  <img src="https://img.shields.io/badge/MCP-24%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="24 MCP Tools · 11 Skills" />
-  <img src="https://img.shields.io/badge/regression-45%20Suites%20%2B%20QA-047857?style=flat-square" alt="45 automated suites plus live QA" />
+  <img src="https://img.shields.io/badge/MCP-28%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="28 MCP Tools · 11 Skills" />
+  <img src="https://img.shields.io/badge/regression-50%20Suites%20%2B%20QA-047857?style=flat-square" alt="50 automated suites plus live QA" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -591,16 +619,17 @@ Once a main figure is close to final, lock critical objects in out-of-band `.loc
 .venv/Scripts/scidrawing.exe unlock build/perovskite.project device_stack
 ```
 
-- **MCP stdio server (`scidrawing-mcp` / `scidrawing mcp`)**: Exposes **24 path-sandboxed tools**, plus `Figure IR v1` Schema and all **11 [Agent Skills](skills/)** as standard MCP Resources (`sci-fig-mcp` stays supported as an alias).
-- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 45 automated suites across Phases 1–40. Omitting `--skip-qa` adds one live Chrome + PowerPoint COM QA stage, for 46 stages total.
+- **MCP stdio server (`scidrawing-mcp` / `scidrawing mcp`)**: Exposes **28 path-sandboxed tools** (or **8 core tools** via `--profile core`), plus `Figure IR v1` Schema and all **11 [Agent Skills](skills/)** as standard MCP Resources (`sci-fig-mcp` stays supported as an alias).
+- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 50 automated suites across Phases 1–41. Omitting `--skip-qa` adds one live Chrome + PowerPoint COM QA stage, for 51 stages total.
 
 <details>
-<summary><strong>Expand: All 24 MCP Tools &amp; 11 Agent Skills</strong></summary>
+<summary><strong>Expand: All 28 MCP Tools &amp; 11 Agent Skills</strong></summary>
 
-- **24 MCP Tools**:
+- **28 MCP Tools**:
+  - High-cohesion core facades (4, included in `--profile core`): `figure_init`, `figure_compose`, `figure_sync`, `figure_deliver`
   - High-level modeling & exploration (11): `asset_build`, `asset_explore`, `asset_pick`, `asset_history`, `asset_revert`, `flow_build`, `flow_explore`, `flow_pick`, `flow_history`, `flow_revert`, `paper_build`
-  - Discovery, inspection & critique (4): `review_external_figure`, `list_models`, `inspect_render`, `critique_figure`
-  - Low-level Figure IR, locks & export (9): `probe`, `validate`, `build`, `edit`, `lock`, `unlock`, `audit`, `analyze-ref`, `export`
+  - Discovery, inspection & critique (4; 3 in `--profile core`): `review_external_figure`, `list_models`, `inspect_render`, `critique_figure`
+  - Low-level Figure IR, locks & export (9; `probe` in `--profile core`): `probe`, `validate`, `build`, `edit`, `lock`, `unlock`, `audit`, `analyze-ref`, `export`
 - **11 Agent Skills**: `figure-grill-interview`, `sci-fig-workflow`, `figure-critique-compliance`, `publication-compliance`, `reference-analysis`, `scientific-semantics`, `semantic-color-lookdev`, `typography-chem-notation`, `visual-narrative-composition`, `biomedical-delivery-figures`, `optoelectronic-device-figures`
 
 </details>

@@ -10,6 +10,10 @@ The MCP server (`sci-fig-mcp --workspace <dir>` or `sci-fig mcp --workspace <dir
 
 | Tool / Command | CLI (`sci-fig ...`) | MCP (`tools/call`) | Mutation & Lock Behavior |
 |---|---|---|---|
+| `figure_init` | `scidrawing init <dir>` / `import <pptx> --out <dir>` / `analyze-ref <img> --skeleton-out <yaml>` | `figure_init({out_path, source_dir\|pptx_file\|ref_image, journal?, paper_style?, cols?, build_preview?})` | Creates/scaffolds `free_canvas` `flow.yaml` (+ extracted assets or `paper_style.yaml`) inside workspace |
+| `figure_compose` | `scidrawing flow build <spec> --out <dir> --autofix [--write-back] [--journal <preset>] [--fast-preview]` | `figure_compose({spec_file, out_dir, autofix?, write_back?, quality?, journal?, paper_style?, changes?, debug_grid?})` | Builds SVG/PPTX/PDF/PNG with deterministic autofix + lightweight critique summary |
+| `figure_sync` | `scidrawing sync <pptx> --to <flow.yaml>` / `scidrawing mesh shoot <mesh> --out <dir>` | `figure_sync({mode: "pptx_sync"\|"mesh_shoot", ...})` | Comment-preserving PPTX->YAML coordinate/text sync or multi-view transparent studio mesh shots |
+| `figure_deliver` | `scidrawing audit` + `export --dpi 600` + `review` | `figure_deliver({project_dir, journal?, formats?, dpi?, out_dir?, allow_draft?, strict?})` | One-shot strict audit, isolated publication export, and 5-format `review_external_figure` verification |
 | `probe` | `sci-fig probe [--redact-paths]` | `probe({})` | Read-only; MCP always redacts host binary paths |
 | `validate` | `sci-fig validate <ir_file>` | `validate({ir_file\|ir, base_dir?})` | Read-only; returns `{ok, valid, errors}` |
 | `build` | `sci-fig build <ir_file> --out-dir <dir> [--backend auto\|blender\|ospray\|jolteon\|vector2d] [--quality publication\|draft]` | `build({ir_file\|ir, out_dir, backend?, samples?, quality?, modality?, base_dir?})` | Pre-validates IR, then acquires `project_exclusive_lock(out_dir)` |
@@ -18,10 +22,12 @@ The MCP server (`sci-fig-mcp --workspace <dir>` or `sci-fig mcp --workspace <dir
 | `unlock` | `sci-fig unlock <project_dir> <oid>` | `unlock({project_dir, object_id})` | Acquires `project_exclusive_lock`, removes `.locks.json` + IR entry |
 | `review_external_figure` | `scidrawing review <file>` | `review_external_figure({figure_file, journal?, target_width_mm?})` | Read-only direct finished-art review, no YAML or compilation |
 | `audit` | `sci-fig audit <project_dir>` | `audit({project_dir, journal?, base_dir?, out?, strict?})` | Read-only on `project_dir`; `out` cannot overwrite deliverables/`assets/` |
-| `analyze-ref` | `sci-fig analyze-ref <image_path>` | `analyze-ref({image_path, max_colors?, out?})` | Read-only on `image_path`; `out` cannot overwrite input image |
+| `analyze-ref` | `sci-fig analyze-ref <image_path> [--skeleton-out <yaml>] [--canvas-preset <preset>]` | `analyze-ref({image_path, max_colors?, out?, skeleton_out?, canvas_preset?})` | Read-only on `image_path`; outputs cannot overwrite input image or each other |
 | `export` | `sci-fig export <project_dir> --formats pdf,png,tiff --dpi 300 [--allow-draft]` | `export({project_dir, formats?, dpi?, out_dir?, allow_draft?})` | Acquires `project_exclusive_lock`; blocks `draft` renders unless `allow_draft=true` |
 
-The server exposes 24 tools. The high-level MCP tools `asset_build`, `flow_build` and `paper_build` match the CLI build operations. Use `list_models` for open assets, optional models, layouts and parameters. Both asset and flow support `explore`, `pick`, `history` and `revert`. For compiled projects, `inspect_render` writes a comparison board and `critique_figure` combines that inspection with the project audit.
+Additional local CLI helpers (not exposed over MCP by design): `scidrawing preview <flow.yaml>` (localhost live-reload SVG inspector & drag-to-edit server) and `scidrawing setup-mcp --client <client> --workspace <dir> [--profile core|full] [--write]` (atomic client config generator/merger).
+
+The server exposes 28 tools (or 8 core tools via `--profile core`: `figure_init`, `figure_compose`, `figure_sync`, `figure_deliver`, `review_external_figure`, `critique_figure`, `list_models`, `probe`). The 4 Facade tools streamline low-token-overhead agent workflows while preserving 100% compatibility with the 24 granular tools (`asset_*`, `flow_*`, `paper_build`, `inspect_render`, and low-level Figure IR tools). Use `list_models` for open assets, open-workflow helpers, optional models, layouts and parameters.
 
 ### Finished-art review
 
@@ -72,7 +78,7 @@ py -3.12 -m venv .venv             # independent formal env (Python >= 3.10); ne
 .venv/Scripts/python.exe -m pip install -e .   # or `pip install dist/*.whl`
 .venv/Scripts/python.exe -m sci_fig.cli probe --redact-paths   # verify local geometry/render/QA capabilities
 .venv/Scripts/python.exe -m sci_fig.mcp --help                 # verify MCP entrypoint
-.venv/Scripts/python.exe tests/run_regression.py               # Phases 1–40 + 12-project real-machine PowerPoint/Chrome QA
-.venv/Scripts/python.exe tests/run_regression.py --skip-qa     # 45 automated stages only, insufficient for release sign-off
+.venv/Scripts/python.exe tests/run_regression.py               # Phases 1–41 + 12-project real-machine PowerPoint/Chrome QA
+.venv/Scripts/python.exe tests/run_regression.py --skip-qa     # 50 automated stages only, insufficient for release sign-off
 ```
 Pinned dependency versions of the verified environment live in `requirements-lock.txt`; `.gitattributes` disables EOL conversion for scientific data files (`*.cif` etc.) so `evidence.sha256` stays byte-exact on Windows checkouts.
