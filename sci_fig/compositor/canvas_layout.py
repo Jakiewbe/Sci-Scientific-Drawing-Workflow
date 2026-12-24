@@ -91,7 +91,7 @@ def _parts(m, font, rects):
     line = {k:m[k] for k in ("width_pt","dashed") if k in m}
     text = {k:m[k] for k in ("font_size_pt","bold","halo","line_spacing","cjk_font_family") if k in m}
     def part(suffix, shape, a,b, **kw):
-        return dict(id=m["id"]+suffix, type=shape, x_mm=a, y_mm=b, z_index=m["z_index"], **kw)
+        return dict(id=m["id"]+suffix, type=shape, x_mm=a, y_mm=b, z_index=m["z_index"], _source_type=kind, **kw)
     def label(suffix, a,b, value, align="center"):
         return part(suffix,"text",a,b,text=value,align=align,color=ink,**text)
     if kind == "elbow_callout":
@@ -164,7 +164,7 @@ def _parts(m, font, rects):
         if title:
             yield label("_title",x+w/2,y-2-pt*.42,title)
     else:
-        yield m
+        yield dict(m, _source_type=kind)
 
 
 def canvas_marks(ir, base, chrome=None):

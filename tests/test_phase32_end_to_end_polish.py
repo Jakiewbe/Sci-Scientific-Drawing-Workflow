@@ -198,13 +198,18 @@ class Phase32EndToEndPolishTests(unittest.TestCase):
                 self.assertEqual((forward["from_port"], forward["to_port"]), ("bottom", "top"))
                 self.assertEqual((reverse["from_port"], reverse["to_port"]), (port, port))
                 svg = ET.parse(result["svg_path"]).getroot()
-                curve = svg.find(".//s:path[@id='topology_2']", NS)
-                _, x1, y1, command, cx, cy, x2, y2 = curve.get("d").split()
+                curve_g = svg.find(".//s:g[@id='topology_2'][@data-arrow='true']", NS)
+                self.assertIsNotNone(curve_g)
+                curve = curve_g.find("s:path", NS)
+                head = curve_g.find("s:polygon[@data-arrowhead='end']", NS)
+                self.assertIsNotNone(curve)
+                self.assertIsNotNone(head)
+                _, x1, y1, command, cx, cy, qx2, qy2 = curve.get("d").split()
                 self.assertEqual(command, "Q")
-                mid_x = (float(x1) + float(x2)) / 2
-                self.assertAlmostEqual(float(cx) - mid_x, bend, delta=0.02)
-                self.assertAlmostEqual(float(cy), (float(y1) + float(y2)) / 2, delta=0.02)
-                curve_mid_x = (mid_x + float(cx)) / 2
+                x2, y2 = map(float, head.get("points").split()[0].split(","))
+                mid_x = (float(x1) + x2) / 2
+                curve_mid_x = 0.25 * float(x1) + 0.5 * float(cx) + 0.25 * float(qx2)
+                self.assertAlmostEqual(curve_mid_x - mid_x, bend / 2, delta=0.8)
 
                 with zipfile.ZipFile(result["pptx_path"]) as zf:
                     slide = ET.fromstring(zf.read("ppt/slides/slide1.xml"))

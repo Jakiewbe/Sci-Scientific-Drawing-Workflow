@@ -89,6 +89,12 @@ from sci_fig.ir.validator import is_image_group, is_vector_group as _is_vector_g
 from sci_fig.compositor.chem_text import with_figure_typography
 from sci_fig.compositor.canvas_layout import canvas_marks
 from sci_fig.compositor.open_canvas import Picture, mark_bounds, svg_mark, pptx_mark
+from sci_fig.compositor.svg_arrows import (
+    append_svg_arrow_catmull_rom,
+    append_svg_arrow_line,
+    append_svg_arrow_polyline,
+    append_svg_arrow_quad,
+)
 from sci_fig.projection import apply_object_transform, project_anchor_to_uv, project_point_3d_to_uv
 
 
@@ -966,29 +972,6 @@ def _svg_path_d(pts: List[Tuple[float, float]], smooth: bool = True) -> str:
     return " ".join(segs)
 
 
-def _ensure_svg_arrow_marker(defs: ET.Element, color_hex: str, seen: Dict[str, str], size: float = 1) -> str:
-    key = color_hex.lower() + ("" if size == 1 else "_" + str(size).replace(".", "_"))
-    if key in seen:
-        return seen[key]
-    mid = f"ov_arrow_{key.lstrip('#')}"
-    mk = ET.SubElement(
-        defs,
-        "marker",
-        {
-            "id": mid,
-            "viewBox": "0 0 10 10",
-            "refX": "8.2",
-            "refY": "5",
-            "markerWidth": str(4.8 * size),
-            "markerHeight": str(4.8 * size),
-            "orient": "auto-start-reverse",
-        },
-    )
-    ET.SubElement(mk, "path", {"d": "M 0 1.4 L 10 5 L 0 8.6 z", "fill": color_hex})
-    seen[key] = mid
-    return mid
-
-
 def _add_pptx_overlay_polyline(
     slide,
     pts_mm: List[Tuple[float, float]],
@@ -1652,11 +1635,6 @@ def compile_figure_v1(
         },
     )
     defs = ET.SubElement(svg, "defs")
-    marker = ET.SubElement(
-        defs, "marker",
-        {"id": "sci_arrow", "viewBox": "0 0 10 10", "refX": "8.5", "refY": "5", "markerWidth": "5", "markerHeight": "5", "orient": "auto-start-reverse"},
-    )
-    ET.SubElement(marker, "path", {"d": "M 0 1.5 L 10 5 L 0 8.5 z", "fill": "#334155"})
 
     g_bg = ET.SubElement(svg, "g", {"id": "layer_background"})
     g_panels = ET.SubElement(svg, "g", {"id": "layer_panels"})
@@ -1721,10 +1699,33 @@ def compile_figure_v1(
     open_layer_cache_dir = resolve_open_layer_cache_dir(project_dir) if use_open_layer_cache else None
     svg_arrow_markers = {}
     layers = g_panels, g_assets, g_badges, g_labels
+    min_step_z = min((n.get("z_index", i) for i, n in enumerate(nodes)), default=0)
+
+    def _overlay_target_layer(mark: Dict[str, Any]) -> ET.Element:
+        src = mark.get("_source_type", mark.get("type", ""))
+        if src in ("arrow", "divider", "zoom_connector"):
+            return g_conns
+        if src in ("legend", "colorbar"):
+            return g_legend
+        if src == "text":
+            return g_labels
+        if src == "box" and mark.get("z_index", 0) < min_step_z:
+            return layers[0]
+        return g_ann
+
     for node in paint_order:
         g_panels, g_assets, g_badges, g_labels = layers
         if "type" in node:
-            svg_mark(node, g_assets, defs, svg_arrow_markers, fig_font, font_sizes_seen, text_bboxes, eff["meta"].get("cjk_font_family"))
+            svg_mark(
+                node,
+                _overlay_target_layer(node),
+                defs,
+                svg_arrow_markers,
+                fig_font,
+                font_sizes_seen,
+                text_bboxes,
+                eff["meta"].get("cjk_font_family"),
+            )
             continue
         nid = node["node_id"]
         nfont = _resolve_font_family(eff, node)
@@ -2044,16 +2045,35 @@ def compile_figure_v1(
                 ET.SubElement(g_conns, "line", {"id": f"{conn['connector_id']}_ray2", "x1": f"{bx1:.2f}", "y1": f"{by1:.2f}", "x2": f"{tx0:.2f}", "y2": f"{ty0 + th0 - 1.2:.2f}", "stroke": "#64748B", "stroke-width": "0.30", "stroke-dasharray": "1.2,0.8"})
         elif cstyle == "elbow_arrow":
             xm = (tx1 + tx2) * 0.5
-            p_attr = {"id": conn["connector_id"], "d": f"M {tx1:.2f} {ty1:.2f} L {xm:.2f} {ty1:.2f} L {xm:.2f} {ty2:.2f} L {tx2:.2f} {ty2:.2f}", "fill": "none", "stroke": "#334155", "stroke-width": "0.52", "marker-end": "url(#sci_arrow)"}
-            if is_dashed_c:
-                p_attr["stroke-dasharray"] = "1.6,1.0"
-            ET.SubElement(g_conns, "path", p_attr)
+            append_svg_arrow_polyline(
+                g_conns,
+                [(tx1, ty1), (xm, ty1), (xm, ty2), (tx2, ty2)],
+                color="#334155",
+                stroke_width_mm=0.52,
+                dashed=is_dashed_c,
+                dasharray="1.6,1.0",
+                group_id=conn["connector_id"],
+                head_len_mm=2.60,
+                head_hw_mm=0.91,
+            )
         elif cstyle == "curved_arrow":
             mx_c, my_c = _curve_control(tx1, ty1, tx2, ty2, conn.get("bend_mm", -5.5))
-            p_attr = {"id": conn["connector_id"], "d": f"M {tx1:.2f} {ty1:.2f} Q {mx_c:.2f} {my_c:.2f} {tx2:.2f} {ty2:.2f}", "fill": "none", "stroke": "#334155", "stroke-width": "0.52", "marker-end": "url(#sci_arrow)"}
-            if is_dashed_c:
-                p_attr["stroke-dasharray"] = "1.6,1.0"
-            ET.SubElement(g_conns, "path", p_attr)
+            append_svg_arrow_quad(
+                g_conns,
+                tx1,
+                ty1,
+                mx_c,
+                my_c,
+                tx2,
+                ty2,
+                color="#334155",
+                stroke_width_mm=0.52,
+                dashed=is_dashed_c,
+                dasharray="1.6,1.0",
+                group_id=conn["connector_id"],
+                head_len_mm=2.60,
+                head_hw_mm=0.91,
+            )
         else:
             parent = g_conns
             endpoints = ((tx1, ty1, tx2, ty2),)
@@ -2062,11 +2082,20 @@ def compile_figure_v1(
                 endpoints = _reversible_legs(tx1, ty1, tx2, ty2)
             for i, (ax, ay, bx, by) in enumerate(endpoints):
                 line_id = f"{conn['connector_id']}_{i + 1}" if cstyle == "reversible_arrow" else conn["connector_id"]
-                attr = {"id": line_id, "x1": f"{ax:.2f}", "y1": f"{ay:.2f}", "x2": f"{bx:.2f}", "y2": f"{by:.2f}",
-                        "stroke": "#334155", "stroke-width": "0.52", "marker-end": "url(#sci_arrow)"}
-                if is_dashed_c:
-                    attr["stroke-dasharray"] = "1.6,1.0"
-                ET.SubElement(parent, "line", attr)
+                append_svg_arrow_line(
+                    parent,
+                    ax,
+                    ay,
+                    bx,
+                    by,
+                    color="#334155",
+                    stroke_width_mm=0.52,
+                    dashed=is_dashed_c,
+                    dasharray="1.6,1.0",
+                    group_id=line_id,
+                    head_len_mm=2.60,
+                    head_hw_mm=0.91,
+                )
 
         is_diag = abs(x2 - x1) >= 2.0 and abs(y2 - y1) >= 2.0
         for key, suffix, label, lx, ly, anchor in _connector_labels(conn, x1, y1, x2, y2, fig_font):
@@ -2117,25 +2146,49 @@ def compile_figure_v1(
             for idx, (is_vis, pts) in enumerate(runs):
                 if not is_vis and ov["occluded_style"] == "hidden":
                     continue
-                d_str = _svg_path_d(pts, smooth=ov["smooth"])
-                if not d_str:
+                if len(pts) < 2:
                     continue
-                attrs = {
-                    "id": f"overlay_{oid}_{'vis' if is_vis else 'occ'}_{idx}",
-                    "d": d_str,
-                    "fill": "none",
-                    "stroke": col,
-                    "stroke-width": f"{ov['stroke_width_mm']:.2f}",
-                    "stroke-linecap": "round",
-                    "stroke-linejoin": "round",
-                }
-                if not is_vis:
-                    attrs["stroke-dasharray"] = "1.4,1.0"
-                    attrs["opacity"] = f"{ov['occluded_opacity']:.2f}"
-                elif ov["arrow_end"] and idx == last_vis_idx:
-                    mid = _ensure_svg_arrow_marker(defs, col, svg_arrow_markers)
-                    attrs["marker-end"] = f"url(#{mid})"
-                ET.SubElement(g_ann, "path", attrs)
+                seg_id = f"overlay_{oid}_{'vis' if is_vis else 'occ'}_{idx}"
+                if is_vis and ov["arrow_end"] and idx == last_vis_idx:
+                    if ov["smooth"] and len(pts) > 2:
+                        append_svg_arrow_catmull_rom(
+                            g_ann,
+                            pts,
+                            color=col,
+                            stroke_width_mm=float(ov["stroke_width_mm"]),
+                            arrow_end=True,
+                            linecap="round",
+                            linejoin="round",
+                            group_id=seg_id,
+                        )
+                    else:
+                        append_svg_arrow_polyline(
+                            g_ann,
+                            pts,
+                            color=col,
+                            stroke_width_mm=float(ov["stroke_width_mm"]),
+                            arrow_end=True,
+                            linecap="round",
+                            linejoin="round",
+                            group_id=seg_id,
+                        )
+                else:
+                    d_str = _svg_path_d(pts, smooth=ov["smooth"])
+                    if not d_str:
+                        continue
+                    attrs = {
+                        "id": seg_id,
+                        "d": d_str,
+                        "fill": "none",
+                        "stroke": col,
+                        "stroke-width": f"{ov['stroke_width_mm']:.2f}",
+                        "stroke-linecap": "round",
+                        "stroke-linejoin": "round",
+                    }
+                    if not is_vis:
+                        attrs["stroke-dasharray"] = "1.4,1.0"
+                        attrs["opacity"] = f"{ov['occluded_opacity']:.2f}"
+                    ET.SubElement(g_ann, "path", attrs)
             if ov.get("label") and ov.get("label_pos"):
                 lx, ly = ov["label_pos"]
                 overlay_text = append_svg_rich_text(
@@ -2149,21 +2202,23 @@ def compile_figure_v1(
                 if outside_canvas(bb, eff["meta"]["canvas_mm"]["width"], eff["meta"]["canvas_mm"]["height"]):
                     bounds_errors.append(f"annotation_out_of_canvas: overlay_{oid}_lbl estimated bounds {bb}")
         elif ov["kind"] == "dimension_line":
-            mid = _ensure_svg_arrow_marker(defs, col, svg_arrow_markers)
             for t_i, (ta, tb) in enumerate(ov["ticks"]):
                 ET.SubElement(
                     g_ann, "line",
                     {"id": f"overlay_{oid}_tick{t_i}", "x1": f"{ta[0]:.2f}", "y1": f"{ta[1]:.2f}", "x2": f"{tb[0]:.2f}", "y2": f"{tb[1]:.2f}", "stroke": col, "stroke-width": "0.28"},
                 )
             q0, q1 = ov["q0"], ov["q1"]
-            ET.SubElement(
-                g_ann, "line",
-                {
-                    "id": f"overlay_{oid}_dim",
-                    "x1": f"{q0[0]:.2f}", "y1": f"{q0[1]:.2f}", "x2": f"{q1[0]:.2f}", "y2": f"{q1[1]:.2f}",
-                    "stroke": col, "stroke-width": "0.34",
-                    "marker-start": f"url(#{mid})", "marker-end": f"url(#{mid})",
-                },
+            append_svg_arrow_line(
+                g_ann,
+                float(q0[0]),
+                float(q0[1]),
+                float(q1[0]),
+                float(q1[1]),
+                color=col,
+                stroke_width_mm=0.34,
+                arrow_start=True,
+                arrow_end=True,
+                group_id=f"overlay_{oid}_dim",
             )
             lx, ly = ov["label_pos"]
             anc = ov["anchor"]

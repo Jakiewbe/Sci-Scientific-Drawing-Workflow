@@ -164,7 +164,16 @@ class Phase17DFlagshipTests(unittest.TestCase):
         self.assertEqual(len(rot_axes), 1)
         spans = list(rot_axes[0])
         self.assertTrue(any(sp.text == "E" and sp.get("font-style") == "italic" for sp in spans))
-        self.assertTrue(any(sp.text == "a" and sp.get("baseline-shift") == "sub" for sp in spans))
+        self.assertTrue(
+            any(
+                sp.text == "a"
+                and (
+                    sp.get("baseline-shift") == "sub"
+                    or (sp.get("data-script") == "sub" and float(sp.get("dy", "0")) > 0)
+                )
+                for sp in spans
+            )
+        )
         self.assertTrue(any((el.get("id") or "").startswith("overlay_ov_ion_flow_hero_vis_") for el in root.iter()))
         self.assertTrue(any((el.get("id") or "").startswith("overlay_ov_ion_flow_hero_occ_") for el in root.iter()))
         self.assertTrue(any((el.get("id") or "") == "overlay_ov_ion_flow_detail_vis_0" for el in root.iter()))

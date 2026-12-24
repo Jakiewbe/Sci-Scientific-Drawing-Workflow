@@ -26,6 +26,7 @@ from sci_fig.compositor.chem_text import (
     normalize_font_family,
 )
 from sci_fig.compositor.layout_guard import boxes_overlap, estimate_text_bbox_mm
+from sci_fig.compositor.svg_arrows import append_svg_arrow_arc, append_svg_arrow_quad
 from sci_fig.backends.molecule_adapter import resolve_molecule_graph
 
 
@@ -470,16 +471,6 @@ def render_svg_catalytic_cycle(
     fs_seen: List[float] = []
     internal_label_boxes: List[Tuple[float, float, float, float]] = []
 
-    defs = _el("defs")
-    parent.append(defs)
-    for mid, mcol in ((f"{uid}_arr", pal["arc"]), (f"{uid}_arr_hi", pal["accent"])):
-        mk = _el(
-            "marker",
-            {"id": mid, "viewBox": "0 0 10 10", "refX": "8.5", "refY": "5", "markerWidth": "4.6", "markerHeight": "4.6", "orient": "auto"},
-        )
-        mk.append(_el("path", {"d": "M 1 1.6 L 9 5 L 1 8.4 L 2.8 5 z", "fill": mcol}))
-        defs.append(mk)
-
     # 1. Central active-site motif (top-down M-N4/C graphene lattice)
     center_motif = str(params.get("center_motif", "m_n4_graphene"))
     center_label = str(params.get("center_label", "Ni–N_4/C"))
@@ -511,24 +502,22 @@ def render_svg_catalytic_cycle(
             continue
         is_hi = bool(steps[i].get("highlight_arc", False))
         col_a = pal["accent"] if is_hi else pal["arc"]
-        mk_id = f"{uid}_arr_hi" if is_hi else f"{uid}_arr"
-        sx, sy = cx + ring_r * math.cos(sa), cy + ring_r * math.sin(sa)
-        ex, ey = cx + ring_r * math.cos(ea), cy + ring_r * math.sin(ea)
-        large = 1 if (ea - sa) > math.pi else 0
-        parent.append(
-            _el(
-                "path",
-                {
-                    "d": f"M {sx:.2f} {sy:.2f} A {ring_r:.2f} {ring_r:.2f} 0 {large} 1 {ex:.2f} {ey:.2f}",
-                    "fill": "none",
-                    "stroke": col_a,
-                    "stroke-width": "0.60" if is_hi else "0.46",
-                    "marker-end": f"url(#{mk_id})",
-                },
-            )
+        is_rev = bool(steps[i].get("reversible", False))
+        sw_a = 0.60 if is_hi else 0.46
+        append_svg_arrow_arc(
+            parent,
+            cx,
+            cy,
+            ring_r,
+            sa,
+            ea,
+            color=col_a,
+            stroke_width_mm=sw_a,
+            arrow_end=True,
+            arrow_start=is_rev,
+            head_style="dart",
+            head_len_mm=sw_a * 3.7,
         )
-        if bool(steps[i].get("reversible", False)):
-            parent[-1].set("marker-start", f"url(#{mk_id})")
 
         mid_rad = 0.5 * (sa + ea)
         inc = steps[i].get("incoming")
@@ -546,7 +535,19 @@ def render_svg_catalytic_cycle(
                 append_svg_rich_text(parent, cx - 10.5, cy + ring_r + 5.2, str(outg), 6.2, fs_seen, fill=pal["oxygen"], weight="bold", anchor="end", font_family=ff)
                 # Tiny curved branch indicators
                 parent.append(_el("path", {"d": f"M {cx + 9.2:.2f} {cy + ring_r + 3.8:.2f} Q {cx + 5.0:.2f} {cy + ring_r + 0.8:.2f} {cx + 2.2:.2f} {cy + ring_r + 0.2:.2f}", "fill": "none", "stroke": "#475569", "stroke-width": "0.32"}))
-                parent.append(_el("path", {"d": f"M {cx - 2.2:.2f} {cy + ring_r + 0.2:.2f} Q {cx - 5.2:.2f} {cy + ring_r + 1.0:.2f} {cx - 9.2:.2f} {cy + ring_r + 3.8:.2f}", "fill": "none", "stroke": pal["oxygen"], "stroke-width": "0.32", "marker-end": f"url(#{uid}_arr)"}))
+                append_svg_arrow_quad(
+                    parent,
+                    cx - 2.2,
+                    cy + ring_r + 0.2,
+                    cx - 5.2,
+                    cy + ring_r + 1.0,
+                    cx - 9.2,
+                    cy + ring_r + 3.8,
+                    color=pal["oxygen"],
+                    stroke_width_mm=0.32,
+                    head_style="dart",
+                    head_len_mm=1.20,
+                )
             else:
                 append_svg_rich_text(parent, lx_in, ly_in, str(inc), 6.2, fs_seen, fill="#1E293B", anchor=anc_in, font_family=ff)
                 append_svg_rich_text(parent, lx_out, ly_out, str(outg), 6.2, fs_seen, fill=pal["oxygen"], weight="bold", anchor=anc_out, font_family=ff)

@@ -28,6 +28,7 @@ from sci_fig.compositor.chem_text import (
     normalize_font_family,
 )
 from sci_fig.compositor.layout_guard import boxes_overlap, estimate_text_bbox_mm
+from sci_fig.compositor.svg_arrows import append_svg_arrow_line, append_svg_arrow_polyline
 
 
 def _el(tag: str, attrs: Optional[Dict[str, str]] = None) -> ET.Element:
@@ -187,10 +188,6 @@ def render_svg_band_alignment(
 
     defs = _el("defs")
     parent.append(defs)
-    for mid, mcol in ((f"{uid}_arr_e", "#1E4D6B"), (f"{uid}_arr_h", "#9A2B14")):
-        mk = _el("marker", {"id": mid, "viewBox": "0 0 10 10", "refX": "8.5", "refY": "5", "markerWidth": "4.0", "markerHeight": "4.0", "orient": "auto"})
-        mk.append(_el("path", {"d": "M 1 1.6 L 9 5 L 1 8.4 L 2.8 5 z", "fill": mcol}))
-        defs.append(mk)
 
     # Minimalist y-axis
     parent.append(_el("line", {"x1": f"{px0:.2f}", "y1": f"{py0:.2f}", "x2": f"{px0:.2f}", "y2": f"{py1:.2f}", "stroke": "#0F172A", "stroke-width": "0.34"}))
@@ -267,7 +264,10 @@ def render_svg_band_alignment(
 
             if lyr.get("highlight") and show_transport:
                 # Photoexcitation vertical arrow + hν / Eg inside open band gap
-                parent.append(_el("line", {"x1": f"{cx - 2.2:.2f}", "y1": f"{y_vb - 1.0:.2f}", "x2": f"{cx - 2.2:.2f}", "y2": f"{y_cb + 1.2:.2f}", "stroke": c_edge, "stroke-width": "0.45", "marker-end": f"url(#{uid}_arr_h)"}))
+                append_svg_arrow_line(
+                    parent, cx - 2.2, y_vb - 1.0, cx - 2.2, y_cb + 1.2,
+                    color=c_edge, stroke_width_mm=0.45, head_style="dart", head_len_mm=1.45,
+                )
                 ym_gap = (y_cb + y_vb) * 0.5
                 h_x, h_y = _collision_free_label(cx + 2.4, ym_gap - 0.3, "hν", 6.0, internal_label_boxes)
                 append_svg_rich_text(parent, h_x, h_y, "hν", 6.0, fs_seen, fill=c_edge, weight="bold", anchor="middle", font_family=ff)
@@ -294,8 +294,9 @@ def render_svg_band_alignment(
                     pts_e.append((g_j["cx"] - g_j["bw"] * 0.28, yj))
                 else:
                     pts_e.append((g_j["cx"] + g_j["bw"] * 0.30, yj))
-            d_e = f"M {pts_e[0][0]:.2f} {pts_e[0][1]:.2f} " + " ".join(f"L {px:.2f} {py:.2f}" for px, py in pts_e[1:])
-            parent.append(_el("path", {"d": d_e, "fill": "none", "stroke": "#1E4D6B", "stroke-width": "0.46", "marker-end": f"url(#{uid}_arr_e)"}))
+            append_svg_arrow_polyline(
+                parent, pts_e, color="#1E4D6B", stroke_width_mm=0.46, head_style="dart", head_len_mm=1.50,
+            )
             ex, ey_c = pts_e[0]
             parent.append(_el("circle", {"cx": f"{ex:.2f}", "cy": f"{ey_c:.2f}", "r": "1.50", "fill": "#1E4D6B", "stroke": "#FFFFFF", "stroke-width": "0.20"}))
             append_svg_rich_text(parent, ex, ey_c + 0.55, "e^-", 5.4, fs_seen, fill="#FFFFFF", weight="bold", anchor="middle", font_family=ff)
@@ -310,8 +311,9 @@ def render_svg_band_alignment(
                     pts_h.append((g_j["cx"] + g_j["bw"] * 0.28, yj))
                 else:
                     pts_h.append((g_j["cx"] - g_j["bw"] * 0.30, yj))
-            d_h = f"M {pts_h[0][0]:.2f} {pts_h[0][1]:.2f} " + " ".join(f"L {px:.2f} {py:.2f}" for px, py in pts_h[1:])
-            parent.append(_el("path", {"d": d_h, "fill": "none", "stroke": "#9A2B14", "stroke-width": "0.46", "marker-end": f"url(#{uid}_arr_h)"}))
+            append_svg_arrow_polyline(
+                parent, pts_h, color="#9A2B14", stroke_width_mm=0.46, head_style="dart", head_len_mm=1.50,
+            )
             hx_c, hy_c = pts_h[0]
             parent.append(_el("circle", {"cx": f"{hx_c:.2f}", "cy": f"{hy_c:.2f}", "r": "1.50", "fill": "#FFFFFF", "stroke": "#B8381E", "stroke-width": "0.34"}))
             append_svg_rich_text(parent, hx_c, hy_c + 0.55, "h^+", 5.4, fs_seen, fill="#B8381E", weight="bold", anchor="middle", font_family=ff)
@@ -608,25 +610,19 @@ def render_svg_energy_profile(
                 d_col = _resolve_color(dc, "color", colors, "#C0392B")
                 # Place vertical arrow strictly INSIDE the open gap between plateaus (zero diagonal crossing!)
                 dx_a = centers[st_idx] - seg_w * 0.44
-                defs_e = _el("defs")
-                mk_d = _el("marker", {"id": f"{uid}_darr", "viewBox": "0 0 10 10", "refX": "8", "refY": "5", "markerWidth": "3.8", "markerHeight": "3.8", "orient": "auto-start-reverse"})
-                mk_d.append(_el("path", {"d": "M 1 2 L 9 5 L 1 8 L 2.8 5 z", "fill": d_col}))
-                defs_e.append(mk_d)
-                parent.append(defs_e)
-                parent.append(
-                    _el(
-                        "line",
-                        {
-                            "x1": f"{dx_a:.2f}",
-                            "y1": f"{y_hi + 1.1:.2f}",
-                            "x2": f"{dx_a:.2f}",
-                            "y2": f"{y_lo - 1.1:.2f}",
-                            "stroke": d_col,
-                            "stroke-width": "0.36",
-                            "marker-start": f"url(#{uid}_darr)",
-                            "marker-end": f"url(#{uid}_darr)",
-                        },
-                    )
+                append_svg_arrow_line(
+                    parent,
+                    dx_a,
+                    y_hi + 1.1,
+                    dx_a,
+                    y_lo - 1.1,
+                    color=d_col,
+                    stroke_width_mm=0.36,
+                    arrow_start=True,
+                    arrow_end=True,
+                    head_style="dart",
+                    head_len_mm=1.15,
+                    group_id=f"{uid}_darr",
                 )
                 y_mid_d = (y_hi + y_lo) * 0.5
                 prefix_clean = str(dc.get("prefix", "ΔΔG")).replace("=", "").strip()

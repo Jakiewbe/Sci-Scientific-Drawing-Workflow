@@ -24,7 +24,7 @@ from sci_fig.skills_catalog import list_skills, read_schema_v1, read_skill
 
 def verify(workspace: Path) -> dict:
     version = metadata.version("sci-fig")
-    assert sci_fig.__version__ == version == "0.4.0"
+    assert sci_fig.__version__ == version == "0.4.1"
     assert sys.prefix != sys.base_prefix
     assert Path(sci_fig.__file__).resolve().is_relative_to(Path(sys.prefix))
     assert resources.files("sci_fig").joinpath("lif.cif").read_bytes().strip()

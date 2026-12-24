@@ -531,8 +531,17 @@ def _walk_svg_text_nodes(
     painted = has_fill or has_stroke
     next_paint = (fill, stroke, sw, fop, sop)
     bs = (_get_svg_prop(el, "baseline-shift") or "").strip().lower()
-    is_sub = in_sub_super or (bs in ("sub", "super"))
+    ds = (el.get("data-script") or "").strip().lower()
+    dy_raw = _parse_svg_user_length(el.get("dy"), allow_signed=True)
     own_user = _parse_svg_font_size_user(_get_svg_prop(el, "font-size"), parent_user)
+    is_dy_sub = (
+        _local_tag(el.tag) == "tspan"
+        and dy_raw is not None
+        and abs(dy_raw) > 1e-6
+        and own_user is not None
+        and own_user < parent_user * 0.85
+    )
+    is_sub = in_sub_super or (bs in ("sub", "super")) or (ds in ("sub", "super")) or is_dy_sub
     eff_user = own_user if own_user is not None else parent_user
     eff_pt = eff_user * mm_per_user_unit * (72.0 / 25.4)
     own_ff = _get_svg_prop(el, "font-family")
@@ -881,10 +890,14 @@ def audit_publication_compliance(
                 annotations = layer_els.get("layer_annotations")
                 plain_labels = set()
                 if annotations is not None and not root.get("transform") and not annotations.get("transform"):
-                    plain_labels = {
-                        el for el in annotations if _local_tag(el.tag) == "text"
-                        and not any(child.get("transform") or child.get("rotate") for child in el.iter())
-                    }
+                    for el in annotations:
+                        ltag = _local_tag(el.tag)
+                        if ltag == "text" and not any(child.get("transform") or child.get("rotate") for child in el.iter()):
+                            plain_labels.add(el)
+                        elif ltag == "g" and el.get("data-text-halo") == "true" and not el.get("transform"):
+                            for sub in el:
+                                if _local_tag(sub.tag) == "text" and sub.get("data-halo") != "true" and not any(c.get("transform") or c.get("rotate") for c in sub.iter()):
+                                    plain_labels.add(sub)
                 layer_ids = [el.get("id") for el in root if _local_tag(el.tag) == "g"]
                 missing_layers = [lid for lid in _REQUIRED_SVG_LAYERS if lid not in layer_els]
 
@@ -996,6 +1009,8 @@ def audit_publication_compliance(
                     cur_ff = own_ff.strip() if (own_ff and own_ff.strip()) else inherited_font_family
 
                     if tag == "text":
+                        if el.get("data-halo") == "true":
+                            return
                         t_pts: List[float] = []
                         t_chunks: List[str] = []
                         t_fams: List[str] = []
@@ -1125,6 +1140,27 @@ def audit_publication_compliance(
 
                     if tag == "defs":
                         return
+
+                    if tag == "g" and el.get("id") in expected_native:
+                        gid = el.get("id")
+                        if el.get("data-arrow") == "true":
+                            has_shaft = any(_local_tag(ch.tag) in ("line", "path", "polyline") for ch in el)
+                            has_head = any(
+                                _local_tag(ch.tag) in ("polygon", "path") and ch.get("data-arrowhead") in ("start", "end")
+                                for ch in el
+                            )
+                            if has_shaft and has_head:
+                                native_svg[gid] = "arrow"
+                        elif el.get("data-text-halo") == "true":
+                            fg = next(
+                                (ch for ch in el if _local_tag(ch.tag) == "text" and ch.get("data-halo") != "true"),
+                                None,
+                            )
+                            if fg is not None:
+                                native_svg[gid] = (fg.text or "") + "".join(
+                                    ("\n" if sp.get("x") and (sp.get("y") or sp.get("dy")) else "")
+                                    + "".join(sp.itertext()) + (sp.tail or "") for sp in fg
+                                )
 
                     for child in el:
                         next_layer = active_layer

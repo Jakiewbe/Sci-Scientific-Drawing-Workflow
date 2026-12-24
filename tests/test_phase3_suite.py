@@ -114,7 +114,8 @@ def test_e1_to_e8_incremental_editing_checklist() -> None:
 
         # E4: Move synthesis step node -> zero 3D re-renders, SVG & PPTX bound connectors both stay valid!
         svg_before_e4 = ET.fromstring((proj / "figure_editable.svg").read_text(encoding="utf-8"))
-        c12_before = next(e for e in svg_before_e4.iter() if e.attrib.get("id") == "conn_1_2")
+        c12_before_g = next(e for e in svg_before_e4.iter() if e.attrib.get("id") == "conn_1_2")
+        c12_before = next(e for e in c12_before_g if e.tag.endswith("line"))
         y1_before = float(c12_before.attrib["y1"])
         r_e4 = apply_incremental_edit(
             proj,
@@ -125,7 +126,8 @@ def test_e1_to_e8_incremental_editing_checklist() -> None:
         )
         assert r_e4["compile"]["rendered_groups"] == [] and len(r_e4["compile"]["cached_groups"]) == 4
         svg_after_e4 = ET.fromstring((proj / "figure_editable.svg").read_text(encoding="utf-8"))
-        c12_after = next(e for e in svg_after_e4.iter() if e.attrib.get("id") == "conn_1_2")
+        c12_after_g = next(e for e in svg_after_e4.iter() if e.attrib.get("id") == "conn_1_2")
+        c12_after = next(e for e in c12_after_g if e.tag.endswith("line"))
         assert abs(float(c12_after.attrib["y1"]) - (y1_before + 1.5)) < 0.05
 
         # Verify PPTX connector XML <a:stCxn> / <a:endCxn> bindings actually point to node_step1 & node_step2!

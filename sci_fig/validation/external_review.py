@@ -271,9 +271,13 @@ def _review_svg(path, spec, width, findings):
     if external:
         findings.append(_finding("SVG_EXTERNAL_LINK", "External reference detected.", "Embed the asset or use a local fragment.", "error"))
 
-    def visit(el, parent_size, family, matrix):
+    def visit(el, parent_size, family, matrix, group_id=""):
         tag = el.tag.rsplit("}", 1)[-1]
-        if tag in ("defs", "metadata", "script", "style", "linearGradient", "radialGradient", "stop") or _is_svg_element_hidden(el):
+        if (
+            tag in ("defs", "metadata", "script", "style", "linearGradient", "radialGradient", "stop")
+            or _is_svg_element_hidden(el)
+            or (tag == "text" and el.get("data-halo") == "true")
+        ):
             return
         tags[tag] += 1
         matrix = _mat2_mul(matrix, _parse_svg_transform_mat2(el.get("transform")))
@@ -314,16 +318,30 @@ def _review_svg(path, spec, width, findings):
                 except ValueError:
                     continue
         if tag in ("text", "tspan") and ((el.text or "").strip() or any((c.tail or "").strip() for c in el)):
-            if _get_svg_prop(el, "baseline-shift") not in ("sub", "super"):
+            bs = (_get_svg_prop(el, "baseline-shift") or "").strip().lower()
+            ds = (el.get("data-script") or "").strip().lower()
+            dy_raw = _parse_svg_length_mm(el.get("dy"))
+            if dy_raw is None and el.get("dy"):
+                try:
+                    dy_raw = float(el.get("dy").strip())
+                except ValueError:
+                    dy_raw = None
+            is_script = (
+                bs in ("sub", "super")
+                or ds in ("sub", "super")
+                or (tag == "tspan" and dy_raw is not None and abs(dy_raw) > 1e-6 and size < parent_size * 0.85)
+            )
+            if not is_script:
                 sizes.append(size*mm*72/25.4*min(math.hypot(*matrix[:2]), math.hypot(*matrix[2:])))
             fonts.update(f.strip().strip("'\"") for f in family.split(",")
                          if f.strip() and f.strip() not in {"serif", "sans-serif", "monospace"})
         first = len(sizes)
+        next_gid = el.get("id", "") if (tag == "g" and el.get("data-text-halo") == "true") else group_id
         for child in el:
-            visit(child, size, family, matrix)
+            visit(child, size, family, matrix, next_gid)
         if tag=="text":
             points = sizes[first:] or [size*mm*72/25.4*min(math.hypot(*matrix[:2]),math.hypot(*matrix[2:]))]
-            labels.append((el.get("id",""),"".join(el.itertext()),max(points)))
+            labels.append((el.get("id","") or (group_id if el.get("data-halo-fg") == "true" else ""), "".join(el.itertext()), max(points)))
     visit(root, 16, "", (1,0,0,1))
     if not sizes:
         findings.append(_finding("SVG_NO_LIVE_TEXT", "No visible live text. Paths may include outlined labels.",

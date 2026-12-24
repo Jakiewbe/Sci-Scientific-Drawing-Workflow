@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sci-fig"
-version = "0.4.0"
+version = "0.4.1"
 description = "Agent-native, scientific-semantics-driven, reproducible and editable scientific illustration infrastructure"
 keywords = ["scientific illustration", "Figure IR", "editable SVG", "editable PPTX", "AI agent", "schematic figures"]
 classifiers = [

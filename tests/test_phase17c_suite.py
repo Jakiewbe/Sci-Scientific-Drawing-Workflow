@@ -262,13 +262,14 @@ class TypographyAndPlotsTests(unittest.TestCase):
             root = ET.fromstring(svg_txt)
             rot_texts = [el for el in root.iter() if el.tag.endswith("text") and "rotate(-90" in (el.get("transform") or "")]
             self.assertEqual(len(rot_texts), 2)
-            # First y-axis ($E_a$ (eV)) must have italic E and sub a
+            # First y-axis ($E_a$ (eV)) must have italic E and SVG 1.1 dy subscript a
             t0_spans = list(rot_texts[0])
             self.assertTrue(any(sp.text == "E" and sp.get("font-style") == "italic" for sp in t0_spans))
-            self.assertTrue(any(sp.text == "a" and sp.get("baseline-shift") == "sub" for sp in t0_spans))
-            # Second y-axis (E_{a} (eV)) must have sub a
+            self.assertTrue(any(sp.text == "a" and sp.get("data-script") == "sub" and float(sp.get("dy", "0")) > 0 for sp in t0_spans))
+            self.assertIsNone(root.find(".//{*}tspan[@baseline-shift]"))
+            # Second y-axis (E_{a} (eV)) must have SVG 1.1 dy subscript a
             t1_spans = list(rot_texts[1])
-            self.assertTrue(any(sp.text == "a" and sp.get("baseline-shift") == "sub" for sp in t1_spans))
+            self.assertTrue(any(sp.text == "a" and sp.get("data-script") == "sub" and float(sp.get("dy", "0")) > 0 for sp in t1_spans))
 
             # PPTX parity: verify italic + baseline subscript runs
             prs = Presentation(res["pptx_path"])
@@ -368,8 +369,13 @@ class OverlayValidatorAndParityTests(unittest.TestCase):
             svg_root = ET.fromstring(Path(res["svg_path"]).read_text(encoding="utf-8"))
             dim_el = svg_root.find(".//*[@id='overlay_dim_lif_dim']")
             self.assertIsNotNone(dim_el)
-            sx1, sy1 = float(dim_el.get("x1")), float(dim_el.get("y1"))
-            sx2, sy2 = float(dim_el.get("x2")), float(dim_el.get("y2"))
+            self.assertEqual(dim_el.get("data-arrow"), "true")
+            start_head = dim_el.find(".//{*}polygon[@data-arrowhead='start']")
+            end_head = dim_el.find(".//{*}polygon[@data-arrowhead='end']")
+            self.assertIsNotNone(start_head)
+            self.assertIsNotNone(end_head)
+            sx1, sy1 = map(float, start_head.get("points").split()[0].split(","))
+            sx2, sy2 = map(float, end_head.get("points").split()[0].split(","))
             # Must land inside n_crop box [104, 10, 162, 68]
             self.assertTrue(104.0 <= sx1 <= 162.0 and 10.0 <= sy1 <= 68.0, (sx1, sy1))
 

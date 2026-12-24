@@ -74,7 +74,7 @@ class QuickStart(unittest.TestCase):
             out = Path(tmp)
             build_asset(SHOW/"06_lattice.yaml", out)
             svg = etree.parse(str(out/"figure_editable.svg"))
-            self.assertEqual(svg.xpath("string(//*[@id='overlay_site_lbl'])"),"Proposed vacancy")
+            self.assertEqual(svg.xpath("string(//*[@id='overlay_site_lbl']/*[@data-halo-fg='true'])"),"Proposed vacancy")
             # Candidate label sits above the lattice, in a transparent margin.
             with Image.open(out/"asset.png") as im:
                 crop = im.crop((280,45,480,80)).convert("RGBA")

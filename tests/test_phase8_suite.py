@@ -222,8 +222,9 @@ def test_p84_science_tnr_inline_headers_vertical_arrows_legend_and_no_double_sha
 
         svg_root = ET.fromstring((proj / "figure_editable.svg").read_text(encoding="utf-8"))
         # Verify vertical connector is dead-straight (x1 == x2)
-        v_arrow = next((e for e in svg_root.iter() if e.get("id") == "conn_to_formula"), None)
-        assert v_arrow is not None, "Missing vertical connector conn_to_formula"
+        v_arrow_g = next((e for e in svg_root.iter() if e.get("id") == "conn_to_formula"), None)
+        assert v_arrow_g is not None, "Missing vertical connector conn_to_formula"
+        v_arrow = next((e for e in v_arrow_g if e.tag.endswith("line")), v_arrow_g)
         assert abs(float(v_arrow.get("x1")) - float(v_arrow.get("x2"))) < 1e-4, v_arrow.attrib
 
         # Verify formatted scientific legend labels (not raw lowercase snake_case)

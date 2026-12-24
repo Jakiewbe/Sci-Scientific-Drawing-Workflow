@@ -252,12 +252,20 @@ class Phase31PublicationPolishTests(unittest.TestCase):
         shapes = pptx_shapes(slide)
         for i, bend in enumerate((18, -18, -5.5), start=1):
             name = f"topology_{i}"
-            path = svg.find(f".//s:path[@id='{name}']", NS)
-            _, x1, y1, q, cx, cy, x2, y2 = path.get("d").split()
+            arr_g = svg.find(f".//s:g[@id='{name}'][@data-arrow='true']", NS)
+            self.assertIsNotNone(arr_g)
+            path = arr_g.find("s:path", NS)
+            head = arr_g.find("s:polygon[@data-arrowhead='end']", NS)
+            self.assertIsNotNone(path)
+            self.assertIsNotNone(head)
+            _, x1, y1, q, cx, cy, qx2, qy2 = path.get("d").split()
             self.assertEqual(q, "Q")
-            x1, y1, cx, cy, x2, y2 = map(float, (x1, y1, cx, cy, x2, y2))
-            self.assertAlmostEqual(cx, (x1 + x2) / 2, delta=0.02)
-            self.assertAlmostEqual(cy - (y1 + y2) / 2, bend, delta=0.02)
+            x1, y1, cx, cy, qx2, qy2 = map(float, (x1, y1, cx, cy, qx2, qy2))
+            x2, y2 = map(float, head.get("points").split()[0].split(","))
+            # Trimmed quadratic Bezier apex lies near (y1+y2)/2 + bend/2 on the same side
+            mid_y = 0.25 * y1 + 0.5 * cy + 0.25 * qy2
+            self.assertEqual(math.copysign(1, mid_y - (y1 + y2) / 2), math.copysign(1, bend))
+            self.assertAlmostEqual(mid_y - (y1 + y2) / 2, bend / 2, delta=0.8)
             segments = [shapes[f"{name}_segment_{j:02}"] for j in range(1, 13)]
             self.assertAlmostEqual(endpoints(segments[5])[1][1] - (y1 + y2) / 2, bend / 2, delta=0.02)
             self.assertEqual(sum(s.find(".//a:tailEnd[@type='triangle']", NS) is not None for s in segments), 1)
@@ -271,13 +279,14 @@ class Phase31PublicationPolishTests(unittest.TestCase):
                     y = shapes[shape_name].find("p:spPr/a:xfrm/a:off", NS).get("y")
                     self.assertGreater(int(y) / 36000, apex)
         group = svg.find(".//s:g[@id='topology_4'][@data-reversible='true']", NS)
-        forward, reverse = group.findall("s:line", NS)
+        forward_g, reverse_g = group.findall("s:g[@data-arrow='true']", NS)
+        forward, reverse = forward_g.find("s:line", NS), reverse_g.find("s:line", NS)
         self.assertLess(float(forward.get("x1")), float(forward.get("x2")))
         self.assertGreater(float(reverse.get("x1")), float(reverse.get("x2")))
         self.assertAlmostEqual(float(reverse.get("y1")) - float(forward.get("y2")), 1.7, places=2)
-        for leg in (forward, reverse):
-            self.assertIn("marker-end", leg.attrib)
-            self.assertNotIn("marker-start", leg.attrib)
+        for leg_g, leg in ((forward_g, forward), (reverse_g, reverse)):
+            self.assertIsNotNone(leg_g.find("s:polygon[@data-arrowhead='end']", NS))
+            self.assertIsNone(leg_g.find("s:polygon[@data-arrowhead='start']", NS))
             self.assertIn("stroke-dasharray", leg.attrib)
         pptx_y = []
         for i, sign in ((1, 1), (2, -1)):

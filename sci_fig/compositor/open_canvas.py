@@ -158,11 +158,12 @@ def mark_bounds(item, font):
 
 
 def svg_mark(item, parent, defs, markers, font, sizes, boxes, cjk_font=None):
-    from sci_fig.compositor.compiler import _ensure_svg_arrow_marker
+    from sci_fig.compositor.svg_arrows import append_svg_arrow_line, append_svg_arrow_quad
     name, kind = item["id"], item["type"]
     x, y = item["x_mm"], item["y_mm"]
     ink = item.get("color", "#22344B")
-    attrs = {"id": name, "stroke": ink, "stroke-width": str(item.get("width_pt", 1)*25.4/72)}
+    stroke_mm = item.get("width_pt", 1) * 25.4 / 72
+    attrs = {"id": name, "stroke": ink, "stroke-width": str(stroke_mm)}
     if kind == "box":
         r = ET.SubElement(parent, "rect", {**attrs, "x": str(x), "y": str(y), "width": str(item["w_mm"]),
                       "height": str(item["h_mm"]), "fill": item.get("fill") or "none",
@@ -181,17 +182,45 @@ def svg_mark(item, parent, defs, markers, font, sizes, boxes, cjk_font=None):
                                             **({"stroke-dasharray": "1.4,1.1"} if item.get("dashed") else {})})
     elif kind == "scale_bar":
         ET.SubElement(parent, "line", {**attrs, "x1": str(x), "y1": str(y), "x2": str(item["x2_mm"]), "y2": str(item["y2_mm"]),
-                                        "stroke-width": str(item.get("bar_height_mm", item.get("width_pt", 1) * 25.4/72))})
+                                        "stroke-width": str(item.get("bar_height_mm", stroke_mm))})
     elif kind != "text":
         if kind == "arrow":
-            attrs["marker-end"] = f"url(#{_ensure_svg_arrow_marker(defs, ink, markers, item.get('head_size', 1))})"
-            if item.get("bidirectional"): attrs["marker-start"] = attrs["marker-end"]
-            if item.get("dashed"): attrs["stroke-dasharray"] = "1.4,1.1"
+            head_size = float(item.get("head_size", 1))
+            bidir = bool(item.get("bidirectional"))
+            dashed = bool(item.get("dashed"))
             if item.get("bend_mm"):
-                cx, cy = (x+item["x2_mm"])/2, (y+item["y2_mm"])/2 + float(item["bend_mm"])
-                ET.SubElement(parent, "path", {**attrs, "fill": "none", "d": f"M {x} {y} Q {cx} {cy} {item['x2_mm']} {item['y2_mm']}"})
+                cx, cy = (x + item["x2_mm"]) / 2, (y + item["y2_mm"]) / 2 + float(item["bend_mm"])
+                append_svg_arrow_quad(
+                    parent,
+                    float(x),
+                    float(y),
+                    float(cx),
+                    float(cy),
+                    float(item["x2_mm"]),
+                    float(item["y2_mm"]),
+                    color=ink,
+                    stroke_width_mm=stroke_mm,
+                    head_size=head_size,
+                    arrow_end=True,
+                    arrow_start=bidir,
+                    dashed=dashed,
+                    group_id=name,
+                )
             else:
-                ET.SubElement(parent, "line", attrs, x1=str(x), y1=str(y), x2=str(item["x2_mm"]), y2=str(item["y2_mm"]))
+                append_svg_arrow_line(
+                    parent,
+                    float(x),
+                    float(y),
+                    float(item["x2_mm"]),
+                    float(item["y2_mm"]),
+                    color=ink,
+                    stroke_width_mm=stroke_mm,
+                    head_size=head_size,
+                    arrow_end=True,
+                    arrow_start=bidir,
+                    dashed=dashed,
+                    group_id=name,
+                )
         else:
             if item.get("dashed"): attrs["stroke-dasharray"] = "1.4,1.1"
             ET.SubElement(parent, "line", attrs, x1=str(x), y1=str(y), x2=str(item["x2_mm"]), y2=str(item["y2_mm"]))

@@ -98,7 +98,7 @@ class Phase30NativePublicationTests(unittest.TestCase):
             ]}, ("D", "hν"), ("D", "hν")),
             ({"model": "catalytic_cycle", "style": "flat", "center_motif": "single_atom_custom", "metal": "Co",
               "steps": [{"label": "A*", "adsorbate": "co", "reversible": True}, {"label": "B*", "adsorbate": "cooh"}, {"label": "P", "adsorbate": "bare"}]},
-             ("Co", "marker-start"), ("Co", "headEnd")),
+             ("Co", 'data-arrowhead="start"'), ("Co", "headEnd")),
             ({"model": "schematic_scene", "style": "flat", "items": [
                 {"kind": "photon_wave", "x": .05, "y": .1, "w": .35, "h": .2},
                 {"kind": "molecule_inline", "smiles": "O=C=O", "display": "skeletal", "x": .55, "y": .12, "w": .35, "h": .24},

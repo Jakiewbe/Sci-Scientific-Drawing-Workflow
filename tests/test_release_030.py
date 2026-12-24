@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version_gallery_and_resources():
-    assert __version__ == "0.4.0"
+    assert __version__ == "0.4.1"
     assert f'version = "{__version__}"' in (ROOT / "pyproject.toml").read_text(encoding="utf8")
     assert asset_to_ir({"model": "beaker"}, ROOT / "sample.yaml")["provenance"]["engine_version"] == __version__
     skills = list_skills()

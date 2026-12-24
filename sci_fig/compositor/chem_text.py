@@ -165,6 +165,72 @@ def hex_to_rgb(hex_color: str) -> Tuple[int, int, int]:
     return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
 
 
+def _is_cjk_char(ch: str) -> bool:
+    cp = ord(ch)
+    return (
+        0x3000 <= cp <= 0x303F
+        or 0x3400 <= cp <= 0x4DBF
+        or 0x4E00 <= cp <= 0x9FFF
+        or 0xF900 <= cp <= 0xFAFF
+        or 0xFF00 <= cp <= 0xFFEF
+        or 0x20000 <= cp <= 0x2A6DF
+    )
+
+
+def _has_cjk(text: str) -> bool:
+    return any(_is_cjk_char(ch) for ch in text)
+
+
+def _split_script_runs(seg: str, latin_ff: str, cjk_ff: Optional[str]) -> List[Tuple[str, str]]:
+    """Split a text segment into contiguous [(chunk, single_font_family)] runs.
+
+    Avoids whitespace-only runs carrying baseline `dy` resets by merging pure-whitespace
+    bridges into adjacent runs before coalescing consecutive identical font families.
+    """
+    if not seg:
+        return []
+    if not cjk_ff or cjk_ff == latin_ff:
+        return [(seg, latin_ff)]
+    raw: List[Tuple[str, str]] = []
+    cur_chars: List[str] = []
+    cur_ff: Optional[str] = None
+    for ch in seg:
+        ch_ff = cjk_ff if _is_cjk_char(ch) else latin_ff
+        if cur_ff is None:
+            cur_ff = ch_ff
+            cur_chars.append(ch)
+        elif ch_ff == cur_ff:
+            cur_chars.append(ch)
+        else:
+            raw.append(("".join(cur_chars), cur_ff))
+            cur_chars = [ch]
+            cur_ff = ch_ff
+    if cur_chars and cur_ff is not None:
+        raw.append(("".join(cur_chars), cur_ff))
+
+    # Merge whitespace-only chunks into an adjacent non-whitespace chunk
+    merged: List[Tuple[str, str]] = []
+    i = 0
+    while i < len(raw):
+        chunk, chunk_ff = raw[i]
+        if chunk.strip() == "" and len(raw) > 1:
+            if merged:
+                prev_chunk, prev_ff = merged[-1]
+                merged[-1] = (prev_chunk + chunk, prev_ff)
+            elif i + 1 < len(raw):
+                next_chunk, next_ff = raw[i + 1]
+                raw[i + 1] = (chunk + next_chunk, next_ff)
+            else:
+                merged.append((chunk, chunk_ff))
+        else:
+            if merged and merged[-1][1] == chunk_ff:
+                merged[-1] = (merged[-1][0] + chunk, chunk_ff)
+            else:
+                merged.append((chunk, chunk_ff))
+        i += 1
+    return merged or [(seg, latin_ff)]
+
+
 def append_svg_rich_text(
     parent: ET.Element,
     x: float,
@@ -185,43 +251,104 @@ def append_svg_rich_text(
     ff = normalize_font_family(font_family)
     cjk_font_family = cjk_font_family or _figure_cjk.get()
     cjk = normalize_cjk_font_family(cjk_font_family) if cjk_font_family else None
+    raw_text = str(text)
+    if cjk is None and ff not in CJK_FONT_FAMILIES and _has_cjk(raw_text):
+        cjk = DEFAULT_CJK_FONT_FAMILY
     font_tracker.append(float(font_pt))
-    t = ET.SubElement(
-        parent,
-        "text",
-        {
-            "x": f"{x:.2f}",
-            "y": f"{y:.2f}",
-            "font-family": f"'{ff}', '{cjk}', serif" if cjk else ff,
-            "font-size": f"{font_pt * 0.3528:.2f}",
-            "font-weight": weight,
-            "fill": fill,
-            "text-anchor": anchor,
-        },
-    )
+
+    fs = font_pt * 0.3528
+    sub_fs = fs * 0.72
+    sub_dy = round(fs * 0.25, 2)
+    super_dy = round(-fs * 0.34, 2)
+
+    # Pre-split all lines into script-tagged runs so both halo and foreground <text> match 1:1.
+    lines = raw_text.split("\n")
+    line_spans: List[List[Tuple[str, str, bool, str]]] = []
+    observed_span_fonts = set()
+    for line in lines:
+        spans: List[Tuple[str, str, bool, str]] = []
+        for seg, mode, italic in parse_rich_runs(line):
+            for chunk, span_ff in _split_script_runs(seg, ff, cjk):
+                spans.append((chunk, mode, italic, span_ff))
+                observed_span_fonts.add(span_ff)
+        line_spans.append(spans)
+
+    # Single clean Illustrator-native font name (no inner quotes, no comma CSS fallback stack)
+    multi_script = len(observed_span_fonts) > 1
+    root_ff = next(iter(observed_span_fonts)) if len(observed_span_fonts) == 1 else ff
+
+    def _populate_tspans(text_el: ET.Element) -> None:
+        for line_i, spans in enumerate(line_spans):
+            cur_dy = 0.0
+            for span_i, (chunk, mode, italic, span_ff) in enumerate(spans):
+                attrs: dict[str, str] = {"font-family": span_ff} if multi_script else {}
+                if line_i and span_i == 0:
+                    attrs["x"] = f"{x:.2f}"
+                    attrs["y"] = f"{y + line_i * font_pt * 25.4 / 72 * line_spacing:.2f}"
+                if mode == "sub":
+                    target_dy = sub_dy
+                    attrs["font-size"] = f"{sub_fs:.2f}"
+                    attrs["data-script"] = "sub"
+                elif mode == "super":
+                    target_dy = super_dy
+                    attrs["font-size"] = f"{sub_fs:.2f}"
+                    attrs["data-script"] = "super"
+                else:
+                    target_dy = 0.0
+                delta_dy = round(target_dy - cur_dy, 2)
+                if abs(delta_dy) > 1e-6:
+                    attrs["dy"] = f"{delta_dy:.2f}"
+                cur_dy = target_dy
+                if italic:
+                    attrs["font-style"] = "italic"
+                if chunk.strip() == "":
+                    attrs["{http://www.w3.org/XML/1998/namespace}space"] = "preserve"
+                sp = ET.SubElement(text_el, "tspan", attrs)
+                sp.text = chunk
+
+    base_attrs = {
+        "x": f"{x:.2f}",
+        "y": f"{y:.2f}",
+        "font-family": root_ff,
+        "font-size": f"{fs:.2f}",
+        "font-weight": weight,
+        "text-anchor": anchor,
+    }
     if transform:
-        t.set("transform", transform)
+        base_attrs["transform"] = transform
+
     if halo_color and halo_width > 0:
-        t.attrib.update({"paint-order": "stroke", "stroke": halo_color,
-                         "stroke-width": str(halo_width), "stroke-linejoin": "round"})
-    lines = str(text).split("\n")
-    for line_i, line in enumerate(lines):
-        runs = parse_rich_runs(line)
-        for run_i, (seg, mode, italic) in enumerate(runs):
-            attrs = {}
-            if line_i and run_i == 0:
-                attrs.update(x=f"{x:.2f}", y=f"{y + line_i * font_pt * 25.4 / 72 * line_spacing:.2f}")
-            if mode == "normal":
-                sp = ET.SubElement(t, "tspan", attrs)
-                sp.text = seg
-            else:
-                sp = ET.SubElement(t, "tspan", {**attrs,
-                    "font-size": f"{font_pt * 0.3528 * 0.72:.2f}",
-                    "baseline-shift": "sub" if mode == "sub" else "super",
-                })
-                sp.text = seg
-            if italic:
-                sp.set("font-style", "italic")
+        # SVG 1.1 dual-layer halo: stroke-only white text behind solid foreground text (no paint-order)
+        g = ET.SubElement(parent, "g", {"data-text-halo": "true"})
+        t_halo = ET.SubElement(
+            g,
+            "text",
+            {
+                **base_attrs,
+                "fill": "none",
+                "stroke": halo_color,
+                "stroke-width": str(halo_width),
+                "stroke-linejoin": "round",
+                "stroke-linecap": "round",
+                "data-halo": "true",
+            },
+        )
+        _populate_tspans(t_halo)
+        t_fg = ET.SubElement(
+            g,
+            "text",
+            {
+                **base_attrs,
+                "fill": fill,
+                "stroke": "none",
+                "data-halo-fg": "true",
+            },
+        )
+        _populate_tspans(t_fg)
+        return g
+
+    t = ET.SubElement(parent, "text", {**base_attrs, "fill": fill, "stroke": "none"})
+    _populate_tspans(t)
     return t
 
 

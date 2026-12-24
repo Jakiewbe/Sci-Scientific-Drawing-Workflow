@@ -73,10 +73,14 @@ class Phase29MechanismEngineTests(unittest.TestCase):
         ns = {"svg": "http://www.w3.org/2000/svg"}
         pair = root.find(".//svg:g[@data-reversible='true']", ns)
         self.assertIsNotNone(pair)
-        forward, reverse = pair.findall("svg:line", ns)
-        self.assertTrue(forward.get("marker-end") and reverse.get("marker-end"))
-        self.assertLess(float(forward.get("x1")), float(forward.get("x2")))
-        self.assertGreater(float(reverse.get("x1")), float(reverse.get("x2")))
+        legs = pair.findall("svg:g[@data-arrow='true']", ns)
+        self.assertEqual(len(legs), 2)
+        forward, reverse = legs
+        f_line, r_line = forward.find("svg:line", ns), reverse.find("svg:line", ns)
+        self.assertIsNotNone(forward.find("svg:polygon[@data-arrowhead='end']", ns))
+        self.assertIsNotNone(reverse.find("svg:polygon[@data-arrowhead='end']", ns))
+        self.assertLess(float(f_line.get("x1")), float(f_line.get("x2")))
+        self.assertGreater(float(r_line.get("x1")), float(r_line.get("x2")))
         self.assertIn("zone_cycle", svg)
         self.assertIn("oxidation", svg)
         with zipfile.ZipFile(result["pptx_path"]) as zf:
@@ -128,7 +132,9 @@ class Phase29MechanismEngineTests(unittest.TestCase):
         svg = Path(result["svg_path"]).read_text(encoding="utf-8")
         self.assertIn("Co", svg)
         self.assertIn("PCET", svg)
-        self.assertIn("marker-start", svg)
+        self.assertIn('data-arrowhead="start"', svg)
+        self.assertIn('data-arrowhead="end"', svg)
+        self.assertNotIn("<marker", svg)
 
     def test_catalytic_cycle_accepts_short_molecule_dsl_intermediate(self):
         ir = asset_to_ir({

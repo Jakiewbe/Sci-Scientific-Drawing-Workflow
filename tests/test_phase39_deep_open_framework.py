@@ -67,12 +67,25 @@ class Phase39DeepOpen(unittest.TestCase):
         with zipfile.ZipFile(self.out / "figure_editable.pptx") as z:
             xml = z.read("ppt/slides/slide1.xml")
         ids = {el.get("id"): el for el in svg.iter()}
-        self.assertEqual(ids["multi"].get("text-anchor"), "start")
-        self.assertIn("SimSun", ids["multi"].get("font-family"))
-        self.assertEqual(ids["multi"].get("paint-order"), "stroke")
+        multi_g = ids["multi"]
+        self.assertEqual(multi_g.get("data-text-halo"), "true")
+        multi_texts = multi_g.findall("{*}text")
+        self.assertEqual(len(multi_texts), 2)
+        self.assertEqual(multi_texts[0].get("fill"), "none")
+        self.assertEqual(multi_texts[0].get("stroke"), "#FFFFFF")
+        self.assertEqual(multi_texts[1].get("stroke"), "none")
+        self.assertEqual(multi_texts[1].get("text-anchor"), "start")
+        self.assertIsNone(multi_texts[0].get("paint-order"))
+        self.assertIsNone(multi_texts[1].get("paint-order"))
+        span_fonts = {sp.get("font-family") for sp in multi_texts[1].findall("{*}tspan")}
+        self.assertIn("SimSun", span_fonts)
+        self.assertIn("Times New Roman", span_fonts)
         self.assertEqual(ids["multi_bg"].get("fill-opacity"), "0.6")
-        self.assertIn(" Q ", ids["curve"].get("d"))
-        self.assertTrue(ids["curve"].get("marker-start") and ids["curve"].get("marker-end"))
+        curve_g = ids["curve"]
+        self.assertEqual(curve_g.get("data-arrow"), "true")
+        self.assertIn(" Q ", curve_g.find("{*}path").get("d"))
+        self.assertIsNotNone(curve_g.find("{*}polygon[@data-arrowhead='start']"))
+        self.assertIsNotNone(curve_g.find("{*}polygon[@data-arrowhead='end']"))
         shapes = {sh.name: sh for sh in prs.slides[0].shapes}
         self.assertEqual(shapes["multi"].text, "中文说明\nCO2")
         self.assertAlmostEqual(shapes["multi"].left/36000, 10, places=3)

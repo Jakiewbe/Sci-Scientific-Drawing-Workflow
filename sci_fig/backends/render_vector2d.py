@@ -64,6 +64,7 @@ from sci_fig.compositor.chem_text import (
     append_svg_rich_text,
     normalize_font_family,
 )
+from sci_fig.compositor.svg_arrows import append_svg_arrow_line, append_svg_arrow_quad
 from sci_fig.ir.validator import resolve_scientific_data_file
 from sci_fig.projection import project_anchor_to_uv
 
@@ -2332,7 +2333,6 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
 
 
 def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: float, w: float, h: float, *, font_family: str, uid: str) -> None:
-    marker_id = "sci_arrow"
     font_tracker: List[float] = []
     def add_text(tx, ty, text, color="#334155", size=7.0, anchor="middle"):
         if text is None or text == "": return
@@ -2387,7 +2387,10 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
             label = item.get("label")
             pts, (ex, ey) = _photon_geometry(ix, iy, iw, ih, bool(label))
             g.append(_el("polyline", {"points": " ".join(f"{a:.2f},{b:.2f}" for a, b in pts), "fill": "none", "stroke": c, "stroke-width": "0.45", "stroke-linecap": "round", "stroke-linejoin": "round"}))
-            g.append(_el("line", {"x1": f"{pts[-1][0]:.2f}", "y1": f"{ey:.2f}", "x2": f"{ex:.2f}", "y2": f"{ey:.2f}", "stroke": c, "stroke-width": "0.45", "stroke-linecap": "round", "marker-end": f"url(#{marker_id})"}))
+            append_svg_arrow_line(
+                g, pts[-1][0], ey, ex, ey,
+                color=c, stroke_width_mm=0.45, linecap="round", head_len_mm=2.25, head_hw_mm=0.79,
+            )
             add_text(ix + iw / 2, iy + ih * 0.29, label, c)
         elif kind in ("electron_arrow", "electric_field"):
             n = int(item.get("count", 3 if kind == "electric_field" else 1))
@@ -2397,7 +2400,10 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
                     yy = iy + ih*off; x1, x2 = ix, ix+iw
                 else:
                     yy = iy + ih*0.5; x1, x2 = ix, ix+iw
-                g.append(_el("line", {"x1": f"{x1:.2f}", "y1": f"{yy:.2f}", "x2": f"{x2:.2f}", "y2": f"{yy:.2f}", "stroke": c, "stroke-width": "0.55", "marker-end": "url(#sci_arrow)"}))
+                append_svg_arrow_line(
+                    g, x1, yy, x2, yy,
+                    color=c, stroke_width_mm=0.55, head_len_mm=2.75, head_hw_mm=0.96,
+                )
         elif kind == "thermal_waves":
             for j in range(3):
                 xx = ix + iw*(0.2 + j*0.3)
@@ -2434,10 +2440,15 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
             for bx, by, bw, bh in bands:
                 g.append(_el("rect", {"data-kind": kind, "x": f"{bx:.2f}", "y": f"{by:.2f}",
                                       "width": f"{bw:.2f}", "height": f"{bh:.2f}", "fill": c, "fill-opacity": "0.75"}))
-            g.append(_el("line", {"x1": f"{ax:.2f}", "x2": f"{ax:.2f}", "y1": f"{bottom:.2f}", "y2": f"{top:.2f}",
-                                  "stroke": c, "stroke-width": "0.42", "marker-end": f"url(#{marker_id})"}))
+            append_svg_arrow_line(
+                g, ax, bottom, ax, top,
+                color=c, stroke_width_mm=0.42, head_len_mm=2.10, head_hw_mm=0.74,
+            )
         elif kind == "curved_flow":
-            g.append(_el("path", {"d": f"M {ix:.2f} {iy+ih:.8f} Q {ix+iw*.5:.2f} {iy-ih*.5:.2f} {ix+iw:.2f} {iy+ih:.2f}", "fill": "none", "stroke": c, "stroke-width": "0.65", "marker-end": "url(#sci_arrow)"}))
+            append_svg_arrow_quad(
+                g, ix, iy + ih, ix + iw * 0.5, iy - ih * 0.5, ix + iw, iy + ih,
+                color=c, stroke_width_mm=0.65, head_len_mm=3.25, head_hw_mm=1.14,
+            )
         elif kind == "bracket":
             hook = min(iw * 0.28, 3.0)
             g.append(_el("path", {"d": f"M {ix+iw:.2f} {iy:.2f} L {ix:.2f} {iy:.2f} L {ix:.2f} {iy+ih:.2f} L {ix+iw:.2f} {iy+ih:.2f} M {ix:.2f} {iy:.2f} L {ix+hook:.2f} {iy:.2f} M {ix:.2f} {iy+ih:.2f} L {ix+hook:.2f} {iy+ih:.2f}", "fill": "none", "stroke": c, "stroke-width": "0.5"}))

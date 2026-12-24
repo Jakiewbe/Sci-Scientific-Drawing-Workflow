@@ -140,17 +140,26 @@ class OpenWorkflow(unittest.TestCase):
         ids = [el.get("id") for el in root.iter()]
         prs = Presentation(self.out/"figure_editable.pptx")
         shapes = {s.name: s for s in prs.slides[0].shapes}
-        for order in (ids, list(shapes)):
-            expected = ["image_s2_view", "arr", "image_s1_view", "s1_callout_0", "frame", "chem"]
-            self.assertEqual([i for i in order if i in expected], expected)
-            self.assertNotIn("s1_callout_0_leader", order)
+        expected_pptx = ["image_s2_view", "arr", "image_s1_view", "s1_callout_0", "frame", "chem"]
+        self.assertEqual([i for i in list(shapes) if i in expected_pptx], expected_pptx)
+        # SVG organizes overlays into semantic layers while preserving intra-layer z_index order
+        expected_svg = ["image_s2_view", "image_s1_view", "arr", "frame", "s1_callout_0", "chem"]
+        self.assertEqual([i for i in ids if i in expected_svg], expected_svg)
+        self.assertNotIn("s1_callout_0_leader", ids)
+        self.assertNotIn("s1_callout_0_leader", list(shapes))
+        self.assertIsNotNone(root.find(".//{*}g[@id='layer_connectors']/{*}g[@id='arr'][@data-arrow='true']"))
+        self.assertIsNotNone(root.find(".//{*}g[@id='layer_annotations']/{*}rect[@id='frame']"))
+        self.assertIsNotNone(root.find(".//{*}g[@id='layer_labels']/{*}text[@id='chem']"))
         self.assertEqual(shapes["arr"].shape_type, MSO_SHAPE_TYPE.LINE)
         pic = shapes["image_s1_view"]
         self.assertEqual(pic._element.find(".//{*}prstGeom").get("prst"), "ellipse")
         self.assertAlmostEqual(pic.crop_left, .25)
         self.assertEqual(pic.image.size, (640, 320))
         self.assertIsNotNone(root.find(".//{*}clipPath/{*}circle"))
-        self.assertIsNotNone(root.find(".//{*}tspan[@baseline-shift='sub']"))
+        self.assertIsNone(root.find(".//{*}tspan[@baseline-shift]"))
+        sub_span = root.find(".//{*}tspan[@data-script='sub']")
+        self.assertIsNotNone(sub_span)
+        self.assertGreater(float(sub_span.get("dy")), 0)
         runs = shapes["chem"].text_frame.paragraphs[0].runs
         self.assertTrue(all(r.font.name == "Times New Roman" for r in runs))
         self.assertTrue(any(r.font.italic for r in runs))
