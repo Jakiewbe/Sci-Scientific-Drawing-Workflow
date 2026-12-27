@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
-from typing import Any, BinaryIO, Dict, List, Optional, Tuple
+from typing import Any, BinaryIO, Dict, List, Optional, Sequence, Tuple
 
 import jsonschema
 
@@ -200,6 +200,7 @@ def _build_facade_tool_specs() -> List[Dict[str, Any]]:
                     "journal": {"type": "string", "enum": _ALL_JOURNAL_CHOICES},
                     "paper_style": {"type": "string", "minLength": 1},
                     "cols": {"type": "integer", "minimum": 1, "maximum": 12},
+                    "font_pair": {"type": "string", "enum": ["en_nature", "en_serif", "cn_nature", "cn_sans"]},
                     "build_preview": {"type": "boolean"},
                 },
                 "required": ["out_path"],
@@ -250,12 +251,44 @@ def _build_facade_tool_specs() -> List[Dict[str, Any]]:
                     "out_dir": _path_schema(),
                     "preset": {"type": "string", "enum": list(LOOKDEV_PRESETS)},
                     "views": {
-                        "type": "array",
-                        "minItems": 1,
-                        "maxItems": 12,
-                        "items": {"type": "array", "minItems": 3, "maxItems": 3},
+                        "oneOf": [
+                            {"type": "string", "minLength": 1},
+                            {
+                                "type": "array",
+                                "minItems": 1,
+                                "maxItems": 12,
+                                "items": {
+                                    "oneOf": [
+                                        {"type": "array", "minItems": 3, "maxItems": 3},
+                                        {"type": "string", "minLength": 1},
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "name": {"type": "string", "minLength": 1},
+                                                "azimuth": {"type": "number"},
+                                                "azimuth_deg": {"type": "number"},
+                                                "az": {"type": "number"},
+                                                "elevation": {"type": "number"},
+                                                "elevation_deg": {"type": "number"},
+                                                "el": {"type": "number"},
+                                            },
+                                            "required": ["name"],
+                                            "additionalProperties": False,
+                                        },
+                                    ]
+                                },
+                            },
+                        ]
                     },
                     "resolution": {"type": "integer", "minimum": 64, "maximum": 4096},
+                    "aspect": {
+                        "oneOf": [
+                            {"type": "number", "minimum": 0.25, "maximum": 4.0},
+                            {"type": "string", "minLength": 1},
+                            {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "exclusiveMinimum": 0}},
+                        ]
+                    },
+                    "tight_crop": {"type": "boolean"},
                     "samples": {"type": "integer", "minimum": 1, "maximum": 256},
                     "ortho": {"type": "boolean"},
                     "transparent": {"type": "boolean"},
@@ -534,6 +567,7 @@ class McpServer:
         workspace_root: Path,
         lock_timeout_sec: float = 15.0,
         *,
+        allowed_roots: Sequence[Path] = (),
         profile: str = "full",
         enable_extensions: bool = False,
         approval_registry_path: Optional[Path] = None,
@@ -542,7 +576,7 @@ class McpServer:
             raise ValueError("lock_timeout_sec must be > 0")
         if profile not in SUPPORTED_PROFILES:
             raise ValueError(f"Unsupported MCP profile {profile!r}; choose from {SUPPORTED_PROFILES}")
-        self.sandbox = WorkspaceSandbox(workspace_root)
+        self.sandbox = WorkspaceSandbox(workspace_root, allowed_roots=allowed_roots)
         self.lock_timeout_sec = float(lock_timeout_sec)
         self.profile = profile
         self.enable_extensions = bool(enable_extensions)
@@ -1225,18 +1259,19 @@ class McpServer:
 
     def _tool_critique_figure(self, args: Dict[str, Any]) -> Dict[str, Any]:
         for key in ("out_dir", "image"):
-            if key in args and PureWindowsPath(args[key]).anchor:
-                raise SandboxError("PATH_OUTSIDE_WORKSPACE", f"{key} must be workspace-relative")
+            if key in args:
+                self._require_workspace_relative(args[key], key)
         project = self.sandbox.resolve_path(args["out_dir"], must_exist=True, expect_dir=True,
                                             allow_write=True, forbid_root=True)
+        owner = self.sandbox.owner_root(project)
         rel = self.sandbox.to_rel_posix(project)
-        ir = self.sandbox.resolve_path(f"{rel}/figure_ir.json", expect_dir=False)
+        ir = self.sandbox.resolve_path(str(project / "figure_ir.json"), expect_dir=False)
         audit = None
         if ir.is_file():
             # Audit opens these project files by their conventional names.
             for filename in (".locks.json", "figure_editable.svg", "figure_editable.pptx", "exports/export_manifest.json", "export_manifest.json"):
-                self.sandbox.resolve_path(f"{rel}/{filename}", expect_dir=False)
-            with restrict_data_file_root(self.sandbox.root):
+                self.sandbox.resolve_path(str(project / filename), expect_dir=False)
+            with restrict_data_file_root(owner):
                 audit = audit_figure_project(project, journal_preset=args.get("journal", "custom"))
         inspection = self._tool_inspect_render({key: args[key] for key in ("out_dir", "image") if key in args})
         actions = []
@@ -1255,6 +1290,9 @@ class McpServer:
                 "audit": audit, "recommended_actions": actions}
 
     def _require_workspace_relative(self, raw: str, field: str) -> None:
+        if len(self.sandbox.roots) > 1:
+            self.sandbox.resolve_path(raw)
+            return
         if Path(raw).is_absolute() or PureWindowsPath(raw).anchor:
             raise SandboxError("PATH_OUTSIDE_WORKSPACE", f"{field} must be workspace-relative")
 
@@ -1288,10 +1326,11 @@ class McpServer:
             from sci_fig.pptx_bridge import init_from_folder
 
             src_dir = self.sandbox.resolve_path(args["source_dir"], must_exist=True, expect_dir=True)
+            owner = self.sandbox.owner_root(src_dir)
             for entry in src_dir.iterdir():
                 if entry.is_symlink():
                     target = entry.resolve(strict=False)
-                    if not (target == self.sandbox.root or target.is_relative_to(self.sandbox.root)):
+                    if not (target == owner or target.is_relative_to(owner)):
                         raise SandboxError(
                             "SYMLINK_ESCAPE",
                             f"Symlink '{entry.name}' in source_dir escapes workspace boundary",
@@ -1305,7 +1344,7 @@ class McpServer:
                     raw_out, must_exist=False, expect_dir=True, allow_write=True, forbid_root=True
                 )
                 out_yaml = self.sandbox.resolve_path(
-                    f"{self.sandbox.to_rel_posix(out_dir)}/flow.yaml",
+                    str(out_dir / "flow.yaml"),
                     must_exist=False,
                     expect_dir=False,
                     allow_write=True,
@@ -1319,13 +1358,14 @@ class McpServer:
                     ps_for_yaml = self.sandbox.to_rel_posix(resolved_ps)
             elif isinstance(resolved_ps, str):
                 ps_for_yaml = resolved_ps
-            with restrict_data_file_root(self.sandbox.root):
+            with restrict_data_file_root(owner):
                 res = init_from_folder(
                     src_dir,
                     out_yaml=out_yaml,
                     journal=journal,
                     paper_style=ps_for_yaml,
                     cols=args.get("cols"),
+                    font_pair=args.get("font_pair"),
                     build_preview=build_preview,
                 )
             return {"ok": True, "mode": "folder", **self._relativize_value(res)}
@@ -1448,7 +1488,8 @@ class McpServer:
         changes = tuple(args.get("changes", ()))
         paper_style = self._resolve_paper_style_arg(args.get("paper_style"))
 
-        with restrict_data_file_root(self.sandbox.root):
+        owner = self.sandbox.owner_root(spec_path)
+        with restrict_data_file_root(owner):
             from sci_fig.flow_specs import build_flow
 
             build_res = build_flow(
@@ -1467,7 +1508,7 @@ class McpServer:
 
         audit_journal = journal if journal in JOURNAL_PRESETS else "custom"
         rel_out = self.sandbox.to_rel_posix(out_dir)
-        critique = self._tool_critique_figure({"out_dir": rel_out, "journal": audit_journal})
+        critique = self._tool_critique_figure({"out_dir": args["out_dir"], "journal": audit_journal})
         actions = list(critique.get("recommended_actions", []))
         autofix_summary = self._relativize_value(
             build_res.get(
@@ -1538,24 +1579,25 @@ class McpServer:
         self._require_workspace_relative(args["out_dir"], "out_dir")
         mesh_path = self.sandbox.resolve_path(args["mesh_file"], must_exist=True, expect_dir=False)
         out_dir = self._resolve_output_dir(args["out_dir"])
+        owner = self.sandbox.owner_root(mesh_path)
         raw_views = args.get("views")
-        parsed_views = None
-        if raw_views is not None:
-            parsed_views = [(str(v[0]), float(v[1]), float(v[2])) for v in raw_views]
-        with restrict_data_file_root(self.sandbox.root):
-            from sci_fig.backends.mesh_shoot import shoot_external_mesh
+        with restrict_data_file_root(owner):
+            from sci_fig.backends.mesh_shoot import normalize_studio_views, shoot_external_mesh
 
+            parsed_views = normalize_studio_views(raw_views) if raw_views is not None else None
             res = shoot_external_mesh(
                 mesh_path,
                 out_dir,
                 preset=str(args.get("preset", "journal_studio")),
                 views=parsed_views,
                 resolution=int(args.get("resolution", 1024)),
+                aspect=args.get("aspect"),
+                tight_crop=bool(args.get("tight_crop", False)),
                 samples=int(args.get("samples", 24)),
                 ortho=bool(args.get("ortho", True)),
                 transparent=bool(args.get("transparent", True)),
                 material_override=args.get("material_override"),
-                base_dir=self.sandbox.root,
+                base_dir=owner,
             )
         return {"ok": True, "mode": "mesh_shoot", **self._relativize_value(res)}
 
@@ -1589,7 +1631,8 @@ class McpServer:
         allow_draft = bool(args.get("allow_draft", False))
         strict = bool(args.get("strict", False))
 
-        with restrict_data_file_root(self.sandbox.root):
+        owner = self.sandbox.owner_root(project_dir)
+        with restrict_data_file_root(owner):
             audit_report = audit_figure_project(
                 project_dir,
                 journal_preset=audit_journal,
@@ -1913,6 +1956,7 @@ def run_mcp_server(
     workspace_root: Path,
     lock_timeout_sec: float = 15.0,
     *,
+    allowed_roots: Sequence[Path] = (),
     profile: str = "full",
     in_stream: Optional[BinaryIO] = None,
     out_stream: Optional[BinaryIO] = None,
@@ -1923,6 +1967,7 @@ def run_mcp_server(
     server = McpServer(
         workspace_root=workspace_root,
         lock_timeout_sec=lock_timeout_sec,
+        allowed_roots=allowed_roots,
         profile=profile,
         enable_extensions=enable_extensions,
         approval_registry_path=approval_registry_path,
@@ -2025,6 +2070,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Workspace root directory confining all file reads and writes (default: .)",
     )
     parser.add_argument(
+        "--allow-roots",
+        action="append",
+        default=[],
+        type=Path,
+        help="Additional allowed root directory (repeatable) for multi-project MCP sessions",
+    )
+    parser.add_argument(
         "--lock-timeout",
         type=float,
         default=15.0,
@@ -2055,6 +2107,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return run_mcp_server(
             args.workspace,
             lock_timeout_sec=args.lock_timeout,
+            allowed_roots=args.allow_roots,
             profile=args.profile,
             enable_extensions=bool(args.enable_extensions),
             approval_registry_path=args.approval_registry,

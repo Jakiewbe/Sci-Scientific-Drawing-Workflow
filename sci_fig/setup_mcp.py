@@ -5,7 +5,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from sci_fig.compositor.atomic import atomic_write_text
 
@@ -22,9 +22,15 @@ SUPPORTED_MCP_PROFILES: tuple[str, ...] = ("core", "full")
 SERVER_KEY = "scidrawing"
 
 
-def detect_mcp_command() -> tuple[str, list[str]]:
-    """Auto-detect `scidrawing-mcp` beside `sys.executable`, falling back to `python -m sci_fig.mcp`."""
+def detect_mcp_command(*, prefer_python_module: bool = False) -> tuple[str, list[str]]:
+    """Auto-detect `scidrawing-mcp` beside `sys.executable`, falling back to `python -m sci_fig.mcp`.
+
+    When `prefer_python_module=True`, always emit `[sys.executable, "-m", "sci_fig.mcp"]`
+    so Windows editable upgrades (`pip install -e .`) never hit `WinError 32` on a locked `.exe`.
+    """
     py_exe = Path(sys.executable).resolve()
+    if prefer_python_module:
+        return str(py_exe), ["-m", "sci_fig.mcp"]
     scripts_dir = py_exe.parent
     candidates = ("scidrawing-mcp.exe", "scidrawing-mcp") if os.name == "nt" else ("scidrawing-mcp",)
     for name in candidates:
@@ -79,6 +85,8 @@ def setup_mcp_client(
     workspace: Path,
     *,
     profile: str = "core",
+    allow_roots: Sequence[Path] | None = None,
+    prefer_python_module: bool = False,
     write: bool = False,
     config_path: Path | None = None,
 ) -> dict[str, Any]:
@@ -98,8 +106,16 @@ def setup_mcp_client(
     if ws.exists() and not ws.is_dir():
         raise ValueError(f"Workspace path must be a directory, got file: {ws}")
 
-    command, prefix_args = detect_mcp_command()
-    args = [*prefix_args, "--workspace", str(ws), "--profile", profile]
+    command, prefix_args = detect_mcp_command(prefer_python_module=prefer_python_module)
+    args = [*prefix_args, "--workspace", str(ws)]
+    extra_roots: list[str] = []
+    for rt in (allow_roots or ()):
+        rp = Path(rt).resolve()
+        if rp.exists() and not rp.is_dir():
+            raise ValueError(f"Allowed root path must be a directory, got file: {rp}")
+        args.extend(["--allow-roots", str(rp)])
+        extra_roots.append(str(rp))
+    args.extend(["--profile", profile])
     entry: dict[str, Any] = {"command": command, "args": args}
     snippet: dict[str, Any] = {"mcpServers": {SERVER_KEY: entry}}
 
@@ -142,6 +158,7 @@ def setup_mcp_client(
         "profile": profile,
         "server_name": SERVER_KEY,
         "workspace": str(ws),
+        "allow_roots": extra_roots,
         "command": command,
         "args": args,
         "entry": entry,

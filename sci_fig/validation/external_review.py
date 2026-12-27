@@ -346,8 +346,35 @@ def _review_svg(path, spec, width, findings):
     if not sizes:
         findings.append(_finding("SVG_NO_LIVE_TEXT", "No visible live text. Paths may include outlined labels.",
                                  "Re-export with live text. Outlined glyph sizes cannot be verified automatically."))
+    # Check Adobe Illustrator SVG 1.1 compatibility pitfalls (paint-order, auto-start-reverse,
+    # baseline-shift, and quoted/comma-stacked font-family) outside nested third-party plots.
+    svg11_hits: Counter[str] = Counter()
+    def _scan_svg11(el):
+        if el is not root and el.get("data-external-svg") == "true":
+            return
+        ltag = el.tag.rsplit("}", 1)[-1]
+        if ltag == "marker" and (el.get("orient") or "").strip().lower() == "auto-start-reverse":
+            svg11_hits["auto-start-reverse"] += 1
+        if (_get_svg_prop(el, "paint-order") or "").strip():
+            svg11_hits["paint-order"] += 1
+        if (_get_svg_prop(el, "baseline-shift") or "").strip():
+            svg11_hits["baseline-shift"] += 1
+        raw_ff = el.get("font-family")
+        if raw_ff and ("," in raw_ff or "'" in raw_ff or '"' in raw_ff):
+            svg11_hits["font-family-stack"] += 1
+        for child in el:
+            _scan_svg11(child)
+    _scan_svg11(root)
+    if svg11_hits:
+        summary = ", ".join(f"{k}={v}" for k, v in sorted(svg11_hits.items()))
+        findings.append(_finding(
+            "SVG11_ILLUSTRATOR_COMPAT",
+            f"SVG uses SVG 2.0/CSS constructs that break in Adobe Illustrator ({summary}).",
+            "Use explicit vector polygon arrowheads, dual-layer text halos, single-font <tspan> runs, and numeric dy sub/superscripts.",
+        ))
     return {"format": "svg", "font_hierarchy_pt":_hierarchy(labels,findings), "view_box": vb, "size_mm": [w, h], "text_count": tags["text"],
             "path_count": tags["path"], "image_count": tags["image"], "external_links": external,
+            "svg11_illustrator_issues": dict(svg11_hits),
             **_typography(fonts, sizes, spec, findings), **_palette([c for c,_ in colors.most_common()], findings)}
 
 

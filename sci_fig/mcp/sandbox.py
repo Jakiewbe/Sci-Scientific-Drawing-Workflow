@@ -5,7 +5,7 @@ import os
 import re
 import tempfile
 from pathlib import Path, PurePosixPath
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 _WIN_DRIVE_RE = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:(?:\\|/(?!\s))[^\s\"'<>|,;)\]}]*")
 _UNC_PATH_RE = re.compile(r"\\\\[A-Za-z0-9_.-]+\\[^\s\"'<>|,;)\]}]*")
@@ -55,9 +55,9 @@ def _replace_literal_variants(text: str, root: Path, token: str) -> str:
 
 
 class WorkspaceSandbox:
-    """Confines all MCP filesystem reads/writes strictly within `workspace_root`."""
+    """Confines all MCP filesystem reads/writes strictly within `workspace_root` (and optional `allowed_roots`)."""
 
-    def __init__(self, workspace_root: Path) -> None:
+    def __init__(self, workspace_root: Path, allowed_roots: Sequence[Path] = ()) -> None:
         resolved = workspace_root.resolve()
         if not resolved.exists() or not resolved.is_dir():
             raise SandboxError(
@@ -65,21 +65,48 @@ class WorkspaceSandbox:
                 f"Workspace root does not exist or is not a directory: {workspace_root.name or '.'}",
             )
         self.root: Path = resolved
+        roots: List[Path] = [resolved]
+        seen = {str(resolved).lower() if os.name == "nt" else str(resolved)}
+        for extra in allowed_roots:
+            er = Path(extra).resolve()
+            if not er.exists() or not er.is_dir():
+                raise SandboxError(
+                    "INVALID_WORKSPACE",
+                    f"Allowed root does not exist or is not a directory: {Path(extra).name or '.'}",
+                )
+            key = str(er).lower() if os.name == "nt" else str(er)
+            if key not in seen:
+                seen.add(key)
+                roots.append(er)
+        self.roots: Tuple[Path, ...] = tuple(roots)
         from sci_fig.ir.validator import REPO_ROOT
 
         self._host_roots: Tuple[Path, ...] = tuple(
             r.resolve()
             for r in (REPO_ROOT, Path.home(), Path(tempfile.gettempdir()))
-            if r.resolve() != self.root
+            if r.resolve() not in self.roots
         )
 
-    def _walk_symlinks_under_root(self, rel_parts: Tuple[str, ...], *, allow_write: bool) -> None:
-        cur = self.root
+    def _find_owner_root(self, resolved_path: Path) -> Optional[Path]:
+        for rt in self.roots:
+            if resolved_path == rt or resolved_path.is_relative_to(rt):
+                return rt
+        return None
+
+    def owner_root(self, path: Path) -> Path:
+        found = self._find_owner_root(path.resolve(strict=False))
+        return found if found is not None else self.root
+
+    def _walk_symlinks_under_root(
+        self, rel_parts: Tuple[str, ...], *, allow_write: bool, base_root: Optional[Path] = None
+    ) -> None:
+        anchor = base_root if base_root is not None else self.root
+        cur = anchor
         for part in rel_parts:
             cur = cur / part
             if cur.is_symlink():
                 target = cur.resolve(strict=False)
-                if not (target == self.root or target.is_relative_to(self.root)):
+                if not (target == anchor or target.is_relative_to(anchor)):
                     raise SandboxError(
                         "SYMLINK_ESCAPE",
                         f"Symlink component '{part}' escapes workspace boundary",
@@ -112,38 +139,41 @@ class WorkspaceSandbox:
 
         candidate = p if p.is_absolute() else (self.root / p)
 
-        # Check symlinks along relative components when lexically anchored inside root
+        # Check symlinks along relative components when lexically anchored inside an allowed root
         if not p.is_absolute():
             rel_parts = tuple(part for part in p.parts if part not in ("", "."))
-            self._walk_symlinks_under_root(rel_parts, allow_write=allow_write)
+            self._walk_symlinks_under_root(rel_parts, allow_write=allow_write, base_root=self.root)
         else:
-            # If lexically inside root (case-insensitive on Windows), walk relative parts too
-            try:
-                rel_lex = candidate.relative_to(self.root)
-                self._walk_symlinks_under_root(rel_lex.parts, allow_write=allow_write)
-            except ValueError:
-                if os.name == "nt":
-                    root_s = str(self.root).rstrip("\\") + "\\"
-                    cand_s = str(candidate)
-                    if cand_s.lower().startswith(root_s.lower()):
-                        tail = cand_s[len(root_s) :]
-                        rel_parts = tuple(part for part in Path(tail).parts if part not in ("", "."))
-                        self._walk_symlinks_under_root(rel_parts, allow_write=allow_write)
+            for rt in self.roots:
+                try:
+                    rel_lex = candidate.relative_to(rt)
+                    self._walk_symlinks_under_root(rel_lex.parts, allow_write=allow_write, base_root=rt)
+                    break
+                except ValueError:
+                    if os.name == "nt":
+                        root_s = str(rt).rstrip("\\") + "\\"
+                        cand_s = str(candidate)
+                        if cand_s.lower().startswith(root_s.lower()):
+                            tail = cand_s[len(root_s) :]
+                            rel_parts = tuple(part for part in Path(tail).parts if part not in ("", "."))
+                            self._walk_symlinks_under_root(rel_parts, allow_write=allow_write, base_root=rt)
+                            break
 
         cand_resolved = candidate.resolve(strict=False)
-        if not (cand_resolved == self.root or cand_resolved.is_relative_to(self.root)):
+        owner = self._find_owner_root(cand_resolved)
+        if owner is None:
             raise SandboxError(
                 "PATH_OUTSIDE_WORKSPACE",
                 f"Path '{self.sanitize_text(raw)}' resolves outside workspace boundary",
             )
 
-        if forbid_root and cand_resolved == self.root:
+        if forbid_root and cand_resolved in self.roots:
             raise SandboxError(
                 "WORKSPACE_ROOT_FORBIDDEN",
                 "Target path cannot be the workspace root directory itself",
             )
 
-        rel_resolved = cand_resolved.relative_to(self.root)
+        rel_resolved = cand_resolved.relative_to(owner)
         if allow_write and ".git" in rel_resolved.parts:
             raise SandboxError("PROTECTED_PATH", "Writing inside '.git' is forbidden")
 
@@ -188,20 +218,28 @@ class WorkspaceSandbox:
             rel = res.relative_to(self.root)
             return PurePosixPath(rel.as_posix()).as_posix()
         except ValueError:
+            for idx, rt in enumerate(self.roots[1:], start=1):
+                if res == rt:
+                    return f"<root{idx}>"
+                if res.is_relative_to(rt):
+                    rel = res.relative_to(rt)
+                    return f"<root{idx}>/" + PurePosixPath(rel.as_posix()).as_posix()
             return "<redacted-path>"
 
     def sanitize_text(self, text: str) -> str:
         if not isinstance(text, str) or not text:
             return text
-        # Replace workspace_root first so temp/repo parent prefixes do not mask <workspace>
+        # Replace workspace_root and extra allowed roots first so host prefixes do not mask them
         out = _replace_literal_variants(text, self.root, "<workspace>")
+        for idx, rt in enumerate(self.roots[1:], start=1):
+            out = _replace_literal_variants(out, rt, f"<root{idx}>")
         for hr in sorted(self._host_roots, key=lambda p: len(str(p)), reverse=True):
             out = _replace_literal_variants(out, hr, "<host>")
         out = _UNC_PATH_RE.sub("<redacted-path>", out)
         out = _WIN_DRIVE_RE.sub("<redacted-path>", out)
         out = _UNIX_ROOT_RE.sub("<redacted-path>", out)
         out = re.sub(
-            r"(<(?:workspace|host)>)([^\s\"'<>|,;)\]}]*)",
+            r"(<(?:workspace|host|root\d+)>)([^\s\"'<>|,;)\]}]*)",
             lambda m: m.group(1) + m.group(2).replace("\\", "/"),
             out,
         )

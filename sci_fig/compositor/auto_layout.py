@@ -799,6 +799,7 @@ class _BusynessField:
 
         busy = np.zeros((self.gh, self.gw), dtype=np.float32)
         occ = np.zeros((self.gh, self.gw), dtype=np.float32)
+        fg_mask = np.zeros((self.gh, self.gw), dtype=np.float32)
 
         groups = {g["group_id"]: g for g in ir.get("scene_groups", [])}
         objs = {o["object_id"]: o for o in ir.get("geometry_nodes", [])}
@@ -821,10 +822,9 @@ class _BusynessField:
             x1 = max(x0 + 1, min(self.gw, int(math.ceil((rx + rw) * self.sx))))
             y1 = max(y0 + 1, min(self.gh, int(math.ceil((ry + rh) * self.sy))))
 
-            occ[y0:y1, x0:x1] = np.maximum(occ[y0:y1, x0:x1], 0.30)
-
             grp = groups.get(node.get("ref_id", ""))
             if not grp or not grp.get("member_object_ids"):
+                occ[y0:y1, x0:x1] = np.maximum(occ[y0:y1, x0:x1], 0.30)
                 continue
             obj = objs.get(grp["member_object_ids"][0], {})
             if obj.get("generator") == "external_image":
@@ -843,23 +843,47 @@ class _BusynessField:
                         if box[2] > box[0] and box[3] > box[1]:
                             decoded = decoded.crop(box)
                     pw, ph = x1 - x0, y1 - y0
-                    gray_im = decoded.convert("L").resize((pw, ph), Image.Resampling.BILINEAR)
-                    gray = np.asarray(gray_im, dtype=np.float32) / 255.0
-                    gx_arr = np.abs(np.diff(gray, axis=1, prepend=gray[:, :1]))
-                    gy_arr = np.abs(np.diff(gray, axis=0, prepend=gray[:1, :]))
-                    grad = np.hypot(gx_arr, gy_arr)
-                    bg_val = float(np.median(gray))
-                    ink = np.abs(gray - bg_val)
-                    energy = np.clip(grad * 4.5 + ink * 0.75, 0.0, 2.5)
-                    busy[y0:y1, x0:x1] = np.maximum(busy[y0:y1, x0:x1], energy)
+                    has_alpha = "A" in decoded.getbands()
+                    if has_alpha:
+                        rgba_im = decoded.convert("RGBA").resize((pw, ph), Image.Resampling.BILINEAR)
+                        alpha_arr = np.asarray(rgba_im.getchannel("A"), dtype=np.float32) / 255.0
+                        # Composite onto white so transparent margins never turn black in L-mode
+                        white_bg = Image.new("RGBA", (pw, ph), (255, 255, 255, 255))
+                        comp = Image.alpha_composite(white_bg, rgba_im).convert("L")
+                        gray = np.asarray(comp, dtype=np.float32) / 255.0
+                        gx_arr = np.abs(np.diff(gray, axis=1, prepend=gray[:, :1]))
+                        gy_arr = np.abs(np.diff(gray, axis=0, prepend=gray[:1, :]))
+                        grad = np.hypot(gx_arr, gy_arr)
+                        ink = np.abs(1.0 - gray)
+                        # Transparent regions stay 0.0 (preferred whitespace); opaque subject carries high cost
+                        opaque = (alpha_arr > 0.08).astype(np.float32)
+                        energy = np.clip((grad * 4.5 + ink * 0.85 + 0.85) * alpha_arr, 0.0, 2.5)
+                        busy[y0:y1, x0:x1] = np.maximum(busy[y0:y1, x0:x1], energy)
+                        occ[y0:y1, x0:x1] = np.maximum(occ[y0:y1, x0:x1], 0.35 * alpha_arr)
+                        fg_mask[y0:y1, x0:x1] = np.maximum(fg_mask[y0:y1, x0:x1], opaque)
+                    else:
+                        gray_im = decoded.convert("L").resize((pw, ph), Image.Resampling.BILINEAR)
+                        gray = np.asarray(gray_im, dtype=np.float32) / 255.0
+                        gx_arr = np.abs(np.diff(gray, axis=1, prepend=gray[:, :1]))
+                        gy_arr = np.abs(np.diff(gray, axis=0, prepend=gray[:1, :]))
+                        grad = np.hypot(gx_arr, gy_arr)
+                        bg_val = float(np.median(gray))
+                        ink = np.abs(gray - bg_val)
+                        energy = np.clip(grad * 4.5 + ink * 0.75, 0.0, 2.5)
+                        busy[y0:y1, x0:x1] = np.maximum(busy[y0:y1, x0:x1], energy)
+                        occ[y0:y1, x0:x1] = np.maximum(occ[y0:y1, x0:x1], 0.30)
+                        fg_mask[y0:y1, x0:x1] = np.maximum(fg_mask[y0:y1, x0:x1], (ink > 0.08).astype(np.float32))
                 except Exception:
                     # Graceful fallback when image cannot be read from base
                     busy[y0:y1, x0:x1] = np.maximum(busy[y0:y1, x0:x1], 0.5)
+                    occ[y0:y1, x0:x1] = np.maximum(occ[y0:y1, x0:x1], 0.30)
             else:
+                occ[y0:y1, x0:x1] = np.maximum(occ[y0:y1, x0:x1], 0.30)
                 busy[y0:y1, x0:x1] = np.maximum(busy[y0:y1, x0:x1], 0.35)
 
         self.field = busy + occ
         self.sat = np.pad(self.field, ((1, 0), (1, 0)), mode="constant").cumsum(axis=0).cumsum(axis=1)
+        self.fg_sat = np.pad(fg_mask, ((1, 0), (1, 0)), mode="constant").cumsum(axis=0).cumsum(axis=1)
 
     def box_score(self, box: BBox) -> float:
         x0 = max(0, min(self.gw - 1, int(math.floor(box[0] * self.sx))))
@@ -868,6 +892,16 @@ class _BusynessField:
         y1 = max(y0 + 1, min(self.gh, int(math.ceil(box[3] * self.sy))))
         area = float((x1 - x0) * (y1 - y0))
         total = float(self.sat[y1, x1] - self.sat[y0, x1] - self.sat[y1, x0] + self.sat[y0, x0])
+        return total / max(1.0, area)
+
+    def foreground_overlap_fraction(self, box: BBox) -> float:
+        """Return fraction [0, 1] of `box` pixels overlapping opaque/non-background image subjects."""
+        x0 = max(0, min(self.gw - 1, int(math.floor(box[0] * self.sx))))
+        y0 = max(0, min(self.gh - 1, int(math.floor(box[1] * self.sy))))
+        x1 = max(x0 + 1, min(self.gw, int(math.ceil(box[2] * self.sx))))
+        y1 = max(y0 + 1, min(self.gh, int(math.ceil(box[3] * self.sy))))
+        area = float((x1 - x0) * (y1 - y0))
+        total = float(self.fg_sat[y1, x1] - self.fg_sat[y0, x1] - self.fg_sat[y1, x0] + self.fg_sat[y0, x0])
         return total / max(1.0, area)
 
 

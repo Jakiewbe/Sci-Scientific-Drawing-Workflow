@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import math
+import os
 import re
 import subprocess
 import tempfile
@@ -20,7 +21,7 @@ from xml.etree import ElementTree as ET
 
 from PIL import Image, ImageCms, PngImagePlugin
 
-from sci_fig.backends.capabilities import find_chrome_bin
+from sci_fig.backends.capabilities import find_chrome_bin, find_chrome_bins
 from sci_fig.compositor.atomic import atomic_commit_files, file_sha256, project_exclusive_lock
 
 ALLOWED_EXPORT_FORMATS = ("pdf", "png", "tiff")
@@ -100,39 +101,110 @@ def _build_inline_svg_html(svg_text: str, width_mm: float, height_mm: float, css
     )
 
 
+def _isolated_browser_env(tmp: Path) -> Dict[str, str]:
+    """Isolate TEMP/LOCALAPPDATA/XDG dirs into `tmp` so Crashpad works in restricted sandboxes."""
+    env = dict(os.environ)
+    env_tmp = tmp / "env_tmp"
+    env_local = tmp / "env_local"
+    env_tmp.mkdir(exist_ok=True)
+    env_local.mkdir(exist_ok=True)
+    env["TEMP"] = str(env_tmp.resolve())
+    env["TMP"] = str(env_tmp.resolve())
+    env["TMPDIR"] = str(env_tmp.resolve())
+    env["LOCALAPPDATA"] = str(env_local.resolve())
+    env["XDG_CONFIG_HOME"] = str(env_local.resolve())
+    env["XDG_CACHE_HOME"] = str(env_tmp.resolve())
+    env.pop("CHROME_CRASHPAD_PIPE_NAME", None)
+    return env
+
+
 def _run_isolated(cmd, tmp, output, timeout_sec, kind):
-    dumps = tmp/"crash_dumps"
-    dumps.mkdir()
-    cmd.insert(1, f"--crash-dumps-dir={dumps.resolve()}")
+    dumps = tmp / "crash_dumps"
+    dumps.mkdir(exist_ok=True)
+    hardened_flags = [
+        f"--crash-dumps-dir={dumps.resolve()}",
+        "--disable-crash-reporter",
+        "--disable-breakpad",
+        "--no-first-run",
+        "--no-default-browser-check",
+    ]
+    full_cmd = [cmd[0], *hardened_flags, *cmd[1:]]
+    env = _isolated_browser_env(tmp)
     try:
-        res = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout_sec)
+        res = subprocess.run(
+            full_cmd,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_sec,
+            env=env,
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(f"EXPORT_{kind}_FAILED {Path(cmd[0]).name}: {type(exc).__name__} (timeout {timeout_sec}s)") from exc
     if res.returncode or not output.is_file() or output.stat().st_size < 100:
         err = " ".join((res.stderr or "").split())[-500:]
-        hint = "Check crashpad permissions and TEMP access." if "crashpad" in err.lower() else "Check browser policy, TEMP and profile locks."
+        sandbox_crash = res.returncode in (4294930433, -1073741790, -1073741502) or "crashpad" in err.lower()
+        hint = (
+            "SANDBOX_BROWSER_BLOCKED: Check crashpad permissions/TEMP access or run export outside restricted sandbox."
+            if sandbox_crash
+            else "Check browser policy, TEMP and profile locks."
+        )
         raise RuntimeError(f"EXPORT_{kind}_FAILED {Path(cmd[0]).name} exit={res.returncode}. {hint} {err}")
 
 
-def _run_chrome_pdf(chrome: Path, svg_text: str, width_mm: float, height_mm: float, timeout_sec: int = 90) -> bytes:
-    with tempfile.TemporaryDirectory(prefix="scifig_pdf_") as td:
-        tmp = Path(td)
-        html_path = tmp / "export.html"
-        pdf_path = tmp / "export.pdf"
-        prof_dir = tmp / "chrome_profile"
-        html_path.write_text(_build_inline_svg_html(svg_text, width_mm, height_mm), encoding="utf-8")
-        cmd = [
-            str(chrome),
-            "--headless=new",
-            "--disable-gpu",
-            "--no-pdf-header-footer",
-            "--host-resolver-rules=MAP * ~NOTFOUND",
-            f"--user-data-dir={prof_dir.resolve()}",
-            f"--print-to-pdf={pdf_path.resolve()}",
-            html_path.resolve().as_uri(),
-        ]
-        _run_isolated(cmd, tmp, pdf_path, timeout_sec, "PDF")
-        return pdf_path.read_bytes()
+def _browser_candidates(primary: Path) -> List[Path]:
+    """Return `[primary, *other_discovered_browsers]` without duplicates."""
+    out: List[Path] = [primary]
+    try:
+        prim_key = str(primary.resolve()).lower()
+    except OSError:
+        prim_key = str(primary).lower()
+    for alt in find_chrome_bins():
+        try:
+            key = str(alt.resolve()).lower()
+        except OSError:
+            key = str(alt).lower()
+        if key != prim_key:
+            out.append(alt)
+    return out
+
+
+def _run_chrome_pdf(
+    chrome: Path,
+    svg_text: str,
+    width_mm: float,
+    height_mm: float,
+    timeout_sec: int = 90,
+    *,
+    allow_fallback: bool = False,
+) -> bytes:
+    last_exc: Optional[Exception] = None
+    browsers = _browser_candidates(chrome) if allow_fallback else [chrome]
+    for browser in browsers:
+        with tempfile.TemporaryDirectory(prefix="scifig_pdf_") as td:
+            tmp = Path(td)
+            html_path = tmp / "export.html"
+            pdf_path = tmp / "export.pdf"
+            prof_dir = tmp / "chrome_profile"
+            html_path.write_text(_build_inline_svg_html(svg_text, width_mm, height_mm), encoding="utf-8")
+            cmd = [
+                str(browser),
+                "--headless=new",
+                "--disable-gpu",
+                "--no-pdf-header-footer",
+                "--host-resolver-rules=MAP * ~NOTFOUND",
+                f"--user-data-dir={prof_dir.resolve()}",
+                f"--print-to-pdf={pdf_path.resolve()}",
+                html_path.resolve().as_uri(),
+            ]
+            try:
+                _run_isolated(cmd, tmp, pdf_path, timeout_sec, "PDF")
+                return pdf_path.read_bytes()
+            except RuntimeError as exc:
+                last_exc = exc
+                continue
+    assert last_exc is not None
+    raise last_exc
 
 
 def _run_chrome_raster(
@@ -145,6 +217,7 @@ def _run_chrome_raster(
     *,
     transparent: bool = False,
     minimum_pixels: bool = False,
+    allow_fallback: bool = False,
 ) -> Image.Image:
     # Preserve the historical pixel grid for existing figures. Layered canvases
     # use a minimum pixel budget so the column-width review never loses a pixel.
@@ -163,42 +236,51 @@ def _run_chrome_raster(
     win_w = int(math.ceil(css_w)) + 16
     win_h = int(math.ceil(css_h)) + 16
 
-    with tempfile.TemporaryDirectory(prefix="scifig_ras_") as td:
-        tmp = Path(td)
-        html_path = tmp / "export.html"
-        raw_png = tmp / "raw.png"
-        prof_dir = tmp / "chrome_profile"
-        html_path.write_text(
-            _build_inline_svg_html(svg_text, width_mm, height_mm, css_w=css_w, css_h=css_h, transparent=transparent),
-            encoding="utf-8",
-        )
-        cmd = [
-            str(chrome),
-            "--headless=new",
-            "--disable-gpu",
-            "--host-resolver-rules=MAP * ~NOTFOUND",
-            f"--user-data-dir={prof_dir.resolve()}",
-            f"--window-size={win_w},{win_h}",
-            f"--force-device-scale-factor={scale}",
-            *(["--default-background-color=00000000"] if transparent else []),
-            f"--screenshot={raw_png.resolve()}",
-            html_path.resolve().as_uri(),
-        ]
-        _run_isolated(cmd, tmp, raw_png, timeout_sec, "RASTER")
-        with Image.open(raw_png) as im:
-            im.load()
-            if im.width < pw or im.height < ph:
-                raise RuntimeError(
-                    f"EXPORT_RASTER_TRUNCATED Chrome screenshot {im.size} smaller than target {(pw, ph)}"
-                )
-            cropped = im.crop((0, 0, pw, ph))
-            if transparent:
-                return cropped.convert("RGBA")
-            if cropped.mode in ("RGBA", "LA"):
-                bg = Image.new("RGB", (pw, ph), (255, 255, 255))
-                bg.paste(cropped, mask=cropped.split()[-1])
-                return bg
-            return cropped.convert("RGB")
+    last_exc: Optional[Exception] = None
+    browsers = _browser_candidates(chrome) if allow_fallback else [chrome]
+    for browser in browsers:
+        with tempfile.TemporaryDirectory(prefix="scifig_ras_") as td:
+            tmp = Path(td)
+            html_path = tmp / "export.html"
+            raw_png = tmp / "raw.png"
+            prof_dir = tmp / "chrome_profile"
+            html_path.write_text(
+                _build_inline_svg_html(svg_text, width_mm, height_mm, css_w=css_w, css_h=css_h, transparent=transparent),
+                encoding="utf-8",
+            )
+            cmd = [
+                str(browser),
+                "--headless=new",
+                "--disable-gpu",
+                "--host-resolver-rules=MAP * ~NOTFOUND",
+                f"--user-data-dir={prof_dir.resolve()}",
+                f"--window-size={win_w},{win_h}",
+                f"--force-device-scale-factor={scale}",
+                *(["--default-background-color=00000000"] if transparent else []),
+                f"--screenshot={raw_png.resolve()}",
+                html_path.resolve().as_uri(),
+            ]
+            try:
+                _run_isolated(cmd, tmp, raw_png, timeout_sec, "RASTER")
+            except RuntimeError as exc:
+                last_exc = exc
+                continue
+            with Image.open(raw_png) as im:
+                im.load()
+                if im.width < pw or im.height < ph:
+                    raise RuntimeError(
+                        f"EXPORT_RASTER_TRUNCATED Chrome screenshot {im.size} smaller than target {(pw, ph)}"
+                    )
+                cropped = im.crop((0, 0, pw, ph))
+                if transparent:
+                    return cropped.convert("RGBA")
+                if cropped.mode in ("RGBA", "LA"):
+                    bg = Image.new("RGB", (pw, ph), (255, 255, 255))
+                    bg.paste(cropped, mask=cropped.split()[-1])
+                    return bg
+                return cropped.convert("RGB")
+    assert last_exc is not None
+    raise last_exc
 
 
 def rasterize_svg_fast(
@@ -246,6 +328,7 @@ def rasterize_svg_fast(
             timeout_sec=max(10, int(math.ceil(timeout_sec))),
             transparent=transparent,
             minimum_pixels=minimum_pixels,
+            allow_fallback=True,
         )
 
 
@@ -420,7 +503,7 @@ def export_figure_project(
         outputs_meta: Dict[str, Dict[str, Any]] = {}
 
         if "pdf" in norm_formats:
-            pdf_bytes = _run_chrome_pdf(chrome, svg_text, width_mm, height_mm)
+            pdf_bytes = _run_chrome_pdf(chrome, svg_text, width_mm, height_mm, allow_fallback=True)
             pdf_out = target_dir / "figure.pdf"
             staged[pdf_out] = pdf_bytes
             with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tf:
@@ -449,7 +532,7 @@ def export_figure_project(
                 # Publication exports (and ALL TIFF exports, even if fast_preview=True)
                 # MUST use the fresh isolated Chrome subprocess for deterministic auditability.
                 isolated_im = _run_chrome_raster(
-                    chrome, svg_text, width_mm, height_mm, dpi, minimum_pixels=min_px
+                    chrome, svg_text, width_mm, height_mm, dpi, minimum_pixels=min_px, allow_fallback=True
                 )
             if "png" in norm_formats:
                 if fast_preview:

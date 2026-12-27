@@ -50,9 +50,10 @@ def load_flow_spec(path: Path) -> dict:
     flow = load_spec_document(path)
     allowed(flow, "font_family cjk_font_family canvas_preset overlays title style layout journal_style card_bg card_border steps connections zones canvas paper_style finish lighting ground_shadow lookdev_preset grid margin_mm gutter_mm auto_panel_labels")
     from sci_fig.compositor.chem_text import normalize_font_family, normalize_cjk_font_family
-    normalize_font_family(flow.get("font_family", "Arial"))
+    if flow.get("font_family") is not None:
+        flow["font_family"] = normalize_font_family(flow["font_family"])
     if flow.get("cjk_font_family") is not None:
-        normalize_cjk_font_family(flow["cjk_font_family"])
+        flow["cjk_font_family"] = normalize_cjk_font_family(flow["cjk_font_family"])
     if flow.get("canvas_preset") is not None and flow["canvas_preset"] not in CANVAS_PRESETS:
         raise ValueError(f"Unsupported canvas_preset {flow['canvas_preset']}")
     if not isinstance(flow.get("overlays", []), list):

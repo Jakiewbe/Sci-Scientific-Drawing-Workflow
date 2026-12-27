@@ -757,7 +757,16 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
         cut = spec.get("cutaway","quarter" if gen=="core_shell_cutaway" else "none")
         degrees = {"quarter":90,"half":180,"wedge":60,"none":0}.get(cut,cut)
         p.update(mesh_grid=96,cut_degrees=number(degrees,0,180),cut_octant=bool(degrees))
-    allowed(spec,"model title seed style lookdev_preset ground_shadow paper_style finish lighting quality background azimuth elevation zoom cif source defect site show_label remove_vacancy_atom polyhedra element_colors cargo cargo_color ligand_color release ligands inner_shell_thickness endocytosis_pit y_label y_min y_max y_step cutaway scatter svg_file plotting_tool preserve_aspect allow_outlined_text alt_color metal center_smiles center_molecule "+keys+
+    if gen not in ("external_image", "external_svg", "crystal_cif") and "evidence_type" in spec:
+        req_tier = spec["evidence_type"]
+        if req_tier not in ("schematic", "hypothetical"):
+            raise ValueError(
+                f"EVIDENCE_INVALID evidence_type={req_tier!r} on model={model!r}; "
+                "generated/mesh models only support 'schematic' or 'hypothetical'"
+            )
+        tier = req_tier
+        ev["tier"] = tier
+    allowed(spec,"model title seed style lookdev_preset ground_shadow paper_style finish lighting quality background azimuth elevation zoom cif source defect site show_label remove_vacancy_atom polyhedra element_colors cargo cargo_color ligand_color release ligands inner_shell_thickness endocytosis_pit y_label y_min y_max y_step cutaway scatter svg_file plotting_tool preserve_aspect allow_outlined_text alt_color metal center_smiles center_molecule evidence_type "+keys+
             " layers electrode_color film_color film_thickness liquid_color ion_color grains grain_color ion_radius head_color tail_color base_color "+
             "dropper vortex organic_style undulation radius depth thickness n_lipids n_rows head_radius tail_radius grid shape spacing height jitter base_slab base_thickness states pathways y_range steps")
     cam = camera(width/number(spec.get("zoom",1),.4,1.5), target, spec.get("azimuth",az), spec.get("elevation",el),1024)

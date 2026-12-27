@@ -24,6 +24,8 @@ from sci_fig.backends.geometry_python import build_scene_group_glb
 from sci_fig.backends.lookdev import LOOKDEV_PRESETS, resolve_lookdev
 from sci_fig.backends.open_assets import MESH_TYPES
 from sci_fig.backends.render_engines import render_with_blender_cpu
+from sci_fig.backends.studio_rig import remap_uv_after_crop, tight_crop_rgba
+from sci_fig.projection import project_anchor_to_uv
 
 SHOOT_MESH_TYPES = frozenset((*MESH_TYPES, ".cif"))
 DEFAULT_STUDIO_VIEWS: List[Tuple[str, float, float]] = [
@@ -32,8 +34,135 @@ DEFAULT_STUDIO_VIEWS: List[Tuple[str, float, float]] = [
     ("top_iso", 20.0, 65.0),
     ("side_elev", 80.0, 15.0),
 ]
+NAMED_STUDIO_VIEWS: Dict[str, Tuple[float, float]] = {
+    "front_iso": (35.0, 25.0),
+    "left_iso": (-35.0, 25.0),
+    "top_iso": (20.0, 65.0),
+    "side_elev": (80.0, 15.0),
+    "iso": (35.0, 25.0),
+    "front": (0.0, 0.0),
+    "back": (180.0, 0.0),
+    "left": (-90.0, 0.0),
+    "right": (90.0, 0.0),
+    "side": (90.0, 12.0),
+    "top": (0.0, 88.0),
+    "bottom": (0.0, -88.0),
+    "hero": (12.0, 22.0),
+}
 _VIEW_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
 _HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def normalize_studio_views(raw_views: Any) -> Optional[List[Tuple[str, float, float]]]:
+    """Normalize flexible view specifications into `[(name, azimuth_deg, elevation_deg), ...]`.
+
+    Accepts:
+    - `None` -> `None` (caller uses `DEFAULT_STUDIO_VIEWS`)
+    - 3-tuples / 3-lists: `["front_iso", 35, 25]`
+    - dicts: `{"name": "hero", "azimuth": 10, "elevation": 23}` (also `azimuth_deg`/`az`, `elevation_deg`/`el`)
+    - named preset strings: `"top"`, `"front_iso"`, `"side"`, `"hero"`
+    - colon strings: `"hero:12:22"` or comma-separated `"front_iso,top,hero:12:22"`
+    """
+    if raw_views is None:
+        return None
+    items: List[Any]
+    if isinstance(raw_views, str):
+        items = [tok.strip() for tok in raw_views.split(",") if tok.strip()]
+    elif isinstance(raw_views, (list, tuple)):
+        items = []
+        for entry in raw_views:
+            if isinstance(entry, str) and "," in entry:
+                items.extend(tok.strip() for tok in entry.split(",") if tok.strip())
+            else:
+                items.append(entry)
+    else:
+        raise ValueError(f"MESH_SHOOT_INVALID_VIEWS: unsupported views container {type(raw_views).__name__}")
+    if not items:
+        raise ValueError("MESH_SHOOT_INVALID_VIEWS: views must be non-empty")
+
+    out: List[Tuple[str, float, float]] = []
+    for item in items:
+        if isinstance(item, str):
+            tok = item.strip()
+            if ":" in tok:
+                parts = [p.strip() for p in tok.split(":")]
+                if len(parts) != 3:
+                    raise ValueError(
+                        f"MESH_SHOOT_INVALID_VIEWS: invalid view token {tok!r}; expected name:azimuth:elevation or preset name {sorted(NAMED_STUDIO_VIEWS)}"
+                    )
+                out.append((parts[0], float(parts[1]), float(parts[2])))
+            elif tok.lower() in NAMED_STUDIO_VIEWS:
+                az, el = NAMED_STUDIO_VIEWS[tok.lower()]
+                out.append((tok.lower(), az, el))
+            else:
+                raise ValueError(
+                    f"MESH_SHOOT_INVALID_VIEWS: unknown view preset {tok!r}; use name:azimuth:elevation or one of {sorted(NAMED_STUDIO_VIEWS)}"
+                )
+        elif isinstance(item, dict):
+            vname = str(item.get("name", "")).strip()
+            if not vname:
+                raise ValueError(f"MESH_SHOOT_INVALID_VIEWS: view dict missing 'name': {item!r}")
+            az_raw = item.get("azimuth", item.get("azimuth_deg", item.get("az")))
+            el_raw = item.get("elevation", item.get("elevation_deg", item.get("el")))
+            if az_raw is None or el_raw is None:
+                if vname.lower() in NAMED_STUDIO_VIEWS:
+                    def_az, def_el = NAMED_STUDIO_VIEWS[vname.lower()]
+                    az_raw = def_az if az_raw is None else az_raw
+                    el_raw = def_el if el_raw is None else el_raw
+                else:
+                    raise ValueError(
+                        f"MESH_SHOOT_INVALID_VIEWS: view dict {item!r} requires 'azimuth' and 'elevation'"
+                    )
+            out.append((vname, float(az_raw), float(el_raw)))
+        elif isinstance(item, (tuple, list)) and len(item) == 3:
+            out.append((str(item[0]), float(item[1]), float(item[2])))
+        else:
+            raise ValueError(
+                f"MESH_SHOOT_INVALID_VIEWS: each view must be [name, az, el], dict, 'name:az:el', or preset name; got {item!r}"
+            )
+    return out
+
+
+def _parse_aspect_ratio(aspect: Any) -> Optional[float]:
+    if aspect is None:
+        return None
+    if isinstance(aspect, (int, float)) and not isinstance(aspect, bool):
+        val = float(aspect)
+    elif isinstance(aspect, str):
+        s = aspect.strip()
+        if ":" in s:
+            a, b = s.split(":", 1)
+            val = float(a) / float(b)
+        else:
+            val = float(s)
+    elif isinstance(aspect, (list, tuple)) and len(aspect) == 2:
+        val = float(aspect[0]) / float(aspect[1])
+    else:
+        raise ValueError(f"MESH_SHOOT_INVALID_ASPECT: unsupported aspect {aspect!r}")
+    if not math.isfinite(val) or not (0.25 <= val <= 4.0):
+        raise ValueError(f"MESH_SHOOT_INVALID_ASPECT: aspect ratio must be in [0.25, 4.0], got {val!r}")
+    return val
+
+
+def _extract_part_centroids_zup(glb_path: Path) -> Dict[str, List[float]]:
+    """Extract named node/geometry centroids in Z-up space from the normalized glTF scene."""
+    scene = trimesh.load_scene(str(glb_path), process=False)
+    centroids: Dict[str, List[float]] = {}
+    for node_name in scene.graph.nodes_geometry:
+        transform, geom_name = scene.graph[node_name]
+        geom = scene.geometry.get(geom_name)
+        if geom is None or not hasattr(geom, "vertices") or len(geom.vertices) == 0:
+            continue
+        verts = np.asarray(geom.vertices, dtype=np.float64)
+        hom = np.column_stack([verts, np.ones(len(verts), dtype=np.float64)])
+        world_y = (hom @ np.asarray(transform, dtype=np.float64).T)[:, :3]
+        world_z = np.column_stack([world_y[:, 0], -world_y[:, 2], world_y[:, 1]])
+        c = world_z.mean(axis=0)
+        label = str(node_name or geom_name)
+        if label in centroids:
+            label = f"{label}_{len(centroids)}"
+        centroids[label] = [round(float(v), 5) for v in c]
+    return centroids
 
 
 def _resolve_workspace_mesh(mesh_file: Path, base_dir: Optional[Path]) -> Tuple[Path, Path]:
@@ -223,6 +352,38 @@ def _build_free_canvas_snippet(
     return yaml.safe_dump(flow_doc, sort_keys=False, allow_unicode=True)
 
 
+def _project_cam_uv(pt3: Sequence[float], cam: Dict[str, Any]) -> Tuple[float, float]:
+    """Project a Z-up 3D world point to top-left `[u, v]` matching orthographic or perspective camera."""
+    if cam.get("projection") == "orthographic":
+        p = np.asarray(pt3, dtype=np.float64)
+        e = np.asarray(cam["eye"], dtype=np.float64)
+        t = np.asarray(cam["target"], dtype=np.float64)
+        u_vec = np.asarray(cam.get("up", [0.0, 0.0, 1.0]), dtype=np.float64)
+        fwd = t - e
+        dist = float(np.linalg.norm(fwd))
+        if dist < 1e-9:
+            return (0.5, 0.5)
+        fwd = fwd / dist
+        right = np.cross(fwd, u_vec)
+        rn = float(np.linalg.norm(right))
+        if rn < 1e-6:
+            return (0.5, 0.5)
+        right = right / rn
+        true_up = np.cross(right, fwd)
+        rel = p - t
+        x_cam = float(np.dot(rel, right))
+        y_cam = float(np.dot(rel, true_up))
+        res = cam["resolution"]
+        aspect = float(res[0]) / max(1.0, float(res[1]))
+        half_h = dist * math.tan(math.radians(float(cam["fov_deg"])) * 0.5)
+        half_w = half_h * aspect
+        u = 0.5 + x_cam / max(1e-6, 2.0 * half_w)
+        v = 0.5 - y_cam / max(1e-6, 2.0 * half_h)
+        return (u, v)
+    u, v, _, _ = project_anchor_to_uv(pt3, None, cam)
+    return (u, v)
+
+
 def _scene_bounding_sphere_zup(glb_path: Path) -> Tuple[List[float], float]:
     """Compute Z-up center and bounding sphere radius from an exported Y-up glTF scene."""
     scene = trimesh.load_scene(str(glb_path), process=False)
@@ -244,8 +405,11 @@ def shoot_external_mesh(
     out_dir: Path,
     *,
     preset: str = "journal_studio",
-    views: Optional[Sequence[Tuple[str, float, float]]] = None,
+    views: Optional[Sequence[Any]] = None,
     resolution: int = 1024,
+    aspect: Optional[Any] = None,
+    tight_crop: bool = False,
+    crop_pad_px: int = 16,
     samples: int = 24,
     ortho: bool = True,
     transparent: bool = True,
@@ -281,14 +445,21 @@ def shoot_external_mesh(
     if material_override is not None and (not isinstance(material_override, str) or not _HEX_RE.match(material_override)):
         raise ValueError(f"MESH_SHOOT_INVALID_COLOR: material_override must be '#RRGGBB', got {material_override!r}")
 
-    view_list: List[Tuple[str, float, float]] = list(views) if views is not None else list(DEFAULT_STUDIO_VIEWS)
-    if not view_list:
-        raise ValueError("MESH_SHOOT_INVALID_VIEWS: views must be non-empty")
+    aspect_val = _parse_aspect_ratio(aspect)
+    if aspect_val is None:
+        res_w, res_h = resolution, resolution
+    elif aspect_val >= 1.0:
+        res_w = resolution
+        res_h = max(64, int(round(resolution / aspect_val)))
+    else:
+        res_h = resolution
+        res_w = max(64, int(round(resolution * aspect_val)))
+
+    normalized_views = normalize_studio_views(views) if views is not None else list(DEFAULT_STUDIO_VIEWS)
+    assert normalized_views is not None
+    view_list: List[Tuple[str, float, float]] = normalized_views
     seen_names: set[str] = set()
-    for item in view_list:
-        if not isinstance(item, (tuple, list)) or len(item) != 3:
-            raise ValueError(f"MESH_SHOOT_INVALID_VIEWS: each view must be (name, azimuth_deg, elevation_deg), got {item!r}")
-        vname, az, el = item
+    for vname, az, el in view_list:
         if not isinstance(vname, str) or not _VIEW_NAME_RE.match(vname):
             raise ValueError(f"MESH_SHOOT_INVALID_VIEW_NAME: unsafe view name {vname!r}")
         if vname in seen_names:
@@ -357,10 +528,13 @@ def shoot_external_mesh(
             base_dir=spec_root,
         )
         center, bound_radius = _scene_bounding_sphere_zup(tmp_glb)
+        part_centroids = _extract_part_centroids_zup(tmp_glb)
         frame_width = max(2.2, 2.45 * bound_radius)
+        anchors_by_view: Dict[str, Dict[str, List[float]]] = {}
 
         for vname, az_deg, el_deg in view_list:
             cam = build_camera(frame_width, center, float(az_deg), float(el_deg), resolution)
+            cam["resolution"] = [res_w, res_h]
             cam["projection"] = "orthographic" if ortho else "perspective"
             view_png = out_path / f"{vname}.png"
             render_res = render_with_blender_cpu(
@@ -376,11 +550,29 @@ def shoot_external_mesh(
                 raise RuntimeError(
                     f"MESH_SHOOT_RENDER_FAILED view={vname!r}: {render_res.get('stderr_tail', 'unknown error')}"
                 )
+            crop_info: Optional[Dict[str, Any]] = None
+            if tight_crop and transparent:
+                crop_info = tight_crop_rgba(view_png, pad_px=crop_pad_px)
             if not transparent:
                 with Image.open(view_png) as im:
                     rgba = im.convert("RGBA")
                     bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
                     Image.alpha_composite(bg, rgba).convert("RGB").save(view_png, format="PNG")
+            view_anchors: Dict[str, List[float]] = {}
+            for pname, pt3 in part_centroids.items():
+                u, v = _project_cam_uv(pt3, cam)
+                if crop_info is not None:
+                    u, v = remap_uv_after_crop(
+                        (u, v),
+                        (crop_info["orig_size"][0], crop_info["orig_size"][1]),
+                        tuple(crop_info["crop_box"]),  # type: ignore[arg-type]
+                    )
+                else:
+                    u, v = round(u, 4), round(v, 4)
+                view_anchors[pname] = [u, v]
+            anchors_by_view[vname] = view_anchors
+            with Image.open(view_png) as final_im:
+                final_size = list(final_im.size)
             rendered_views.append(
                 {
                     "name": vname,
@@ -388,6 +580,8 @@ def shoot_external_mesh(
                     "elevation_deg": float(el_deg),
                     "file": view_png.name,
                     "path": str(view_png),
+                    "pixels": final_size,
+                    "anchors_uv": view_anchors,
                     "elapsed_ms": render_res.get("elapsed_ms"),
                     "sha256": hashlib.sha256(view_png.read_bytes()).hexdigest(),
                 }
@@ -415,7 +609,8 @@ def shoot_external_mesh(
         "source_mesh": resolved_mesh.name,
         "source_sha256": source_sha256,
         "preset": preset,
-        "resolution": [resolution, resolution],
+        "resolution": [res_w, res_h],
+        "tight_crop": bool(tight_crop),
         "samples": samples,
         "projection": "orthographic" if ortho else "perspective",
         "transparent": bool(transparent),
@@ -426,17 +621,21 @@ def shoot_external_mesh(
             "parts_count": mesh_stats.get("parts_count", 0),
         },
         "views": manifest_views,
+        "anchors_uv_file": "anchors_uv.json",
         "contact_sheet": contact_sheet_path.name,
         "free_canvas_yaml": free_canvas_yaml,
     }
     manifest_path = out_path / "shoot_manifest.json"
+    anchors_path = out_path / "anchors_uv.json"
     import json
+    anchors_path.write_text(json.dumps(anchors_by_view, indent=2, ensure_ascii=False), encoding="utf-8")
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
 
     return {
         **manifest,
         "out_dir": str(out_path),
         "manifest_path": str(manifest_path),
+        "anchors_uv_path": str(anchors_path),
         "contact_sheet_path": str(contact_sheet_path),
         "view_paths": {item["name"]: item["path"] for item in rendered_views},
     }

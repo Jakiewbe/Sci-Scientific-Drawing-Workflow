@@ -21,6 +21,29 @@ CJK_FONT_FAMILIES: Tuple[str, ...] = (
     "SimSun", "Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Noto Serif CJK SC",
     "Songti SC", "PingFang SC",
 )
+CJK_FONT_ALIASES: dict[str, str] = {
+    "noto sans sc": "Noto Sans CJK SC",
+    "noto serif sc": "Noto Serif CJK SC",
+    "source han sans sc": "Noto Sans CJK SC",
+    "source han serif sc": "Noto Serif CJK SC",
+    "思源黑体": "Noto Sans CJK SC",
+    "思源宋体": "Noto Serif CJK SC",
+    "宋体": "SimSun",
+    "simsun-extb": "SimSun",
+    "nsimsun": "SimSun",
+    "新宋体": "SimSun",
+    "微软雅黑": "Microsoft YaHei",
+    "yahei": "Microsoft YaHei",
+    "黑体": "SimHei",
+    "苹方": "PingFang SC",
+    "pingfang": "PingFang SC",
+    "华文宋体": "Songti SC",
+}
+LATIN_FONT_ALIASES: dict[str, str] = {
+    "times": "Times New Roman",
+    "helvetica neue": "Helvetica",
+    "arial unicode ms": "Arial",
+}
 DEFAULT_FONT_FAMILY: str = "Arial"
 DEFAULT_CJK_FONT_FAMILY: str = "SimSun"
 
@@ -45,6 +68,7 @@ def normalize_cjk_font_family(font_family: Optional[str]) -> str:
     if font_family is None or not str(font_family).strip():
         return DEFAULT_CJK_FONT_FAMILY
     cleaned = str(font_family).strip().strip("'\"")
+    cleaned = CJK_FONT_ALIASES.get(cleaned.lower(), cleaned)
     if cleaned not in CJK_FONT_FAMILIES:
         raise ValueError(
             f"DISALLOWED_FONT_FAMILY cjk_font_family={font_family!r}; allowed values are {list(CJK_FONT_FAMILIES)}"
@@ -57,6 +81,8 @@ def normalize_font_family(font_family: Optional[str]) -> str:
     if font_family is None or not str(font_family).strip():
         return DEFAULT_FONT_FAMILY
     cleaned = str(font_family).strip().strip("'\"")
+    low = cleaned.lower()
+    cleaned = LATIN_FONT_ALIASES.get(low, CJK_FONT_ALIASES.get(low, cleaned))
     if cleaned not in ALLOWED_FONT_FAMILIES:
         raise ValueError(
             f"DISALLOWED_FONT_FAMILY font_family={font_family!r}; allowed values are {list(ALLOWED_FONT_FAMILIES)}"

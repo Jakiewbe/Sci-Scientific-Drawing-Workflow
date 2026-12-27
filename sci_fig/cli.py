@@ -52,36 +52,36 @@ _ALL_JOURNAL_CHOICES = sorted(set(JOURNAL_PRESETS.keys()) | set(CANVAS_PRESETS.k
 def _parse_mesh_views(raw_views: List[str] | None) -> List[tuple[str, float, float]] | None:
     if not raw_views:
         return None
+    from sci_fig.backends.mesh_shoot import normalize_studio_views
+
     parsed: List[tuple[str, float, float]] = []
     idx = 1
     for raw in raw_views:
         text = str(raw).strip()
         if not text:
             continue
-        if text.startswith("["):
+        if text.startswith("[") or text.startswith("{"):
             loaded = json.loads(text)
-            if not isinstance(loaded, list):
-                raise ValueError("--views JSON must be a list of [name, azimuth_deg, elevation_deg]")
-            for item in loaded:
-                if not isinstance(item, (list, tuple)) or len(item) != 3:
-                    raise ValueError(f"Invalid --views JSON entry: {item!r}")
-                parsed.append((str(item[0]), float(item[1]), float(item[2])))
-                idx += 1
+            if isinstance(loaded, dict):
+                loaded = [loaded]
+            norm = normalize_studio_views(loaded)
+            if norm:
+                parsed.extend(norm)
+                idx += len(norm)
             continue
         for token in text.split(","):
             tok = token.strip()
             if not tok:
                 continue
             parts = [p.strip() for p in tok.split(":")]
-            if len(parts) == 3:
-                parsed.append((parts[0], float(parts[1]), float(parts[2])))
-            elif len(parts) == 2:
+            if len(parts) == 2:
                 parsed.append((f"view_{idx}", float(parts[0]), float(parts[1])))
+                idx += 1
             else:
-                raise ValueError(
-                    f"Invalid --views token {tok!r}; expected name:azimuth:elevation (e.g. front_iso:35:25)"
-                )
-            idx += 1
+                norm = normalize_studio_views([tok])
+                if norm:
+                    parsed.extend(norm)
+                    idx += len(norm)
     return parsed or None
 
 
@@ -293,6 +293,7 @@ def main(argv=None) -> int:
     p_init.add_argument("--journal", default="nature_double", choices=_ALL_JOURNAL_CHOICES)
     p_init.add_argument("--paper-style", default=None, help="Built-in name or local YAML/JSON")
     p_init.add_argument("--cols", type=int, default=None, help="Override column count")
+    p_init.add_argument("--font-pair", default=None, choices=["en_nature", "en_serif", "cn_nature", "cn_sans"], help="Preset Latin/CJK font pairing")
     p_init.add_argument("--preview", action="store_true", help="Immediately build a preview figure.project/")
 
     p_imp = sub.add_parser("import", help="Import a PowerPoint draft (.pptx) into an editable free_canvas project")
@@ -321,8 +322,10 @@ def main(argv=None) -> int:
     p_mesh_shoot.add_argument("mesh_file", type=Path)
     p_mesh_shoot.add_argument("--out", type=Path, required=True, help="Output directory for studio PNGs and manifest")
     p_mesh_shoot.add_argument("--preset", default="journal_studio", choices=list(LOOKDEV_PRESETS))
-    p_mesh_shoot.add_argument("--views", action="append", default=None, help="Comma-separated or repeatable name:az:el view specs")
-    p_mesh_shoot.add_argument("--resolution", type=int, default=1024, help="Square render resolution in [64, 4096]")
+    p_mesh_shoot.add_argument("--views", action="append", default=None, help="Comma-separated or repeatable name:az:el or preset name (top, front_iso, hero)")
+    p_mesh_shoot.add_argument("--resolution", type=int, default=1024, help="Longest-edge render resolution in [64, 4096]")
+    p_mesh_shoot.add_argument("--aspect", default=None, help="Optional aspect ratio (e.g. 16:9 or 1.94) for non-square renders")
+    p_mesh_shoot.add_argument("--tight-crop", action="store_true", help="Trim transparent margins and remap anchors_uv.json")
     p_mesh_shoot.add_argument("--samples", type=int, default=24, help="Cycles samples (default: 24)")
     p_mesh_shoot.add_argument("--material", default=None, help="Optional '#RRGGBB' material override")
     p_mesh_shoot.add_argument("--perspective", action="store_true", help="Use perspective camera instead of orthographic")
@@ -330,6 +333,8 @@ def main(argv=None) -> int:
     p_smcp = sub.add_parser("setup-mcp", help="Generate or atomically merge MCP client configuration for scidrawing")
     p_smcp.add_argument("--client", default="generic", choices=list(SUPPORTED_MCP_CLIENTS))
     p_smcp.add_argument("--workspace", type=Path, default=Path("."), help="Workspace root directory (default: .)")
+    p_smcp.add_argument("--allow-roots", action="append", default=[], type=Path, help="Additional allowed root directory (repeatable)")
+    p_smcp.add_argument("--use-python-module", action="store_true", help="Launch via `python -m sci_fig.mcp` to avoid Windows .exe lock on upgrade")
     p_smcp.add_argument("--profile", default="core", choices=list(SUPPORTED_MCP_PROFILES), help="MCP tool profile: core (8 tools) or full (28 tools)")
     p_smcp.add_argument("--write", action="store_true", help="Atomically merge into the target client config JSON")
     p_smcp.add_argument("--config-path", type=Path, default=None, help="Explicit JSON config file path")
@@ -372,6 +377,7 @@ def main(argv=None) -> int:
 
     p_mcp = sub.add_parser("mcp", help="Run lightweight deterministic MCP stdio server")
     p_mcp.add_argument("--workspace", type=Path, default=Path("."), help="Workspace root directory (default: .)")
+    p_mcp.add_argument("--allow-roots", action="append", default=[], type=Path, help="Additional allowed root directory (repeatable)")
     p_mcp.add_argument("--lock-timeout", type=float, default=15.0, help="Exclusive project lock timeout in seconds")
     p_mcp.add_argument("--profile", default="full", choices=list(SUPPORTED_MCP_PROFILES), help="Exposed tool profile: core (8 tools) or full (28 tools)")
     p_mcp.add_argument("--enable-extensions", action="store_true", help="Allow human-approved SHA-256 extensions in MCP mode")
@@ -446,6 +452,7 @@ def main(argv=None) -> int:
                 journal=args.journal,
                 paper_style=args.paper_style,
                 cols=args.cols,
+                font_pair=args.font_pair,
                 build_preview=bool(args.preview),
             )
             print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -522,9 +529,7 @@ def main(argv=None) -> int:
                 from sci_fig.backends.mesh_shoot import shoot_external_mesh
 
                 views = _parse_mesh_views(args.views)
-                result = shoot_external_mesh(
-                    args.mesh_file,
-                    args.out,
+                shoot_kwargs: Dict[str, Any] = dict(
                     preset=args.preset,
                     views=views,
                     resolution=args.resolution,
@@ -532,6 +537,11 @@ def main(argv=None) -> int:
                     ortho=not bool(args.perspective),
                     material_override=args.material,
                 )
+                if args.aspect is not None:
+                    shoot_kwargs["aspect"] = args.aspect
+                if args.tight_crop:
+                    shoot_kwargs["tight_crop"] = True
+                result = shoot_external_mesh(args.mesh_file, args.out, **shoot_kwargs)
                 print(json.dumps(result, indent=2, ensure_ascii=False))
                 return 0
         except Exception as exc:
@@ -544,6 +554,8 @@ def main(argv=None) -> int:
                 args.client,
                 args.workspace,
                 profile=args.profile,
+                allow_roots=args.allow_roots,
+                prefer_python_module=bool(args.use_python_module),
                 write=bool(args.write),
                 config_path=args.config_path,
             )
@@ -590,6 +602,7 @@ def main(argv=None) -> int:
             return run_mcp_server(
                 args.workspace,
                 lock_timeout_sec=args.lock_timeout,
+                allowed_roots=args.allow_roots,
                 profile=args.profile,
                 enable_extensions=bool(args.enable_extensions),
                 approval_registry_path=args.approval_registry,

@@ -159,24 +159,50 @@ def find_ospray_lib() -> Optional[Path]:
     return None
 
 
+def find_chrome_bins() -> list[Path]:
+    """Return all available Chromium/Chrome/Edge binaries in preference order (deduplicated)."""
+    candidates: list[Path] = []
+    env_p = os.environ.get("SCI_FIG_CHROME_BIN")
+    if env_p:
+        candidates.append(Path(env_p))
+    if os.name == "nt":
+        candidates.extend(
+            (
+                Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+                Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
+                Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+                Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+            )
+        )
+    elif sys.platform == "darwin":
+        candidates.extend(
+            (
+                Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+                Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+            )
+        )
+    for name in ("chrome", "google-chrome", "chromium", "chromium-browser", "msedge", "microsoft-edge"):
+        w = shutil.which(name)
+        if w:
+            candidates.append(Path(w))
+    seen: set[str] = set()
+    found: list[Path] = []
+    for cand in candidates:
+        try:
+            if not cand.is_file():
+                continue
+            key = str(cand.resolve()).lower()
+        except OSError:
+            continue
+        if key not in seen:
+            seen.add(key)
+            found.append(cand)
+    return found
+
+
 def find_chrome_bin() -> Optional[Path]:
-    for cand in (
-        Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
-        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-    ):
-        if cand.is_file():
-            return cand
-    if sys.platform == "darwin":
-        mac_chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-        if mac_chrome.is_file():
-            return mac_chrome
-    w = (
-        shutil.which("chrome")
-        or shutil.which("chromium")
-        or shutil.which("chromium-browser")
-        or shutil.which("google-chrome")
-    )
-    return Path(w) if w else None
+    bins = find_chrome_bins()
+    return bins[0] if bins else None
 
 
 def probe_capabilities(*, redact_paths: bool = False) -> Dict[str, Any]:

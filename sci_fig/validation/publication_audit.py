@@ -1172,6 +1172,43 @@ def audit_publication_compliance(
 
                 _walk_svg(root, (1.0, 0.0, 0.0, 1.0), None, _SVG_INITIAL_FONT_USER, ("black", "none", 1.0, 1.0, 1.0), "butt", "nonzero")
 
+                # Enforce Illustrator SVG 1.1 cleanliness on SciDrawing-generated SVG nodes
+                # (skipping third-party inline `data-external-svg="true"` panels).
+                ai_compat_hits: Dict[str, int] = {}
+                def _scan_ai_compat(node: ET.Element) -> None:
+                    if node is not root and node.get("data-external-svg") == "true":
+                        return
+                    ltag = _local_tag(node.tag)
+                    if ltag == "marker" and (node.get("orient") or "").strip().lower() == "auto-start-reverse":
+                        ai_compat_hits["auto-start-reverse"] = ai_compat_hits.get("auto-start-reverse", 0) + 1
+                    if (_get_svg_prop(node, "paint-order") or "").strip():
+                        ai_compat_hits["paint-order"] = ai_compat_hits.get("paint-order", 0) + 1
+                    if (_get_svg_prop(node, "baseline-shift") or "").strip():
+                        ai_compat_hits["baseline-shift"] = ai_compat_hits.get("baseline-shift", 0) + 1
+                    raw_ff = node.get("font-family")
+                    if raw_ff and ("," in raw_ff or "'" in raw_ff or '"' in raw_ff):
+                        ai_compat_hits["font-family-stack"] = ai_compat_hits.get("font-family-stack", 0) + 1
+                    for ch in node:
+                        _scan_ai_compat(ch)
+
+                _scan_ai_compat(root)
+                if ai_compat_hits:
+                    summary = ", ".join(f"{k}={v}" for k, v in sorted(ai_compat_hits.items()))
+                    issues.append(
+                        {
+                            "layer": "L5_PUBLICATION",
+                            "code": "SVG11_ILLUSTRATOR_COMPAT",
+                            "severity": "warning",
+                            "target_id": "figure_editable.svg",
+                            "message": (
+                                f"SVG contains SVG 2.0/CSS constructs incompatible with Adobe Illustrator ({summary})."
+                            ),
+                            "suggested_patch": {
+                                "hint": "Recompile with SciDrawing v0.4.1+ to emit SVG 1.1 vector arrowheads, dual-layer halos, single-font tspans, and numeric dy scripts."
+                            },
+                        }
+                    )
+
                 empty_layers = [lid for lid in _REQUIRED_SVG_LAYERS if lid in layer_els and layer_visible_primitives[lid] == 0]
                 _layout_nodes = ir.get("layout", {}).get("nodes", [])
                 _sp = ir.get("meta", {}).get("style_profile", "legacy_card")

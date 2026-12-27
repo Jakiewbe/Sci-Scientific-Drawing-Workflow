@@ -181,6 +181,14 @@ def _resolve_asset_rel_path(asset_path: Path, yaml_dir: Path) -> str:
     return dest.relative_to(root).as_posix()
 
 
+FONT_PAIR_PRESETS: dict[str, tuple[str, str | None]] = {
+    "en_nature": ("Arial", None),
+    "en_serif": ("Times New Roman", None),
+    "cn_nature": ("Times New Roman", "SimSun"),
+    "cn_sans": ("Arial", "Microsoft YaHei"),
+}
+
+
 def init_from_folder(
     source_dir: Path,
     out_yaml: Path | None = None,
@@ -188,6 +196,7 @@ def init_from_folder(
     journal: str = "nature_double",
     paper_style: str | None = None,
     cols: int | None = None,
+    font_pair: str | None = None,
     build_preview: bool = False,
 ) -> dict[str, Any]:
     """Scan a folder of open scientific assets and scaffold a clean ``free_canvas`` ``flow.yaml``."""
@@ -400,15 +409,24 @@ def init_from_folder(
             panel_idx += 1
         cur_y += label_band_h + rh + gutter_y
 
+    if font_pair is not None:
+        if font_pair not in FONT_PAIR_PRESETS:
+            raise ValueError(
+                f"Unsupported font_pair {font_pair!r}; choose from {sorted(FONT_PAIR_PRESETS)}"
+            )
+        base_ff, pair_cjk = FONT_PAIR_PRESETS[font_pair]
+    else:
+        base_ff, pair_cjk = "Arial", ("SimSun" if cjk_detected else None)
+
     flow_doc: dict[str, Any] = {
         "layout": "free_canvas",
         "title": src_dir.name,
         "canvas": [canvas_w_r, canvas_h_r],
         "style": "soft_3d" if has_3d_mesh else "flat",
-        "font_family": "Arial",
+        "font_family": base_ff,
     }
-    if cjk_detected:
-        flow_doc["cjk_font_family"] = "SimSun"
+    if pair_cjk:
+        flow_doc["cjk_font_family"] = pair_cjk
     if paper_style:
         flow_doc["paper_style"] = paper_style
     flow_doc["steps"] = steps
