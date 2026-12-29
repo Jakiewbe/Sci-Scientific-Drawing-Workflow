@@ -28,6 +28,7 @@ from sci_fig.backends.external_svg import (
     classify_svg_script_tspan,
     parse_inline_style,
     split_css_declarations,
+    sync_invisible_tspan_layout,
 )
 from sci_fig.compositor.chem_text import ALLOWED_FONT_FAMILIES, CJK_FONT_FAMILIES, effective_line_spacing, strip_rich_markup
 from sci_fig.compositor.chrome import resolve_node_style
@@ -557,17 +558,7 @@ def _walk_svg_text_nodes(
     tag = _local_tag(el.tag)
     if _is_svg_element_hidden(el):
         if tag == "tspan" and dy_state is not None:
-            own_u = _parse_svg_font_size_user(_get_svg_prop(el, "font-size"), parent_user)
-            eff_u = own_u if own_u is not None else parent_user
-            classify_svg_script_tspan(
-                "tspan",
-                el,
-                parent_user,
-                eff_u,
-                vb_h=vb_h,
-                dy_state=dy_state,
-                el_is_invisible=True,
-            )
+            sync_invisible_tspan_layout(el, parent_user, vb_h=vb_h, dy_state=dy_state)
         return
     has_fill, has_stroke, fill, stroke, sw, fop, sop = _is_svg_painted(el, *paint_state, vb_diag)
     painted = has_fill or has_stroke
@@ -667,7 +658,7 @@ def _estimate_svg_text_canvas_bbox(
 ) -> Tuple[str, Optional[Tuple[float, float, float, float]]]:
     """Resolve per-line SVG `<text>` / `<tspan>` coordinates (`x`, `y`, `dx`, `dy`, `%`, `em`)
     and compute the union bounding box in physical mm."""
-    first_sp = next((ch for ch in el if _local_tag(ch.tag) == "tspan" and not _is_svg_element_hidden(ch)), None)
+    first_sp = next((ch for ch in el if _local_tag(ch.tag) == "tspan" and not _is_el_display_none(ch)), None)
     x_raw = el.get("x") if el.get("x") is not None else (first_sp.get("x") if first_sp is not None else None)
     y_raw = el.get("y") if el.get("y") is not None else (first_sp.get("y") if first_sp is not None else None)
     base_x_u = _parse_svg_coord_user(x_raw, pct_ref=vb_w, em_ref=text_font_user)
@@ -689,6 +680,7 @@ def _estimate_svg_text_canvas_bbox(
     cur_x_u = base_x_u
     cur_y_u = base_y_u
     cur_script_dy_u = 0.0
+    pending_dx_u = 0.0
 
     def _new_line(x_u: float, y_u: float, fs_u: float, anchor: str, latin: str, cjk: Optional[str], bold: bool) -> Dict[str, Any]:
         ln = {
@@ -713,29 +705,33 @@ def _estimate_svg_text_canvas_bbox(
         cjk: Optional[str],
         bold: bool,
         dy_u: float = 0.0,
+        visible: bool = True,
     ) -> None:
-        nonlocal cur_line
+        nonlocal cur_line, pending_dx_u
         if not txt:
             return
         if txt.strip():
             piece = txt.strip("\r\n")
-        elif "\n" not in txt and "\r" not in txt and cur_line is not None and cur_line["chunks"]:
+        elif "\n" not in txt and "\r" not in txt and cur_line is not None and cur_line["segments"]:
             piece = txt
         else:
             return
         if cur_line is None:
             cur_line = _new_line(cur_x_u, cur_y_u, fs_u, anchor, latin, cjk, bold)
-        cur_line["chunks"].append(piece)
-        cur_line["segments"].append((piece, fs_u, dy_u, latin, cjk, bold))
+        dx_u = pending_dx_u
+        pending_dx_u = 0.0
+        if visible:
+            cur_line["chunks"].append(piece)
+        cur_line["segments"].append((piece, fs_u, dx_u, dy_u, latin, cjk, bold, visible))
 
     def _line_width_mm(ln: Optional[Dict[str, Any]]) -> float:
         if ln is None or not ln["segments"]:
             return 0.0
         total_mm = 0.0
-        for piece, seg_fs_u, _seg_dy_u, seg_latin, seg_cjk, seg_bold in ln["segments"]:
+        for piece, seg_fs_u, seg_dx_u, _seg_dy_u, seg_latin, seg_cjk, seg_bold, _seg_vis in ln["segments"]:
             if not piece:
                 continue
-            total_mm += measure_text_width_mm(
+            total_mm += seg_dx_u * sx_mm + measure_text_width_mm(
                 piece,
                 seg_fs_u * loc_font_mm / 0.3528,
                 font_family=seg_latin,
@@ -748,10 +744,13 @@ def _estimate_svg_text_canvas_bbox(
         segs = ln.get("segments") or []
         if not segs:
             return None
-        _, fs0, dy0, lat0, cjk0, b0 = segs[0]
+        _, fs0, dx0, dy0, lat0, cjk0, b0, vis0 = segs[0]
+        if not vis0 or abs(dx0) > 1e-6:
+            return None
         if any(
-            abs(fs - fs0) > 1e-3 or abs(dy - dy0) > 1e-3 or lat != lat0 or cjk != cjk0 or b != b0
-            for _, fs, dy, lat, cjk, b in segs[1:]
+            (not vis) or abs(dx) > 1e-6 or abs(fs - fs0) > 1e-3 or abs(dy - dy0) > 1e-3
+            or lat != lat0 or cjk != cjk0 or b != b0
+            for _, fs, dx, dy, lat, cjk, b, vis in segs[1:]
         ):
             return None
         return (fs0, dy0, lat0, cjk0, b0)
@@ -784,33 +783,49 @@ def _estimate_svg_text_canvas_bbox(
                 bold=u_bold,
                 cjk_font_family=u_cjk,
             )
-        w_mm = _line_width_mm(ln)
+        total_mm = _line_width_mm(ln)
         anc = ln["anchor"]
         if anc == "middle":
-            x0, x1 = x_mm - 0.5 * w_mm, x_mm + 0.5 * w_mm
+            chunk_x0 = x_mm - 0.5 * total_mm
         elif anc == "end":
-            x0, x1 = x_mm - w_mm, x_mm
+            chunk_x0 = x_mm - total_mm
         else:
-            x0, x1 = x_mm, x_mm + w_mm
+            chunk_x0 = x_mm
+        cursor_x = chunk_x0
+        x0_min = float("inf")
         y0_min = float("inf")
+        x1_max = float("-inf")
         y1_max = float("-inf")
-        for piece, seg_fs_u, seg_dy_u, seg_latin, seg_cjk, seg_bold in segs:
-            if not piece.strip():
+        for piece, seg_fs_u, seg_dx_u, seg_dy_u, seg_latin, seg_cjk, seg_bold, seg_vis in segs:
+            if not piece:
                 continue
-            sb = estimate_text_bbox_mm(
-                x_mm,
-                y_mm + seg_dy_u * sy_mm,
+            cursor_x += seg_dx_u * sx_mm
+            seg_pt = seg_fs_u * loc_font_mm / 0.3528
+            seg_w = measure_text_width_mm(
                 piece,
-                seg_fs_u * loc_font_mm / 0.3528,
-                anchor="start",
+                seg_pt,
                 font_family=seg_latin,
                 bold=seg_bold,
                 cjk_font_family=seg_cjk,
             )
-            y0_min = min(y0_min, sb[1])
-            y1_max = max(y1_max, sb[3])
+            if seg_vis and piece.strip():
+                sb = estimate_text_bbox_mm(
+                    cursor_x,
+                    y_mm + seg_dy_u * sy_mm,
+                    piece,
+                    seg_pt,
+                    anchor="start",
+                    font_family=seg_latin,
+                    bold=seg_bold,
+                    cjk_font_family=seg_cjk,
+                )
+                x0_min = min(x0_min, sb[0])
+                y0_min = min(y0_min, sb[1])
+                x1_max = max(x1_max, sb[2])
+                y1_max = max(y1_max, sb[3])
+            cursor_x += seg_w
         if not math.isfinite(y0_min):
-            _, fs0, dy0, lat0, cjk0, b0 = segs[0]
+            _, fs0, _dx0, dy0, lat0, cjk0, b0, _vis0 = segs[0]
             return estimate_text_bbox_mm(
                 x_mm,
                 y_mm + dy0 * sy_mm,
@@ -821,13 +836,12 @@ def _estimate_svg_text_canvas_bbox(
                 bold=b0,
                 cjk_font_family=cjk0,
             )
-        return (x0, y0_min, x1, y1_max)
+        return (x0_min, y0_min, x1_max, y1_max)
 
     def _approx_line_width_u(ln: Optional[Dict[str, Any]]) -> float:
-        if ln is None or not ln["chunks"] or sx_mm <= 1e-6:
+        if ln is None or not ln["segments"] or sx_mm <= 1e-6:
             return 0.0
-        txt = "".join(ln["chunks"])
-        if not txt.strip():
+        if not any(seg[0].strip() for seg in ln["segments"]):
             return 0.0
         return _line_width_mm(ln) / sx_mm
 
@@ -843,7 +857,7 @@ def _estimate_svg_text_canvas_bbox(
         return x_u
 
     if el.text:
-        _append_chunk(el.text, text_font_user, root_anchor, root_latin, root_cjk, root_bold)
+        _append_chunk(el.text, text_font_user, root_anchor, root_latin, root_cjk, root_bold, visible=True)
 
     def _walk_spans(
         parent: ET.Element,
@@ -852,10 +866,12 @@ def _estimate_svg_text_canvas_bbox(
         p_latin: str,
         p_cjk: Optional[str],
         p_bold: bool,
+        p_visible: bool = True,
     ) -> None:
-        nonlocal cur_line, cur_x_u, cur_y_u, cur_script_dy_u
+        nonlocal cur_line, cur_x_u, cur_y_u, cur_script_dy_u, pending_dx_u
         for ch in parent:
-            if _local_tag(ch.tag) == "tspan" and not _is_svg_element_hidden(ch):
+            if _local_tag(ch.tag) == "tspan" and not _is_el_display_none(ch):
+                sp_visible = p_visible and not _is_svg_element_hidden(ch)
                 sp_own_fs = _parse_svg_font_size_user(_get_svg_prop(ch, "font-size"), p_fs)
                 sp_fs = sp_own_fs if sp_own_fs is not None else p_fs
                 sp_anchor = (_get_svg_prop(ch, "text-anchor") or p_anchor).strip().lower()
@@ -890,14 +906,19 @@ def _estimate_svg_text_canvas_bbox(
                     and abs(cur_script_dy_u) > 1e-6
                     and abs(cur_script_dy_u + (sp_dy or 0.0)) <= max(0.15 * p_fs, 1e-3)
                 )
+                has_any_text = bool("".join(ch.itertext()))
 
+                # Per SVG 1.1 §10.7.2, only absolute x/y (or a multiline dy line break)
+                # starts a new independently-anchored text chunk; relative dx stays in the
+                # current text chunk so middle/end anchoring applies to the combined width.
                 repositioned = False
                 if sp_x is not None or sp_y is not None:
                     repositioned = True
                     if sp_x is not None:
                         nx = sp_x + (sp_dx or 0.0)
                     else:
-                        nx = _line_end_x_u(cur_x_u, cur_line, p_anchor) + (sp_dx or 0.0)
+                        nx = _line_end_x_u(cur_x_u, cur_line, p_anchor) + (sp_dx or 0.0) + pending_dx_u
+                    pending_dx_u = 0.0
                     if sp_y is not None:
                         if is_script_span and small_dy:
                             ny = sp_y
@@ -915,27 +936,27 @@ def _estimate_svg_text_canvas_bbox(
                 elif is_script_span:
                     if has_dy:
                         cur_script_dy_u = round(cur_script_dy_u + (sp_dy or 0.0), 4)
-                    if sp_dx is not None and abs(sp_dx) > 1e-6:
-                        repositioned = True
-                        cur_x_u = _line_end_x_u(cur_x_u, cur_line, p_anchor) + sp_dx
+                    if sp_dx is not None and abs(sp_dx) > 1e-6 and has_any_text:
+                        pending_dx_u += sp_dx
                 elif is_baseline_reset:
                     cur_script_dy_u = 0.0
-                    if sp_dx is not None and abs(sp_dx) > 1e-6:
-                        repositioned = True
-                        cur_x_u = _line_end_x_u(cur_x_u, cur_line, p_anchor) + sp_dx
-                elif has_dy or (sp_dx is not None and abs(sp_dx) > 1e-6):
+                    if sp_dx is not None and abs(sp_dx) > 1e-6 and has_any_text:
+                        pending_dx_u += sp_dx
+                elif has_dy:
                     repositioned = True
                     if sp_anchor == "start":
-                        cur_x_u = cur_x_u + _approx_line_width_u(cur_line) + (sp_dx or 0.0)
-                    elif sp_dx is not None:
-                        cur_x_u = cur_x_u + sp_dx
-                    if has_dy:
-                        cur_y_u = cur_y_u + cur_script_dy_u + (sp_dy or 0.0)
-                        cur_script_dy_u = 0.0
+                        cur_x_u = cur_x_u + _approx_line_width_u(cur_line) + (sp_dx or 0.0) + pending_dx_u
+                    elif sp_dx is not None or abs(pending_dx_u) > 1e-6:
+                        cur_x_u = cur_x_u + (sp_dx or 0.0) + pending_dx_u
+                    pending_dx_u = 0.0
+                    cur_y_u = cur_y_u + cur_script_dy_u + (sp_dy or 0.0)
+                    cur_script_dy_u = 0.0
+                elif sp_dx is not None and abs(sp_dx) > 1e-6 and has_any_text:
+                    pending_dx_u += sp_dx
 
                 if repositioned:
                     line_fs = sp_fs
-                    if cur_line is not None and any(c.strip() for c in cur_line["chunks"]):
+                    if cur_line is not None and cur_line["segments"]:
                         cur_line = _new_line(cur_x_u, cur_y_u, line_fs, sp_anchor, sp_latin, sp_cjk, sp_bold)
                     elif cur_line is not None:
                         cur_line.update(
@@ -951,15 +972,33 @@ def _estimate_svg_text_canvas_bbox(
                         cur_line = _new_line(cur_x_u, cur_y_u, line_fs, sp_anchor, sp_latin, sp_cjk, sp_bold)
 
                 if ch.text:
-                    _append_chunk(ch.text, sp_fs, sp_anchor, sp_latin, sp_cjk, sp_bold, dy_u=cur_script_dy_u)
+                    _append_chunk(
+                        ch.text,
+                        sp_fs,
+                        sp_anchor,
+                        sp_latin,
+                        sp_cjk,
+                        sp_bold,
+                        dy_u=cur_script_dy_u,
+                        visible=sp_visible,
+                    )
                 if len(ch):
-                    _walk_spans(ch, sp_fs, sp_anchor, sp_latin, sp_cjk, sp_bold)
+                    _walk_spans(ch, sp_fs, sp_anchor, sp_latin, sp_cjk, sp_bold, p_visible=sp_visible)
             if ch.tail:
-                _append_chunk(ch.tail, p_fs, p_anchor, p_latin, p_cjk, p_bold, dy_u=cur_script_dy_u)
+                _append_chunk(
+                    ch.tail,
+                    p_fs,
+                    p_anchor,
+                    p_latin,
+                    p_cjk,
+                    p_bold,
+                    dy_u=cur_script_dy_u,
+                    visible=p_visible,
+                )
 
-    _walk_spans(el, text_font_user, root_anchor, root_latin, root_cjk, root_bold)
+    _walk_spans(el, text_font_user, root_anchor, root_latin, root_cjk, root_bold, p_visible=True)
 
-    visible_lines = [ln for ln in lines if "".join(ln["chunks"]).strip()]
+    visible_lines = [ln for ln in lines if any(seg[7] and seg[0].strip() for seg in ln["segments"])]
     if not visible_lines:
         fallback = "".join(fallback_chunks)
         if not fallback.strip():

@@ -1182,6 +1182,38 @@ class SubscriptTypographyGuardTests(unittest.TestCase):
                 issues_neg_dy,
             )
 
+            # R6 BLOCKING #2: Hidden repositioned <tspan y="30" visibility="hidden">X</tspan> moves baseline to y=30
+            # for trailing tail "W" (no false ANNOTATION_OUT_OF_CANVAS from prior dy="-4").
+            _inject_ann(
+                '<text id="tspan_hidden_y30_tail_ok" x="10" y="7.5" font-family="Arial" font-size="8" fill="#0F172A">'
+                '<tspan dy="-4" font-size="3">W</tspan><tspan y="30" visibility="hidden">X</tspan>W</text>'
+            )
+            issues_hidden_tail, _ = audit_publication_compliance(ir, proj, journal_preset="custom")
+            self.assertEqual(
+                [
+                    i
+                    for i in issues_hidden_tail
+                    if i["code"] == "ANNOTATION_OUT_OF_CANVAS" and i["target_id"] == "tspan_hidden_y30_tail_ok"
+                ],
+                [],
+                issues_hidden_tail,
+            )
+
+            # R6 BLOCKING #3: Relative dx="0.1" on end-anchored <text x="15"> does NOT start a new anchored chunk;
+            # combined width (~7.55 + 0.1 + 11.32 = 18.97mm) extends past x=0 -> MUST flag ANNOTATION_OUT_OF_CANVAS!
+            _inject_ann(
+                '<text id="tspan_end_anchor_dx_clip" x="15" y="20" text-anchor="end" font-family="Arial" font-size="8" fill="#0F172A">'
+                'W<tspan dy="2" dx="0.1" font-size="3">WWWW</tspan></text>'
+            )
+            issues_end_dx, _ = audit_publication_compliance(ir, proj, journal_preset="custom")
+            self.assertTrue(
+                any(
+                    i["code"] == "ANNOTATION_OUT_OF_CANVAS" and i["target_id"] == "tspan_end_anchor_dx_clip"
+                    for i in issues_end_dx
+                ),
+                issues_end_dx,
+            )
+
     def test_r3_blocker1_script_classification_line_start_dy_native_multiline_mixed_font_and_wrapper(self) -> None:
         """R3 BLOCKING #1: verify line-start dy leak, native A\\n^{13}C & A_{x中}, and wrapper-merged dy script."""
         import copy
@@ -1348,6 +1380,19 @@ class SubscriptTypographyGuardTests(unittest.TestCase):
                     '<text x="10" y="20" font-family="Arial" font-size="3.5" '
                     'style="fill:url(#a/*b) #000;font-size:1.4px">caption</text>',
                 ),
+                (
+                    "r6_b1a_invisible_opacity0_own_em_dy_return_to_baseline",
+                    '<text x="10" y="20" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                    '<tspan opacity="0" font-size="1" dy="-0.2em">X</tspan>'
+                    '<tspan font-size="1.4" dy="0.2">caption</tspan></text>',
+                ),
+                (
+                    "r6_b1c_hidden_wrapper_nested_y50_breaks_line",
+                    '<text x="10" y="20" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                    '<tspan x="10" dy="10" font-size="1.4">caption</tspan>'
+                    '<tspan visibility="hidden"><tspan y="50">X</tspan></tspan>'
+                    '<tspan dy="-1">B</tspan></text>',
+                ),
             ]
 
             ir = copy.deepcopy(build_chrome_verification_ir())
@@ -1433,6 +1478,93 @@ class SubscriptTypographyGuardTests(unittest.TestCase):
 
         # Strict O(N): 256 siblings must not trigger O(N^2) (~32,640) hidden checks
         self.assertLessEqual(calls, len(children) * 4, f"Lookahead regressed to quadratic: {calls} checks for {len(children)} spans")
+
+        # Also test visible small-dy candidates with cached single reverse-table build (R6 Suggestion #1)
+        vis_spans = "".join(
+            f'<tspan x="10" y="{10 + i * 2}" dy="1" font-size="1.4">V{i}</tspan>'
+            f'<tspan dy="0" font-size="1.4" visibility="hidden">H{i}</tspan>'
+            for i in range(64)
+        )
+        root2 = ET.fromstring(
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 300">'
+            f'<text x="10" y="10" font-size="3.5">{vis_spans}</text></svg>'
+        )
+        text_el2 = root2.find("{http://www.w3.org/2000/svg}text")
+        assert text_el2 is not None
+        children2 = list(text_el2)
+        dy_state2: dict = {"cur_dy": 0.0, "active_script": 0.0}
+        table_builds = 0
+        hidden_calls2 = 0
+        orig_build = ext_svg._build_same_line_reset_table
+
+        def counted_build(*args, **kwargs):
+            nonlocal table_builds
+            table_builds += 1
+            return orig_build(*args, **kwargs)
+
+        def counted_hidden2(el: ET.Element) -> bool:
+            nonlocal hidden_calls2
+            hidden_calls2 += 1
+            return orig_hidden(el)
+
+        with patch.object(ext_svg, "_build_same_line_reset_table", side_effect=counted_build), \
+             patch.object(ext_svg, "_is_el_hidden_for_reset", side_effect=counted_hidden2):
+            for idx, ch in enumerate(children2):
+                ext_svg.classify_svg_script_tspan(
+                    "tspan",
+                    ch,
+                    3.5,
+                    1.4,
+                    vb_h=300.0,
+                    dy_state=dy_state2,
+                    following_siblings=children2,
+                    sibling_start_idx=idx + 1,
+                    el_is_invisible=(ch.get("visibility") == "hidden"),
+                )
+        self.assertEqual(table_builds, 1, f"Reset table built {table_builds} times instead of once")
+        self.assertLessEqual(hidden_calls2, len(children2) * 2, f"Hidden checks exceeded O(N): {hidden_calls2}")
+
+    def test_r6_blocker1b_unpositioned_invisible_span_preserves_active_script(self) -> None:
+        """R6 BLOCKING #1b: unpositioned, zero-dy invisible span between active superscripts preserves active_script."""
+        import copy
+        from sci_fig.backends.external_svg import inspect_and_sanitize_external_svg
+        from sci_fig.validation.external_review import review_external_figure
+        from sci_fig.validation.publication_audit import audit_publication_compliance
+
+        snippet = (
+            '<text x="10" y="20" font-family="Arial" font-size="3.5" fill="#0F172A">'
+            'A<tspan dy="-1" font-size="1.4">1</tspan>'
+            '<tspan opacity="0">X</tspan>'
+            '<tspan font-size="1.4">2</tspan>'
+            '<tspan dy="1">B</tspan></text>'
+        )
+        with tempfile.TemporaryDirectory(prefix="r6_b1b_") as td:
+            td_p = Path(td)
+            p = td_p / "active_script_inv.svg"
+            p.write_text(
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60">{snippet}</svg>',
+                encoding="utf-8",
+            )
+            insp = inspect_and_sanitize_external_svg(p, "r6_b1b")
+            two_runs = [t for t in insp.texts if t.content == "2"]
+            self.assertEqual(len(two_runs), 1, insp.texts)
+            self.assertTrue(two_runs[0].is_script, f"external_svg dropped active_script across opacity=0 span: {insp.texts}")
+
+            rep = review_external_figure(p, journal="acs_double", check_svg_geometry=False)
+            self.assertGreaterEqual(rep["metrics"]["min_font_pt"], 9.0, rep["metrics"])
+
+            ir = copy.deepcopy(build_chrome_verification_ir())
+            ir["layout"]["nodes"][0]["style"]["label_position"] = "none"
+            proj = td_p / "r6_b1b.project"
+            compile_figure_v1(ir, proj, backend_tag="vector2d")
+            svg_p = proj / "figure_editable.svg"
+            svg_p.write_text(svg_p.read_text(encoding="utf-8").replace("</svg>", f"{snippet}</svg>", 1), encoding="utf-8")
+            issues, _ = audit_publication_compliance(ir, proj, journal_preset="acs_double")
+            self.assertEqual(
+                [i for i in issues if i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR"],
+                [],
+                issues,
+            )
 
 
 if __name__ == "__main__":

@@ -440,6 +440,81 @@ def _is_el_hidden_for_reset(el: ET.Element) -> bool:
     return _is_el_display_none(el) or _is_el_invisible_in_layout(el)
 
 
+def _has_layout_line_break(el: ET.Element) -> bool:
+    """Return True if this non-display:none `<tspan>` or any non-display:none descendant sets `x` or `y`."""
+    if _is_el_display_none(el):
+        return False
+    if el.get("x") is not None or el.get("y") is not None:
+        return True
+    for child in el:
+        ctag = child.tag.rsplit("}", 1)[-1] if isinstance(child.tag, str) else ""
+        if ctag == "tspan" and _has_layout_line_break(child):
+            return True
+    return False
+
+
+def _invisible_subtree_dy_effect(el: ET.Element, parent_size: float, vb_h: float | None) -> float | None:
+    """Return net `dy` across an invisible-in-layout `<tspan>` subtree, or None if it breaks the line."""
+    if _is_el_display_none(el):
+        return 0.0
+    if el.get("x") is not None or el.get("y") is not None:
+        return None
+    own_raw = _get_el_svg_prop(el, "font-size")
+    eff_size = _size(own_raw, parent_size) if own_raw not in (None, "inherit") else parent_size
+    if not math.isfinite(eff_size) or eff_size <= 0:
+        eff_size = parent_size
+    total_dy = 0.0
+    dy_raw = el.get("dy")
+    if dy_raw is not None:
+        dy_val = _coord_value(dy_raw, ref_size=vb_h, em_ref=eff_size)
+        if math.isfinite(dy_val) and abs(dy_val) > 1e-6:
+            if abs(dy_val) > 0.65 * parent_size + 1e-6:
+                return None
+            total_dy += dy_val
+    for child in el:
+        ctag = child.tag.rsplit("}", 1)[-1] if isinstance(child.tag, str) else ""
+        if ctag == "tspan":
+            sub = _invisible_subtree_dy_effect(child, eff_size, vb_h)
+            if sub is None:
+                return None
+            total_dy += sub
+    if abs(total_dy) > 0.65 * parent_size + 1e-6:
+        return None
+    return total_dy
+
+
+def sync_invisible_tspan_layout(
+    el: ET.Element,
+    parent_size: float,
+    *,
+    vb_h: float | None,
+    dy_state: dict[str, Any] | None,
+) -> None:
+    """Propagate SVG 2 layout cursor effects (`x`/`y`/`dy`) of an invisible-in-layout `<tspan>` subtree."""
+    if dy_state is None or _is_el_display_none(el):
+        return
+    tag = el.tag.rsplit("}", 1)[-1] if isinstance(el.tag, str) else ""
+    if tag != "tspan":
+        return
+    own_raw = _get_el_svg_prop(el, "font-size")
+    eff_size = _size(own_raw, parent_size) if own_raw not in (None, "inherit") else parent_size
+    if not math.isfinite(eff_size) or eff_size <= 0:
+        eff_size = parent_size
+    classify_svg_script_tspan(
+        "tspan",
+        el,
+        parent_size,
+        eff_size,
+        vb_h=vb_h,
+        dy_state=dy_state,
+        el_is_invisible=True,
+    )
+    for child in el:
+        ctag = child.tag.rsplit("}", 1)[-1] if isinstance(child.tag, str) else ""
+        if ctag == "tspan":
+            sync_invisible_tspan_layout(child, eff_size, vb_h=vb_h, dy_state=dy_state)
+
+
 def _build_same_line_reset_table(
     siblings: list[ET.Element] | tuple[ET.Element, ...],
     parent_size: float,
@@ -449,7 +524,8 @@ def _build_same_line_reset_table(
 
     Per SVG 2 VisibilityControl, `display:none` is removed from layout, whereas
     `visibility:hidden` / `opacity:0` still participate in text positioning (`x`/`y`
-    starts a new line) while remaining ineligible as visible reset evidence.
+    starts a new line, including on nested `<tspan>` descendants) while remaining
+    ineligible as visible reset evidence.
     """
     n = len(siblings)
     table: list[tuple[float, float] | None] = [None] * (n + 1)
@@ -462,13 +538,26 @@ def _build_same_line_reset_table(
         if _is_el_display_none(sib):
             table[idx] = table[idx + 1]
             continue
-        if sib.get("x") is not None or sib.get("y") is not None:
+        if _has_layout_line_break(sib):
             table[idx] = None
             continue
         if not "".join(sib.itertext()).strip():
             table[idx] = table[idx + 1]
             continue
         sib_hidden = _is_el_hidden_for_reset(sib)
+        if sib_hidden:
+            net_dy = _invisible_subtree_dy_effect(sib, parent_size, vb_h)
+            if net_dy is None:
+                table[idx] = None
+            elif abs(net_dy) > 1e-6:
+                if table[idx + 1] is not None:
+                    target_dy, downstream_extra = table[idx + 1]
+                    table[idx] = (target_dy, downstream_extra + net_dy)
+                else:
+                    table[idx] = None
+            else:
+                table[idx] = table[idx + 1]
+            continue
         sib_fs_raw = _get_el_svg_prop(sib, "font-size")
         sib_fs = _size(sib_fs_raw, parent_size) if sib_fs_raw not in (None, "inherit") else parent_size
         if not math.isfinite(sib_fs) or sib_fs <= 0:
@@ -478,7 +567,7 @@ def _build_same_line_reset_table(
         if not math.isfinite(sib_dy):
             sib_dy = 0.0
         sib_has_dy = sib_dy_raw is not None and abs(sib_dy) > 1e-6
-        if not sib_hidden and sib_fs > 0.85 * parent_size + 1e-6:
+        if sib_fs > 0.85 * parent_size + 1e-6:
             table[idx] = (sib_dy, 0.0) if sib_has_dy else None
             continue
         if sib_has_dy:
@@ -587,16 +676,18 @@ def classify_svg_script_tspan(
     small_dy = has_dy and size_ok and abs(dy_val) <= 0.65 * parent_size + 1e-6
 
     # Invisible-in-layout spans (visibility:hidden / opacity:0) still shift text layout
-    # coordinates per SVG 2, so they update cur_dy and break active_script without ever
-    # being classified as script or propagating active_script to subsequent visible spans.
+    # coordinates per SVG 2: when they set x/y or dy they update cur_dy and clear
+    # active_script, whereas an unpositioned zero-dy invisible span leaves active_script intact.
     if el_is_invisible:
         if starts_new_line:
             dy_state["cur_dy"] = round(dy_val, 4) if small_dy else 0.0
+            dy_state["active_script"] = 0.0
         elif has_dy and not small_dy:
             dy_state["cur_dy"] = 0.0
+            dy_state["active_script"] = 0.0
         elif has_dy:
             dy_state["cur_dy"] = round(float(dy_state.get("cur_dy", 0.0)) + dy_val, 4)
-        dy_state["active_script"] = 0.0
+            dy_state["active_script"] = 0.0
         return False
 
     if (
@@ -886,7 +977,7 @@ def _inspect_content(
 
     def walk(el: ET.Element, inherited: dict, parent_size: float, transforms: tuple[str, ...],
              refs: frozenset[str], *, referenced: bool = False, in_script: bool = False,
-             in_text: bool = False, text_dy_state: dict[str, float] | None = None,
+             in_text: bool = False, text_dy_state: dict[str, Any] | None = None,
              following_siblings: list[ET.Element] | tuple[ET.Element, ...] = (),
              sibling_start_idx: int = 0,
              affine: tuple[float, float, float, float, float, float] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)) -> None:
@@ -903,15 +994,7 @@ def _inspect_content(
             return
         if not _nonzero(el.get("opacity", "1")):
             if tag == "tspan" and in_text and text_dy_state is not None:
-                classify_svg_script_tspan(
-                    tag,
-                    el,
-                    parent_size,
-                    parent_size,
-                    vb_h=vh,
-                    dy_state=text_dy_state,
-                    el_is_invisible=True,
-                )
+                sync_invisible_tspan_layout(el, parent_size, vb_h=vh, dy_state=text_dy_state)
             return
         computed = inherited | {k: v for k, v in el.attrib.items() if k in _PROPERTIES and v != "inherit"}
         size = _size(el.attrib["font-size"], parent_size) if el.get("font-size") not in (None, "inherit") else parent_size
