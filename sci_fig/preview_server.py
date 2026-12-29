@@ -1,7 +1,6 @@
 """Zero-build local live-reload, anchor-picker, and drag-to-edit inspector server for SciDrawing."""
 from __future__ import annotations
 
-from contextlib import contextmanager
 import copy
 import hmac
 import html
@@ -17,7 +16,7 @@ from urllib.parse import urlparse
 import webbrowser
 
 from sci_fig.compositor.canvas_layout import canvas_marks, layer_rects
-from sci_fig.compositor.chem_text import _figure_cjk
+from sci_fig.compositor.chem_text import figure_cjk_context as _figure_cjk_context
 from sci_fig.compositor.layout_guard import boxes_overlap, outside_canvas
 from sci_fig.compositor.open_canvas import mark_bounds
 from sci_fig.flow_specs import CANVAS_PRESETS, compile_flow_spec, flow_to_ir, load_flow_spec
@@ -161,16 +160,6 @@ def _mtime_signature(files: list[Path]) -> tuple[tuple[str, int, int], ...]:
         except OSError:
             sig.append((str(p), -1, -1))
     return tuple(sig)
-
-
-@contextmanager
-def _figure_cjk_context(meta_or_font: Any):
-    cjk = meta_or_font.get("cjk_font_family") if isinstance(meta_or_font, dict) else meta_or_font
-    token = _figure_cjk.set(cjk)
-    try:
-        yield cjk
-    finally:
-        _figure_cjk.reset(token)
 
 
 def _fallback_autofix_overlays(

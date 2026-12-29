@@ -5,7 +5,6 @@ override types (e.g. ref_id=[], x_mm=null) always return a clean structured FAIL
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 import copy
 import json
 import math
@@ -14,7 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from sci_fig.compositor.cache import validate_locks_and_apply_overrides
-from sci_fig.compositor.chem_text import _figure_cjk
+from sci_fig.compositor.chem_text import figure_cjk_context as _figure_cjk_context
 from sci_fig.compositor.chrome import resolve_node_style
 from sci_fig.compositor.compiler import (
     _curve_bends_horizontally,
@@ -77,16 +76,6 @@ def _is_num(v: Any) -> bool:
         return math.isfinite(float(v))
     except (OverflowError, ValueError, TypeError):
         return False
-
-
-@contextmanager
-def _figure_cjk_context(meta: Any):
-    cjk = meta.get("cjk_font_family") if isinstance(meta, dict) else None
-    token = _figure_cjk.set(cjk)
-    try:
-        yield cjk
-    finally:
-        _figure_cjk.reset(token)
 
 
 def _audit_layout_bounds(ir: Dict[str, Any]) -> List[Dict[str, Any]]:

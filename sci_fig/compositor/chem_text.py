@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 from typing import List, Optional, Tuple
@@ -51,16 +52,25 @@ DEFAULT_CJK_FONT_FAMILY: str = "SimSun"
 _figure_cjk = ContextVar("figure_cjk", default=None)
 
 
+@contextmanager
+def figure_cjk_context(meta_or_font: object):
+    """Set figure-level CJK font family in the active ContextVar for all rich-text measurements."""
+    cjk = meta_or_font.get("cjk_font_family") if isinstance(meta_or_font, dict) else meta_or_font
+    eff = cjk if isinstance(cjk, str) and cjk.strip() else None
+    token = _figure_cjk.set(eff)
+    try:
+        yield eff
+    finally:
+        _figure_cjk.reset(token)
+
+
 def with_figure_typography(compile_fn):
     """Apply the figure pair to every rich label, including backend-generated labels."""
     @wraps(compile_fn)
     def compile_with_fonts(ir, *args, **kwargs):
         meta = ir.get("meta") if isinstance(ir, dict) else None
-        token = _figure_cjk.set(meta.get("cjk_font_family") if isinstance(meta, dict) else None)
-        try:
+        with figure_cjk_context(meta):
             return compile_fn(ir, *args, **kwargs)
-        finally:
-            _figure_cjk.reset(token)
     return compile_with_fonts
 
 

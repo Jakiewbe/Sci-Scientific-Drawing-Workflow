@@ -1,7 +1,6 @@
 """Declarative free_canvas layout resolver, deterministic overlay/callout avoidance solver, and YAML patcher."""
 from __future__ import annotations
 
-from contextlib import contextmanager
 import copy
 import io
 import json
@@ -18,7 +17,7 @@ from sci_fig.asset_specs import allowed, color, load_asset_spec, number, resolve
 from sci_fig.backends.external_svg import _view_box as _svg_view_box, resolve_external_svg_file
 from sci_fig.backends.open_assets import IMAGE_TYPES, read_asset, resolve_asset
 from sci_fig.compositor.canvas_layout import _parts, layer_rects, resolve_mark
-from sci_fig.compositor.chem_text import _figure_cjk
+from sci_fig.compositor.chem_text import figure_cjk_context as _figure_cjk_context
 from sci_fig.compositor.layout_guard import (
     BBox,
     Segment,
@@ -51,16 +50,6 @@ _STEP_DECL_KEYS = (
 _FLOW_DECL_KEYS = ("grid", "margin_mm", "gutter_mm", "auto_panel_labels")
 _EDGE_PAD_MM = 0.8
 _TEXT_GAP_MM = 0.85
-
-
-@contextmanager
-def _figure_cjk_context(meta_or_font: Any):
-    cjk = meta_or_font.get("cjk_font_family") if isinstance(meta_or_font, dict) else meta_or_font
-    token = _figure_cjk.set(cjk)
-    try:
-        yield cjk
-    finally:
-        _figure_cjk.reset(token)
 
 
 # ---------------------------------------------------------------------------
