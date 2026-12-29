@@ -5,6 +5,7 @@ override types (e.g. ref_id=[], x_mm=null) always return a clean structured FAIL
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import copy
 import json
 import math
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from sci_fig.compositor.cache import validate_locks_and_apply_overrides
+from sci_fig.compositor.chem_text import _figure_cjk
 from sci_fig.compositor.chrome import resolve_node_style
 from sci_fig.compositor.compiler import (
     _curve_bends_horizontally,
@@ -77,18 +79,33 @@ def _is_num(v: Any) -> bool:
         return False
 
 
+@contextmanager
+def _figure_cjk_context(meta: Any):
+    cjk = meta.get("cjk_font_family") if isinstance(meta, dict) else None
+    token = _figure_cjk.set(cjk)
+    try:
+        yield cjk
+    finally:
+        _figure_cjk.reset(token)
+
+
 def _audit_layout_bounds(ir: Dict[str, Any]) -> List[Dict[str, Any]]:
     issues: List[Dict[str, Any]] = []
-    canvas = ir.get("meta", {}).get("canvas_mm", {})
+    meta = ir.get("meta", {}) if isinstance(ir.get("meta"), dict) else {}
+    canvas = meta.get("canvas_mm", {})
     w_raw, h_raw = canvas.get("width"), canvas.get("height")
     if not _is_num(w_raw) or not _is_num(h_raw):
         return issues
     w, h = float(w_raw), float(h_raw)
-    for item in ir.get("layout", {}).get("overlays", []):
-        if (item.get("text") or item.get("label")) and outside_canvas(mark_bounds(item, ir["meta"].get("font_family", "Arial")), w, h):
-            issues.append({"layer": "L4_LAYOUT", "code": "OVERLAY_TEXT_OUT_OF_CANVAS", "severity": "error",
-                           "target_id": item["id"], "message": "Text exceeds the canvas at print size.",
-                           "suggested_patch": {"hint": "Move the text inward or shorten the label"}})
+    fig_font = meta.get("font_family", "Arial")
+    with _figure_cjk_context(meta) as fig_cjk:
+        for item in ir.get("layout", {}).get("overlays", []):
+            if (item.get("text") or item.get("label")) and outside_canvas(
+                mark_bounds(item, fig_font, cjk_font=fig_cjk), w, h
+            ):
+                issues.append({"layer": "L4_LAYOUT", "code": "OVERLAY_TEXT_OUT_OF_CANVAS", "severity": "error",
+                               "target_id": item["id"], "message": "Text exceeds the canvas at print size.",
+                               "suggested_patch": {"hint": "Move the text inward or shorten the label"}})
     for n in ir.get("layout", {}).get("nodes", []):
         nid = str(n.get("node_id", "<unknown>"))
         vals = (n.get("x_mm"), n.get("y_mm"), n.get("w_mm"), n.get("h_mm"))
@@ -173,21 +190,27 @@ def _audit_composition(ir: Dict[str, Any]) -> List[Dict[str, Any]]:
                                "message": f"连接线穿过节点 {other_id} 的主体边界。", "message_zh": f"连接线穿过节点 {other_id}，建议绕行。",
                                "suggested_patch": {"connector_id": conn.get("connector_id"), "style": "curved_arrow", "from_port": port, "to_port": port, "bend_mm": bend}})
                 break
-    style_profile = str(ir.get("meta", {}).get("style_profile", "legacy_card"))
-    for n in scene_nodes:
-        if resolve_node_style(n, style_profile).get("label_position") == "none":
-            continue
-        nw = max(float(n.get("w_mm", 20) or 20), 10.0)
-        for field, fpt in (("label", 8.0), ("sublabel", 7.0)):
-            text = str(n.get(field, "") or "").strip()
-            if not text:
+    meta = ir.get("meta", {}) if isinstance(ir.get("meta"), dict) else {}
+    fig_font = meta.get("font_family", "Arial")
+    style_profile = str(meta.get("style_profile", "legacy_card"))
+    with _figure_cjk_context(meta) as fig_cjk:
+        for n in scene_nodes:
+            if resolve_node_style(n, style_profile).get("label_position") == "none":
                 continue
-            max_line_w = max(measure_text_width_mm(line, fpt) for line in text.splitlines())
-            if max_line_w > max(nw * 1.05, 18.0):
-                issues.append({"layer": "L4_LAYOUT", "code": "LABEL_TEXT_DENSE", "severity": "warning", "target_id": n.get("node_id"),
-                               "message": f"节点 {n.get('node_id')} 的{field}渲染宽度 ({max_line_w:.1f} mm) 超过节点宽度 ({nw:.1f} mm)。",
-                               "message_zh": "标注文字过密且超出节点宽度，建议缩短为顶刊式短语或拆分为两行。",
-                               "suggested_patch": {"node_id": n.get("node_id"), field: "缩短为 3–8 个词或分行"}})
+            nw = max(float(n.get("w_mm", 20) or 20), 10.0)
+            for field, fpt in (("label", 8.0), ("sublabel", 7.0)):
+                text = str(n.get(field, "") or "").strip()
+                if not text:
+                    continue
+                max_line_w = max(
+                    measure_text_width_mm(line, fpt, font_family=fig_font, cjk_font_family=fig_cjk)
+                    for line in text.splitlines()
+                )
+                if max_line_w > max(nw * 1.05, 18.0):
+                    issues.append({"layer": "L4_LAYOUT", "code": "LABEL_TEXT_DENSE", "severity": "warning", "target_id": n.get("node_id"),
+                                   "message": f"节点 {n.get('node_id')} 的{field}渲染宽度 ({max_line_w:.1f} mm) 超过节点宽度 ({nw:.1f} mm)。",
+                                   "message_zh": "标注文字过密且超出节点宽度，建议缩短为顶刊式短语或拆分为两行。",
+                                   "suggested_patch": {"node_id": n.get("node_id"), field: "缩短为 3–8 个词或分行"}})
     colors = set()
     def walk(v):
         if isinstance(v, dict):
@@ -365,18 +388,19 @@ def audit_figure_project(
     render_issues, render_metrics = audit_rendered_assets(eff_ir, project_dir)
     issues.extend(render_issues)
 
-    # L4: Effective layout canvas bounds
-    issues.extend(_audit_layout_bounds(eff_ir))
-    issues.extend(_audit_composition(eff_ir))
-    aesthetic = _audit_aesthetic_upgrade(eff_ir, project_dir)
-    if strict_aesthetic:
-        issues.extend(aesthetic)
+    with _figure_cjk_context(eff_ir.get("meta")):
+        # L4: Effective layout canvas bounds
+        issues.extend(_audit_layout_bounds(eff_ir))
+        issues.extend(_audit_composition(eff_ir))
+        aesthetic = _audit_aesthetic_upgrade(eff_ir, project_dir)
+        if strict_aesthetic:
+            issues.extend(aesthetic)
 
-    # L5: Publication compliance, ACTUAL deliverable effective PPI, rendered font floor & SVG/PPTX integrity
-    pub_issues, pub_metrics = audit_publication_compliance(
-        eff_ir, project_dir, journal_preset=journal_preset, render_metrics=render_metrics, base_dir=resolve_base
-    )
-    issues.extend(pub_issues)
+        # L5: Publication compliance, ACTUAL deliverable effective PPI, rendered font floor & SVG/PPTX integrity
+        pub_issues, pub_metrics = audit_publication_compliance(
+            eff_ir, project_dir, journal_preset=journal_preset, render_metrics=render_metrics, base_dir=resolve_base
+        )
+        issues.extend(pub_issues)
 
     error_count = sum(1 for i in issues if i["severity"] == "error")
     warn_count = sum(1 for i in issues if i["severity"] == "warning")

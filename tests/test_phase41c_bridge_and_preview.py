@@ -924,6 +924,393 @@ class TestPhase41CBridgeAndPreview(unittest.TestCase):
         self.assertAlmostEqual(reloaded["overlays"][0]["pos"][1], 23.0, places=1)
         self.assertEqual(reloaded["overlays"][0]["text"], "单原子催化中心位点")
 
+    # ------------------------------------------------------------------
+    # 7. Round 2 review BLOCKING #2 & #5 regressions
+    # ------------------------------------------------------------------
+    def test_pptx_rich_text_readback_lossless_mathrm_and_literal_scripts(self):
+        from sci_fig.pptx_bridge import _coalesce_rich_runs, _format_paragraph_rich_runs
+
+        # (a) Direct rich-expression roundtrip via PPTX add_pptx_rich_text -> _extract_rich_text
+        rich_cases = [
+            r"$x\mathrm{_1}y$",
+            r"$x\mathrm{_1}y + 1$",
+            r"$x\mathrm{_1}y + z$",
+            r"$x$_$y$",
+            r"$x$ ∈ {$y$, $z$}",
+            r"$\mathrm{a_1}$",
+            r"$\mathrm{a_}${1}",
+            r"$\mathrm{x^2+}$",
+            r"$x$$\mathrm{_}${1}$y$",
+        ]
+        for expr in rich_cases:
+            with self.subTest(expr=expr):
+                prs = Presentation()
+                slide = prs.slides.add_slide(prs.slide_layouts[6])
+                tb = slide.shapes.add_textbox(Mm(10), Mm(10), Mm(100), Mm(12))
+                add_pptx_rich_text(tb.text_frame, expr, 9.0, [], font_family="Arial")
+                extracted, sz, _, _, _ = _extract_rich_text(tb.text_frame)
+                self.assertAlmostEqual(sz, 9.0, places=1)
+                self.assertEqual(
+                    _coalesce_rich_runs(parse_rich_runs(extracted), normalize_scripts=True),
+                    _coalesce_rich_runs(parse_rich_runs(expr), normalize_scripts=True),
+                    f"Lossy readback for {expr!r} -> {extracted!r}",
+                )
+
+        # (b) Literal normal PPTX runs containing `_1`, `_{1}`, `^2+`, and split PowerPoint runs
+        literal_token_cases = [
+            ([("a_1", "normal", False)], [("a_1", "normal", False)]),
+            ([("x_{1}", "normal", False)], [("x_{1}", "normal", False)]),
+            ([("x^2+", "normal", False)], [("x^2+", "normal", False)]),
+            ([("a_{1} + b^{2-}", "normal", False)], [("a_{1} + b^{2-}", "normal", False)]),
+            (
+                [("x", "normal", True), ("_1", "normal", False), ("y", "normal", True)],
+                [("x", "normal", True), ("_1", "normal", False), ("y", "normal", True)],
+            ),
+            # PowerPoint frequently splits edited runs with identical formatting: "_" + "1"
+            (
+                [("x", "normal", True), ("_", "normal", False), ("1", "normal", False), ("y", "normal", True)],
+                [("x", "normal", True), ("_1", "normal", False), ("y", "normal", True)],
+            ),
+            (
+                [("x", "normal", True), ("_{1}", "normal", False), ("y", "normal", True)],
+                [("x", "normal", True), ("_{1}", "normal", False), ("y", "normal", True)],
+            ),
+            (
+                [("$", "normal", False), ("1", "sub", False), ("$", "normal", False)],
+                [("$", "normal", False), ("1", "sub", False), ("$", "normal", False)],
+            ),
+            (
+                [(r"\alpha", "normal", False)],
+                [(r"\alpha", "normal", False)],
+            ),
+        ]
+        for raw_tokens, expected_runs in literal_token_cases:
+            with self.subTest(tokens=raw_tokens):
+                formatted = _format_paragraph_rich_runs(raw_tokens)
+                reparsed = _coalesce_rich_runs(parse_rich_runs(formatted), normalize_scripts=True)
+                self.assertEqual(
+                    reparsed,
+                    expected_runs,
+                    f"_format_paragraph_rich_runs({raw_tokens!r}) -> {formatted!r} reparsed as {reparsed!r}",
+                )
+
+        # (b2) Empty-runs paragraph fallback path (`para.runs == []`) also escapes literal `_1` / `_{1}` safely
+        class _FakeP:
+            def find(self, *_args):
+                return None
+
+        class _FakePara:
+            def __init__(self, text: str):
+                self.text = text
+                self.runs = []
+                self.alignment = None
+                self._p = _FakeP()
+
+        class _FakeFrame:
+            def __init__(self, text: str):
+                self.paragraphs = [_FakePara(text)]
+
+        for raw_txt in ("a_1", "x_{1}", "x^2+"):
+            with self.subTest(empty_runs_text=raw_txt):
+                ext_empty, _, _, _, _ = _extract_rich_text(_FakeFrame(raw_txt))
+                self.assertEqual(
+                    _coalesce_rich_runs(parse_rich_runs(ext_empty), normalize_scripts=True),
+                    [(raw_txt, "normal", False)],
+                )
+
+        # (c) import_from_pptx end-to-end preserves `$x\mathrm{_1}y$` and literal `a_{1} / x^2+`
+        prs = Presentation()
+        prs.slide_width = Mm(180)
+        prs.slide_height = Mm(90)
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+
+        tb_math = slide.shapes.add_textbox(Mm(10), Mm(10), Mm(70), Mm(12))
+        tb_math.name = "Math Box"
+        add_pptx_rich_text(tb_math.text_frame, r"$x\mathrm{_1}y$", 10.0, [], font_family="Arial")
+
+        tb_lit = slide.shapes.add_textbox(Mm(10), Mm(30), Mm(70), Mm(12))
+        tb_lit.name = "Literal Box"
+        r_lit = tb_lit.text_frame.paragraphs[0].add_run()
+        r_lit.text = "a_{1} / x^2+"
+        r_lit.font.size = Pt(10)
+
+        shape_box = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Mm(95), Mm(15), Mm(60), Mm(25))
+        shape_box.name = "Math Shape"
+        add_pptx_rich_text(shape_box.text_frame, r"$x\mathrm{_1}y$", 10.0, [], font_family="Arial")
+
+        draft_pptx = self.root / "mathrm_import.pptx"
+        prs.save(str(draft_pptx))
+
+        imported_dir = self.root / "mathrm_imported"
+        imp = import_from_pptx(draft_pptx, imported_dir, journal="nature_double")
+        imp_flow = load_flow_spec(Path(imp["flow_yaml"]))
+        ov_by_id = {ov["id"]: ov for ov in imp_flow["overlays"]}
+        self.assertEqual(
+            _coalesce_rich_runs(parse_rich_runs(ov_by_id["math_box"]["text"]), normalize_scripts=True),
+            [("x", "normal", True), ("_1", "normal", False), ("y", "normal", True)],
+        )
+        self.assertEqual(
+            _coalesce_rich_runs(parse_rich_runs(ov_by_id["literal_box"]["text"]), normalize_scripts=True),
+            [("a_{1} / x^2+", "normal", False)],
+        )
+        self.assertEqual(
+            _coalesce_rich_runs(parse_rich_runs(ov_by_id["math_shape"]["text"]), normalize_scripts=True),
+            [("x", "normal", True), ("_1", "normal", False), ("y", "normal", True)],
+        )
+
+        # (d) Edited sync_from_pptx on `$x\mathrm{_1}y$` -> `$x\mathrm{_1}y + 1$` and literal `a_{1}` / `x^2+`
+        src = self.root / "sync_mathrm_edit"
+        src.mkdir()
+        self._make_png(src / "a.png", (600, 400), "#1D4ED8")
+        flow_yaml = src / "flow.yaml"
+        original_yaml = (
+            "layout: free_canvas\n"
+            "canvas: [183, 100]\n"
+            "style: flat\n"
+            "font_family: Arial\n"
+            "steps:\n"
+            "  - id: panel_a\n"
+            "    unit: mm\n"
+            "    x: 8.0\n"
+            "    y: 12.0\n"
+            "    w: 75.0\n"
+            "    h: 50.0\n"
+            "    asset:\n"
+            "      model: image\n"
+            "      image_file: a.png\n"
+            "overlays:\n"
+            "  - id: lbl_mathrm\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [130.0, 16.0]\n"
+            "    text: '$x\\mathrm{_1}y$'\n"
+            "    font_size_pt: 9.0\n"
+            "  - id: lbl_mathrm_inline\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [130.0, 30.0]\n"
+            "    text: '$x\\mathrm{_1}y$'\n"
+            "    font_size_pt: 9.0\n"
+            "  - id: lbl_plain\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [130.0, 44.0]\n"
+            "    text: 'Sample'\n"
+            "    font_size_pt: 9.0\n"
+            "  - id: lbl_us\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [130.0, 58.0]\n"
+            "    text: '$x$_$y$'\n"
+            "    font_size_pt: 9.0\n"
+            "  - id: lbl_set\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [130.0, 72.0]\n"
+            "    text: '$x$ ∈ {$y$, $z$}'\n"
+            "    font_size_pt: 9.0\n"
+        )
+        flow_yaml.write_text(original_yaml, encoding="utf-8")
+        proj = src / "figure.project"
+        build_res = build_flow(flow_yaml, proj, quality="preview")
+        pptx_path = Path(build_res["pptx_path"])
+
+        # Unedited sync -> 0 changes
+        noop = sync_from_pptx(pptx_path, flow_yaml, backup=False)
+        self.assertEqual(noop["changes"], [])
+        self.assertEqual(flow_yaml.read_text(encoding="utf-8"), original_yaml)
+
+        # User edits in PPTX:
+        # 1) lbl_mathrm: add normal run " + 1" after italic "y"
+        # 2) lbl_mathrm_inline: edit italic "y" run in place to "y + 1"
+        # 3) lbl_plain: replace with literal "a_{1} / x^2+"
+        prs2 = Presentation(str(pptx_path))
+        shapes = {sh.name: sh for sh in prs2.slides[0].shapes}
+        p_math = shapes["lbl_mathrm"].text_frame.paragraphs[0]
+        r_add = p_math.add_run()
+        r_add.text = " + 1"
+        r_add.font.size = Pt(9)
+        r_add.font.italic = False
+
+        p_inline = shapes["lbl_mathrm_inline"].text_frame.paragraphs[0]
+        p_inline.runs[-1].text = "y + 1"
+
+        shapes["lbl_plain"].text_frame.paragraphs[0].runs[0].text = "a_{1} / x^2+"
+
+        edited_pptx = src / "edited_mathrm.pptx"
+        prs2.save(str(edited_pptx))
+
+        sync_res = sync_from_pptx(edited_pptx, flow_yaml, backup=False)
+        self.assertEqual(set(sync_res["updated_overlays"]), {"lbl_mathrm", "lbl_mathrm_inline", "lbl_plain"})
+
+        reloaded = load_flow_spec(flow_yaml)
+        ov_map = {ov["id"]: ov for ov in reloaded["overlays"]}
+        expected_plus1 = [
+            ("x", "normal", True),
+            ("_1", "normal", False),
+            ("y", "normal", True),
+            (" + 1", "normal", False),
+        ]
+        self.assertEqual(
+            _coalesce_rich_runs(parse_rich_runs(ov_map["lbl_mathrm"]["text"]), normalize_scripts=True),
+            expected_plus1,
+            f"lbl_mathrm corrupted: {ov_map['lbl_mathrm']['text']!r}",
+        )
+        self.assertEqual(
+            _coalesce_rich_runs(parse_rich_runs(ov_map["lbl_mathrm_inline"]["text"]), normalize_scripts=True),
+            expected_plus1,
+            f"lbl_mathrm_inline corrupted: {ov_map['lbl_mathrm_inline']['text']!r}",
+        )
+        self.assertEqual(
+            _coalesce_rich_runs(parse_rich_runs(ov_map["lbl_plain"]["text"]), normalize_scripts=True),
+            [("a_{1} / x^2+", "normal", False)],
+            f"lbl_plain corrupted: {ov_map['lbl_plain']['text']!r}",
+        )
+        self.assertEqual(ov_map["lbl_us"]["text"], "$x$_$y$")
+        self.assertEqual(ov_map["lbl_set"]["text"], "$x$ ∈ {$y$, $z$}")
+
+        # Rebuild from synced YAML and confirm second sync is a clean no-op
+        rebuilt = build_flow(flow_yaml, src / "figure_rebuilt.project", quality="preview")
+        resync = sync_from_pptx(Path(rebuilt["pptx_path"]), flow_yaml, backup=False)
+        self.assertEqual(resync["changes"], [], f"Second sync drifted: {resync['changes']}")
+
+    def test_figure_cjk_font_family_yahei_propagation_critique_auto_layout_preview(self):
+        import copy
+        from sci_fig.compositor.auto_layout import _inspect_violations, _safe_layer_rects, solve_canvas_overlays
+        from sci_fig.compositor.open_canvas import _text_layout
+        from sci_fig.flow_specs import flow_to_ir
+        from sci_fig.preview_server import _fallback_autofix_overlays
+        from sci_fig.validation.critique import _audit_layout_bounds, audit_figure_project
+
+        # Confirm the Windows Microsoft YaHei vs SimSun wrap divergence exists on this host;
+        # the fixture must sit cleanly inside 60 mm under YaHei ([4, 4], bottom <= 58 mm)
+        # while default SimSun wraps [3, 3, 2] past 60 mm.
+        probe_item = {
+            "id": "cjk_yahei_bottom",
+            "type": "text",
+            "x_mm": 80.0,
+            "y_mm": 52.0,
+            "w_mm": 13.0,
+            "align": "center",
+            "text": "单原子催化中心点",
+            "font_size_pt": 9.0,
+            "bold": True,
+        }
+        w_yahei, bb_yahei, _ = _text_layout(probe_item, "Arial", cjk_font="Microsoft YaHei")
+        self.assertEqual([len(ln) for ln in w_yahei.split("\n")], [4, 4])
+        self.assertLessEqual(bb_yahei[3], 58.0)
+
+        src = self.root / "cjk_yahei_propagation"
+        src.mkdir()
+        # 500x360 px at 35x25 mm == 363 PPI (>= 300 PPI)
+        self._make_png(src / "panel.png", (500, 360), "#2563EB")
+        flow_yaml = src / "flow.yaml"
+        flow_yaml.write_text(
+            "layout: free_canvas\n"
+            "canvas: [120, 60]\n"
+            "style: flat\n"
+            "font_family: Arial\n"
+            "cjk_font_family: Microsoft YaHei\n"
+            "steps:\n"
+            "  - id: p1\n"
+            "    unit: mm\n"
+            "    x: 6.0\n"
+            "    y: 6.0\n"
+            "    w: 35.0\n"
+            "    h: 25.0\n"
+            "    asset:\n"
+            "      model: image\n"
+            "      image_file: panel.png\n"
+            "overlays:\n"
+            "  - id: cjk_yahei_bottom\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [80.0, 52.0]\n"
+            "    w_mm: 13.0\n"
+            "    align: center\n"
+            "    text: 单原子催化中心点\n"
+            "    font_size_pt: 9.0\n"
+            "    bold: true\n",
+            encoding="utf-8",
+        )
+
+        proj_dir = src / "figure.project"
+        build_flow(flow_yaml, proj_dir, quality="preview")
+        flow = load_flow_spec(flow_yaml)
+        ir = flow_to_ir(flow, flow_yaml, data_dir=proj_dir)
+
+        # 1. critique._audit_layout_bounds & critique.audit_figure_project: ZERO OVERLAY_TEXT_OUT_OF_CANVAS
+        bound_issues = _audit_layout_bounds(ir)
+        oob_bound = [i for i in bound_issues if i.get("code") == "OVERLAY_TEXT_OUT_OF_CANVAS"]
+        self.assertEqual(oob_bound, [], f"False-positive _audit_layout_bounds: {oob_bound}")
+
+        report = audit_figure_project(proj_dir, base_dir=proj_dir)
+        oob_report = [i for i in report.get("issues", []) if i.get("code") == "OVERLAY_TEXT_OUT_OF_CANVAS"]
+        self.assertEqual(oob_report, [], f"False-positive audit_figure_project: {oob_report}")
+        self.assertEqual(report["overall_status"], "PASS", f"Unexpected audit issues: {report['issues']}")
+
+        # 2. auto_layout: ZERO false overflow violation and ZERO false shift on autofix
+        rects = _safe_layer_rects(ir, proj_dir)
+        viol = _inspect_violations(ir, rects, ir["meta"]["font_family"], 6.0)
+        self.assertEqual(viol["oob_ids"], set(), f"False-positive auto_layout OOB: {viol['messages']}")
+        ir_copy = copy.deepcopy(ir)
+        solve_rep = solve_canvas_overlays(ir_copy, proj_dir, autofix=True)
+        self.assertEqual(solve_rep["moved"], [], f"auto_layout falsely moved overlay: {solve_rep['moved']}")
+        self.assertEqual(solve_rep["remaining_violations"], [])
+        self.assertAlmostEqual(ir_copy["layout"]["overlays"][0]["y_mm"], 52.0, places=2)
+
+        # Also verify declarative auto_panel_labels propagates figure-level cjk_font_family cleanly
+        from sci_fig.compositor.auto_layout import resolve_declarative_free_canvas
+
+        decl_flow = {
+            "layout": "free_canvas",
+            "canvas": [120, 60],
+            "font_family": "Arial",
+            "cjk_font_family": "Microsoft YaHei",
+            "auto_panel_labels": "a",
+            "grid": {"cols": 1},
+            "steps": [
+                {
+                    "id": "p1",
+                    "panel_label": "单原子催化中心",
+                    "asset": {"model": "image", "image_file": "panel.png"},
+                }
+            ],
+        }
+        resolved_flow, decl_meta = resolve_declarative_free_canvas(decl_flow, flow_yaml, data_dir=proj_dir)
+        self.assertEqual(len(decl_meta["auto_panel_overlays"]), 1)
+        self.assertEqual(resolved_flow["cjk_font_family"], "Microsoft YaHei")
+
+        # 3. preview_server fallback autofix & live PreviewSession /api/meta + /api/autofix
+        fb_updates, fb_moved, _ = _fallback_autofix_overlays(flow_yaml, ir, proj_dir)
+        self.assertEqual(fb_moved, [], f"_fallback_autofix_overlays falsely moved overlay: {fb_moved}")
+        self.assertEqual(fb_updates, {})
+
+        with PreviewSession(flow_yaml, out_dir=proj_dir, port=0) as session:
+            code, meta_body, _ = _http_request(session.url + "api/meta")
+            self.assertEqual(code, 200)
+            meta = json.loads(meta_body)
+            ov_meta = next(ov for ov in meta["overlays"] if ov["id"] == "cjk_yahei_bottom")
+            self.assertLessEqual(
+                ov_meta["bounds"][3],
+                58.0,
+                f"preview_server reported SimSun-inflated bounds: {ov_meta['bounds']}",
+            )
+            self.assertEqual(meta["critique"]["overall_status"], "PASS")
+
+            code, af_body, _ = _http_request(
+                session.url + "api/autofix",
+                method="POST",
+                headers={"X-SciDrawing-Token": session.token},
+                payload={},
+            )
+            self.assertEqual(code, 200)
+            af_res = json.loads(af_body)
+            self.assertTrue(af_res["ok"])
+            self.assertEqual(af_res["moved"], [], f"preview_server autofix falsely moved overlay: {af_res['moved']}")
+            ov_after = load_flow_spec(flow_yaml)["overlays"][0]
+            self.assertAlmostEqual(ov_after["pos"][1], 52.0, places=2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,7 @@
 """Declarative free_canvas layout resolver, deterministic overlay/callout avoidance solver, and YAML patcher."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import copy
 import io
 import json
@@ -17,6 +18,7 @@ from sci_fig.asset_specs import allowed, color, load_asset_spec, number, resolve
 from sci_fig.backends.external_svg import _view_box as _svg_view_box, resolve_external_svg_file
 from sci_fig.backends.open_assets import IMAGE_TYPES, read_asset, resolve_asset
 from sci_fig.compositor.canvas_layout import _parts, layer_rects, resolve_mark
+from sci_fig.compositor.chem_text import _figure_cjk
 from sci_fig.compositor.layout_guard import (
     BBox,
     Segment,
@@ -49,6 +51,16 @@ _STEP_DECL_KEYS = (
 _FLOW_DECL_KEYS = ("grid", "margin_mm", "gutter_mm", "auto_panel_labels")
 _EDGE_PAD_MM = 0.8
 _TEXT_GAP_MM = 0.85
+
+
+@contextmanager
+def _figure_cjk_context(meta_or_font: Any):
+    cjk = meta_or_font.get("cjk_font_family") if isinstance(meta_or_font, dict) else meta_or_font
+    token = _figure_cjk.set(cjk)
+    try:
+        yield cjk
+    finally:
+        _figure_cjk.reset(token)
 
 
 # ---------------------------------------------------------------------------
@@ -718,56 +730,57 @@ def resolve_declarative_free_canvas(
         letter_idx = 0
         font_family = out_flow.get("font_family", "Arial")
 
-        for idx, s in enumerate(steps):
-            sid = step_ids[idx]
-            if s.get("panel_label") is False:
-                continue
-            if "panel_letter" in s:
+        with _figure_cjk_context(out_flow) as fig_cjk:
+            for idx, s in enumerate(steps):
+                sid = step_ids[idx]
+                if s.get("panel_label") is False:
+                    continue
+                if "panel_letter" in s:
+                    letter_idx += 1
+                    continue
+                label_text = s["panel_label"] if isinstance(s.get("panel_label"), str) else _panel_letter(letter_idx, uppercase)
                 letter_idx += 1
-                continue
-            label_text = s["panel_label"] if isinstance(s.get("panel_label"), str) else _panel_letter(letter_idx, uppercase)
-            letter_idx += 1
 
-            safe_sid = re.sub(r"[^A-Za-z0-9_.-]", "_", str(sid))
-            ov_id = f"__panel_label_{safe_sid}"
-            if ov_id in existing_ov_ids:
-                continue
-            box = resolved_boxes[sid]
-            lx = box["x"] + dx
-            ly = box["y"] + dy
-            # Keep emitted panel label inside canvas bounds
-            dummy = {
-                "id": ov_id,
-                "type": "text",
-                "x_mm": 0.0,
-                "y_mm": 0.0,
-                "text": label_text,
-                "font_size_pt": font_pt,
-                "bold": True,
-                "align": "left",
-            }
-            bb0 = mark_bounds(dummy, font_family)
-            min_lx = max(0.3, -bb0[0] + 0.3)
-            max_lx = max(min_lx, W - bb0[2] - 0.3)
-            min_ly = max(0.3, -bb0[1] + 0.3)
-            max_ly = max(min_ly, H - bb0[3] - 0.3)
-            lx = min(max(lx, min_lx), max_lx)
-            ly = min(max(ly, min_ly), max_ly)
+                safe_sid = re.sub(r"[^A-Za-z0-9_.-]", "_", str(sid))
+                ov_id = f"__panel_label_{safe_sid}"
+                if ov_id in existing_ov_ids:
+                    continue
+                box = resolved_boxes[sid]
+                lx = box["x"] + dx
+                ly = box["y"] + dy
+                # Keep emitted panel label inside canvas bounds
+                dummy = {
+                    "id": ov_id,
+                    "type": "text",
+                    "x_mm": 0.0,
+                    "y_mm": 0.0,
+                    "text": label_text,
+                    "font_size_pt": font_pt,
+                    "bold": True,
+                    "align": "left",
+                }
+                bb0 = mark_bounds(dummy, font_family, cjk_font=fig_cjk)
+                min_lx = max(0.3, -bb0[0] + 0.3)
+                max_lx = max(min_lx, W - bb0[2] - 0.3)
+                min_ly = max(0.3, -bb0[1] + 0.3)
+                max_ly = max(min_ly, H - bb0[3] - 0.3)
+                lx = min(max(lx, min_lx), max_lx)
+                ly = min(max(ly, min_ly), max_ly)
 
-            ov = {
-                "type": "text",
-                "id": ov_id,
-                "unit": "mm",
-                "pos": [round(lx, 2), round(ly, 2)],
-                "text": label_text,
-                "font_size_pt": font_pt,
-                "bold": True,
-                "align": "left",
-                "color": ink,
-            }
-            overlays.append(ov)
-            auto_panel_overlays.append(ov)
-            existing_ov_ids.add(ov_id)
+                ov = {
+                    "type": "text",
+                    "id": ov_id,
+                    "unit": "mm",
+                    "pos": [round(lx, 2), round(ly, 2)],
+                    "text": label_text,
+                    "font_size_pt": font_pt,
+                    "bold": True,
+                    "align": "left",
+                    "color": ink,
+                }
+                overlays.append(ov)
+                auto_panel_overlays.append(ov)
+                existing_ov_ids.add(ov_id)
 
         out_flow["overlays"] = overlays
 
@@ -986,7 +999,11 @@ def _safe_layer_rects(ir: Dict[str, Any], base: Path) -> Dict[str, Tuple[Tuple[f
         return rects
 
 
-def _callout_text_metrics(item: Dict[str, Any], font: str) -> Tuple[float, float, float, float]:
+def _callout_text_metrics(
+    item: Dict[str, Any],
+    font: str,
+    cjk_font: Optional[str] = None,
+) -> Tuple[float, float, float, float]:
     """Return (text_w, above_anchor, below_anchor, total_h) for an elbow_callout's text part."""
     pt = float(item.get("font_size_pt", 9.0))
     dummy = {
@@ -1001,18 +1018,27 @@ def _callout_text_metrics(item: Dict[str, Any], font: str) -> Tuple[float, float
     for k in ("bold", "halo", "line_spacing", "cjk_font_family"):
         if k in item:
             dummy[k] = item[k]
-    _, bb, _ = _text_layout(dummy, font)
+    _, bb, _ = _text_layout(dummy, font, cjk_font=cjk_font)
     return (bb[2] - bb[0], -bb[1], bb[3], bb[3] - bb[1])
 
 
-def _text_anchor_extents(item: Dict[str, Any], font: str) -> Tuple[float, float, float, float]:
+def _text_anchor_extents(
+    item: Dict[str, Any],
+    font: str,
+    cjk_font: Optional[str] = None,
+) -> Tuple[float, float, float, float]:
     """Return (left_off, top_off, right_off, bottom_off) relative to item's (x_mm, y_mm)."""
     probe = dict(item, x_mm=0.0, y_mm=0.0)
-    bb = mark_bounds(probe, font)
+    bb = mark_bounds(probe, font, cjk_font=cjk_font)
     return (bb[0], bb[1], bb[2], bb[3])
 
 
-def _callout_geometry(item: Dict[str, Any], font: str, rects: Dict[str, Any]) -> Tuple[List[Segment], BBox, Tuple[float, float]]:
+def _callout_geometry(
+    item: Dict[str, Any],
+    font: str,
+    rects: Dict[str, Any],
+    cjk_font: Optional[str] = None,
+) -> Tuple[List[Segment], BBox, Tuple[float, float]]:
     """Compute exact leader segments, text bbox, and text anchor for an elbow_callout."""
     m = resolve_mark(item, rects) if rects else dict(item)
     x, y = float(m["x_mm"]), float(m["y_mm"])
@@ -1047,7 +1073,7 @@ def _callout_geometry(item: Dict[str, Any], font: str, rects: Dict[str, Any]) ->
     for k in ("bold", "halo", "line_spacing", "cjk_font_family"):
         if k in m:
             text_part[k] = m[k]
-    tbb = mark_bounds(text_part, font)
+    tbb = mark_bounds(text_part, font, cjk_font=cjk_font)
     return segs, tbb, start
 
 
@@ -1055,74 +1081,77 @@ def _collect_overlay_state(
     ir: Dict[str, Any],
     rects: Dict[str, Any],
     font: str,
+    cjk_font: Optional[str] = None,
 ) -> Tuple[List[Tuple[str, str, BBox]], List[Tuple[str, Segment]], List[Tuple[str, float]], List[Tuple[str, str]]]:
     """Collect (parent_id, part_id, bbox), (parent_id, leader_seg), (parent_id, font_pt), and out-of-canvas records."""
     W = float(ir["meta"]["canvas_mm"]["width"])
     H = float(ir["meta"]["canvas_mm"]["height"])
+    eff_cjk = cjk_font if cjk_font is not None else ir.get("meta", {}).get("cjk_font_family")
     text_boxes: List[Tuple[str, str, BBox]] = []
     leader_segs: List[Tuple[str, Segment]] = []
     fonts_seen: List[Tuple[str, float]] = []
     oob_list: List[Tuple[str, str]] = []
 
-    for item in ir.get("layout", {}).get("overlays", []):
-        oid = item["id"]
-        resolved = resolve_mark(item, rects) if rects else dict(item)
-        kind = resolved["type"]
+    with _figure_cjk_context(eff_cjk):
+        for item in ir.get("layout", {}).get("overlays", []):
+            oid = item["id"]
+            resolved = resolve_mark(item, rects) if rects else dict(item)
+            kind = resolved["type"]
 
-        # Raw coordinate bounds check matching validator.py
-        if (
-            resolved["x_mm"] < -1e-6
-            or resolved["x_mm"] > W + 1e-6
-            or resolved["y_mm"] < -1e-6
-            or resolved["y_mm"] > H + 1e-6
-        ):
-            oob_list.append((oid, f"outside_canvas: {oid} anchor ({resolved['x_mm']:.2f}, {resolved['y_mm']:.2f})"))
-        if "x2_mm" in resolved and (
-            resolved["x2_mm"] < -1e-6
-            or resolved["x2_mm"] > W + 1e-6
-            or resolved["y2_mm"] < -1e-6
-            or resolved["y2_mm"] > H + 1e-6
-        ):
-            oob_list.append((oid, f"outside_canvas: {oid} endpoint ({resolved['x2_mm']:.2f}, {resolved['y2_mm']:.2f})"))
-
-        if kind == "elbow_callout":
-            segs, tbb, start = _callout_geometry(resolved, font, {})
-            for seg in segs:
-                leader_segs.append((oid, seg))
-                if (
-                    min(seg[0], seg[2]) < -1e-6
-                    or max(seg[0], seg[2]) > W + 1e-6
-                    or min(seg[1], seg[3]) < -1e-6
-                    or max(seg[1], seg[3]) > H + 1e-6
-                ):
-                    oob_list.append((oid, f"outside_canvas: {oid} leader outside canvas"))
-            text_boxes.append((oid, oid + "_text", tbb))
-            fonts_seen.append((oid, float(resolved.get("font_size_pt", 9.0))))
+            # Raw coordinate bounds check matching validator.py
             if (
-                start[0] < -1e-6
-                or start[0] > W + 1e-6
-                or start[1] < -1e-6
-                or start[1] > H + 1e-6
-                or outside_canvas(tbb, W, H)
+                resolved["x_mm"] < -1e-6
+                or resolved["x_mm"] > W + 1e-6
+                or resolved["y_mm"] < -1e-6
+                or resolved["y_mm"] > H + 1e-6
             ):
-                oob_list.append((oid, f"outside_canvas: {oid} text box {tuple(round(v, 2) for v in tbb)}"))
-        else:
-            try:
-                parts = list(_parts(resolved, font, rects))
-            except Exception:
-                parts = [resolved]
-            for part in parts:
-                if part.get("text") or part.get("label"):
-                    bb = mark_bounds(part, font)
-                    text_boxes.append((oid, part["id"], bb))
-                    fonts_seen.append((oid, float(part.get("font_size_pt", resolved.get("font_size_pt", 9.0)))))
-                    if outside_canvas(bb, W, H):
-                        oob_list.append((oid, f"outside_canvas: {part['id']} box {tuple(round(v, 2) for v in bb)}"))
-                elif part["type"] == "box":
-                    bx, by = float(part["x_mm"]), float(part["y_mm"])
-                    bw, bh = float(part.get("w_mm", 0.0)), float(part.get("h_mm", 0.0))
-                    if bx < -1e-6 or by < -1e-6 or bx + bw > W + 1e-6 or by + bh > H + 1e-6:
-                        oob_list.append((oid, f"outside_canvas: {part['id']} box"))
+                oob_list.append((oid, f"outside_canvas: {oid} anchor ({resolved['x_mm']:.2f}, {resolved['y_mm']:.2f})"))
+            if "x2_mm" in resolved and (
+                resolved["x2_mm"] < -1e-6
+                or resolved["x2_mm"] > W + 1e-6
+                or resolved["y2_mm"] < -1e-6
+                or resolved["y2_mm"] > H + 1e-6
+            ):
+                oob_list.append((oid, f"outside_canvas: {oid} endpoint ({resolved['x2_mm']:.2f}, {resolved['y2_mm']:.2f})"))
+
+            if kind == "elbow_callout":
+                segs, tbb, start = _callout_geometry(resolved, font, {}, cjk_font=eff_cjk)
+                for seg in segs:
+                    leader_segs.append((oid, seg))
+                    if (
+                        min(seg[0], seg[2]) < -1e-6
+                        or max(seg[0], seg[2]) > W + 1e-6
+                        or min(seg[1], seg[3]) < -1e-6
+                        or max(seg[1], seg[3]) > H + 1e-6
+                    ):
+                        oob_list.append((oid, f"outside_canvas: {oid} leader outside canvas"))
+                text_boxes.append((oid, oid + "_text", tbb))
+                fonts_seen.append((oid, float(resolved.get("font_size_pt", 9.0))))
+                if (
+                    start[0] < -1e-6
+                    or start[0] > W + 1e-6
+                    or start[1] < -1e-6
+                    or start[1] > H + 1e-6
+                    or outside_canvas(tbb, W, H)
+                ):
+                    oob_list.append((oid, f"outside_canvas: {oid} text box {tuple(round(v, 2) for v in tbb)}"))
+            else:
+                try:
+                    parts = list(_parts(resolved, font, rects, cjk_font=eff_cjk))
+                except Exception:
+                    parts = [resolved]
+                for part in parts:
+                    if part.get("text") or part.get("label"):
+                        bb = mark_bounds(part, font, cjk_font=eff_cjk)
+                        text_boxes.append((oid, part["id"], bb))
+                        fonts_seen.append((oid, float(part.get("font_size_pt", resolved.get("font_size_pt", 9.0)))))
+                        if outside_canvas(bb, W, H):
+                            oob_list.append((oid, f"outside_canvas: {part['id']} box {tuple(round(v, 2) for v in bb)}"))
+                    elif part["type"] == "box":
+                        bx, by = float(part["x_mm"]), float(part["y_mm"])
+                        bw, bh = float(part.get("w_mm", 0.0)), float(part.get("h_mm", 0.0))
+                        if bx < -1e-6 or by < -1e-6 or bx + bw > W + 1e-6 or by + bh > H + 1e-6:
+                            oob_list.append((oid, f"outside_canvas: {part['id']} box"))
 
     return text_boxes, leader_segs, fonts_seen, oob_list
 
@@ -1132,9 +1161,11 @@ def _inspect_violations(
     rects: Dict[str, Any],
     font: str,
     min_font_pt: float,
+    cjk_font: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Return structured and flat string violation lists across all overlays."""
-    text_boxes, leader_segs, fonts_seen, oob_list = _collect_overlay_state(ir, rects, font)
+    eff_cjk = cjk_font if cjk_font is not None else ir.get("meta", {}).get("cjk_font_family")
+    text_boxes, leader_segs, fonts_seen, oob_list = _collect_overlay_state(ir, rects, font, cjk_font=eff_cjk)
     messages: List[str] = []
     seen_msgs: Set[str] = set()
 
@@ -1403,12 +1434,13 @@ def _place_side_group(
     H: float,
     rects: Dict[str, Tuple[Tuple[float, float, float, float], bool]],
     busy: _BusynessField,
+    cjk_font: Optional[str] = None,
 ) -> None:
     """Place all elbow_callouts assigned to `side` using PAVA 1D relaxation + crossing-free knee routing."""
     if not group_items:
         return
 
-    metrics = [_callout_text_metrics(it, font) for it in group_items]
+    metrics = [_callout_text_metrics(it, font, cjk_font=cjk_font) for it in group_items]
     pts = [float(it.get("font_size_pt", 9.0)) for it in group_items]
 
     if side in ("right", "left"):
@@ -1664,12 +1696,14 @@ def _solve_auto_callouts(
     font: str,
     rects: Dict[str, Tuple[Tuple[float, float, float, float], bool]],
     busy: _BusynessField,
+    cjk_font: Optional[str] = None,
 ) -> None:
     """Assign optimal clean sides & crossing-free PAVA rails to all `end: 'auto'` elbow_callouts."""
     if not auto_callouts:
         return
     W = float(ir["meta"]["canvas_mm"]["width"])
     H = float(ir["meta"]["canvas_mm"]["height"])
+    eff_cjk = cjk_font if cjk_font is not None else ir.get("meta", {}).get("cjk_font_family")
 
     # Score all 4 sides per callout
     side_choices: Dict[str, List[Tuple[float, str]]] = {}
@@ -1679,7 +1713,7 @@ def _solve_auto_callouts(
     for it in auto_callouts:
         oid = it["id"]
         tx, ty = float(it["x_mm"]), float(it["y_mm"])
-        tw, above, below, th = _callout_text_metrics(it, font)
+        tw, above, below, th = _callout_text_metrics(it, font, cjk_font=eff_cjk)
         metrics_by_id[oid] = (tw, above, below, th)
         pt = float(it.get("font_size_pt", 9.0))
         lrect = _find_target_layer_rect(it, rects, W, H)
@@ -1744,14 +1778,14 @@ def _solve_auto_callouts(
         for it in auto_callouts:
             buckets[assigned_side[it["id"]]].append(it)
         for side in ("right", "left", "top", "bottom"):
-            _place_side_group(side, buckets[side], font, W, H, rects, busy)
+            _place_side_group(side, buckets[side], font, W, H, rects, busy, cjk_font=eff_cjk)
 
     _run_all_sides()
 
     # Cross-side crossing resolution: if two callouts on DIFFERENT sides cross, migrate one to the shared/next clean side
     id_map = {it["id"]: it for it in auto_callouts}
     for _ in range(len(auto_callouts) * 3):
-        segs_by_id = {it["id"]: _callout_geometry(it, font, {})[0] for it in auto_callouts}
+        segs_by_id = {it["id"]: _callout_geometry(it, font, {}, cjk_font=eff_cjk)[0] for it in auto_callouts}
         crossing_pair = None
         ids_list = [it["id"] for it in auto_callouts]
         for i in range(len(ids_list)):
@@ -1794,9 +1828,10 @@ def _solve_auto_text(
     occupied_boxes: Sequence[BBox],
     leader_segs: Sequence[Segment],
     busy: _BusynessField,
+    cjk_font: Optional[str] = None,
 ) -> None:
     """Place a `pos: 'auto'` text overlay at the cleanest conflict-free canvas position."""
-    l_off, t_off, r_off, b_off = _text_anchor_extents(item, font)
+    l_off, t_off, r_off, b_off = _text_anchor_extents(item, font, cjk_font=cjk_font)
     x_min = _EDGE_PAD_MM - l_off
     x_max = W - _EDGE_PAD_MM - r_off
     y_min = _EDGE_PAD_MM - t_off
@@ -1834,13 +1869,14 @@ def _clamp_overlay_to_canvas(
     W: float,
     H: float,
     rects: Dict[str, Any],
+    cjk_font: Optional[str] = None,
 ) -> bool:
     """Clamp a movable overlay back inside canvas bounds. Returns True if modified."""
     kind = item["type"]
     before = _snapshot_overlay(item)
 
     if kind == "text":
-        l_off, t_off, r_off, b_off = _text_anchor_extents(item, font)
+        l_off, t_off, r_off, b_off = _text_anchor_extents(item, font, cjk_font=cjk_font)
         x_min, x_max = _EDGE_PAD_MM - l_off, W - _EDGE_PAD_MM - r_off
         y_min, y_max = _EDGE_PAD_MM - t_off, H - _EDGE_PAD_MM - b_off
         nx = W * 0.5 if x_min > x_max else min(max(float(item["x_mm"]), x_min), x_max)
@@ -1850,7 +1886,7 @@ def _clamp_overlay_to_canvas(
         tx, ty = float(item["x_mm"]), float(item["y_mm"])
         u, v = float(item["x2_mm"]), float(item["y2_mm"])
         pt = float(item.get("font_size_pt", 9.0))
-        tw, above, below, _ = _callout_text_metrics(item, font)
+        tw, above, below, _ = _callout_text_metrics(item, font, cjk_font=cjk_font)
         side = item.get("side", "right" if u >= tx else "left")
 
         # Flip side if current side cannot physically fit
@@ -1883,13 +1919,13 @@ def _clamp_overlay_to_canvas(
             _apply_callout_update(item, u, v, side)
     elif kind in ("box", "colorbar", "legend"):
         try:
-            parts = list(_parts(resolve_mark(item, rects) if rects else item, font, rects))
+            parts = list(_parts(resolve_mark(item, rects) if rects else item, font, rects, cjk_font=cjk_font))
         except Exception:
             parts = [item]
         boxes = []
         for p in parts:
             if p.get("text") or p.get("label"):
-                boxes.append(mark_bounds(p, font))
+                boxes.append(mark_bounds(p, font, cjk_font=cjk_font))
             elif p["type"] == "box":
                 boxes.append((p["x_mm"], p["y_mm"], p["x_mm"] + p["w_mm"], p["y_mm"] + p["h_mm"]))
         if boxes:
@@ -1910,7 +1946,7 @@ def _clamp_overlay_to_canvas(
             if abs(dx) > 1e-4 or abs(dy) > 1e-4:
                 _apply_pos_update(item, float(item["x_mm"]) + dx, float(item["y_mm"]) + dy)
     elif kind == "scale_bar":
-        bb = mark_bounds(item, font) if item.get("label") else (item["x_mm"], item["y_mm"], item["x2_mm"], item["y_mm"])
+        bb = mark_bounds(item, font, cjk_font=cjk_font) if item.get("label") else (item["x_mm"], item["y_mm"], item["x2_mm"], item["y_mm"])
         xmin = min(bb[0], float(item["x_mm"]))
         xmax = max(bb[2], float(item["x2_mm"]))
         ymin = min(bb[1], float(item["y_mm"]))
@@ -1931,10 +1967,11 @@ def _best_local_escape_text(
     W: float,
     H: float,
     busy: _BusynessField,
+    cjk_font: Optional[str] = None,
 ) -> Tuple[float, float]:
     """Find minimal-displacement conflict-free position for a movable text overlay."""
     ox, oy = float(item["x_mm"]), float(item["y_mm"])
-    l_off, t_off, r_off, b_off = _text_anchor_extents(item, font)
+    l_off, t_off, r_off, b_off = _text_anchor_extents(item, font, cjk_font=cjk_font)
     x_min, x_max = _EDGE_PAD_MM - l_off, W - _EDGE_PAD_MM - r_off
     y_min, y_max = _EDGE_PAD_MM - t_off, H - _EDGE_PAD_MM - b_off
     if x_min > x_max:
@@ -1991,13 +2028,14 @@ def _best_local_escape_callout(
     W: float,
     H: float,
     busy: _BusynessField,
+    cjk_font: Optional[str] = None,
 ) -> Tuple[float, float, str, Optional[Tuple[float, float]]]:
     """Find minimal-displacement conflict-free (u, v, side, elbow) for a movable elbow_callout."""
     tx, ty = float(item["x_mm"]), float(item["y_mm"])
     ou, ov = float(item["x2_mm"]), float(item["y2_mm"])
     oside = item.get("side", "right" if ou >= tx else "left")
     pt = float(item.get("font_size_pt", 9.0))
-    tw, above, below, th = _callout_text_metrics(item, font)
+    tw, above, below, th = _callout_text_metrics(item, font, cjk_font=cjk_font)
     v_off = pt * 0.24 + 1.0
 
     # Generate candidate (u, v, side, elbow)
@@ -2065,7 +2103,7 @@ def _best_local_escape_callout(
             probe["elbow_mm"] = [ec[0], ec[1]]
         else:
             probe.pop("elbow_mm", None)
-        segs, tbb, start = _callout_geometry(probe, font, {})
+        segs, tbb, start = _callout_geometry(probe, font, {}, cjk_font=cjk_font)
         if (
             outside_canvas(tbb, W, H)
             or start[0] < 0.0
@@ -2119,271 +2157,282 @@ def solve_canvas_overlays(
     ir_hard_min = float(ir.get("constraints", {}).get("hard", {}).get("min_font_pt", 0.0) or 0.0)
     min_font_pt = max(journal_min, ir_hard_min) if ir_hard_min > 0 else journal_min
 
-    rects = _safe_layer_rects(ir, base)
-    busy = _BusynessField(ir, base, rects)
+    with _figure_cjk_context(ir.get("meta")) as fig_cjk:
+        rects = _safe_layer_rects(ir, base)
+        busy = _BusynessField(ir, base, rects)
 
-    # Track initial states and move reasons
-    initial_snaps: Dict[str, Dict[str, Any]] = {ov["id"]: _snapshot_overlay(ov) for ov in overlays}
-    move_reasons: Dict[str, str] = {}
-    resized: List[Dict[str, Any]] = []
+        # Track initial states and move reasons
+        initial_snaps: Dict[str, Dict[str, Any]] = {ov["id"]: _snapshot_overlay(ov) for ov in overlays}
+        move_reasons: Dict[str, str] = {}
+        resized: List[Dict[str, Any]] = []
 
-    # Step 1: Font floor enforcement (when autofix=True)
-    if autofix:
+        # Step 1: Font floor enforcement (when autofix=True)
+        if autofix:
+            for ov in overlays:
+                oid = ov["id"]
+                has_text = ov["type"] in ("text", "elbow_callout", "legend", "colorbar") or bool(ov.get("text") or ov.get("label"))
+                if not has_text:
+                    continue
+                cur_pt = float(ov.get("font_size_pt", 9.0))
+                if cur_pt < min_font_pt - 1e-6 and oid not in locked_set:
+                    ov["font_size_pt"] = round(min_font_pt, 2)
+                    resized.append(
+                        {
+                            "id": oid,
+                            "reason": "min_font_pt",
+                            "before": {"font_size_pt": cur_pt},
+                            "after": {"font_size_pt": ov["font_size_pt"]},
+                        }
+                    )
+
+        # Step 2: Solve `auto` elbow_callouts first, then `auto` text overlays
+        auto_callouts = [ov for ov in overlays if ov["id"] in auto_set and ov["id"] not in locked_set and ov["type"] == "elbow_callout"]
+        auto_texts = [ov for ov in overlays if ov["id"] in auto_set and ov["id"] not in locked_set and ov["type"] == "text"]
+
+        if auto_callouts:
+            _solve_auto_callouts(ir, auto_callouts, font, rects, busy, cjk_font=fig_cjk)
+            for ov in auto_callouts:
+                move_reasons[ov["id"]] = "auto_callout"
+
+        if auto_texts:
+            # Collect all currently placed boxes & leaders (excluding still-unplaced auto_texts)
+            pending_text_ids = {ov["id"] for ov in auto_texts}
+            for ov in auto_texts:
+                tb_all, ls_all, _, _ = _collect_overlay_state(ir, rects, font, cjk_font=fig_cjk)
+                occ_boxes = [bb for pid, _pname, bb in tb_all if pid != ov["id"] and pid not in pending_text_ids]
+                occ_segs = [seg for pid, seg in ls_all if pid != ov["id"]]
+                _solve_auto_text(ov, font, W, H, occ_boxes, occ_segs, busy, cjk_font=fig_cjk)
+                pending_text_ids.discard(ov["id"])
+                move_reasons[ov["id"]] = "auto_text"
+
+        # Step 3: Autofix relaxation loop (also polishes any remaining conflicts on auto overlays when auto_set non-empty)
+        ov_by_id = {ov["id"]: ov for ov in overlays}
+
+        def _can_move(oid: str) -> bool:
+            if oid in locked_set:
+                return False
+            if autofix:
+                return True
+            return oid in auto_set
+
+        max_iters = 25 if autofix else (10 if auto_set else 0)
+        for _iteration in range(max_iters):
+            viol = _inspect_violations(ir, rects, font, min_font_pt, cjk_font=fig_cjk)
+            if not (viol["oob_ids"] or viol["text_overlaps"] or viol["leader_crossings"] or viol["leader_text_hits"]):
+                break
+
+            changed_this_iter = False
+
+            # 3a. Clamp out-of-canvas movable overlays
+            for oid in sorted(viol["oob_ids"]):
+                if not _can_move(oid) or oid not in ov_by_id:
+                    continue
+                if _clamp_overlay_to_canvas(ov_by_id[oid], font, W, H, rects, cjk_font=fig_cjk):
+                    move_reasons.setdefault(oid, "out_of_canvas")
+                    changed_this_iter = True
+
+            # 3b. Uncross crossing callout leaders
+            if viol["leader_crossings"]:
+                # First try swapping ends for movable pairs sharing a side
+                for a_id, b_id in viol["leader_crossings"]:
+                    oa, ob = ov_by_id.get(a_id), ov_by_id.get(b_id)
+                    if not oa or not ob or oa["type"] != "elbow_callout" or ob["type"] != "elbow_callout":
+                        continue
+                    if _can_move(a_id) and _can_move(b_id):
+                        # Try swapping (x2, y2, side) directly first if it reduces crossings
+                        sa = oa.get("side", "right" if oa["x2_mm"] >= oa["x_mm"] else "left")
+                        sb = ob.get("side", "right" if ob["x2_mm"] >= ob["x_mm"] else "left")
+                        ua, va = float(oa["x2_mm"]), float(oa["y2_mm"])
+                        ub, vb = float(ob["x2_mm"]), float(ob["y2_mm"])
+                        if sa == sb:
+                            # Swap ends in place (minimal displacement preserving rail topology) with clean shared corridor
+                            txa, tya = float(oa["x_mm"]), float(oa["y_mm"])
+                            txb, tyb = float(ob["x_mm"]), float(ob["y_mm"])
+                            if sa == "right":
+                                min_u = min(ua, ub)
+                                max_tx = max(txa, txb)
+                                stub = min(2.5, max(0.5, (min_u - max_tx) * 0.3)) if min_u > max_tx + 0.6 else 0.0
+                                kx = max(0.2, min(W - 0.2, min_u - stub))
+                                ea, eb = (kx, vb), (kx, va)
+                            elif sa == "left":
+                                max_u = max(ua, ub)
+                                min_tx = min(txa, txb)
+                                stub = min(2.5, max(0.5, (min_tx - max_u) * 0.3)) if min_tx > max_u + 0.6 else 0.0
+                                kx = max(0.2, min(W - 0.2, max_u + stub))
+                                ea, eb = (kx, vb), (kx, va)
+                            elif sa == "top":
+                                max_v = max(va, vb)
+                                min_ty = min(tya, tyb)
+                                stub = min(2.0, max(0.4, (min_ty - max_v) * 0.3)) if min_ty > max_v + 0.5 else 0.0
+                                ky = max(0.2, min(H - 0.2, max_v + stub))
+                                ea, eb = (ub, ky), (ua, ky)
+                            else:
+                                min_v = min(va, vb)
+                                max_ty = max(tya, tyb)
+                                stub = min(2.0, max(0.4, (min_v - max_ty) * 0.3)) if min_v > max_ty + 0.5 else 0.0
+                                ky = max(0.2, min(H - 0.2, min_v - stub))
+                                ea, eb = (ub, ky), (ua, ky)
+
+                            prev_a, prev_b = copy.deepcopy(oa), copy.deepcopy(ob)
+                            _apply_callout_update(oa, ub, vb, sb, elbow=ea)
+                            _apply_callout_update(ob, ua, va, sa, elbow=eb)
+                            sa_segs = _callout_geometry(oa, font, {}, cjk_font=fig_cjk)[0]
+                            sb_segs = _callout_geometry(ob, font, {}, cjk_font=fig_cjk)[0]
+                            if not any(segments_intersect(s1, s2) for s1 in sa_segs for s2 in sb_segs):
+                                move_reasons.setdefault(a_id, "leader_crossing")
+                                move_reasons.setdefault(b_id, "leader_crossing")
+                                changed_this_iter = True
+                                break
+                            # Revert and fall through to escape search if swap did not uncross
+                            oa.clear()
+                            oa.update(prev_a)
+                            ob.clear()
+                            ob.update(prev_b)
+                    # Otherwise relocate whichever one is movable
+                    mover = b_id if _can_move(b_id) else (a_id if _can_move(a_id) else None)
+                    if mover is not None:
+                        tb_all, ls_all, _, _ = _collect_overlay_state(ir, rects, font, cjk_font=fig_cjk)
+                        other_boxes = [bb for pid, _, bb in tb_all if pid != mover]
+                        other_leaders = [seg for pid, seg in ls_all if pid != mover]
+                        nu, nv, ns, ne = _best_local_escape_callout(
+                            ov_by_id[mover], other_boxes, other_leaders, font, W, H, busy, cjk_font=fig_cjk
+                        )
+                        _apply_callout_update(ov_by_id[mover], nu, nv, ns, ne)
+                        move_reasons.setdefault(mover, "leader_crossing")
+                        changed_this_iter = True
+                        break
+
+            if changed_this_iter:
+                continue
+
+            # 3c. Resolve text-text overlaps
+            if viol["text_overlaps"]:
+                for a_id, b_id in viol["text_overlaps"]:
+                    can_a = _can_move(a_id) and a_id in ov_by_id
+                    can_b = _can_move(b_id) and b_id in ov_by_id
+                    if not can_a and not can_b:
+                        continue
+                    # Pick mover: prefer unlocked; if both unlocked, prefer auto_set, else move b_id
+                    if can_a and not can_b:
+                        mover = a_id
+                    elif can_b and not can_a:
+                        mover = b_id
+                    elif a_id in auto_set and b_id not in auto_set:
+                        mover = a_id
+                    else:
+                        mover = b_id
+
+                    ov = ov_by_id[mover]
+                    tb_all, ls_all, _, _ = _collect_overlay_state(ir, rects, font, cjk_font=fig_cjk)
+                    other_boxes = [bb for pid, _, bb in tb_all if pid != mover]
+                    other_leaders = [seg for pid, seg in ls_all if pid != mover]
+                    before = _snapshot_overlay(ov)
+
+                    if ov["type"] == "text":
+                        nx, ny = _best_local_escape_text(
+                            ov, other_boxes, other_leaders, font, W, H, busy, cjk_font=fig_cjk
+                        )
+                        _apply_pos_update(ov, nx, ny)
+                    elif ov["type"] == "elbow_callout":
+                        nu, nv, ns, ne = _best_local_escape_callout(
+                            ov, other_boxes, other_leaders, font, W, H, busy, cjk_font=fig_cjk
+                        )
+                        _apply_callout_update(ov, nu, nv, ns, ne)
+                    elif ov["type"] in ("legend", "colorbar", "box", "scale_bar"):
+                        # Nudge vertically or horizontally by minimal clearance
+                        own_bbs = [bb for pid, _, bb in tb_all if pid == mover]
+                        if own_bbs:
+                            my_bb = (
+                                min(b[0] for b in own_bbs),
+                                min(b[1] for b in own_bbs),
+                                max(b[2] for b in own_bbs),
+                                max(b[3] for b in own_bbs),
+                            )
+                            for ob in other_boxes:
+                                if boxes_overlap(my_bb, ob, pad=0.45):
+                                    dy_down = ob[3] + _TEXT_GAP_MM - my_bb[1]
+                                    dy_up = ob[1] - _TEXT_GAP_MM - my_bb[3]
+                                    dy = dy_down if abs(dy_down) <= abs(dy_up) else dy_up
+                                    _apply_pos_update(ov, float(ov["x_mm"]), float(ov["y_mm"]) + dy)
+                                    _clamp_overlay_to_canvas(ov, font, W, H, rects, cjk_font=fig_cjk)
+                                    break
+
+                    if _snapshot_overlay(ov) != before:
+                        move_reasons.setdefault(mover, "overlap_avoidance")
+                        changed_this_iter = True
+                        break
+
+            if changed_this_iter:
+                continue
+
+            # 3d. Resolve leader-text intersections
+            if viol["leader_text_hits"]:
+                for l_id, t_id in viol["leader_text_hits"]:
+                    tb_all, ls_all, _, _ = _collect_overlay_state(ir, rects, font, cjk_font=fig_cjk)
+                    if _can_move(t_id) and t_id in ov_by_id and ov_by_id[t_id]["type"] == "text":
+                        ov = ov_by_id[t_id]
+                        before = _snapshot_overlay(ov)
+                        other_boxes = [bb for pid, _, bb in tb_all if pid != t_id]
+                        other_leaders = [seg for pid, seg in ls_all if pid != t_id]
+                        nx, ny = _best_local_escape_text(
+                            ov, other_boxes, other_leaders, font, W, H, busy, cjk_font=fig_cjk
+                        )
+                        _apply_pos_update(ov, nx, ny)
+                        if _snapshot_overlay(ov) != before:
+                            move_reasons.setdefault(t_id, "leader_text_intersection")
+                            changed_this_iter = True
+                            break
+                    if _can_move(l_id) and l_id in ov_by_id and ov_by_id[l_id]["type"] == "elbow_callout":
+                        ov = ov_by_id[l_id]
+                        before = _snapshot_overlay(ov)
+                        other_boxes = [bb for pid, _, bb in tb_all if pid != l_id]
+                        other_leaders = [seg for pid, seg in ls_all if pid != l_id]
+                        nu, nv, ns, ne = _best_local_escape_callout(
+                            ov, other_boxes, other_leaders, font, W, H, busy, cjk_font=fig_cjk
+                        )
+                        _apply_callout_update(ov, nu, nv, ns, ne)
+                        if _snapshot_overlay(ov) != before:
+                            move_reasons.setdefault(l_id, "leader_text_intersection")
+                            changed_this_iter = True
+                            break
+
+            if not changed_this_iter:
+                break
+
+        # Build final diff report
+        moved: List[Dict[str, Any]] = []
         for ov in overlays:
             oid = ov["id"]
-            has_text = ov["type"] in ("text", "elbow_callout", "legend", "colorbar") or bool(ov.get("text") or ov.get("label"))
-            if not has_text:
-                continue
-            cur_pt = float(ov.get("font_size_pt", 9.0))
-            if cur_pt < min_font_pt - 1e-6 and oid not in locked_set:
-                ov["font_size_pt"] = round(min_font_pt, 2)
-                resized.append(
+            before_snap = initial_snaps[oid]
+            after_snap = _snapshot_overlay(ov)
+            # Check whether geometric coords/side changed (ignore font_size_pt-only changes tracked in resized)
+            geom_keys = ("x_mm", "y_mm", "x2_mm", "y2_mm", "elbow_mm", "side")
+            geom_changed = any(before_snap.get(k) != after_snap.get(k) for k in geom_keys)
+            if geom_changed or oid in auto_set:
+                if oid in auto_set:
+                    before_rec: Dict[str, Any] = (
+                        {"end": "auto"} if ov["type"] == "elbow_callout" else {"pos": "auto"}
+                    )
+                else:
+                    before_rec = {k: before_snap[k] for k in geom_keys if k in before_snap}
+                after_rec = {k: after_snap[k] for k in geom_keys if k in after_snap}
+                moved.append(
                     {
                         "id": oid,
-                        "reason": "min_font_pt",
-                        "before": {"font_size_pt": cur_pt},
-                        "after": {"font_size_pt": ov["font_size_pt"]},
+                        "reason": move_reasons.get(oid, "auto_callout" if ov["type"] == "elbow_callout" else "overlap_avoidance"),
+                        "before": before_rec,
+                        "after": after_rec,
                     }
                 )
 
-    # Step 2: Solve `auto` elbow_callouts first, then `auto` text overlays
-    auto_callouts = [ov for ov in overlays if ov["id"] in auto_set and ov["id"] not in locked_set and ov["type"] == "elbow_callout"]
-    auto_texts = [ov for ov in overlays if ov["id"] in auto_set and ov["id"] not in locked_set and ov["type"] == "text"]
-
-    if auto_callouts:
-        _solve_auto_callouts(ir, auto_callouts, font, rects, busy)
-        for ov in auto_callouts:
-            move_reasons[ov["id"]] = "auto_callout"
-
-    if auto_texts:
-        # Collect all currently placed boxes & leaders (excluding still-unplaced auto_texts)
-        pending_text_ids = {ov["id"] for ov in auto_texts}
-        for ov in auto_texts:
-            tb_all, ls_all, _, _ = _collect_overlay_state(ir, rects, font)
-            occ_boxes = [bb for pid, _pname, bb in tb_all if pid != ov["id"] and pid not in pending_text_ids]
-            occ_segs = [seg for pid, seg in ls_all if pid != ov["id"]]
-            _solve_auto_text(ov, font, W, H, occ_boxes, occ_segs, busy)
-            pending_text_ids.discard(ov["id"])
-            move_reasons[ov["id"]] = "auto_text"
-
-    # Step 3: Autofix relaxation loop (also polishes any remaining conflicts on auto overlays when auto_set non-empty)
-    ov_by_id = {ov["id"]: ov for ov in overlays}
-
-    def _can_move(oid: str) -> bool:
-        if oid in locked_set:
-            return False
-        if autofix:
-            return True
-        return oid in auto_set
-
-    max_iters = 25 if autofix else (10 if auto_set else 0)
-    for _iteration in range(max_iters):
-        viol = _inspect_violations(ir, rects, font, min_font_pt)
-        if not (viol["oob_ids"] or viol["text_overlaps"] or viol["leader_crossings"] or viol["leader_text_hits"]):
-            break
-
-        changed_this_iter = False
-
-        # 3a. Clamp out-of-canvas movable overlays
-        for oid in sorted(viol["oob_ids"]):
-            if not _can_move(oid) or oid not in ov_by_id:
-                continue
-            if _clamp_overlay_to_canvas(ov_by_id[oid], font, W, H, rects):
-                move_reasons.setdefault(oid, "out_of_canvas")
-                changed_this_iter = True
-
-        # 3b. Uncross crossing callout leaders
-        if viol["leader_crossings"]:
-            # First try swapping ends for movable pairs sharing a side
-            for a_id, b_id in viol["leader_crossings"]:
-                oa, ob = ov_by_id.get(a_id), ov_by_id.get(b_id)
-                if not oa or not ob or oa["type"] != "elbow_callout" or ob["type"] != "elbow_callout":
-                    continue
-                if _can_move(a_id) and _can_move(b_id):
-                    # Try swapping (x2, y2, side) directly first if it reduces crossings
-                    sa = oa.get("side", "right" if oa["x2_mm"] >= oa["x_mm"] else "left")
-                    sb = ob.get("side", "right" if ob["x2_mm"] >= ob["x_mm"] else "left")
-                    ua, va = float(oa["x2_mm"]), float(oa["y2_mm"])
-                    ub, vb = float(ob["x2_mm"]), float(ob["y2_mm"])
-                    if sa == sb:
-                        # Swap ends in place (minimal displacement preserving rail topology) with clean shared corridor
-                        txa, tya = float(oa["x_mm"]), float(oa["y_mm"])
-                        txb, tyb = float(ob["x_mm"]), float(ob["y_mm"])
-                        if sa == "right":
-                            min_u = min(ua, ub)
-                            max_tx = max(txa, txb)
-                            stub = min(2.5, max(0.5, (min_u - max_tx) * 0.3)) if min_u > max_tx + 0.6 else 0.0
-                            kx = max(0.2, min(W - 0.2, min_u - stub))
-                            ea, eb = (kx, vb), (kx, va)
-                        elif sa == "left":
-                            max_u = max(ua, ub)
-                            min_tx = min(txa, txb)
-                            stub = min(2.5, max(0.5, (min_tx - max_u) * 0.3)) if min_tx > max_u + 0.6 else 0.0
-                            kx = max(0.2, min(W - 0.2, max_u + stub))
-                            ea, eb = (kx, vb), (kx, va)
-                        elif sa == "top":
-                            max_v = max(va, vb)
-                            min_ty = min(tya, tyb)
-                            stub = min(2.0, max(0.4, (min_ty - max_v) * 0.3)) if min_ty > max_v + 0.5 else 0.0
-                            ky = max(0.2, min(H - 0.2, max_v + stub))
-                            ea, eb = (ub, ky), (ua, ky)
-                        else:
-                            min_v = min(va, vb)
-                            max_ty = max(tya, tyb)
-                            stub = min(2.0, max(0.4, (min_v - max_ty) * 0.3)) if min_v > max_ty + 0.5 else 0.0
-                            ky = max(0.2, min(H - 0.2, min_v - stub))
-                            ea, eb = (ub, ky), (ua, ky)
-
-                        prev_a, prev_b = copy.deepcopy(oa), copy.deepcopy(ob)
-                        _apply_callout_update(oa, ub, vb, sb, elbow=ea)
-                        _apply_callout_update(ob, ua, va, sa, elbow=eb)
-                        sa_segs = _callout_geometry(oa, font, {})[0]
-                        sb_segs = _callout_geometry(ob, font, {})[0]
-                        if not any(segments_intersect(s1, s2) for s1 in sa_segs for s2 in sb_segs):
-                            move_reasons.setdefault(a_id, "leader_crossing")
-                            move_reasons.setdefault(b_id, "leader_crossing")
-                            changed_this_iter = True
-                            break
-                        # Revert and fall through to escape search if swap did not uncross
-                        oa.clear()
-                        oa.update(prev_a)
-                        ob.clear()
-                        ob.update(prev_b)
-                # Otherwise relocate whichever one is movable
-                mover = b_id if _can_move(b_id) else (a_id if _can_move(a_id) else None)
-                if mover is not None:
-                    tb_all, ls_all, _, _ = _collect_overlay_state(ir, rects, font)
-                    other_boxes = [bb for pid, _, bb in tb_all if pid != mover]
-                    other_leaders = [seg for pid, seg in ls_all if pid != mover]
-                    nu, nv, ns, ne = _best_local_escape_callout(ov_by_id[mover], other_boxes, other_leaders, font, W, H, busy)
-                    _apply_callout_update(ov_by_id[mover], nu, nv, ns, ne)
-                    move_reasons.setdefault(mover, "leader_crossing")
-                    changed_this_iter = True
-                    break
-
-        if changed_this_iter:
-            continue
-
-        # 3c. Resolve text-text overlaps
-        if viol["text_overlaps"]:
-            for a_id, b_id in viol["text_overlaps"]:
-                can_a = _can_move(a_id) and a_id in ov_by_id
-                can_b = _can_move(b_id) and b_id in ov_by_id
-                if not can_a and not can_b:
-                    continue
-                # Pick mover: prefer unlocked; if both unlocked, prefer auto_set, else move b_id
-                if can_a and not can_b:
-                    mover = a_id
-                elif can_b and not can_a:
-                    mover = b_id
-                elif a_id in auto_set and b_id not in auto_set:
-                    mover = a_id
-                else:
-                    mover = b_id
-
-                ov = ov_by_id[mover]
-                tb_all, ls_all, _, _ = _collect_overlay_state(ir, rects, font)
-                other_boxes = [bb for pid, _, bb in tb_all if pid != mover]
-                other_leaders = [seg for pid, seg in ls_all if pid != mover]
-                before = _snapshot_overlay(ov)
-
-                if ov["type"] == "text":
-                    nx, ny = _best_local_escape_text(ov, other_boxes, other_leaders, font, W, H, busy)
-                    _apply_pos_update(ov, nx, ny)
-                elif ov["type"] == "elbow_callout":
-                    nu, nv, ns, ne = _best_local_escape_callout(ov, other_boxes, other_leaders, font, W, H, busy)
-                    _apply_callout_update(ov, nu, nv, ns, ne)
-                elif ov["type"] in ("legend", "colorbar", "box", "scale_bar"):
-                    # Nudge vertically or horizontally by minimal clearance
-                    own_bbs = [bb for pid, _, bb in tb_all if pid == mover]
-                    if own_bbs:
-                        my_bb = (
-                            min(b[0] for b in own_bbs),
-                            min(b[1] for b in own_bbs),
-                            max(b[2] for b in own_bbs),
-                            max(b[3] for b in own_bbs),
-                        )
-                        for ob in other_boxes:
-                            if boxes_overlap(my_bb, ob, pad=0.45):
-                                dy_down = ob[3] + _TEXT_GAP_MM - my_bb[1]
-                                dy_up = ob[1] - _TEXT_GAP_MM - my_bb[3]
-                                dy = dy_down if abs(dy_down) <= abs(dy_up) else dy_up
-                                _apply_pos_update(ov, float(ov["x_mm"]), float(ov["y_mm"]) + dy)
-                                _clamp_overlay_to_canvas(ov, font, W, H, rects)
-                                break
-
-                if _snapshot_overlay(ov) != before:
-                    move_reasons.setdefault(mover, "overlap_avoidance")
-                    changed_this_iter = True
-                    break
-
-        if changed_this_iter:
-            continue
-
-        # 3d. Resolve leader-text intersections
-        if viol["leader_text_hits"]:
-            for l_id, t_id in viol["leader_text_hits"]:
-                tb_all, ls_all, _, _ = _collect_overlay_state(ir, rects, font)
-                if _can_move(t_id) and t_id in ov_by_id and ov_by_id[t_id]["type"] == "text":
-                    ov = ov_by_id[t_id]
-                    before = _snapshot_overlay(ov)
-                    other_boxes = [bb for pid, _, bb in tb_all if pid != t_id]
-                    other_leaders = [seg for pid, seg in ls_all if pid != t_id]
-                    nx, ny = _best_local_escape_text(ov, other_boxes, other_leaders, font, W, H, busy)
-                    _apply_pos_update(ov, nx, ny)
-                    if _snapshot_overlay(ov) != before:
-                        move_reasons.setdefault(t_id, "leader_text_intersection")
-                        changed_this_iter = True
-                        break
-                if _can_move(l_id) and l_id in ov_by_id and ov_by_id[l_id]["type"] == "elbow_callout":
-                    ov = ov_by_id[l_id]
-                    before = _snapshot_overlay(ov)
-                    other_boxes = [bb for pid, _, bb in tb_all if pid != l_id]
-                    other_leaders = [seg for pid, seg in ls_all if pid != l_id]
-                    nu, nv, ns, ne = _best_local_escape_callout(ov, other_boxes, other_leaders, font, W, H, busy)
-                    _apply_callout_update(ov, nu, nv, ns, ne)
-                    if _snapshot_overlay(ov) != before:
-                        move_reasons.setdefault(l_id, "leader_text_intersection")
-                        changed_this_iter = True
-                        break
-
-        if not changed_this_iter:
-            break
-
-    # Build final diff report
-    moved: List[Dict[str, Any]] = []
-    for ov in overlays:
-        oid = ov["id"]
-        before_snap = initial_snaps[oid]
-        after_snap = _snapshot_overlay(ov)
-        # Check whether geometric coords/side changed (ignore font_size_pt-only changes tracked in resized)
-        geom_keys = ("x_mm", "y_mm", "x2_mm", "y2_mm", "elbow_mm", "side")
-        geom_changed = any(before_snap.get(k) != after_snap.get(k) for k in geom_keys)
-        if geom_changed or oid in auto_set:
-            if oid in auto_set:
-                before_rec: Dict[str, Any] = (
-                    {"end": "auto"} if ov["type"] == "elbow_callout" else {"pos": "auto"}
-                )
-            else:
-                before_rec = {k: before_snap[k] for k in geom_keys if k in before_snap}
-            after_rec = {k: after_snap[k] for k in geom_keys if k in after_snap}
-            moved.append(
-                {
-                    "id": oid,
-                    "reason": move_reasons.get(oid, "auto_callout" if ov["type"] == "elbow_callout" else "overlap_avoidance"),
-                    "before": before_rec,
-                    "after": after_rec,
-                }
-            )
-
-    final_viol = _inspect_violations(ir, rects, font, min_font_pt)
-    solved_ids = {r["id"] for r in moved} | {r["id"] for r in resized}
-    return {
-        "moved": moved,
-        "resized": resized,
-        "remaining_violations": final_viol["messages"],
-        "solved_count": len(solved_ids),
-    }
+        final_viol = _inspect_violations(ir, rects, font, min_font_pt, cjk_font=fig_cjk)
+        solved_ids = {r["id"] for r in moved} | {r["id"] for r in resized}
+        return {
+            "moved": moved,
+            "resized": resized,
+            "remaining_violations": final_viol["messages"],
+            "solved_count": len(solved_ids),
+        }
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 """Zero-build local live-reload, anchor-picker, and drag-to-edit inspector server for SciDrawing."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import copy
 import hmac
 import html
@@ -16,6 +17,7 @@ from urllib.parse import urlparse
 import webbrowser
 
 from sci_fig.compositor.canvas_layout import canvas_marks, layer_rects
+from sci_fig.compositor.chem_text import _figure_cjk
 from sci_fig.compositor.layout_guard import boxes_overlap, outside_canvas
 from sci_fig.compositor.open_canvas import mark_bounds
 from sci_fig.flow_specs import CANVAS_PRESETS, compile_flow_spec, flow_to_ir, load_flow_spec
@@ -161,6 +163,16 @@ def _mtime_signature(files: list[Path]) -> tuple[tuple[str, int, int], ...]:
     return tuple(sig)
 
 
+@contextmanager
+def _figure_cjk_context(meta_or_font: Any):
+    cjk = meta_or_font.get("cjk_font_family") if isinstance(meta_or_font, dict) else meta_or_font
+    token = _figure_cjk.set(cjk)
+    try:
+        yield cjk
+    finally:
+        _figure_cjk.reset(token)
+
+
 def _fallback_autofix_overlays(
     flow_yaml: Path,
     ir: dict[str, Any],
@@ -187,86 +199,87 @@ def _fallback_autofix_overlays(
     work_overlays = copy.deepcopy(ir.get("layout", {}).get("overlays", []))
     margin = 1.0
 
-    # 1. Raise font sizes below 7.0 pt for non-locked overlays.
-    for ov in work_overlays:
-        oid = ov["id"]
-        if oid in locked_ids:
-            continue
-        if (ov.get("text") or ov.get("label")) and float(ov.get("font_size_pt", 9.0)) < 7.0:
-            old_pt = float(ov.get("font_size_pt", 9.0))
-            ov["font_size_pt"] = 7.0
-            overlay_updates.setdefault(oid, {})["font_size_pt"] = 7.0
-            resized.append({"id": oid, "reason": "min_font_pt", "before": old_pt, "after": 7.0})
+    with _figure_cjk_context(ir.get("meta")) as fig_cjk:
+        # 1. Raise font sizes below 7.0 pt for non-locked overlays.
+        for ov in work_overlays:
+            oid = ov["id"]
+            if oid in locked_ids:
+                continue
+            if (ov.get("text") or ov.get("label")) and float(ov.get("font_size_pt", 9.0)) < 7.0:
+                old_pt = float(ov.get("font_size_pt", 9.0))
+                ov["font_size_pt"] = 7.0
+                overlay_updates.setdefault(oid, {})["font_size_pt"] = 7.0
+                resized.append({"id": oid, "reason": "min_font_pt", "before": old_pt, "after": 7.0})
 
-    # 2. Clamp out-of-canvas text / box / ring overlays cleanly inward.
-    for ov in work_overlays:
-        oid = ov["id"]
-        if oid in locked_ids:
-            continue
-        otype = ov["type"]
-        if otype == "text":
-            bb = mark_bounds(ov, fig_font)
-            if outside_canvas(bb, canvas_w, canvas_h):
-                dx = (margin - bb[0]) if bb[0] < margin else ((canvas_w - margin - bb[2]) if bb[2] > canvas_w - margin else 0.0)
-                dy = (margin - bb[1]) if bb[1] < margin else ((canvas_h - margin - bb[3]) if bb[3] > canvas_h - margin else 0.0)
-                old_pos = [_r2(ov["x_mm"]), _r2(ov["y_mm"])]
-                ov["x_mm"] = max(margin, min(canvas_w - margin, ov["x_mm"] + dx))
-                ov["y_mm"] = max(margin, min(canvas_h - margin, ov["y_mm"] + dy))
-                new_pos = [_r2(ov["x_mm"]), _r2(ov["y_mm"])]
-                if new_pos != old_pos:
+        # 2. Clamp out-of-canvas text / box / ring overlays cleanly inward.
+        for ov in work_overlays:
+            oid = ov["id"]
+            if oid in locked_ids:
+                continue
+            otype = ov["type"]
+            if otype == "text":
+                bb = mark_bounds(ov, fig_font, cjk_font=fig_cjk)
+                if outside_canvas(bb, canvas_w, canvas_h):
+                    dx = (margin - bb[0]) if bb[0] < margin else ((canvas_w - margin - bb[2]) if bb[2] > canvas_w - margin else 0.0)
+                    dy = (margin - bb[1]) if bb[1] < margin else ((canvas_h - margin - bb[3]) if bb[3] > canvas_h - margin else 0.0)
+                    old_pos = [_r2(ov["x_mm"]), _r2(ov["y_mm"])]
+                    ov["x_mm"] = max(margin, min(canvas_w - margin, ov["x_mm"] + dx))
+                    ov["y_mm"] = max(margin, min(canvas_h - margin, ov["y_mm"] + dy))
+                    new_pos = [_r2(ov["x_mm"]), _r2(ov["y_mm"])]
+                    if new_pos != old_pos:
+                        upd = overlay_updates.setdefault(oid, {})
+                        upd.update({"unit": "mm", "pos": new_pos})
+                        complete_overlay_mm_patch(raw_ov_by_id.get(oid), ov, upd)
+                        moved.append({"id": oid, "reason": "outside_canvas", "before": old_pos, "after": new_pos})
+            elif otype == "elbow_callout":
+                old_end = [_r2(ov["x2_mm"]), _r2(ov["y2_mm"])]
+                nx = max(margin + 2.0, min(canvas_w - margin - 2.0, ov["x2_mm"]))
+                ny = max(margin + 2.0, min(canvas_h - margin - 2.0, ov["y2_mm"]))
+                new_end = [_r2(nx), _r2(ny)]
+                if new_end != old_end:
+                    ov["x2_mm"], ov["y2_mm"] = nx, ny
                     upd = overlay_updates.setdefault(oid, {})
-                    upd.update({"unit": "mm", "pos": new_pos})
+                    upd.update({"unit": "mm", "end": new_end})
                     complete_overlay_mm_patch(raw_ov_by_id.get(oid), ov, upd)
-                    moved.append({"id": oid, "reason": "outside_canvas", "before": old_pos, "after": new_pos})
-        elif otype == "elbow_callout":
-            old_end = [_r2(ov["x2_mm"]), _r2(ov["y2_mm"])]
-            nx = max(margin + 2.0, min(canvas_w - margin - 2.0, ov["x2_mm"]))
-            ny = max(margin + 2.0, min(canvas_h - margin - 2.0, ov["y2_mm"]))
-            new_end = [_r2(nx), _r2(ny)]
-            if new_end != old_end:
-                ov["x2_mm"], ov["y2_mm"] = nx, ny
-                upd = overlay_updates.setdefault(oid, {})
-                upd.update({"unit": "mm", "end": new_end})
-                complete_overlay_mm_patch(raw_ov_by_id.get(oid), ov, upd)
-                moved.append({"id": oid, "reason": "outside_canvas", "before": old_end, "after": new_end})
+                    moved.append({"id": oid, "reason": "outside_canvas", "before": old_end, "after": new_end})
 
-    # 3. Separate overlapping non-locked text overlays vertically.
-    text_ovs = [ov for ov in work_overlays if ov["type"] == "text"]
-    for _ in range(6):
-        any_shift = False
-        for i in range(len(text_ovs)):
-            for j in range(i + 1, len(text_ovs)):
-                a, b = text_ovs[i], text_ovs[j]
-                ba = mark_bounds(a, fig_font)
-                bb = mark_bounds(b, fig_font)
-                if not boxes_overlap(ba, bb, pad=0.3):
-                    continue
-                target = b if b["id"] not in locked_ids else (a if a["id"] not in locked_ids else None)
-                other_bb = ba if target is b else bb
-                if target is None:
-                    continue
-                t_bb = mark_bounds(target, fig_font)
-                shift_down = (other_bb[3] + 0.5) - t_bb[1]
-                shift_up = (other_bb[1] - 0.5) - t_bb[3]
-                cand_down = target["y_mm"] + shift_down
-                cand_up = target["y_mm"] + shift_up
-                if cand_down + (t_bb[3] - target["y_mm"]) <= canvas_h - margin:
-                    new_y = cand_down
-                elif cand_up - (target["y_mm"] - t_bb[1]) >= margin:
-                    new_y = cand_up
-                else:
-                    new_y = max(margin, min(canvas_h - margin, cand_down))
-                if abs(new_y - target["y_mm"]) > 0.05:
-                    old_pos = [_r2(target["x_mm"]), _r2(target["y_mm"])]
-                    target["y_mm"] = new_y
-                    new_pos = [_r2(target["x_mm"]), _r2(target["y_mm"])]
-                    upd = overlay_updates.setdefault(target["id"], {})
-                    upd.update({"unit": "mm", "pos": new_pos})
-                    complete_overlay_mm_patch(raw_ov_by_id.get(target["id"]), target, upd)
-                    moved.append({"id": target["id"], "reason": "text_overlap", "before": old_pos, "after": new_pos})
-                    any_shift = True
-        if not any_shift:
-            break
+        # 3. Separate overlapping non-locked text overlays vertically.
+        text_ovs = [ov for ov in work_overlays if ov["type"] == "text"]
+        for _ in range(6):
+            any_shift = False
+            for i in range(len(text_ovs)):
+                for j in range(i + 1, len(text_ovs)):
+                    a, b = text_ovs[i], text_ovs[j]
+                    ba = mark_bounds(a, fig_font, cjk_font=fig_cjk)
+                    bb = mark_bounds(b, fig_font, cjk_font=fig_cjk)
+                    if not boxes_overlap(ba, bb, pad=0.3):
+                        continue
+                    target = b if b["id"] not in locked_ids else (a if a["id"] not in locked_ids else None)
+                    other_bb = ba if target is b else bb
+                    if target is None:
+                        continue
+                    t_bb = mark_bounds(target, fig_font, cjk_font=fig_cjk)
+                    shift_down = (other_bb[3] + 0.5) - t_bb[1]
+                    shift_up = (other_bb[1] - 0.5) - t_bb[3]
+                    cand_down = target["y_mm"] + shift_down
+                    cand_up = target["y_mm"] + shift_up
+                    if cand_down + (t_bb[3] - target["y_mm"]) <= canvas_h - margin:
+                        new_y = cand_down
+                    elif cand_up - (target["y_mm"] - t_bb[1]) >= margin:
+                        new_y = cand_up
+                    else:
+                        new_y = max(margin, min(canvas_h - margin, cand_down))
+                    if abs(new_y - target["y_mm"]) > 0.05:
+                        old_pos = [_r2(target["x_mm"]), _r2(target["y_mm"])]
+                        target["y_mm"] = new_y
+                        new_pos = [_r2(target["x_mm"]), _r2(target["y_mm"])]
+                        upd = overlay_updates.setdefault(target["id"], {})
+                        upd.update({"unit": "mm", "pos": new_pos})
+                        complete_overlay_mm_patch(raw_ov_by_id.get(target["id"]), target, upd)
+                        moved.append({"id": target["id"], "reason": "text_overlap", "before": old_pos, "after": new_pos})
+                        any_shift = True
+            if not any_shift:
+                break
 
     return overlay_updates, moved, resized
 
@@ -1495,149 +1508,151 @@ class PreviewSession:
     def _build_meta_locked(self, flow: dict[str, Any], ir: dict[str, Any]) -> dict[str, Any]:
         canvas_mm = dict(ir["meta"]["canvas_mm"])
         fig_font = ir["meta"].get("font_family", "Arial")
-        rects = layer_rects(ir, self.out_dir)
+        fig_cjk = ir["meta"].get("cjk_font_family") or flow.get("cjk_font_family")
+        with _figure_cjk_context(fig_cjk):
+            rects = layer_rects(ir, self.out_dir)
 
-        steps_meta: list[dict[str, Any]] = []
-        layer_rects_meta: dict[str, dict[str, Any]] = {}
-        scene_nodes = [n for n in ir["layout"]["nodes"] if n["kind"] == "scene_group"]
-        obj_map = {o["object_id"]: o for o in ir["geometry_nodes"]}
-        group_map = {g["group_id"]: g for g in ir["scene_groups"]}
+            steps_meta: list[dict[str, Any]] = []
+            layer_rects_meta: dict[str, dict[str, Any]] = {}
+            scene_nodes = [n for n in ir["layout"]["nodes"] if n["kind"] == "scene_group"]
+            obj_map = {o["object_id"]: o for o in ir["geometry_nodes"]}
+            group_map = {g["group_id"]: g for g in ir["scene_groups"]}
 
-        for idx, (step, node) in enumerate(zip(flow.get("steps", []), scene_nodes), start=1):
-            step_id = str(step.get("id") if step.get("id") is not None else idx)
-            nid = node["node_id"]
-            gid = node["ref_id"]
-            gen = obj_map[group_map[gid]["member_object_ids"][0]]["generator"]
-            fitted, is_circle = rects.get(nid, ((node["x_mm"], node["y_mm"], node["w_mm"], node["h_mm"]), False))
-            fx, fy, fw, fh = (float(v) for v in fitted)
-            svg_ids = [f"image_{nid}", f"panel_{nid}", f"asset_{gid}", f"external_svg_{nid}_{group_map[gid]['member_object_ids'][0]}"]
-            steps_meta.append(
-                {
-                    "id": step_id,
+            for idx, (step, node) in enumerate(zip(flow.get("steps", []), scene_nodes), start=1):
+                step_id = str(step.get("id") if step.get("id") is not None else idx)
+                nid = node["node_id"]
+                gid = node["ref_id"]
+                gen = obj_map[group_map[gid]["member_object_ids"][0]]["generator"]
+                fitted, is_circle = rects.get(nid, ((node["x_mm"], node["y_mm"], node["w_mm"], node["h_mm"]), False))
+                fx, fy, fw, fh = (float(v) for v in fitted)
+                svg_ids = [f"image_{nid}", f"panel_{nid}", f"asset_{gid}", f"external_svg_{nid}_{group_map[gid]['member_object_ids'][0]}"]
+                steps_meta.append(
+                    {
+                        "id": step_id,
+                        "node_id": nid,
+                        "index": idx,
+                        "x_mm": _r2(node["x_mm"]),
+                        "y_mm": _r2(node["y_mm"]),
+                        "w_mm": _r2(node["w_mm"]),
+                        "h_mm": _r2(node["h_mm"]),
+                        "img_rect": [_r2(fx), _r2(fy), _r2(fw), _r2(fh)],
+                        "circle": bool(is_circle),
+                        "generator": gen,
+                        "svg_ids": svg_ids,
+                    }
+                )
+                layer_rects_meta[step_id] = {
+                    "x_mm": _r2(fx),
+                    "y_mm": _r2(fy),
+                    "w_mm": _r2(fw),
+                    "h_mm": _r2(fh),
                     "node_id": nid,
-                    "index": idx,
-                    "x_mm": _r2(node["x_mm"]),
-                    "y_mm": _r2(node["y_mm"]),
-                    "w_mm": _r2(node["w_mm"]),
-                    "h_mm": _r2(node["h_mm"]),
-                    "img_rect": [_r2(fx), _r2(fy), _r2(fw), _r2(fh)],
                     "circle": bool(is_circle),
-                    "generator": gen,
-                    "svg_ids": svg_ids,
                 }
-            )
-            layer_rects_meta[step_id] = {
-                "x_mm": _r2(fx),
-                "y_mm": _r2(fy),
-                "w_mm": _r2(fw),
-                "h_mm": _r2(fh),
-                "node_id": nid,
-                "circle": bool(is_circle),
+
+            raw_ov_by_id = {
+                str(ov.get("id") if ov.get("id") is not None else f"canvas_{idx}"): ov
+                for idx, ov in enumerate(flow.get("overlays") or [])
+                if isinstance(ov, dict)
             }
+            parts_by_prefix: dict[str, list[dict[str, Any]]] = {}
+            try:
+                for part in canvas_marks(ir, self.out_dir):
+                    pid = part["id"]
+                    parts_by_prefix.setdefault(pid, []).append(part)
+            except Exception:
+                pass
 
-        raw_ov_by_id = {
-            str(ov.get("id") if ov.get("id") is not None else f"canvas_{idx}"): ov
-            for idx, ov in enumerate(flow.get("overlays") or [])
-            if isinstance(ov, dict)
-        }
-        parts_by_prefix: dict[str, list[dict[str, Any]]] = {}
-        try:
-            for part in canvas_marks(ir, self.out_dir):
-                pid = part["id"]
-                parts_by_prefix.setdefault(pid, []).append(part)
-        except Exception:
-            pass
-
-        overlays_meta: list[dict[str, Any]] = []
-        for ov in ir["layout"].get("overlays", []):
-            oid = ov["id"]
-            otype = ov["type"]
-            raw_ov = raw_ov_by_id.get(oid, {})
-            svg_ids = [f"{oid}_text"] if otype == "elbow_callout" else [oid, f"{oid}_text", f"{oid}_bg"]
-            if otype == "text":
-                bb = mark_bounds(ov, fig_font)
-            elif otype == "box":
-                bb = (ov["x_mm"], ov["y_mm"], ov["x_mm"] + ov["w_mm"], ov["y_mm"] + ov["h_mm"])
-            elif otype == "ring":
-                bb = (ov["x_mm"] - ov["rx_mm"], ov["y_mm"] - ov["ry_mm"], ov["x_mm"] + ov["rx_mm"], ov["y_mm"] + ov["ry_mm"])
-            elif otype in ("arrow", "divider", "scale_bar"):
-                x0, x1 = sorted((ov["x_mm"], ov["x2_mm"]))
-                y0, y1 = sorted((ov["y_mm"], ov["y2_mm"]))
-                bb = (x0 - 1.5, y0 - 1.5, x1 + 1.5, y1 + 1.5)
-            elif otype == "elbow_callout":
-                txt_parts = parts_by_prefix.get(f"{oid}_text")
-                if txt_parts:
-                    bb = mark_bounds(txt_parts[0], fig_font)
+            overlays_meta: list[dict[str, Any]] = []
+            for ov in ir["layout"].get("overlays", []):
+                oid = ov["id"]
+                otype = ov["type"]
+                raw_ov = raw_ov_by_id.get(oid, {})
+                svg_ids = [f"{oid}_text"] if otype == "elbow_callout" else [oid, f"{oid}_text", f"{oid}_bg"]
+                if otype == "text":
+                    bb = mark_bounds(ov, fig_font, cjk_font=fig_cjk)
+                elif otype == "box":
+                    bb = (ov["x_mm"], ov["y_mm"], ov["x_mm"] + ov["w_mm"], ov["y_mm"] + ov["h_mm"])
+                elif otype == "ring":
+                    bb = (ov["x_mm"] - ov["rx_mm"], ov["y_mm"] - ov["ry_mm"], ov["x_mm"] + ov["rx_mm"], ov["y_mm"] + ov["ry_mm"])
+                elif otype in ("arrow", "divider", "scale_bar"):
+                    x0, x1 = sorted((ov["x_mm"], ov["x2_mm"]))
+                    y0, y1 = sorted((ov["y_mm"], ov["y2_mm"]))
+                    bb = (x0 - 1.5, y0 - 1.5, x1 + 1.5, y1 + 1.5)
+                elif otype == "elbow_callout":
+                    txt_parts = parts_by_prefix.get(f"{oid}_text")
+                    if txt_parts:
+                        bb = mark_bounds(txt_parts[0], fig_font, cjk_font=fig_cjk)
+                    else:
+                        bb = (ov["x2_mm"] - 4.0, ov["y2_mm"] - 2.5, ov["x2_mm"] + 4.0, ov["y2_mm"] + 2.5)
                 else:
-                    bb = (ov["x2_mm"] - 4.0, ov["y2_mm"] - 2.5, ov["x2_mm"] + 4.0, ov["y2_mm"] + 2.5)
-            else:
-                bb = (ov["x_mm"], ov["y_mm"], ov["x_mm"] + ov.get("w_mm", 8.0), ov["y_mm"] + ov.get("h_mm", 8.0))
+                    bb = (ov["x_mm"], ov["y_mm"], ov["x_mm"] + ov.get("w_mm", 8.0), ov["y_mm"] + ov.get("h_mm", 8.0))
 
-            entry: dict[str, Any] = {
-                "id": oid,
-                "type": otype,
-                "x_mm": _r2(ov["x_mm"]),
-                "y_mm": _r2(ov["y_mm"]),
-                "bounds": [_r2(v) for v in bb],
-                "svg_ids": svg_ids,
-                "locked": bool(raw_ov.get("locked", False)),
-            }
-            for k in ("x2_mm", "y2_mm", "w_mm", "h_mm", "rx_mm", "ry_mm", "text", "label", "font_size_pt", "align", "side"):
-                if k in ov:
-                    entry[k] = _r2(ov[k]) if isinstance(ov[k], float) else ov[k]
-            overlays_meta.append(entry)
+                entry: dict[str, Any] = {
+                    "id": oid,
+                    "type": otype,
+                    "x_mm": _r2(ov["x_mm"]),
+                    "y_mm": _r2(ov["y_mm"]),
+                    "bounds": [_r2(v) for v in bb],
+                    "svg_ids": svg_ids,
+                    "locked": bool(raw_ov.get("locked", False)),
+                }
+                for k in ("x2_mm", "y2_mm", "w_mm", "h_mm", "rx_mm", "ry_mm", "text", "label", "font_size_pt", "align", "side"):
+                    if k in ov:
+                        entry[k] = _r2(ov[k]) if isinstance(ov[k], float) else ov[k]
+                overlays_meta.append(entry)
 
-        critique_summary: dict[str, Any] = {
-            "overall_status": "PASS",
-            "errors": 0,
-            "warnings": 0,
-            "issues": [],
-        }
-        try:
-            report = audit_figure_project(self.out_dir, base_dir=self.out_dir)
-            critique_summary = {
-                "overall_status": report.get("overall_status", "PASS"),
-                "errors": int(report.get("summary", {}).get("errors", 0)),
-                "warnings": int(report.get("summary", {}).get("warnings", 0)),
-                "issues": [
-                    {
-                        "layer": iss.get("layer", ""),
-                        "code": iss.get("code", ""),
-                        "severity": iss.get("severity", "warning"),
-                        "target_id": iss.get("target_id", ""),
-                        "message": iss.get("message", ""),
-                        "suggested_patch": iss.get("suggested_patch"),
-                    }
-                    for iss in report.get("issues", [])
-                ],
-            }
-        except Exception as exc:
-            critique_summary = {
-                "overall_status": "WARN",
+            critique_summary: dict[str, Any] = {
+                "overall_status": "PASS",
                 "errors": 0,
-                "warnings": 1,
-                "issues": [
-                    {
-                        "layer": "L5_AUDIT",
-                        "code": "AUDIT_SKIPPED",
-                        "severity": "warning",
-                        "target_id": "figure",
-                        "message": str(exc),
-                    }
-                ],
+                "warnings": 0,
+                "issues": [],
             }
+            try:
+                report = audit_figure_project(self.out_dir, base_dir=self.out_dir)
+                critique_summary = {
+                    "overall_status": report.get("overall_status", "PASS"),
+                    "errors": int(report.get("summary", {}).get("errors", 0)),
+                    "warnings": int(report.get("summary", {}).get("warnings", 0)),
+                    "issues": [
+                        {
+                            "layer": iss.get("layer", ""),
+                            "code": iss.get("code", ""),
+                            "severity": iss.get("severity", "warning"),
+                            "target_id": iss.get("target_id", ""),
+                            "message": iss.get("message", ""),
+                            "suggested_patch": iss.get("suggested_patch"),
+                        }
+                        for iss in report.get("issues", [])
+                    ],
+                }
+            except Exception as exc:
+                critique_summary = {
+                    "overall_status": "WARN",
+                    "errors": 0,
+                    "warnings": 1,
+                    "issues": [
+                        {
+                            "layer": "L5_AUDIT",
+                            "code": "AUDIT_SKIPPED",
+                            "severity": "warning",
+                            "target_id": "figure",
+                            "message": str(exc),
+                        }
+                    ],
+                }
 
-        return {
-            "ok": True,
-            "revision": self._revision,
-            "last_build_ms": self._last_build_ms,
-            "last_error": self._last_error,
-            "canvas_mm": canvas_mm,
-            "steps": steps_meta,
-            "layer_rects": layer_rects_meta,
-            "overlays": overlays_meta,
-            "critique": critique_summary,
-        }
+            return {
+                "ok": True,
+                "revision": self._revision,
+                "last_build_ms": self._last_build_ms,
+                "last_error": self._last_error,
+                "canvas_mm": canvas_mm,
+                "steps": steps_meta,
+                "layer_rects": layer_rects_meta,
+                "overlays": overlays_meta,
+                "critique": critique_summary,
+            }
 
     def rebuild(self) -> dict[str, Any]:
         """Compile ``flow.yaml`` into ``out_dir`` and refresh live metadata and critique."""
@@ -1821,71 +1836,72 @@ class PreviewSession:
             resized: list[dict[str, Any]] = []
 
             # Prefer Wave 1A's layout solver if installed/merged, otherwise use deterministic fallback.
-            try:
-                from sci_fig.compositor.auto_layout import solve_canvas_overlays  # type: ignore[import-not-found]
+            with _figure_cjk_context(target_ir.get("meta")):
+                try:
+                    from sci_fig.compositor.auto_layout import solve_canvas_overlays  # type: ignore[import-not-found]
 
-                ir_copy = copy.deepcopy(target_ir)
-                raw_flow = load_yaml_rt(self.flow_yaml)
-                raw_ov_by_id = {
-                    str(ov.get("id", f"canvas_{idx}")): ov
-                    for idx, ov in enumerate(raw_flow.get("overlays") or [])
-                    if isinstance(ov, dict)
-                }
-                locked_ids = {
-                    oid for oid, ov in raw_ov_by_id.items() if ov.get("locked") is True
-                }
-                report = solve_canvas_overlays(ir_copy, self.out_dir, locked_ids=locked_ids, autofix=True)
-                moved = list(report.get("moved", []))
-                resized = list(report.get("resized", []))
-                by_id = {ov["id"]: ov for ov in ir_copy.get("layout", {}).get("overlays", [])}
-                for rec in moved:
-                    oid = rec.get("id")
-                    if oid in by_id:
-                        ov = by_id[oid]
-                        raw_ov = raw_ov_by_id.get(oid, {})
-                        upd = overlay_updates.setdefault(oid, {})
-                        if ov["type"] == "elbow_callout":
-                            upd["unit"] = "mm"
-                            upd["end"] = [_r2(ov["x2_mm"]), _r2(ov["y2_mm"])]
-                            if "side" in ov:
-                                upd["side"] = ov["side"]
-                            if (
-                                "elbow_mm" in ov
-                                and isinstance(ov["elbow_mm"], (list, tuple))
-                                and len(ov["elbow_mm"]) == 2
-                            ):
-                                upd["elbow"] = [_r2(ov["elbow_mm"][0]), _r2(ov["elbow_mm"][1])]
-                            complete_overlay_mm_patch(raw_ov, ov, upd)
-                        else:
-                            raw_pos = raw_ov.get("pos") if isinstance(raw_ov, dict) else None
-                            src_bind = (
-                                (ov.get("bindings") or {}).get("pos")
-                                if isinstance(ov.get("bindings"), dict)
-                                else None
-                            )
-                            if (
-                                isinstance(raw_pos, dict)
-                                and isinstance(src_bind, dict)
-                                and "offset_mm" in src_bind
-                            ):
-                                new_bind = dict(raw_pos)
-                                new_bind["offset_mm"] = [
-                                    _r2(src_bind["offset_mm"][0]),
-                                    _r2(src_bind["offset_mm"][1]),
-                                ]
-                                upd["pos"] = new_bind
-                            else:
+                    ir_copy = copy.deepcopy(target_ir)
+                    raw_flow = load_yaml_rt(self.flow_yaml)
+                    raw_ov_by_id = {
+                        str(ov.get("id", f"canvas_{idx}")): ov
+                        for idx, ov in enumerate(raw_flow.get("overlays") or [])
+                        if isinstance(ov, dict)
+                    }
+                    locked_ids = {
+                        oid for oid, ov in raw_ov_by_id.items() if ov.get("locked") is True
+                    }
+                    report = solve_canvas_overlays(ir_copy, self.out_dir, locked_ids=locked_ids, autofix=True)
+                    moved = list(report.get("moved", []))
+                    resized = list(report.get("resized", []))
+                    by_id = {ov["id"]: ov for ov in ir_copy.get("layout", {}).get("overlays", [])}
+                    for rec in moved:
+                        oid = rec.get("id")
+                        if oid in by_id:
+                            ov = by_id[oid]
+                            raw_ov = raw_ov_by_id.get(oid, {})
+                            upd = overlay_updates.setdefault(oid, {})
+                            if ov["type"] == "elbow_callout":
                                 upd["unit"] = "mm"
-                                upd["pos"] = [_r2(ov["x_mm"]), _r2(ov["y_mm"])]
+                                upd["end"] = [_r2(ov["x2_mm"]), _r2(ov["y2_mm"])]
+                                if "side" in ov:
+                                    upd["side"] = ov["side"]
+                                if (
+                                    "elbow_mm" in ov
+                                    and isinstance(ov["elbow_mm"], (list, tuple))
+                                    and len(ov["elbow_mm"]) == 2
+                                ):
+                                    upd["elbow"] = [_r2(ov["elbow_mm"][0]), _r2(ov["elbow_mm"][1])]
                                 complete_overlay_mm_patch(raw_ov, ov, upd)
-                for rec in resized:
-                    oid = rec.get("id")
-                    if oid in by_id and "font_size_pt" in by_id[oid]:
-                        overlay_updates.setdefault(oid, {})["font_size_pt"] = float(by_id[oid]["font_size_pt"])
-            except ImportError:
-                overlay_updates, moved, resized = _fallback_autofix_overlays(
-                    self.flow_yaml, target_ir, self.out_dir
-                )
+                            else:
+                                raw_pos = raw_ov.get("pos") if isinstance(raw_ov, dict) else None
+                                src_bind = (
+                                    (ov.get("bindings") or {}).get("pos")
+                                    if isinstance(ov.get("bindings"), dict)
+                                    else None
+                                )
+                                if (
+                                    isinstance(raw_pos, dict)
+                                    and isinstance(src_bind, dict)
+                                    and "offset_mm" in src_bind
+                                ):
+                                    new_bind = dict(raw_pos)
+                                    new_bind["offset_mm"] = [
+                                        _r2(src_bind["offset_mm"][0]),
+                                        _r2(src_bind["offset_mm"][1]),
+                                    ]
+                                    upd["pos"] = new_bind
+                                else:
+                                    upd["unit"] = "mm"
+                                    upd["pos"] = [_r2(ov["x_mm"]), _r2(ov["y_mm"])]
+                                    complete_overlay_mm_patch(raw_ov, ov, upd)
+                    for rec in resized:
+                        oid = rec.get("id")
+                        if oid in by_id and "font_size_pt" in by_id[oid]:
+                            overlay_updates.setdefault(oid, {})["font_size_pt"] = float(by_id[oid]["font_size_pt"])
+                except ImportError:
+                    overlay_updates, moved, resized = _fallback_autofix_overlays(
+                        self.flow_yaml, target_ir, self.out_dir
+                    )
 
             patch_res = patch_flow_yaml(
                 self.flow_yaml,

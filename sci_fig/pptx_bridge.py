@@ -45,6 +45,8 @@ _A_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 # Pure ASCII whitespace and plain inline math operators safe to bridge inside `$...$`.
 # Explicitly excludes delimiters/special chars (`{`, `}`, `_`, `^`, `\`, `$`, `,`, `;`, `:`, `∈`, `∉`, `()`, `[]`, etc.).
 _SAFE_MATH_BRIDGE_CHARS = frozenset(" \t+-−=·/*×<>≤≥≈±≠∓∼")
+# Characters that cannot appear verbatim inside `\mathrm{...}` in `parse_rich_runs`.
+_MATHRM_FORBIDDEN_RE = re.compile(r"([{}$\n\\])")
 
 
 def _natural_sort_key(path: Path) -> list[Any]:
@@ -558,23 +560,88 @@ def _canonical_rich_lines(text: str) -> list[list[tuple[str, str, bool]]]:
     return [_coalesce_rich_runs(parse_rich_runs(line), normalize_scripts=True) for line in str(text).split("\n")]
 
 
+def _is_plain_normal_safe(txt: str) -> bool:
+    """Return True if plain text `txt` roundtrips through `parse_rich_runs` as exact upright normal text."""
+    if not txt:
+        return True
+    return _coalesce_rich_runs(parse_rich_runs(txt), normalize_scripts=True) == _coalesce_rich_runs(
+        [(txt, "normal", False)], normalize_scripts=True
+    )
+
+
+def _can_embed_in_mathrm(txt: str) -> bool:
+    """Return True if `txt` roundtrips verbatim inside `$\\mathrm{...}$`."""
+    if not txt or _MATHRM_FORBIDDEN_RE.search(txt):
+        return False
+    return _coalesce_rich_runs(
+        parse_rich_runs(f"$\\mathrm{{{txt}}}$"), normalize_scripts=True
+    ) == _coalesce_rich_runs([(txt, "normal", False)], normalize_scripts=True)
+
+
+def _format_safe_normal_token(txt: str, *, force_wrap: bool = False) -> str:
+    """Encode a normal upright run so `parse_rich_runs` recovers it verbatim with zero noise on safe text."""
+    if not txt:
+        return ""
+    expected = _coalesce_rich_runs([(txt, "normal", False)], normalize_scripts=True)
+    if not force_wrap and _coalesce_rich_runs(parse_rich_runs(txt), normalize_scripts=True) == expected:
+        return txt
+
+    parts = _MATHRM_FORBIDDEN_RE.split(txt)
+
+    def _encode_parts(wrap_all: bool) -> str:
+        out_parts: list[str] = []
+        for idx, part in enumerate(parts):
+            if not part:
+                continue
+            if part == "\\":
+                next_part = parts[idx + 1] if idx + 1 < len(parts) else ""
+                if wrap_all or (next_part and next_part[0].isascii() and next_part[0].isalpha()):
+                    out_parts.append(r"$\mathrm{\}$")
+                else:
+                    out_parts.append("\\")
+                continue
+            if part in ("{", "}", "$", "\n"):
+                out_parts.append(part)
+                continue
+            next_part = parts[idx + 1] if idx + 1 < len(parts) else ""
+            needs_wrap = (
+                wrap_all
+                or not _is_plain_normal_safe(part)
+                or (next_part == "{" and part[-1] in ("_", "^"))
+            )
+            if needs_wrap and _can_embed_in_mathrm(part):
+                out_parts.append(f"$\\mathrm{{{part}}}$")
+            else:
+                out_parts.append(part)
+        return "".join(out_parts)
+
+    candidate = _encode_parts(wrap_all=force_wrap)
+    if _coalesce_rich_runs(parse_rich_runs(candidate), normalize_scripts=True) == expected:
+        return candidate
+    if not force_wrap:
+        wrapped_all = _encode_parts(wrap_all=True)
+        if _coalesce_rich_runs(parse_rich_runs(wrapped_all), normalize_scripts=True) == expected:
+            return wrapped_all
+    return candidate
+
+
 def _format_paragraph_rich_runs(tokens: list[tuple[str, str, bool]]) -> str:
     """Reconstruct SciDrawing rich markup preserving `^{...}`, `_{...}`, and italic `$...$` math spans."""
     if not tokens:
         return ""
 
     # Normalize italic single-letter runs (splitting off leading/trailing whitespace so `$E$` stays crisp).
-    expanded: list[tuple[str, str, bool]] = []
+    raw_expanded: list[tuple[str, str, bool]] = []
     for txt, mode, italic in tokens:
         if mode == "normal" and italic and _is_single_ascii_letter_math(txt):
             lead_len = len(txt) - len(txt.lstrip())
             trail_len = len(txt) - len(txt.rstrip())
             core_end = len(txt) - trail_len if trail_len else len(txt)
             if lead_len:
-                expanded.append((txt[:lead_len], "normal", False))
-            expanded.append((txt[lead_len:core_end], "normal", True))
+                raw_expanded.append((txt[:lead_len], "normal", False))
+            raw_expanded.append((txt[lead_len:core_end], "normal", True))
             if trail_len:
-                expanded.append((txt[core_end:], "normal", False))
+                raw_expanded.append((txt[core_end:], "normal", False))
         elif mode == "normal" and italic:
             # Handle contiguous italic math expressions like "k T" or "x = y" (all words length 1).
             words = re.findall(r"[A-Za-z]+", txt)
@@ -582,11 +649,22 @@ def _format_paragraph_rich_runs(tokens: list[tuple[str, str, bool]]) -> str:
                 for seg in re.split(r"([A-Za-z])", txt):
                     if not seg:
                         continue
-                    expanded.append((seg, "normal", len(seg) == 1 and seg.isascii() and seg.isalpha()))
+                    raw_expanded.append((seg, "normal", len(seg) == 1 and seg.isascii() and seg.isalpha()))
             else:
-                expanded.append((txt, "normal", False))
+                raw_expanded.append((txt, "normal", False))
         else:
-            expanded.append((txt, mode, False))
+            raw_expanded.append((txt, mode, False))
+
+    # Coalesce adjacent non-italic runs of the same mode (PowerPoint often splits edited runs like "_" + "1"),
+    # while keeping individual italic math variables separate so `$x$$y$` stays italic.
+    expanded: list[tuple[str, str, bool]] = []
+    for txt, mode, italic in raw_expanded:
+        if not txt:
+            continue
+        if expanded and not italic and not expanded[-1][2] and expanded[-1][1] == mode:
+            expanded[-1] = (expanded[-1][0] + txt, mode, False)
+        else:
+            expanded.append((txt, mode, italic))
 
     def _is_math_var(idx: int) -> bool:
         t, m, it = expanded[idx]
@@ -604,7 +682,7 @@ def _format_paragraph_rich_runs(tokens: list[tuple[str, str, bool]]) -> str:
             return f"^{{{txt}}}"
         if mode == "sub":
             return f"_{{{txt}}}"
-        return txt
+        return _format_safe_normal_token(txt)
 
     def _matches_expanded_slice(candidate: str, start: int, end: int) -> bool:
         expected = _coalesce_rich_runs(expanded[start:end], normalize_scripts=True)
@@ -620,7 +698,7 @@ def _format_paragraph_rich_runs(tokens: list[tuple[str, str, bool]]) -> str:
             prev_was_bare_var = True
             j = i + 1
             while j < n:
-                t_j, m_j, _ = expanded[j]
+                t_j, m_j, it_j = expanded[j]
                 if m_j in ("sub", "super") and "$" not in t_j:
                     cand_buf = math_buf + [_format_math_script(t_j, m_j)]
                     if _matches_expanded_slice("$" + "".join(cand_buf) + "$", i, j + 1):
@@ -637,6 +715,20 @@ def _format_paragraph_rich_runs(tokens: list[tuple[str, str, bool]]) -> str:
                         j += 1
                         continue
                     break
+                # Merge hazardous upright tokens (e.g. literal `_1` in `$x\mathrm{_1}y$`) inside `\mathrm{...}`
+                # only when roundtrip slice equivalence is verified.
+                if (
+                    m_j == "normal"
+                    and not it_j
+                    and not _is_plain_normal_safe(t_j)
+                    and _can_embed_in_mathrm(t_j)
+                ):
+                    cand_buf = math_buf + [f"\\mathrm{{{t_j}}}"]
+                    if _matches_expanded_slice("$" + "".join(cand_buf) + "$", i, j + 1):
+                        math_buf = cand_buf
+                        prev_was_bare_var = False
+                        j += 1
+                        continue
                 # Bridge across short safe whitespace/inline-operator runs only when another math var follows.
                 if _is_safe_math_bridge(j):
                     k = j + 1
@@ -671,9 +763,27 @@ def _format_paragraph_rich_runs(tokens: list[tuple[str, str, bool]]) -> str:
     unmerged_runs = _coalesce_rich_runs(parse_rich_runs(unmerged_result), normalize_scripts=True)
     if unmerged_runs == expected_all:
         return unmerged_result
+
+    # Strict fallback: force-wrap normal tokens and script runs (handles literal `$` adjacent to `$x$` or scripts).
+    strict_result = "".join(
+        f"${txt}$"
+        if _is_math_var(idx)
+        else (
+            _format_safe_normal_token(txt, force_wrap=True)
+            if mode == "normal"
+            else (f"${_format_math_script(txt, mode)}$" if "$" not in txt else _format_plain_token(txt, mode))
+        )
+        for idx, (txt, mode, _it) in enumerate(expanded)
+    )
+    strict_runs = _coalesce_rich_runs(parse_rich_runs(strict_result), normalize_scripts=True)
+    if strict_runs == expected_all:
+        return strict_result
+
     expected_visible = "".join(seg for seg, _, _ in expected_all)
     if "".join(seg for seg, _, _ in unmerged_runs) == expected_visible:
         return unmerged_result
+    if "".join(seg for seg, _, _ in strict_runs) == expected_visible:
+        return strict_result
     return "".join(_format_plain_token(txt, mode) for txt, mode, _ in expanded)
 
 
@@ -756,7 +866,7 @@ def _extract_rich_text_with_runs(
             para_runs.append(_coalesce_rich_runs(tokens, normalize_scripts=True))
         else:
             raw_ptxt = para.text or ""
-            para_texts.append(raw_ptxt)
+            para_texts.append(_format_safe_normal_token(raw_ptxt))
             para_runs.append(_coalesce_rich_runs([(raw_ptxt, "normal", False)], normalize_scripts=True))
             if def_rpr is not None and def_rpr.get("sz"):
                 sz_pt = int(def_rpr.get("sz")) / 100.0
