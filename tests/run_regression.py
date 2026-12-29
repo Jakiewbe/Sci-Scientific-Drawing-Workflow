@@ -75,6 +75,9 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("release030", "test_release_030.py", False, "release version/gallery/skill parity, continuous ramps, actionable paths and TIFF receipt"),
     ("svg11_compat", "test_illustrator_svg11_compat.py", False, "Adobe Illustrator SVG 1.1 compatibility: explicit arrowheads, dual halos and numeric dy"),
     ("v042_ergonomics", "test_v042_ergonomics.py", False, "v0.4.2 Chrome crashpad fallback, font aliases, mesh_shoot views and multi-root MCP"),
+    ("subscript_guard", "test_subscript_typography_guard.py", False, "scientific rich-text scripts, true minus, CJK width parity, PPTX spacing and tight box fit"),
+    ("vec2d_extsvg_guard", "test_vec2d_extsvg_typography.py", False, "2D vector primitive typography, band/energy plots, external SVG script normalization and PPTX math roundtrip"),
+    ("svg_bbox_guard", "test_svg_bbox_guard.py", False, "Chromium CDP real-glyph SVG geometry QA guard, external SVG audit hooks and cross-module showcase verification"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
 

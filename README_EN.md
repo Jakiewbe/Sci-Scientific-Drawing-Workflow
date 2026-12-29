@@ -527,7 +527,7 @@ Edit Figure IR JSON directly to place individual objects or extend the geometry.
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-15%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="15 Layouts · 7 Journal Styles" />
   <img src="https://img.shields.io/badge/MCP-28%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="28 MCP Tools · 11 Skills" />
-  <img src="https://img.shields.io/badge/regression-50%20Suites%20%2B%20QA-047857?style=flat-square" alt="50 automated suites plus live QA" />
+  <img src="https://img.shields.io/badge/regression-57%20Suites%20%2B%20QA-047857?style=flat-square" alt="57 automated suites plus live QA" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -698,7 +698,7 @@ Once a main figure is close to final, lock critical objects in out-of-band `.loc
 ```
 
 - **MCP stdio server (`scidrawing-mcp` / `scidrawing mcp`)**: Exposes **28 path-sandboxed tools** (or **8 core tools** via `--profile core`), plus `Figure IR v1` Schema and all **11 [Agent Skills](skills/)** as standard MCP Resources (`sci-fig-mcp` stays supported as an alias).
-- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 50 automated suites across Phases 1–41. Omitting `--skip-qa` adds one live Chrome + PowerPoint COM QA stage, for 51 stages total.
+- **Regression suite**: Run `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` from the repository root to execute all 57 automated suites (Phases 1–41 plus typography and compatibility guards). Omitting `--skip-qa` adds one live Chrome + PowerPoint COM QA stage, for 58 stages total.
 
 <details>
 <summary><strong>Expand: All 28 MCP Tools &amp; 11 Agent Skills</strong></summary>

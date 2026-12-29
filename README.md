@@ -535,7 +535,7 @@ overlays:
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-15%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="15 Layouts · 7 Journal Styles" />
   <img src="https://img.shields.io/badge/MCP-28%20Tools%20%C2%B7%2011%20Skills-4338CA?style=flat-square" alt="28 MCP Tools · 11 Skills" />
-  <img src="https://img.shields.io/badge/regression-50%20Suites%20%2B%20QA-047857?style=flat-square" alt="50 automated suites plus live QA" />
+  <img src="https://img.shields.io/badge/regression-57%20Suites%20%2B%20QA-047857?style=flat-square" alt="57 automated suites plus live QA" />
   <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPL--3.0%20(worker)-475569?style=flat-square" alt="MIT / GPL-3.0 worker" />
 </p>
 
@@ -719,7 +719,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 ```
 
 - **MCP 服务（`scidrawing-mcp` / `scidrawing mcp`）**：通过 stdio 暴露 **28 个带路径沙箱的工具**（支持 `--profile core` 精简为 **8 个核心工具**），并保留 `sci-fig-mcp` 兼容别名。同时把 `Figure IR v1` Schema 和 **11 个 [Agent Skills](skills/)** 作为标准 MCP Resources 暴露出来。
-- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` 可执行全部 50 项自动回归（Phase 1–41）。去掉 `--skip-qa` 会再执行 1 项真机 Chrome + PowerPoint COM QA，共 51 个阶段。
+- **回归测试**：在仓库根目录运行 `.venv/Scripts/python.exe tests/run_regression.py --skip-qa` 可执行全部 57 项自动回归（Phase 1–41 及专项守卫）。去掉 `--skip-qa` 会再执行 1 项真机 Chrome + PowerPoint COM QA，共 58 个阶段。
 
 <details>
 <summary><strong>展开：全部 28 个 MCP 工具与 11 个 Agent Skills 清单</strong></summary>

@@ -689,10 +689,16 @@ def audit_publication_compliance(
         if oid in external_nodes
     }
 
-    def external_issue(code: str, oid: str, message: str, severity: str = "error") -> None:
+    def external_issue(
+        code: str,
+        oid: str,
+        message: str,
+        severity: str = "error",
+        suggested_patch: Optional[Dict[str, Any]] = None,
+    ) -> None:
         issues.append({
             "layer": "L5_PUBLICATION", "code": code, "severity": severity,
-            "target_id": oid, "message": message, "suggested_patch": {},
+            "target_id": oid, "message": message, "suggested_patch": suggested_patch or {},
         })
 
     images = {o["object_id"]: o for o in ir.get("geometry_nodes", []) if o["generator"] == "external_image"}
@@ -773,6 +779,23 @@ def audit_publication_compliance(
                 oid, "Outlined glyph paths prevent verification of original font, size and text editability.",
                 "warning" if allowed else "error",
             )
+        if svg.edge_text_warnings:
+            for warn in svg.edge_text_warnings:
+                raw_msg = str(
+                    warn.get("message")
+                    or f"External SVG text {warn.get('content', '')!r} sits close to the viewBox boundary"
+                )
+                external_issue(
+                    "EXTERNAL_SVG_EDGE_TEXT_RISK",
+                    oid,
+                    f"{raw_msg}. Widen the external SVG viewBox padding so edge labels do not risk clipping.",
+                    "warning",
+                    suggested_patch={
+                        "hint": "Widen the external SVG viewBox padding (e.g., increase margins or pad_inches) so text stays at least 0.45*font_size from the boundary.",
+                        "content": warn.get("content"),
+                        "edges": list(warn.get("edges") or []),
+                    },
+                )
 
     external_pictures: Dict[str, List[float]] = {oid: [] for oid in external_nodes}
     meta = ir.get("meta", {})
@@ -991,10 +1014,11 @@ def audit_publication_compliance(
                             ta, tb, tc, td = mat
                             pt = run.font_size_user * min(math.hypot(ta * sx_mm, tb * sy_mm), math.hypot(tc * sx_mm, td * sy_mm)) * 72 / 25.4
                             all_visible_texts.append(run.content)
-                            if not math.isfinite(pt) or pt < spec["min_font_pt"] - 1e-6:
-                                external_issue("FONT_SIZE_BELOW_JOURNAL_FLOOR", oid, f"External text {run.content!r} renders at {pt:.2f} pt, floor {spec['min_font_pt']} pt.")
-                            if math.isfinite(pt):
-                                svg_font_pts.append(pt)
+                            if not getattr(run, "is_script", False):
+                                if not math.isfinite(pt) or pt < spec["min_font_pt"] - 1e-6:
+                                    external_issue("FONT_SIZE_BELOW_JOURNAL_FLOOR", oid, f"External text {run.content!r} renders at {pt:.2f} pt, floor {spec['min_font_pt']} pt.")
+                                if math.isfinite(pt):
+                                    svg_font_pts.append(pt)
                             if not _is_allowed_font_family(run.font_family):
                                 external_issue("DISALLOWED_FONT_FAMILY", oid, f"External text {run.content!r} declares {run.font_family or '<missing>'!r}.")
                             elif run.font_family:

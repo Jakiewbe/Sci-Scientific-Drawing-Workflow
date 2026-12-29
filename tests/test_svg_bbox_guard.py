@@ -21,6 +21,7 @@ from sci_fig.export.chrome_session import (
     get_preview_chrome,
     shutdown_preview_chrome,
 )
+from sci_fig.flow_specs import compile_flow_spec, flow_to_ir, load_flow_spec
 from sci_fig.validation.external_review import review_external_figure
 from sci_fig.validation.publication_audit import audit_publication_compliance
 from sci_fig.validation.svg_bbox_guard import (
@@ -471,6 +472,163 @@ class SvgBboxGuardTests(unittest.TestCase):
                 self.assertFalse(m_off["svg_geometry_audit"]["available"])
                 self.assertEqual(m_off["svg_geometry_audit"]["status"], "SKIPPED")
                 self.assertEqual([i for i in issues_off if i["code"] == "SVG_TEXT_CLIPPED_CANVAS"], [])
+
+    # ------------------------------------------------------------------
+    # Wave 2 integrated cross-module & external_svg publication_audit tests
+    # ------------------------------------------------------------------
+    def test_integrated_bilingual_and_open_showcases_pass_svg_geometry_gate(self) -> None:
+        """Prove typo-core + vec2d-extsvg + cdp-gate pass cleanly on bilingual Fe-N4/C and 3 open showcases."""
+        self._require_chrome()
+        try:
+            from tests.test_illustrator_svg11_compat import _make_bilingual_fe_n4_flow
+        except ImportError:
+            from test_illustrator_svg11_compat import _make_bilingual_fe_n4_flow
+
+        geom_codes = {
+            "SVG_TEXT_CLIPPED_CANVAS",
+            "SVG_TEXT_OVERFLOWS_CONTAINER",
+            "SVG_SCRIPT_LINE_COLLISION",
+            "SVG_TEXT_OVERLAP",
+        }
+
+        with tempfile.TemporaryDirectory(prefix="scifig_wave2_integ_") as td:
+            td_root = Path(td)
+
+            # 1. Bilingual Fe-N4/C fixture (Fe–N_{4} 平面配位\n活性中心, + H^{+} + e^{-}\n−H_{2}O, CO_{2})
+            bdir = td_root / "bilingual_fe_n4"
+            bdir.mkdir()
+            flow_path = _make_bilingual_fe_n4_flow(bdir)
+            flow_txt = flow_path.read_text(encoding="utf-8")
+            self.assertIn("Fe–N_{4} 平面配位", flow_txt)
+            self.assertIn("+ H^{+} + e^{-}", flow_txt)
+            self.assertIn("CO_{2}", flow_txt)
+            ir = flow_to_ir(load_flow_spec(flow_path), flow_path, data_dir=bdir)
+            bout = bdir / "out.project"
+            res = compile_figure_v1(
+                ir, bout, backend_tag="vector2d", render_params={"quality": "publication"}, base_dir=bdir
+            )
+            rep_bi = review_external_figure(Path(res["svg_path"]), journal="nature_double", check_svg_geometry=True)
+            self.assertEqual(rep_bi["status"], "PASS", rep_bi["findings"])
+            self.assertTrue(rep_bi["metrics"]["svg_geometry_audit"]["checked"])
+            self.assertEqual(rep_bi["metrics"]["svg_geometry_audit"]["status"], "PASS")
+            self.assertEqual([f for f in rep_bi["findings"] if f["code"] in geom_codes], [])
+
+            # 2. Real open_showcase figures (2.5D quantum chip, hybrid LLZO battery, 3D Moire graphene)
+            for rel in (
+                "examples/open_showcase/02_25d_quantum_chip/flow.yaml",
+                "examples/open_showcase/03_hybrid_llzo_battery/flow.yaml",
+                "examples/open_showcase/04_3d_moire_graphene/flow.yaml",
+            ):
+                spec = ROOT / rel
+                with self.subTest(showcase=spec.parent.name):
+                    out = td_root / spec.parent.name
+                    out.mkdir(parents=True, exist_ok=True)
+                    compile_flow_spec(load_flow_spec(spec), spec, out, "final", None, (), None, None)
+                    svg_p = out / "figure_editable.svg"
+                    rep = review_external_figure(svg_p, journal="nature_double", check_svg_geometry=True)
+                    self.assertEqual(rep["status"], "PASS", rep["findings"])
+                    self.assertTrue(rep["metrics"]["svg_geometry_audit"]["checked"])
+                    self.assertEqual(rep["metrics"]["svg_geometry_audit"]["status"], "PASS")
+                    self.assertGreater(rep["metrics"]["svg_geometry_audit"]["text_count"], 0)
+                    self.assertEqual([f for f in rep["findings"] if f["code"] in geom_codes], [])
+
+    def test_publication_audit_external_svg_skips_scripts_and_warns_edge_text(self) -> None:
+        """Verify publication_audit skips SvgText.is_script=True font-floor checks and flags edge text risks."""
+        self._require_chrome()
+
+        def _compile_and_audit(svg_body: str, journal: str = "acs_double"):
+            with tempfile.TemporaryDirectory(prefix="scifig_extsvg_audit_") as td:
+                td_root = Path(td)
+                src = td_root / "src"
+                src.mkdir()
+                (src / "panel.svg").write_text(
+                    '<?xml version="1.0" encoding="utf-8"?>'
+                    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 60">'
+                    '<path d="M12 45 L55 18 L128 32" fill="none" stroke="#1B5E99" stroke-width="1.2"/>'
+                    f"{svg_body}"
+                    "</svg>",
+                    encoding="utf-8",
+                )
+                flow_spec = {
+                    "layout": "free_canvas",
+                    "canvas": [160.0, 80.0],
+                    "style": "flat",
+                    "font_family": "Arial",
+                    "steps": [
+                        {
+                            "id": "plot_panel",
+                            "unit": "mm",
+                            "x": 10.0,
+                            "y": 10.0,
+                            "w": 140.0,
+                            "h": 60.0,
+                            "chrome": "none",
+                            "label_position": "none",
+                            "asset": {
+                                "model": "plot_svg",
+                                "svg_file": "panel.svg",
+                                "plotting_tool": "python-test",
+                            },
+                        }
+                    ],
+                    "overlays": [
+                        {
+                            "id": "panel_title",
+                            "type": "text",
+                            "unit": "mm",
+                            "pos": [12.0, 6.0],
+                            "align": "left",
+                            "text": "Panel a",
+                            "font_size_pt": 8.5,
+                            "bold": True,
+                            "color": "#0F172A",
+                        }
+                    ],
+                }
+                spec_path = src / "flow.yaml"
+                spec_path.write_text(json.dumps(flow_spec), encoding="utf-8")
+                out = td_root / "out.project"
+                out.mkdir()
+                compile_flow_spec(flow_spec, spec_path, out, "final", None, (), None, None)
+                saved_ir = json.loads((out / "figure_ir.json").read_text(encoding="utf-8"))
+                return audit_publication_compliance(saved_ir, out, journal_preset=journal)
+
+        # 1. Valid 5.5pt sub/superscript runs inside an 8.0pt body label under acs_double (6.0pt floor) -> 0 errors, 0 edge warnings
+        issues_ok, metrics_ok = _compile_and_audit(
+            '<text x="70" y="30" text-anchor="middle" font-family="Arial" font-size="2.82" fill="#0F172A">'
+            'Fe<tspan font-size="1.94" baseline-shift="super">3+</tspan> / '
+            'CO<tspan font-size="1.94" baseline-shift="sub">2</tspan>'
+            "</text>",
+            journal="acs_double",
+        )
+        self.assertEqual([i for i in issues_ok if i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR"], [], issues_ok)
+        self.assertEqual([i for i in issues_ok if i["code"] == "EXTERNAL_SVG_EDGE_TEXT_RISK"], [], issues_ok)
+        self.assertEqual([i for i in issues_ok if i["severity"] == "error"], [], issues_ok)
+        self.assertIsNotNone(metrics_ok["min_rendered_font_pt"])
+        self.assertGreaterEqual(metrics_ok["min_rendered_font_pt"], 7.5)
+
+        # 2. Non-script body text below 6.0pt floor MUST still fail FONT_SIZE_BELOW_JOURNAL_FLOOR
+        issues_tiny, _ = _compile_and_audit(
+            '<text x="70" y="30" text-anchor="middle" font-family="Arial" font-size="1.5" fill="#0F172A">tiny body</text>',
+            journal="acs_double",
+        )
+        self.assertTrue(
+            any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" and i["severity"] == "error" for i in issues_tiny),
+            issues_tiny,
+        )
+
+        # 3. Edge-hugging text inside external SVG triggers advisory EXTERNAL_SVG_EDGE_TEXT_RISK warning with padding hint
+        issues_edge, _ = _compile_and_audit(
+            '<text x="70" y="59.0" text-anchor="middle" font-family="Arial" font-size="2.82" fill="#0F172A">Bottom Edge Label</text>',
+            journal="acs_double",
+        )
+        edge_warns = [i for i in issues_edge if i["code"] == "EXTERNAL_SVG_EDGE_TEXT_RISK"]
+        self.assertEqual(len(edge_warns), 1, issues_edge)
+        self.assertEqual(edge_warns[0]["layer"], "L5_PUBLICATION")
+        self.assertEqual(edge_warns[0]["severity"], "warning")
+        self.assertIn("viewBox", edge_warns[0]["message"])
+        self.assertIn("padding", edge_warns[0]["suggested_patch"].get("hint", "").lower())
+        self.assertEqual([i for i in issues_edge if i["severity"] == "error"], [], issues_edge)
 
 
 if __name__ == "__main__":

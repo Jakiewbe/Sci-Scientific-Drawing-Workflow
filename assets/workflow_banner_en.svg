@@ -125,5 +125,5 @@
     <polygon points="437,331 432.5,342 441.5,342" fill="#0369A1" data-arrowhead="end"/>
   </g>
   <rect x="462" y="362" width="524" height="30" rx="15" fill="#F0F9FF" stroke="#BAE6FD" stroke-width="1"/>
-  <text x="724" y="381" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#0369A1">Lossless iteration: pick / --set / revert · 0 3D re-renders for text · 54 regression suites</text>
+  <text x="724" y="381" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#0369A1">Lossless iteration: pick / --set / revert · 0 3D re-renders for text · 57 regression suites</text>
 </svg>
