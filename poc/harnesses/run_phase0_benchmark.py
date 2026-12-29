@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import platform
 import shutil
 import statistics
@@ -35,7 +36,7 @@ from poc.routes.vector2d_gen import export_standalone_vector_svg
 VENV_PY = ROOT / "poc" / ".venv" / "Scripts" / "python.exe"
 SCULTA_BIN = ROOT / "vendor" / "sculta" / "target" / "release" / "sculta.exe"
 JOLTEON_BIN = ROOT / "vendor" / "jolteon" / "target" / "release" / "jolteon.exe"
-BLENDER_BIN = Path(r"D:\blender_portable\blender-4.3.2-windows-x64\blender.exe")
+BLENDER_BIN = Path(os.environ.get("BLENDER_BIN") or shutil.which("blender") or "blender")
 BLENDER_RUNNER = ROOT / "poc" / "routes" / "blender_runner.py"
 RESULTS_DIR = ROOT / "poc" / "results"
 SAMPLES_DIR = RESULTS_DIR / "samples"

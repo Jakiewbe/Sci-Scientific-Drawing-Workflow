@@ -138,7 +138,7 @@ def test_sanitizer_out_of_band_locks_badges_zorder_and_leader_guard() -> None:
     # 1. Explicit sanitizer test with real Windows & Unix absolute paths!
     dirty = {
         "render": {"engine": "blender_cycles_cpu_oidn", "exit_code": 0, "out_png": r"D:\secret\user\foo.png", "glb_path": "/home/me/bar.glb"},
-        "mesh": {"vertices": 42, "path": r"C:\Users\chs\x.glb"},
+        "mesh": {"vertices": 42, "path": r"C:\Users\example\x.glb"},
     }
     clean = sanitize_render_meta(dirty)
     clean_str = json.dumps(clean)
