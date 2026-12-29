@@ -1332,7 +1332,70 @@ class SvgBboxGuardTests(unittest.TestCase):
                             "id": "ok",
                             "text": "Label",
                             "rect": {"x0": 10.0, "y0": 10.0, "x1": 30.0, "y1": 20.0},
-                            "spans": [{"rect": {"x0": 10.0, "y0": 10.0, "x1": 20.0, "y1": 20.0}, "line": None}],
+                            "spans": [{"text": "Label", "rect": {"x0": 10.0, "y0": 10.0, "x1": 20.0, "y1": 20.0}, "line": None}],
+                        }
+                    ],
+                },
+            ),
+            (
+                "span_line_is_bool",
+                {
+                    "svg_rect_px": {"width": 400.0, "height": 200.0},
+                    "texts": [
+                        {
+                            "id": "ok",
+                            "text": "Label",
+                            "rect": {"x0": 10.0, "y0": 10.0, "x1": 30.0, "y1": 20.0},
+                            "spans": [{"text": "Label", "rect": {"x0": 10.0, "y0": 10.0, "x1": 20.0, "y1": 20.0}, "line": True}],
+                        }
+                    ],
+                },
+            ),
+            (
+                "span_local_rect_reversed",
+                {
+                    "svg_rect_px": {"width": 400.0, "height": 200.0},
+                    "texts": [
+                        {
+                            "id": "ok",
+                            "text": "Label",
+                            "rect": {"x0": 10.0, "y0": 10.0, "x1": 30.0, "y1": 20.0},
+                            "spans": [
+                                {
+                                    "text": "Label",
+                                    "rect": {"x0": 10.0, "y0": 10.0, "x1": 20.0, "y1": 20.0},
+                                    "local_rect": {"x0": 30.0, "y0": 10.0, "x1": 10.0, "y1": 20.0},
+                                    "line": 0,
+                                }
+                            ],
+                        }
+                    ],
+                },
+            ),
+            (
+                "container_id_not_str",
+                {
+                    "svg_rect_px": {"width": 400.0, "height": 200.0},
+                    "texts": [
+                        {
+                            "id": "ok",
+                            "text": "Label",
+                            "rect": {"x0": 10.0, "y0": 10.0, "x1": 30.0, "y1": 20.0},
+                            "container": {"id": 123, "rect": {"x0": 5.0, "y0": 5.0, "x1": 40.0, "y1": 30.0}},
+                        }
+                    ],
+                },
+            ),
+            (
+                "span_missing_text",
+                {
+                    "svg_rect_px": {"width": 400.0, "height": 200.0},
+                    "texts": [
+                        {
+                            "id": "ok",
+                            "text": "Label",
+                            "rect": {"x0": 10.0, "y0": 10.0, "x1": 30.0, "y1": 20.0},
+                            "spans": [{"rect": {"x0": 10.0, "y0": 10.0, "x1": 20.0, "y1": 20.0}, "line": 0}],
                         }
                     ],
                 },

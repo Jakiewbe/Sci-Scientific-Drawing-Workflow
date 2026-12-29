@@ -18,7 +18,7 @@ from PIL import Image, ImageColor, ImageOps
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
-from sci_fig.backends.external_svg import classify_svg_script_tspan
+from sci_fig.backends.external_svg import _is_el_display_none, classify_svg_script_tspan
 from sci_fig.compositor.chem_text import ALLOWED_FONT_FAMILIES, CJK_FONT_FAMILIES
 from sci_fig.export.chrome_session import _STYLE_URL_ATTRS, _URL_ATTRS
 from sci_fig.validation.color_audit import delta_e_lab, simulate_cvd_hex, wcag_contrast_ratio
@@ -342,9 +342,23 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
         tag = el.tag.rsplit("}", 1)[-1]
         if (
             tag in ("defs", "metadata", "script", "style", "linearGradient", "radialGradient", "stop")
-            or _is_svg_element_hidden(el)
+            or _is_el_display_none(el)
             or (tag == "text" and el.get("data-halo") == "true")
         ):
+            return
+        if _is_svg_element_hidden(el):
+            if tag == "tspan" and dy_state is not None:
+                own_sz = _parse_svg_font_size_user(_get_svg_prop(el, "font-size"), parent_size)
+                eff_sz = own_sz if own_sz is not None else parent_size
+                classify_svg_script_tspan(
+                    tag,
+                    el,
+                    parent_size,
+                    eff_sz,
+                    vb_h=cur_vb_h,
+                    dy_state=dy_state,
+                    el_is_invisible=True,
+                )
             return
         tags[tag] += 1
         matrix = _mat2_mul(matrix, _parse_svg_transform_mat2(el.get("transform")))

@@ -8,6 +8,7 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
+from typing import Any
 
 from PIL.ImageColor import getrgb
 
@@ -299,31 +300,198 @@ def _has_descendant_baseline_shift(el: ET.Element) -> bool:
     )
 
 
+_CSS_IMPORTANT_RE = re.compile(r"\s*!\s*important\s*$", re.IGNORECASE)
+
+
+def split_css_declarations(style_str: str) -> list[str]:
+    """Split CSS inline declarations on top-level `;` per CSS Syntax §4.3.6.
+
+    Honors comments (`/* ... */`), string literals, backslash escapes, nested
+    parentheses, and unquoted `url(...)` tokens (where `/*`, `;`, and quotes do
+    not start comments/strings or terminate declarations).
+    """
+    parts: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    quote: str | None = None
+    in_unquoted_url = False
+    i = 0
+    n = len(style_str)
+    while i < n:
+        ch = style_str[i]
+        if in_unquoted_url:
+            if ch == "\\" and i + 1 < n:
+                buf.append(ch)
+                buf.append(style_str[i + 1])
+                i += 2
+                continue
+            buf.append(ch)
+            if ch == ")":
+                in_unquoted_url = False
+                if depth > 0:
+                    depth -= 1
+            i += 1
+            continue
+        if quote is None and ch == "/" and i + 1 < n and style_str[i + 1] == "*":
+            end_comment = style_str.find("*/", i + 2)
+            if end_comment < 0:
+                break
+            buf.append(" ")
+            i = end_comment + 2
+            continue
+        if ch == "\\" and i + 1 < n:
+            buf.append(ch)
+            buf.append(style_str[i + 1])
+            i += 2
+            continue
+        if quote is not None:
+            buf.append(ch)
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+            buf.append(ch)
+        elif ch == "(":
+            tail = "".join(buf[-5:])
+            is_url_open = (
+                len(tail) >= 3
+                and tail[-3:].lower() == "url"
+                and (len(tail) == 3 or not (tail[-4].isalnum() or tail[-4] in ("_", "-")))
+            )
+            if is_url_open:
+                j = i + 1
+                while j < n and style_str[j] in (" ", "\t", "\r", "\n", "\f"):
+                    j += 1
+                if j < n and style_str[j] not in ("'", '"'):
+                    in_unquoted_url = True
+            depth += 1
+            buf.append(ch)
+        elif ch == ")" and depth > 0:
+            depth -= 1
+            buf.append(ch)
+        elif ch == ";" and depth == 0:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+        i += 1
+    if buf:
+        parts.append("".join(buf))
+    return parts
+
+
+def parse_inline_style(style_str: str | None) -> dict[str, str]:
+    """Parse CSS inline style declarations honoring `!important` cascade priority."""
+    winners: dict[str, tuple[str, bool]] = {}
+    if not style_str:
+        return {}
+    for part in split_css_declarations(style_str):
+        if ":" not in part:
+            continue
+        k, raw_v = part.split(":", 1)
+        k = k.strip().lower()
+        if not k:
+            continue
+        is_imp = bool(_CSS_IMPORTANT_RE.search(raw_v))
+        v_clean = _CSS_IMPORTANT_RE.sub("", raw_v).strip()
+        if not v_clean:
+            continue
+        prev = winners.get(k)
+        # Normal declaration cannot override an earlier `!important` declaration (CSS Cascade 5)
+        if prev is not None and prev[1] and not is_imp:
+            continue
+        winners[k] = (v_clean, is_imp)
+    return {k: v for k, (v, _) in winners.items()}
+
+
+def _get_el_svg_prop(el: ET.Element, name: str) -> str | None:
+    """Read SVG presentation property with CSS inline style taking precedence over XML attribute."""
+    st = parse_inline_style(el.get("style"))
+    if name in st:
+        return st[name]
+    raw = el.get(name)
+    return _CSS_IMPORTANT_RE.sub("", raw).strip() if raw is not None else None
+
+
+def _is_el_display_none(el: ET.Element) -> bool:
+    """Return True iff `display:none` removes this element from SVG layout and rendering."""
+    return (_get_el_svg_prop(el, "display") or "").strip().lower() == "none"
+
+
+def _is_el_invisible_in_layout(el: ET.Element) -> bool:
+    """Return True if element still participates in SVG 2 layout but paints no visible glyphs."""
+    vis = (_get_el_svg_prop(el, "visibility") or "").strip().lower()
+    if vis in ("hidden", "collapse"):
+        return True
+    op_raw = _get_el_svg_prop(el, "opacity")
+    if op_raw is not None:
+        s = op_raw.strip()
+        try:
+            val = float(s[:-1].strip()) / 100.0 if s.endswith("%") else float(s)
+            if val <= 1e-6:
+                return True
+        except ValueError:
+            pass
+    return False
+
+
 def _is_el_hidden_for_reset(el: ET.Element) -> bool:
     """Return True if an SVG sibling is hidden/invisible and therefore cannot serve as baseline-reset evidence."""
-    disp = (el.get("display") or "").strip().lower()
-    vis = (el.get("visibility") or "").strip().lower()
-    if disp == "none" or vis in ("hidden", "collapse"):
-        return True
-    op_raw = el.get("opacity")
-    if op_raw is not None and not _nonzero(op_raw):
-        return True
-    style = el.get("style") or ""
-    if style:
-        cleaned = re.sub(r"/\*.*?\*/", "", style, flags=re.S)
-        for decl in cleaned.split(";"):
-            k, sep, v = decl.partition(":")
-            if not sep:
-                continue
-            kl = k.strip().lower()
-            vl = re.sub(r"!\s*important\b", "", v, flags=re.I).strip().lower()
-            if kl == "display" and vl == "none":
-                return True
-            if kl == "visibility" and vl in ("hidden", "collapse"):
-                return True
-            if kl == "opacity" and vl and not _nonzero(vl):
-                return True
-    return False
+    return _is_el_display_none(el) or _is_el_invisible_in_layout(el)
+
+
+def _build_same_line_reset_table(
+    siblings: list[ET.Element] | tuple[ET.Element, ...],
+    parent_size: float,
+    vb_h: float | None,
+) -> list[tuple[float, float] | None]:
+    """Single-pass O(N) reverse table mapping `idx -> (target_sib_dy, extra_dy)` for same-line visible resets.
+
+    Per SVG 2 VisibilityControl, `display:none` is removed from layout, whereas
+    `visibility:hidden` / `opacity:0` still participate in text positioning (`x`/`y`
+    starts a new line) while remaining ineligible as visible reset evidence.
+    """
+    n = len(siblings)
+    table: list[tuple[float, float] | None] = [None] * (n + 1)
+    for idx in range(n - 1, -1, -1):
+        sib = siblings[idx]
+        sib_tag = sib.tag.rsplit("}", 1)[-1] if isinstance(sib.tag, str) else ""
+        if sib_tag != "tspan":
+            table[idx] = table[idx + 1]
+            continue
+        if _is_el_display_none(sib):
+            table[idx] = table[idx + 1]
+            continue
+        if sib.get("x") is not None or sib.get("y") is not None:
+            table[idx] = None
+            continue
+        if not "".join(sib.itertext()).strip():
+            table[idx] = table[idx + 1]
+            continue
+        sib_hidden = _is_el_hidden_for_reset(sib)
+        sib_fs_raw = _get_el_svg_prop(sib, "font-size")
+        sib_fs = _size(sib_fs_raw, parent_size) if sib_fs_raw not in (None, "inherit") else parent_size
+        if not math.isfinite(sib_fs) or sib_fs <= 0:
+            sib_fs = parent_size
+        sib_dy_raw = sib.get("dy")
+        sib_dy = _coord_value(sib_dy_raw, ref_size=vb_h, em_ref=sib_fs) if sib_dy_raw is not None else 0.0
+        if not math.isfinite(sib_dy):
+            sib_dy = 0.0
+        sib_has_dy = sib_dy_raw is not None and abs(sib_dy) > 1e-6
+        if not sib_hidden and sib_fs > 0.85 * parent_size + 1e-6:
+            table[idx] = (sib_dy, 0.0) if sib_has_dy else None
+            continue
+        if sib_has_dy:
+            if abs(sib_dy) > 0.65 * parent_size + 1e-6:
+                table[idx] = None
+            elif table[idx + 1] is not None:
+                target_dy, downstream_extra = table[idx + 1]
+                table[idx] = (target_dy, downstream_extra + sib_dy)
+            else:
+                table[idx] = None
+        else:
+            table[idx] = table[idx + 1]
+    return table
 
 
 def _has_same_line_body_reset(
@@ -333,47 +501,41 @@ def _has_same_line_body_reset(
     *,
     expected_cur_dy: float | None = None,
     start_idx: int = 0,
+    dy_state: dict[str, Any] | None = None,
 ) -> float | None:
     """Return inferred script dy if a following visible normal-size sibling on the same line resets baseline."""
     if not following_siblings or start_idx >= len(following_siblings) or not math.isfinite(parent_size) or parent_size <= 0:
         return None
-    running_dy = expected_cur_dy
-    extra_dy = 0.0
-    for idx in range(start_idx, len(following_siblings)):
-        sib = following_siblings[idx]
-        sib_tag = sib.tag.rsplit("}", 1)[-1] if isinstance(sib.tag, str) else ""
-        if sib_tag != "tspan":
-            continue
-        if _is_el_hidden_for_reset(sib):
-            continue
-        if sib.get("x") is not None or sib.get("y") is not None:
-            return None
-        if not "".join(sib.itertext()).strip():
-            continue
-        sib_fs_raw = sib.get("font-size")
-        sib_fs = _size(sib_fs_raw, parent_size) if sib_fs_raw not in (None, "inherit") else parent_size
-        if not math.isfinite(sib_fs) or sib_fs <= 0:
-            sib_fs = parent_size
-        sib_dy_raw = sib.get("dy")
-        sib_dy = _coord_value(sib_dy_raw, ref_size=vb_h, em_ref=sib_fs) if sib_dy_raw is not None else 0.0
-        if not math.isfinite(sib_dy):
-            sib_dy = 0.0
-        sib_has_dy = sib_dy_raw is not None and abs(sib_dy) > 1e-6
-        if sib_fs > 0.85 * parent_size + 1e-6:
-            if running_dy is not None:
-                if sib_has_dy and abs(running_dy + sib_dy) <= max(0.12 * parent_size, 1e-3):
-                    return round(expected_cur_dy, 4) if expected_cur_dy is not None else None
-                return None
-            if sib_has_dy and max(0.08 * parent_size, 1e-4) <= abs(sib_dy) <= 0.65 * parent_size + 1e-6:
-                return round(-(sib_dy + extra_dy), 4)
-            return None
-        if sib_has_dy:
-            if abs(sib_dy) > 0.65 * parent_size + 1e-6:
-                return None
-            if running_dy is not None:
-                running_dy += sib_dy
-            else:
-                extra_dy += sib_dy
+    cache_key = (
+        id(following_siblings),
+        len(following_siblings),
+        round(parent_size, 6),
+        round(vb_h, 6) if vb_h is not None else None,
+    )
+    table: list[tuple[float, float] | None] | None = None
+    if dy_state is not None:
+        cache = dy_state.setdefault("_reset_cache", {})
+        cached = cache.get(cache_key)
+        if cached is not None and cached[0] is following_siblings:
+            table = cached[1]
+        else:
+            table = _build_same_line_reset_table(following_siblings, parent_size, vb_h)
+            cache[cache_key] = (following_siblings, table)
+    else:
+        table = _build_same_line_reset_table(following_siblings, parent_size, vb_h)
+
+    entry = table[start_idx]
+    if entry is None:
+        return None
+    target_sib_dy, extra_dy = entry
+    if expected_cur_dy is not None:
+        if abs(expected_cur_dy + extra_dy + target_sib_dy) <= max(0.12 * parent_size, 1e-3):
+            return round(expected_cur_dy, 4)
+        return None
+    if max(0.08 * parent_size, 1e-4) <= abs(target_sib_dy) <= 0.65 * parent_size + 1e-6:
+        inferred_dy = -(target_sib_dy + extra_dy)
+        if max(0.08 * parent_size, 1e-4) <= abs(inferred_dy) <= 0.65 * parent_size + 1e-6:
+            return round(inferred_dy, 4)
     return None
 
 
@@ -384,13 +546,14 @@ def classify_svg_script_tspan(
     eff_size: float,
     *,
     vb_h: float | None,
-    dy_state: dict[str, float] | None,
+    dy_state: dict[str, Any] | None,
     in_script: bool = False,
     baseline_shift: str = "",
     allow_trusted_data_script: bool = False,
     following_siblings: list[ET.Element] | tuple[ET.Element, ...] = (),
     sibling_start_idx: int = 0,
     trusted_script_dy: float | None = None,
+    el_is_invisible: bool = False,
 ) -> bool:
     """Single-source SVG sub/superscript classifier shared across all SVG auditors.
 
@@ -414,6 +577,28 @@ def classify_svg_script_tspan(
         and math.isfinite(eff_size)
         and eff_size > 0
     )
+    starts_new_line = (el.get("x") is not None or el.get("y") is not None)
+    dy_raw = el.get("dy")
+    em_ref = eff_size if (math.isfinite(eff_size) and eff_size > 0) else (
+        parent_size if (math.isfinite(parent_size) and parent_size > 0) else None
+    )
+    dy_val = _coord_value(dy_raw, ref_size=vb_h, em_ref=em_ref) if dy_raw is not None else math.nan
+    has_dy = dy_raw is not None and math.isfinite(dy_val) and abs(dy_val) > 1e-6
+    small_dy = has_dy and size_ok and abs(dy_val) <= 0.65 * parent_size + 1e-6
+
+    # Invisible-in-layout spans (visibility:hidden / opacity:0) still shift text layout
+    # coordinates per SVG 2, so they update cur_dy and break active_script without ever
+    # being classified as script or propagating active_script to subsequent visible spans.
+    if el_is_invisible:
+        if starts_new_line:
+            dy_state["cur_dy"] = round(dy_val, 4) if small_dy else 0.0
+        elif has_dy and not small_dy:
+            dy_state["cur_dy"] = 0.0
+        elif has_dy:
+            dy_state["cur_dy"] = round(float(dy_state.get("cur_dy", 0.0)) + dy_val, 4)
+        dy_state["active_script"] = 0.0
+        return False
+
     if (
         allow_trusted_data_script
         and trusted_script_dy is not None
@@ -425,15 +610,6 @@ def classify_svg_script_tspan(
         dy_state["active_script"] = 1.0
         return True
 
-    starts_new_line = (el.get("x") is not None or el.get("y") is not None)
-    dy_raw = el.get("dy")
-    em_ref = eff_size if (math.isfinite(eff_size) and eff_size > 0) else (
-        parent_size if (math.isfinite(parent_size) and parent_size > 0) else None
-    )
-    dy_val = _coord_value(dy_raw, ref_size=vb_h, em_ref=em_ref) if dy_raw is not None else math.nan
-    has_dy = dy_raw is not None and math.isfinite(dy_val) and abs(dy_val) > 1e-6
-    small_dy = has_dy and size_ok and abs(dy_val) <= 0.65 * parent_size + 1e-6
-
     if starts_new_line:
         if small_dy:
             dy_state["cur_dy"] = round(dy_val, 4)
@@ -441,7 +617,12 @@ def classify_svg_script_tspan(
                 abs(dy_val) >= max(0.08 * parent_size, 1e-4)
                 and eff_size <= parent_size * 0.85 + 1e-6
                 and _has_same_line_body_reset(
-                    following_siblings, parent_size, vb_h, expected_cur_dy=dy_val, start_idx=sibling_start_idx
+                    following_siblings,
+                    parent_size,
+                    vb_h,
+                    expected_cur_dy=dy_val,
+                    start_idx=sibling_start_idx,
+                    dy_state=dy_state,
                 ) is not None
             ):
                 dy_state["active_script"] = 1.0
@@ -450,7 +631,12 @@ def classify_svg_script_tspan(
             return False
         if has_dy and size_ok and eff_size <= parent_size * 0.85 + 1e-6:
             inferred = _has_same_line_body_reset(
-                following_siblings, parent_size, vb_h, expected_cur_dy=None, start_idx=sibling_start_idx
+                following_siblings,
+                parent_size,
+                vb_h,
+                expected_cur_dy=None,
+                start_idx=sibling_start_idx,
+                dy_state=dy_state,
             )
             if inferred is not None:
                 dy_state["cur_dy"] = round(inferred, 4)
@@ -465,7 +651,12 @@ def classify_svg_script_tspan(
     if has_dy and not small_dy:
         if size_ok and eff_size <= parent_size * 0.85 + 1e-6:
             inferred = _has_same_line_body_reset(
-                following_siblings, parent_size, vb_h, expected_cur_dy=None, start_idx=sibling_start_idx
+                following_siblings,
+                parent_size,
+                vb_h,
+                expected_cur_dy=None,
+                start_idx=sibling_start_idx,
+                dy_state=dy_state,
             )
             if inferred is not None:
                 dy_state["cur_dy"] = round(inferred, 4)
@@ -708,7 +899,19 @@ def _inspect_content(
             return
         if tag in {"symbol", "pattern", "marker"} and not referenced:
             return
-        if el.get("display") == "none" or not _nonzero(el.get("opacity", "1")):
+        if el.get("display") == "none":
+            return
+        if not _nonzero(el.get("opacity", "1")):
+            if tag == "tspan" and in_text and text_dy_state is not None:
+                classify_svg_script_tspan(
+                    tag,
+                    el,
+                    parent_size,
+                    parent_size,
+                    vb_h=vh,
+                    dy_state=text_dy_state,
+                    el_is_invisible=True,
+                )
             return
         computed = inherited | {k: v for k, v in el.attrib.items() if k in _PROPERTIES and v != "inherit"}
         size = _size(el.attrib["font-size"], parent_size) if el.get("font-size") not in (None, "inherit") else parent_size
@@ -717,8 +920,9 @@ def _inspect_content(
             affine = _affine_mul(affine, _parse_affine(el.attrib["transform"]))
         bs_val = (el.get("baseline-shift") or computed.get("baseline-shift") or "").strip().lower()
         next_in_text = in_text or (tag == "text")
+        visible = computed.get("visibility") not in ("hidden", "collapse")
         if tag == "text":
-            child_dy_state: dict[str, float] | None = {"cur_dy": 0.0}
+            child_dy_state: dict[str, Any] | None = {"cur_dy": 0.0}
             is_script = classify_svg_script_tspan(
                 tag,
                 el,
@@ -745,11 +949,11 @@ def _inspect_content(
                 following_siblings=following_siblings,
                 sibling_start_idx=sibling_start_idx,
                 trusted_script_dy=(trusted_script_dys or {}).get(id(el)),
+                el_is_invisible=(not visible),
             )
         else:
             child_dy_state = text_dy_state
             is_script = False
-        visible = computed.get("visibility") not in ("hidden", "collapse")
         if visible and tag in _PAINTED:
             painted = False
             channel_opacity = ("fill-opacity", "stroke-opacity")

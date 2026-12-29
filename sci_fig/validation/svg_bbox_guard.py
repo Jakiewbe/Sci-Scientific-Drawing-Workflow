@@ -801,6 +801,8 @@ def _validate_dom_payload(raw: Any) -> None:
             for s_idx, sp in enumerate(spans):
                 if not isinstance(sp, dict) or not _is_valid_rect(sp.get("rect")):
                     raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: malformed span {s_idx} at text index {idx}")
+                if not isinstance(sp.get("text"), str):
+                    raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: missing or invalid span.text at text index {idx}, span {s_idx}")
                 if "line" in sp and (not isinstance(sp["line"], int) or isinstance(sp["line"], bool)):
                     raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: invalid span.line at text index {idx}, span {s_idx}")
                 if "local_rect" in sp and sp["local_rect"] is not None and not _is_valid_rect(sp["local_rect"]):

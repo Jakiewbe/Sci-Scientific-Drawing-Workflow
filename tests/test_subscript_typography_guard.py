@@ -1150,6 +1150,38 @@ class SubscriptTypographyGuardTests(unittest.TestCase):
                 issues_script_fs,
             )
 
+            # R5 BLOCKING #2a: Adding dx="0.1" on the script-shifted small tspan triggers repositioned branch;
+            # must STILL measure with sp_fs=3 (~97.08mm <= 100mm), NOT parent fs=8 (~105.50mm).
+            _inject_ann(
+                '<text id="tspan_script_dx_own_fs_ok" x="80" y="30" font-family="Arial" font-size="8" fill="#0F172A">'
+                '<tspan font-size="3">W</tspan><tspan font-size="3" dy="2" dx="0.1">WWW</tspan><tspan y="40" font-size="3">WW</tspan></text>'
+            )
+            issues_script_dx, _ = audit_publication_compliance(ir, proj, journal_preset="custom")
+            self.assertEqual(
+                [
+                    i
+                    for i in issues_script_dx
+                    if i["code"] == "ANNOTATION_OUT_OF_CANVAS" and i["target_id"] == "tspan_script_dx_own_fs_ok"
+                ],
+                [],
+                issues_script_dx,
+            )
+
+            # R5 BLOCKING #2b: Script-shifted small tspan with dy="-3" at y="4" extends above canvas top (~-1.15mm < 0)
+            # and MUST trigger ANNOTATION_OUT_OF_CANVAS.
+            _inject_ann(
+                '<text id="tspan_script_neg_dy_top_clip" x="10" y="4" font-family="Arial" font-size="8" fill="#0F172A">'
+                '<tspan font-size="3">W</tspan><tspan font-size="3" dy="-3">W</tspan></text>'
+            )
+            issues_neg_dy, _ = audit_publication_compliance(ir, proj, journal_preset="custom")
+            self.assertTrue(
+                any(
+                    i["code"] == "ANNOTATION_OUT_OF_CANVAS" and i["target_id"] == "tspan_script_neg_dy_top_clip"
+                    for i in issues_neg_dy
+                ),
+                issues_neg_dy,
+            )
+
     def test_r3_blocker1_script_classification_line_start_dy_native_multiline_mixed_font_and_wrapper(self) -> None:
         """R3 BLOCKING #1: verify line-start dy leak, native A\\n^{13}C & A_{x中}, and wrapper-merged dy script."""
         import copy
@@ -1289,6 +1321,33 @@ class SubscriptTypographyGuardTests(unittest.TestCase):
                     '<text x="10" y="20" font-family="Arial" font-size="3.5" '
                     'style="fill:#000 /* don\'t scale */;font-size:1.4px">caption</text>',
                 ),
+                (
+                    "r5_b1_hidden_visibility_repositioned_breaks_line",
+                    '<text x="10" y="20" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                    '<tspan x="10" dy="10" font-size="1.4">caption</tspan>'
+                    '<tspan y="50" visibility="hidden">X</tspan>'
+                    '<tspan dy="-1">B</tspan></text>',
+                ),
+                (
+                    "r5_b1_hidden_opacity0_repositioned_breaks_line",
+                    '<text x="10" y="20" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                    '<tspan x="10" dy="10" font-size="1.4">caption</tspan>'
+                    '<tspan y="50" opacity="0">X</tspan>'
+                    '<tspan dy="-1">B</tspan></text>',
+                ),
+                (
+                    "r5_b1_hidden_repositioned_clears_active_script",
+                    '<text x="10" y="20" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                    '<tspan dy="0.8" font-size="2">2</tspan>'
+                    '<tspan y="50" visibility="hidden">X</tspan>'
+                    '<tspan font-size="1.4">caption</tspan></text>',
+                ),
+                (
+                    "r5_b3_css_unquoted_url_slash_star_preserves_font_size",
+                    '<defs><linearGradient id="a/*b"><stop offset="0%" stop-color="#000"/></linearGradient></defs>'
+                    '<text x="10" y="20" font-family="Arial" font-size="3.5" '
+                    'style="fill:url(#a/*b) #000;font-size:1.4px">caption</text>',
+                ),
             ]
 
             ir = copy.deepcopy(build_chrome_verification_ir())
@@ -1328,6 +1387,52 @@ class SubscriptTypographyGuardTests(unittest.TestCase):
                         any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in issues),
                         f"{name}: publication_audit missed 3.97pt caption (min={metrics.get('min_rendered_font_pt')}): {issues}",
                     )
+
+    def test_r5_suggestion1_reset_lookahead_linear_complexity(self) -> None:
+        """R5 Suggestion #1: 128 consecutive hidden small tspans must inspect siblings in O(N), not O(N^2)."""
+        from unittest.mock import patch
+        import sci_fig.backends.external_svg as ext_svg
+
+        spans = "".join(
+            f'<tspan x="10" y="{10 + i * 2}" dy="1" font-size="1.4" visibility="hidden">H{i}</tspan>'
+            for i in range(128)
+        )
+        unpos_spans = "".join(
+            '<tspan dy="0" font-size="1.4" visibility="hidden">U</tspan>'
+            for _ in range(128)
+        )
+        root = ET.fromstring(
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 300">'
+            f'<text x="10" y="10" font-size="3.5">{spans}{unpos_spans}</text></svg>'
+        )
+        text_el = root.find("{http://www.w3.org/2000/svg}text")
+        assert text_el is not None
+        children = list(text_el)
+        dy_state: dict = {"cur_dy": 0.0, "active_script": 0.0}
+
+        calls = 0
+        orig_hidden = ext_svg._is_el_hidden_for_reset
+
+        def counted_hidden(el: ET.Element) -> bool:
+            nonlocal calls
+            calls += 1
+            return orig_hidden(el)
+
+        with patch.object(ext_svg, "_is_el_hidden_for_reset", side_effect=counted_hidden):
+            for idx, ch in enumerate(children):
+                ext_svg.classify_svg_script_tspan(
+                    "tspan",
+                    ch,
+                    3.5,
+                    1.4,
+                    vb_h=300.0,
+                    dy_state=dy_state,
+                    following_siblings=children,
+                    sibling_start_idx=idx + 1,
+                )
+
+        # Strict O(N): 256 siblings must not trigger O(N^2) (~32,640) hidden checks
+        self.assertLessEqual(calls, len(children) * 4, f"Lookahead regressed to quadratic: {calls} checks for {len(children)} spans")
 
 
 if __name__ == "__main__":
