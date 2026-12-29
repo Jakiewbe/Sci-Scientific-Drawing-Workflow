@@ -274,7 +274,15 @@ class FlagshipDeliveryTests(unittest.TestCase):
         [viewport] = list(chart)
         self.assertTrue(viewport.tag.endswith("}svg"))
         self.assertTrue(any(el.tag.endswith("}text") and el.text == "Illustrative band alignment" for el in viewport.iter()))
-        self.assertTrue(any(el.tag.endswith("}tspan") and el.get("baseline-shift") == "sub" for el in viewport.iter()))
+        self.assertFalse(any(el.get("baseline-shift") for el in viewport.iter()))
+        self.assertTrue(
+            any(
+                el.tag.endswith("}tspan")
+                and el.get("data-script") == "sub"
+                and float(el.get("dy", "0")) > 0
+                for el in viewport.iter()
+            )
+        )
         shapes = list(Presentation(str(self.project / "figure_editable.pptx")).slides[0].shapes)
         [pic] = [shape for shape in shapes if shape.name == EXTERNAL_PICTURE]
         self.assertEqual(pic.shape_type, MSO_SHAPE_TYPE.PICTURE)

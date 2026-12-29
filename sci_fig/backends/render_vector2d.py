@@ -63,7 +63,9 @@ from sci_fig.compositor.chem_text import (
     add_pptx_rich_text,
     append_svg_rich_text,
     normalize_font_family,
+    parse_rich_runs,
 )
+from sci_fig.compositor.layout_guard import measure_text_width_mm
 from sci_fig.compositor.svg_arrows import append_svg_arrow_line, append_svg_arrow_quad
 from sci_fig.ir.validator import resolve_scientific_data_file
 from sci_fig.projection import project_anchor_to_uv
@@ -795,6 +797,190 @@ def project_anchor_vector2d(
 
 
 _SUPERSCRIPT_DIGITS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+_UNICODE_SUB_CHARS = frozenset("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₕₖₗₘₙₚₛₜ")
+_UNICODE_SUP_CHARS = frozenset("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ")
+_SCRIPT_CHAR_TO_BASE = str.maketrans(
+    "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₕₖₗₘₙₚₛₜ⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ",
+    "0123456789+-=()aeoxhklmnpst0123456789+-=()ni",
+)
+
+
+def _text_script_flags(text: str) -> Tuple[bool, bool]:
+    s = str(text)
+    runs = parse_rich_runs(s)
+    has_sub = any(m == "sub" for _, m, _ in runs) or any(ch in _UNICODE_SUB_CHARS for ch in s)
+    has_sup = any(m == "super" for _, m, _ in runs) or any(ch in _UNICODE_SUP_CHARS for ch in s)
+    return has_sub, has_sup
+
+
+def _centered_baseline_y(cy: float, text: str, font_pt: float) -> float:
+    """Return SVG baseline y so single-line text (including scripts) sits visually centered at cy."""
+    fs = float(font_pt) * 0.3528
+    has_sub, has_sup = _text_script_flags(text)
+    if has_sup and not has_sub:
+        factor = 0.38
+    elif has_sub and not has_sup:
+        factor = 0.27
+    else:
+        factor = 0.33
+    return cy + fs * factor
+
+
+def _estimate_mol_label_width_mm(label: str, font_pt: float, font_family: str = DEFAULT_FONT_FAMILY) -> float:
+    """Measure atom+charge/subscript width accurately without Unicode superscript .notdef inflation."""
+    base_chars: List[str] = []
+    script_chars: List[str] = []
+    for seg, mode, _italic in parse_rich_runs(str(label)):
+        if mode in ("sub", "super"):
+            script_chars.append(seg.translate(_SCRIPT_CHAR_TO_BASE))
+        else:
+            for ch in seg:
+                if ch in _UNICODE_SUB_CHARS or ch in _UNICODE_SUP_CHARS:
+                    script_chars.append(ch.translate(_SCRIPT_CHAR_TO_BASE))
+                else:
+                    base_chars.append(ch)
+    w = measure_text_width_mm("".join(base_chars), font_pt, font_family, bold=True) if base_chars else 0.0
+    if script_chars:
+        w += measure_text_width_mm("".join(script_chars), font_pt * 0.72, font_family, bold=True)
+    return w
+
+
+def _callout_pill_layout(
+    item: Dict[str, Any], ix: float, iy: float, iw: float, ih: float, font_family: str = DEFAULT_FONT_FAMILY
+) -> Dict[str, Any]:
+    """SSOT geometry & baseline for `callout_pill` shared between SVG and PPTX."""
+    label = str(item.get("label", ""))
+    has_sub, has_sup = _text_script_flags(label)
+    font_pt = max(6.0, float(item.get("font_pt", 6.5)))
+
+    def _metrics(fpt: float) -> Tuple[float, float, float, float]:
+        fs_v = fpt * 0.3528
+        tw_v = _estimate_mol_label_width_mm(label, fpt, font_family) if label else 0.0
+        min_h_v = fs_v * (1.38 if (has_sub or has_sup) else 1.15) + 1.25
+        dh_v = max(ih, min_h_v)
+        r_end = dh_v * 0.5
+        half_h_txt = fs_v * (0.64 if (has_sub or has_sup) else 0.45)
+        end_inset = r_end - math.sqrt(max(0.0, r_end * r_end - min(r_end * 0.92, half_h_txt) ** 2))
+        req_w_v = tw_v + 2.0 * (end_inset + 0.85)
+        return fs_v, tw_v, dh_v, req_w_v
+
+    fs, tw, draw_h, req_w = _metrics(font_pt)
+    if label and req_w > iw and font_pt > 6.0:
+        font_pt = 6.0
+        fs, tw, draw_h, req_w = _metrics(font_pt)
+    draw_w = max(iw, req_w) if label else iw
+    cx = ix + iw * 0.5
+    cy = iy + ih * 0.5
+    return {
+        "x": cx - draw_w * 0.5,
+        "y": cy - draw_h * 0.5,
+        "w": draw_w,
+        "h": draw_h,
+        "rx": draw_h * 0.5,
+        "cx": cx,
+        "cy": cy,
+        "label": label,
+        "font_pt": font_pt,
+        "baseline_y": _centered_baseline_y(cy, label, font_pt),
+    }
+
+
+def _ion_badge_layout(
+    item: Dict[str, Any], ix: float, iy: float, iw: float, ih: float, font_family: str = DEFAULT_FONT_FAMILY
+) -> Dict[str, Any]:
+    """SSOT geometry & baseline for `ion_badge` shared between SVG and PPTX."""
+    label = str(item.get("label", "Li⁺"))
+    has_sub, has_sup = _text_script_flags(label)
+    cx = ix + iw * 0.5
+    cy = iy + ih * 0.5
+    r_default = min(iw, ih) * 0.42
+    r_max = min(iw, ih) * 0.48
+    font_pt = max(6.0, float(item.get("font_pt", 7.0)))
+
+    def _fit(fpt: float) -> Tuple[float, float, float, float]:
+        fs_v = fpt * 0.3528
+        tw_v = _estimate_mol_label_width_mm(label, fpt, font_family)
+        vh_v = fs_v * (0.68 if (has_sub or has_sup) else 0.48)
+        r_need_v = math.hypot(tw_v * 0.54, vh_v + 0.15) + 0.90
+        return fs_v, tw_v, vh_v, r_need_v
+
+    fs, tw, vh, r_need = _fit(font_pt)
+    if r_need > r_default and font_pt > 6.0:
+        inner_avail = max(0.8, r_max - 0.90)
+        diag = max(1e-6, math.hypot(tw * 0.54, vh + 0.15))
+        scaled = max(6.0, min(font_pt, round(font_pt * inner_avail / diag, 2)))
+        font_pt = scaled
+        fs, tw, vh, r_need = _fit(font_pt)
+
+    # Stay circular when the text fits cleanly inside a circle; widen into a stadium pill
+    # only for wide multi-atom formulas (e.g. SO_{4}^{2-}, Fe^{3+}/H_{2}O) that would otherwise
+    # graze the circular stroke at the >=6.0 pt font floor.
+    if tw > max(1.45 * r_max, fs * 2.2) and r_need > r_max:
+        pill_h = max(2.0 * r_default, fs * (1.38 if (has_sub or has_sup) else 1.18) + 1.35)
+        r_end = pill_h * 0.5
+        end_inset = r_end - math.sqrt(max(0.0, r_end * r_end - min(r_end * 0.92, vh) ** 2))
+        pill_w = max(2.0 * r_default, tw + 2.0 * (end_inset + 0.85))
+        return {
+            "shape": "pill",
+            "x": cx - pill_w * 0.5,
+            "y": cy - pill_h * 0.5,
+            "w": pill_w,
+            "h": pill_h,
+            "rx": pill_h * 0.5,
+            "r": pill_h * 0.5,
+            "cx": cx,
+            "cy": cy,
+            "label": label,
+            "font_pt": font_pt,
+            "baseline_y": _centered_baseline_y(cy, label, font_pt),
+        }
+
+    r_final = max(r_default, r_need)
+    return {
+        "shape": "circle",
+        "x": cx - r_final,
+        "y": cy - r_final,
+        "w": 2.0 * r_final,
+        "h": 2.0 * r_final,
+        "rx": r_final,
+        "r": r_final,
+        "cx": cx,
+        "cy": cy,
+        "label": label,
+        "font_pt": font_pt,
+        "baseline_y": _centered_baseline_y(cy, label, font_pt),
+    }
+
+
+def _text_callout_layout(item: Dict[str, Any], ix: float, iy: float, iw: float, ih: float) -> Dict[str, Any]:
+    """Compute vertically centered baseline & container bounds for single/multiline `text_callout`."""
+    raw = str(item["text"])
+    lines = raw.split("\n")
+    n_lines = max(1, len(lines))
+    font_pt = float(item.get("font_pt", 7.0))
+    fs = font_pt * 0.3528
+    flags = [_text_script_flags(ln) for ln in lines]
+    has_adjacent_script = any(flags[i][0] or flags[i + 1][1] for i in range(n_lines - 1))
+    line_spacing = 1.32 if (n_lines > 1 and has_adjacent_script) else 1.15
+    line_step = font_pt * 25.4 / 72.0 * line_spacing
+    top_asc = fs * (0.86 if flags[0][1] else 0.72)
+    bot_desc = fs * (0.34 if flags[-1][0] else 0.22)
+    block_h = (n_lines - 1) * line_step + top_asc + bot_desc
+    cy = iy + ih * 0.5
+    y0 = cy - ((n_lines - 1) * line_step) * 0.5 + (top_asc - bot_desc) * 0.5
+    bg = item.get("bg_color")
+    bdr = item.get("border_color")
+    has_box = bool((bg and bg != "none") or (bdr and bdr != "none"))
+    draw_h = max(ih, block_h + 1.2) if has_box else ih
+    draw_y = cy - draw_h * 0.5 if has_box else iy
+    return {
+        "y0": y0,
+        "draw_y": draw_y,
+        "draw_h": draw_h,
+        "font_pt": font_pt,
+        "line_spacing": line_spacing,
+        "n_lines": n_lines,
+    }
 
 
 def _format_atom_charge(charge: Any) -> str:
@@ -827,7 +1013,7 @@ def _ring_for_bond(i, j, neighbors):
             queue.append((*chain, other))
 
 
-def _molecule_shapes(params, colors, x, y, w, h):
+def _molecule_shapes(params, colors, x, y, w, h, font_family=DEFAULT_FONT_FAMILY):
     graph = resolve_molecule_graph(params)
     atoms, bonds = graph["atoms"], graph["bonds"]
     wide = w > h * 1.25
@@ -895,8 +1081,42 @@ def _molecule_shapes(params, colors, x, y, w, h):
             pad = min(2.0 if symbol != "H" else 1.5, max(0.85, radius * 0.28), limit)
         font = min(7.0, max(1.4, pad * 6.4))
         ink = "#D97706" if highlighted else ("#475569" if symbol == "H" else _mol_atom_color(symbol, params, colors))
-        labels.append((symbol, label, px, py, pad, font, ink, "#FFF7ED" if highlighted else "#FFFFFF",
-                       ink if highlighted or not skeletal else None))
+        stroke = ink if highlighted or not skeletal else None
+        fill = "#FFF7ED" if highlighted else "#FFFFFF"
+        rx_pad, ry_pad = pad, pad
+        if len(label) > 1:
+            orig_font = font
+            est_w = _estimate_mol_label_width_mm(label, font, font_family)
+            fs = font * 0.3528
+            if stroke is not None:
+                # Expand stroked atom circle when space along bonds permits so formal charges
+                # (e.g. C⁻≡O⁺) sit strictly inside the outline without border slicing.
+                r_fit = math.hypot(est_w * 0.5, fs * 0.58) + 0.42
+                max_r = min(2.65, limit * 1.05) if math.isfinite(limit) else 2.65
+                if r_fit > max_r and orig_font >= 6.0:
+                    denom = max(1e-6, math.hypot(est_w * 0.5, fs * 0.58))
+                    font = max(6.0, min(orig_font, round(font * max(0.5, max_r - 0.42) / denom, 2)))
+                    est_w = _estimate_mol_label_width_mm(label, font, font_family)
+                    fs = font * 0.3528
+                    r_fit = math.hypot(est_w * 0.5, fs * 0.58) + 0.42
+                if r_fit <= max_r:
+                    pad = max(pad, r_fit)
+                    rx_pad, ry_pad = pad, pad
+                else:
+                    pad = max(pad, min(max_r, pad * 1.15))
+                    rx_pad = max(pad, est_w * 0.5 + 0.48)
+                    ry_pad = max(pad, fs * 0.68 + 0.32)
+            else:
+                # Skeletal white mask expands into a pill matching atom + charge width so
+                # diagonal/horizontal bonds never slice through formal charges or CH₄/OH.
+                max_rx = min(2.40, limit * 1.12) if math.isfinite(limit) else 2.40
+                if est_w * 0.5 + 0.44 > max_rx and orig_font >= 6.0:
+                    font = max(6.0, min(orig_font, round(font * max(0.5, max_rx - 0.44) / max(1e-6, est_w * 0.5), 2)))
+                    est_w = _estimate_mol_label_width_mm(label, font, font_family)
+                    fs = font * 0.3528
+                rx_pad = max(pad, est_w * 0.5 + 0.48)
+                ry_pad = max(pad, fs * 0.68 + 0.32)
+        labels.append((symbol, label, px, py, pad, font, ink, fill, stroke, rx_pad, ry_pad))
     return lines, labels
 
 
@@ -1225,15 +1445,20 @@ def _render_svg_single_member(
 
     elif gen == "molecule_2d":
         # Legacy Figure IR omitted display and used labelled atom circles.
-        segments, atoms = _molecule_shapes({"display": "ball_stick", **p0}, colors, x, y, w, h)
+        segments, atoms = _molecule_shapes({"display": "ball_stick", **p0}, colors, x, y, w, h, font_family=ff)
         for x1, y1, x2, y2, ink, width in segments:
             g.append(_el("line", {"x1": f"{x1:.2f}", "y1": f"{y1:.2f}", "x2": f"{x2:.2f}",
                                   "y2": f"{y2:.2f}", "stroke": ink, "stroke-width": f"{width:.2f}",
                                   "stroke-linecap": "round"}))
-        for symbol, label, px, py, pad, font, ink, fill, stroke in atoms:
+        for symbol, label, px, py, pad, font, ink, fill, stroke, rx_pad, ry_pad in atoms:
             g.append(_el("circle", {"cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{pad:.2f}",
                                     "data-element": symbol, "fill": fill, "stroke": stroke or "none",
                                     "stroke-width": "0.32" if stroke else "0"}))
+            if rx_pad > pad + 0.05 or ry_pad > pad + 0.05:
+                g.append(_el("rect", {"data-charge-mask": "true", "x": f"{px - rx_pad:.2f}", "y": f"{py - ry_pad:.2f}",
+                                      "width": f"{2.0 * rx_pad:.2f}", "height": f"{2.0 * ry_pad:.2f}",
+                                      "rx": f"{ry_pad:.2f}", "ry": f"{ry_pad:.2f}", "fill": fill, "stroke": "none"}))
+            ty = _centered_baseline_y(py, label, font)
             if "display" not in p0 and label == symbol:
                 text = _el("text", {"x": f"{px:.2f}", "y": f"{py + font*.12:.2f}", "font-family": ff,
                                     "font-size": f"{font*.3528:.2f}", "font-weight": "bold",
@@ -1241,7 +1466,7 @@ def _render_svg_single_member(
                 text.text = symbol
                 g.append(text)
             else:
-                append_svg_rich_text(g, px, py + font * 0.12, label, font, [], fill=ink, weight="bold", font_family=ff)
+                append_svg_rich_text(g, px, ty, label, font, [], fill=ink, weight="bold", font_family=ff)
 
     elif gen == "crystal_cif":
         proj = _extract_cif_2d_projection(node, camera, colors, evidence_map, entity_map, base_dir)
@@ -1871,14 +2096,14 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
               item.get("title_color", "#334155"), "end" if align_right else "start", True)
     elif kind == "soft_cluster":
         sub = item.get("sublabel")
-        avail_h = h - (4.2 if sub else 0.8)
+        avail_h = h - (5.0 if sub else 0.8)
         r_mm = min(w * 0.48, avail_h * 0.48)
         cx_mm, cy_mm = x + w * 0.5, y + avail_h * 0.5
         bcol = _opt_hex(item.get("border_color"), _darken_hex(color, .75))
         art.circle_mm("cluster", cx_mm, cy_mm, r_mm, art.radial(color), bcol, width=.12, alpha=.78)
         label_mm(cx_mm, cy_mm + r_mm * 0.58, item.get("label"), 6.0, ink, "middle", True)
         if sub:
-            label_mm(cx_mm, y + h - 1.1, sub, 6.0, "#1E293B", "middle", False)
+            label_mm(cx_mm, y + h - 1.9, sub, 6.0, "#1E293B", "middle", False)
     elif kind == "atomic_slab":
         rows, cols = int(item.get("rows", 3)), int(item.get("cols", 14))
         dopants = set(item.get("dopant_sites", []))
@@ -2025,16 +2250,18 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
         art.circle_mm("ion", cx_mm, cy_mm, r_ion, art.radial(ion), _darken_hex(ion,.85), width=.14)
         label_mm(cx_mm, cy_mm + 0.65, item.get("ion_label", "Li⁺"), 6.2, "#1E293B", "middle", True)
     elif kind == "titled_frame":
-        art.round_rect_mm("frame", x, y + 1.4, x + w, y + h, r_mm=1.6,
+        art.round_rect_mm("frame", x, y + 1.8, x + w, y + h, r_mm=1.6,
                           fill=None, stroke=color, width=.26, dashed=bool(item.get("dashed", False)))
         title = item.get("title")
         if title:
-            tw = min(w * 0.80, measure_text_width_mm(str(title), 7.0, bold=True) + 3.0)
+            tw = min(w * 0.86, measure_text_width_mm(str(title), 7.0, bold=True) + 3.6)
+            mask_top = y
+            mask_bot = y + 4.1
             art.polygon_mm("title_mask",
-                           (x + (w - tw) * 0.5, y), (x + (w + tw) * 0.5, y),
-                           (x + (w + tw) * 0.5, y + 3.2), (x + (w - tw) * 0.5, y + 3.2),
+                           (x + (w - tw) * 0.5, mask_top), (x + (w + tw) * 0.5, mask_top),
+                           (x + (w + tw) * 0.5, mask_bot), (x + (w - tw) * 0.5, mask_bot),
                            fill="#FFFFFF", stroke=None)
-            label_mm(x + w * 0.5, y + 2.2, title, 7.0, color, "middle", True)
+            label_mm(x + w * 0.5, _centered_baseline_y(y + 1.8, str(title), 7.0), title, 7.0, color, "middle", True)
     elif kind == "tensor_grid":
         rows, cols = int(item.get("rows", 3)), int(item.get("cols", 6))
         has_dim = bool(item.get("dim_label"))
@@ -2059,34 +2286,52 @@ def _editorial_geometry(item: Dict[str, Any], box: Tuple[float, float, float, fl
     elif kind == "pipeline_module":
         style = item.get("kind_style", "container")
         tpos = item.get("title_position", "bottom" if style == "container" else "center")
+        title_txt = item.get("title")
+        sub_txt = item.get("subtitle")
+        has_sub = bool(sub_txt)
+        t_sub, _ = _text_script_flags(title_txt or "")
+        _, s_sup = _text_script_flags(sub_txt or "")
+        script_gap = 3.8 if (t_sub or s_sup) else 3.5
         if style == "container":
             art.round_rect_mm("module", x, y, x + w, y + h, r_mm=1.0, fill=_LinearGradient(((0.,_lighten_hex(color,.56)),(.4,color),(1.,_darken_hex(color,.9))),True), stroke=None, alpha=.94)
-            has_sub = bool(item.get("subtitle"))
+            gap = max(script_gap, min(h * 0.24, 4.2))
             if tpos == "top":
                 ty = y + 3.8
             elif tpos == "bottom":
-                ty = y + h - (5.2 if has_sub else 2.2)
+                ty = y + h - (gap + 2.1 if has_sub else 2.2)
             else:
-                ty = y + h * (0.42 if has_sub else 0.52)
-            label_mm(x + w * 0.5, ty, item.get("title"), 6.8, _darken_hex(color, .45), "middle", True)
+                ty = (y + h * 0.5 - gap * 0.5 + 0.55) if has_sub else _centered_baseline_y(y + h * 0.5, str(title_txt or ""), 6.8)
+            label_mm(x + w * 0.5, ty, title_txt, 6.8, _darken_hex(color, .45), "middle", True)
             if has_sub:
-                label_mm(x + w * 0.5, ty + 3.0, item.get("subtitle"), 6.0, "#475569")
+                label_mm(x + w * 0.5, ty + gap, sub_txt, 6.0, "#475569")
         elif style == "badge":
-            art.round_rect_mm("module", x, y, x + w, y + h, r_mm=min(1.8, h * 0.42),
+            gap = max(script_gap, min(h * 0.36, 4.2))
+            min_h = (gap + 4.0) if has_sub else h
+            dh = max(h, min_h)
+            cy_m = y + h * 0.5
+            y0_m, y1_m = cy_m - dh * 0.5, cy_m + dh * 0.5
+            art.round_rect_mm("module", x, y0_m, x + w, y1_m, r_mm=min(1.8, dh * 0.42),
                               fill=_lighten_hex(color, .55), stroke=_darken_hex(color, .65), width=.26, dashed=bool(item.get("dashed", False)))
-            if item.get("subtitle"):
-                label_mm(x + w * 0.5, y + h * 0.40, item.get("title"), 6.6, "#1E293B", "middle", True)
-                label_mm(x + w * 0.5, y + h * 0.74, item.get("subtitle"), 6.0, "#475569")
+            if has_sub:
+                ty = cy_m - gap * 0.5 + 0.55
+                label_mm(x + w * 0.5, ty, title_txt, 6.6, "#1E293B", "middle", True)
+                label_mm(x + w * 0.5, ty + gap, sub_txt, 6.0, "#475569")
             else:
-                label_mm(x + w * 0.5, y + h * 0.56, item.get("title"), 6.8, "#1E293B", "middle", True)
+                label_mm(x + w * 0.5, _centered_baseline_y(cy_m, str(title_txt or ""), 6.8), title_txt, 6.8, "#1E293B", "middle", True)
         else:
-            art.round_rect_mm("module", x, y, x + w, y + h, r_mm=1.4,
+            gap = max(script_gap, min(h * 0.34, 4.2))
+            min_h = (gap + 4.0) if has_sub else h
+            dh = max(h, min_h)
+            cy_m = y + h * 0.5
+            y0_m, y1_m = cy_m - dh * 0.5, cy_m + dh * 0.5
+            art.round_rect_mm("module", x, y0_m, x + w, y1_m, r_mm=1.4,
                               fill="#FFFFFF", stroke="#334155", width=.26, dashed=bool(item.get("dashed", False)))
-            if item.get("subtitle"):
-                label_mm(x + w * 0.5, y + h * 0.42, item.get("title"), 6.8, "#1E293B", "middle", True)
-                label_mm(x + w * 0.5, y + h * 0.72, item.get("subtitle"), 6.0, "#475569")
+            if has_sub:
+                ty = cy_m - gap * 0.5 + 0.55
+                label_mm(x + w * 0.5, ty, title_txt, 6.8, "#1E293B", "middle", True)
+                label_mm(x + w * 0.5, ty + gap, sub_txt, 6.0, "#475569")
             else:
-                label_mm(x + w * 0.5, y + h * 0.56, item.get("title"), 6.8, "#1E293B", "middle", True)
+                label_mm(x + w * 0.5, _centered_baseline_y(cy_m, str(title_txt or ""), 6.8), title_txt, 6.8, "#1E293B", "middle", True)
     elif kind == "bullet_summary":
         has_title = bool(item.get("title"))
         top_y = y + 3.2
@@ -2410,8 +2655,12 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
                 pts = [(xx + ih*0.22*math.sin(i*math.pi/4), iy + ih*i/8) for i in range(9)]
                 g.append(_el("polyline", {"points": " ".join(f"{a:.2f},{b:.2f}" for a,b in pts), "fill": "none", "stroke": c, "stroke-width": "0.5"}))
         elif kind == "ion_badge":
-            g.append(_el("circle", {"cx": f"{ix+iw/2:.2f}", "cy": f"{iy+ih/2:.2f}", "r": f"{min(iw,ih)*0.42:.2f}", "fill": c, "fill-opacity": "0.18", "stroke": c, "stroke-width": "0.5"}))
-            add_text(ix+iw/2, iy+ih/2, item.get("label", "Li⁺"), c, 7)
+            ib = _ion_badge_layout(item, ix, iy, iw, ih, font_family)
+            if ib["shape"] == "pill":
+                g.append(_el("rect", {"x": f"{ib['x']:.2f}", "y": f"{ib['y']:.2f}", "width": f"{ib['w']:.2f}", "height": f"{ib['h']:.2f}", "rx": f"{ib['rx']:.2f}", "ry": f"{ib['rx']:.2f}", "fill": c, "fill-opacity": "0.18", "stroke": c, "stroke-width": "0.5"}))
+            else:
+                g.append(_el("circle", {"cx": f"{ib['cx']:.2f}", "cy": f"{ib['cy']:.2f}", "r": f"{ib['r']:.2f}", "fill": c, "fill-opacity": "0.18", "stroke": c, "stroke-width": "0.5"}))
+            add_text(ib["cx"], ib["baseline_y"], ib["label"], c, ib["font_pt"])
         elif kind in ("electrode_plate", "substrate_block", "membrane_strip"):
             g.append(_el("rect", {"x": f"{ix:.2f}", "y": f"{iy:.2f}", "width": f"{iw:.2f}", "height": f"{ih:.2f}", "rx": "0.8", "fill": c, "fill-opacity": "0.22" if kind == "membrane_strip" else "0.82", "stroke": stroke, "stroke-width": "0.5"}))
             if kind == "membrane_strip":
@@ -2453,8 +2702,9 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
             hook = min(iw * 0.28, 3.0)
             g.append(_el("path", {"d": f"M {ix+iw:.2f} {iy:.2f} L {ix:.2f} {iy:.2f} L {ix:.2f} {iy+ih:.2f} L {ix+iw:.2f} {iy+ih:.2f} M {ix:.2f} {iy:.2f} L {ix+hook:.2f} {iy:.2f} M {ix:.2f} {iy+ih:.2f} L {ix+hook:.2f} {iy+ih:.2f}", "fill": "none", "stroke": c, "stroke-width": "0.5"}))
         elif kind == "callout_pill":
-            g.append(_el("rect", {"x": f"{ix:.2f}", "y": f"{iy:.2f}", "width": f"{iw:.2f}", "height": f"{ih:.2f}", "rx": f"{ih/2:.2f}", "fill": c, "fill-opacity": "0.12", "stroke": c, "stroke-width": "0.4"}))
-            add_text(ix+iw/2, iy+ih/2, item.get("label", ""), c, 6.5)
+            cp = _callout_pill_layout(item, ix, iy, iw, ih, font_family)
+            g.append(_el("rect", {"x": f"{cp['x']:.2f}", "y": f"{cp['y']:.2f}", "width": f"{cp['w']:.2f}", "height": f"{cp['h']:.2f}", "rx": f"{cp['rx']:.2f}", "ry": f"{cp['rx']:.2f}", "fill": c, "fill-opacity": "0.12", "stroke": c, "stroke-width": "0.4"}))
+            add_text(cp["cx"], cp["baseline_y"], cp["label"], c, cp["font_pt"])
         elif kind == "text_callout":
             align = item.get("align", "center")
             anchor = {"left": "start", "right": "end"}.get(align, "middle")
@@ -2463,9 +2713,10 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
             bdr = item.get("border_color")
             has_bg = bool(bg and bg != "none")
             has_bdr = bool(bdr and bdr != "none")
+            tc = _text_callout_layout(item, ix, iy, iw, ih)
             if has_bg or has_bdr:
-                g.append(_el("rect", {"x": f"{ix:.2f}", "y": f"{iy:.2f}", "width": f"{iw:.2f}", "height": f"{ih:.2f}", "rx": "0.8", "fill": bg if has_bg else "none", "fill-opacity": "0.72" if has_bg else "1.0", "stroke": bdr if has_bdr else "none", "stroke-width": "0.35"}))
-            append_svg_rich_text(g, tx, iy + ih * 0.62, item["text"], float(item.get("font_pt", 7.0)), font_tracker, fill=c, anchor=anchor, weight="bold" if item.get("bold") else "normal", font_family=font_family)
+                g.append(_el("rect", {"x": f"{ix:.2f}", "y": f"{tc['draw_y']:.2f}", "width": f"{iw:.2f}", "height": f"{tc['draw_h']:.2f}", "rx": "0.8", "fill": bg if has_bg else "none", "fill-opacity": "0.72" if has_bg else "1.0", "stroke": bdr if has_bdr else "none", "stroke-width": "0.35"}))
+            append_svg_rich_text(g, tx, tc["y0"], item["text"], tc["font_pt"], font_tracker, fill=c, anchor=anchor, weight="bold" if item.get("bold") else "normal", font_family=font_family, line_spacing=tc["line_spacing"])
         elif kind == "reaction_profile_mini":
             levels, xs, ys, half_bar, arcs, (ylx, yly) = _reaction_profile_geometry(ix, iy, iw, ih, item)
             fpt = float(item.get("font_pt", 6.0))
@@ -2490,12 +2741,14 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
             if item.get("label"):
                 append_svg_rich_text(g, lbl_x, lbl_y, item["label"], float(item.get("font_pt", 6.0)), font_tracker, fill=c, anchor="middle", weight="600", font_family=font_family)
         elif kind == "molecule_inline":
-            lines, labels = _molecule_shapes(item, {}, ix, iy, iw, ih)
+            lines, labels = _molecule_shapes(item, {}, ix, iy, iw, ih, font_family=font_family)
             for x1, y1, x2, y2, ink, sw in lines:
                 g.append(_el("line", {"x1": f"{x1:.2f}", "y1": f"{y1:.2f}", "x2": f"{x2:.2f}", "y2": f"{y2:.2f}", "stroke": ink, "stroke-width": f"{sw:.2f}", "stroke-linecap": "round"}))
-            for _sym, label, px, py, pad, font, ink, fill, outline in labels:
+            for _sym, label, px, py, pad, font, ink, fill, outline, rx_pad, ry_pad in labels:
                 g.append(_el("circle", {"data-element": _sym, "cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{pad:.2f}", "fill": fill, "stroke": outline or "none", "stroke-width": "0.24"}))
-                append_svg_rich_text(g, px, py + font * .12, label, font, font_tracker, fill=ink, anchor="middle", weight="bold", font_family=font_family)
+                if rx_pad > pad + 0.05 or ry_pad > pad + 0.05:
+                    g.append(_el("rect", {"data-charge-mask": "true", "x": f"{px - rx_pad:.2f}", "y": f"{py - ry_pad:.2f}", "width": f"{2.0 * rx_pad:.2f}", "height": f"{2.0 * ry_pad:.2f}", "rx": f"{ry_pad:.2f}", "ry": f"{ry_pad:.2f}", "fill": fill, "stroke": "none"}))
+                append_svg_rich_text(g, px, _centered_baseline_y(py, label, font), label, font, font_tracker, fill=ink, anchor="middle", weight="bold", font_family=font_family)
 
 
 def _has_material_parts(node):
@@ -2825,8 +3078,29 @@ def render_pptx_vector2d(
                         tf.vertical_anchor = MSO_ANCHOR.MIDDLE
                         add_pptx_rich_text(tf, text, size, [], color_hex=text_color, bold=bold,
                                           align=align, font_family=ff)
-                elif kind in ("electrode_plate","substrate_block","membrane_strip","callout_pill"):
-                    sh=slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE if kind=="callout_pill" else MSO_SHAPE.RECTANGLE, Mm(ix), Mm(iy), Mm(iw), Mm(ih)); sh.name=f"schematic_{node['object_id']}_{kind}"; strip_pptx_shadow(sh); sh.fill.solid(); sh.fill.fore_color.rgb=rgb; _set_alpha(sh, 0.22 if kind=="membrane_strip" else (0.12 if kind=="callout_pill" else 0.82)); sh.line.color.rgb=rgb; sh.line.width=Pt(0.55)
+                elif kind == "callout_pill":
+                    cp = _callout_pill_layout(item, ix, iy, iw, ih, ff)
+                    sh = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Mm(cp["x"]), Mm(cp["y"]), Mm(cp["w"]), Mm(cp["h"]))
+                    sh.name = f"schematic_{node['object_id']}_callout_pill"
+                    try:
+                        sh.adjustments[0] = 0.5
+                    except Exception:
+                        pass
+                    strip_pptx_shadow(sh)
+                    sh.fill.solid()
+                    sh.fill.fore_color.rgb = rgb
+                    _set_alpha(sh, 0.12)
+                    sh.line.color.rgb = rgb
+                    sh.line.width = Pt(0.4 * 72.0 / 25.4)
+                    if cp["label"]:
+                        tb = slide.shapes.add_textbox(Mm(cp["x"]), Mm(cp["y"]), Mm(cp["w"]), Mm(cp["h"]))
+                        tb.name = f"schematic_label_{node['object_id']}"
+                        tb.text_frame.margin_left = tb.text_frame.margin_right = tb.text_frame.margin_top = tb.text_frame.margin_bottom = 0
+                        tb.text_frame.word_wrap = False
+                        tb.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+                        add_pptx_rich_text(tb.text_frame, cp["label"], cp["font_pt"], [], color_hex=c, bold=True, align=PP_ALIGN.CENTER, font_family=ff)
+                elif kind in ("electrode_plate","substrate_block","membrane_strip"):
+                    sh=slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Mm(ix), Mm(iy), Mm(iw), Mm(ih)); sh.name=f"schematic_{node['object_id']}_{kind}"; strip_pptx_shadow(sh); sh.fill.solid(); sh.fill.fore_color.rgb=rgb; _set_alpha(sh, 0.22 if kind=="membrane_strip" else 0.82); sh.line.color.rgb=rgb; sh.line.width=Pt(0.55)
                     if kind=="membrane_strip":
                         pr = min(iw, ih) * 0.12
                         for k in range(5):
@@ -2838,7 +3112,6 @@ def render_pptx_vector2d(
                             pore.fill.fore_color.rgb = RGBColor(255, 255, 255)
                             pore.line.color.rgb = rgb
                             pore.line.width = Pt(0.55)
-                    if kind=="callout_pill": add_txt(ix+iw/2, iy+ih/2, item.get("label", ""), c)
                 elif kind in ("electron_arrow","electric_field"):
                     n=int(item.get("count",3 if kind=="electric_field" else 1))
                     for j in range(max(1,n)):
@@ -2873,8 +3146,28 @@ def render_pptx_vector2d(
                         ln.line.width = Pt(1.1)
                         if j == len(cpts) - 2:
                             lxml_et.SubElement(ln.line._get_or_add_ln(), "{http://schemas.openxmlformats.org/drawingml/2006/main}tailEnd", {"type": "triangle"})
-                elif kind=="ion_badge":
-                    sh=slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(ix+iw*.2), Mm(iy), Mm(min(iw,ih)), Mm(min(iw,ih))); sh.name=f"schematic_{node['object_id']}_ion"; strip_pptx_shadow(sh); sh.fill.solid(); sh.fill.fore_color.rgb=rgb; _set_alpha(sh, .18); sh.line.color.rgb=rgb; add_txt(ix+iw/2,iy+ih/2,item.get("label","Li+"),c)
+                elif kind == "ion_badge":
+                    ib = _ion_badge_layout(item, ix, iy, iw, ih, ff)
+                    sh_type = MSO_SHAPE.ROUNDED_RECTANGLE if ib["shape"] == "pill" else MSO_SHAPE.OVAL
+                    sh = slide.shapes.add_shape(sh_type, Mm(ib["x"]), Mm(ib["y"]), Mm(ib["w"]), Mm(ib["h"]))
+                    sh.name = f"schematic_{node['object_id']}_ion"
+                    if ib["shape"] == "pill":
+                        try:
+                            sh.adjustments[0] = 0.5
+                        except Exception:
+                            pass
+                    strip_pptx_shadow(sh)
+                    sh.fill.solid()
+                    sh.fill.fore_color.rgb = rgb
+                    _set_alpha(sh, 0.18)
+                    sh.line.color.rgb = rgb
+                    sh.line.width = Pt(0.5 * 72.0 / 25.4)
+                    tb = slide.shapes.add_textbox(Mm(ib["x"]), Mm(ib["y"]), Mm(ib["w"]), Mm(ib["h"]))
+                    tb.name = f"schematic_label_{node['object_id']}"
+                    tb.text_frame.margin_left = tb.text_frame.margin_right = tb.text_frame.margin_top = tb.text_frame.margin_bottom = 0
+                    tb.text_frame.word_wrap = False
+                    tb.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+                    add_pptx_rich_text(tb.text_frame, ib["label"], ib["font_pt"], [], color_hex=c, bold=True, align=PP_ALIGN.CENTER, font_family=ff)
                 elif kind == "vessel_2d":
                     fraction = item.get("liquid_fill", 0.55)
                     outline, liquid = _vessel_geometry(ix, iy, iw, ih, fraction)
@@ -2905,7 +3198,8 @@ def render_pptx_vector2d(
                         ln=slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Mm(x1), Mm(y1), Mm(x2), Mm(y2)); ln.name=f"schematic_{node['object_id']}_bracket_{suffix}"; strip_pptx_shadow(ln); ln.line.color.rgb=rgb; ln.line.width=Pt(.85)
                 elif kind == "text_callout":
                     align = item.get("align", "center"); pa = {"left": PP_ALIGN.LEFT, "right": PP_ALIGN.RIGHT}.get(align, PP_ALIGN.CENTER)
-                    tb = slide.shapes.add_textbox(Mm(ix), Mm(iy), Mm(iw), Mm(ih)); tb.name = f"schematic_{node['object_id']}_text_callout"
+                    tc = _text_callout_layout(item, ix, iy, iw, ih)
+                    tb = slide.shapes.add_textbox(Mm(ix), Mm(tc["draw_y"]), Mm(iw), Mm(tc["draw_h"])); tb.name = f"schematic_{node['object_id']}_text_callout"
                     tb.text_frame.margin_left = tb.text_frame.margin_right = Mm(0.8); tb.text_frame.margin_top = tb.text_frame.margin_bottom = 0
                     tb.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
                     bg = item.get("bg_color")
@@ -2918,7 +3212,7 @@ def render_pptx_vector2d(
                         tb.line.color.rgb = RGBColor(*_hex_rgb(bdr)); tb.line.width = Pt(0.75)
                     else:
                         tb.line.fill.background()
-                    add_pptx_rich_text(tb.text_frame, item["text"], float(item.get("font_pt", 7.0)), [], color_hex=c, bold=bool(item.get("bold")), align=pa, font_family=ff)
+                    add_pptx_rich_text(tb.text_frame, item["text"], tc["font_pt"], [], color_hex=c, bold=bool(item.get("bold")), align=pa, font_family=ff, line_spacing=tc["line_spacing"] if tc["n_lines"] > 1 else None)
                 elif kind == "reaction_profile_mini":
                     levels, xs, ys, half_bar, arcs, (ylx, yly) = _reaction_profile_geometry(ix, iy, iw, ih, item)
                     fpt = float(item.get("font_pt", 6.0))
@@ -2944,12 +3238,20 @@ def render_pptx_vector2d(
                     if item.get("label"):
                         add_txt(lbl_x, lbl_y, item["label"], c, size=float(item.get("font_pt", 6.0)))
                 elif kind=="molecule_inline":
-                    lines, labels = _molecule_shapes(item, {}, ix, iy, iw, ih)
+                    lines, labels = _molecule_shapes(item, {}, ix, iy, iw, ih, font_family=ff)
                     for x1, y1, x2, y2, ink, sw in lines:
                         _line(x1, y1, x2, y2, ink, sw=sw/0.3528, round_cap=True, name=f"schematic_{node['object_id']}_mol_bond")
-                    for _sym, label, px, py, pad, font, ink, fill, outline in labels:
-                        _oval(px, py, pad, fill, stroke=outline, sw=0.5, name=f"schematic_{node['object_id']}_mol_{_sym}_pad")
-                        tb = slide.shapes.add_textbox(Mm(px - pad * 2.0), Mm(py - pad * 0.95), Mm(pad * 4.0), Mm(pad * 1.9))
+                    for _sym, label, px, py, pad, font, ink, fill, outline, rx_pad, ry_pad in labels:
+                        pad_name = f"schematic_{node['object_id']}_mol_{_sym}_pad"
+                        if outline is None and (rx_pad > pad + 0.05 or ry_pad > pad + 0.05):
+                            _ellipse(px, py, rx_pad, ry_pad, fill, stroke=None, sw=0.0, name=pad_name)
+                        else:
+                            _oval(px, py, pad, fill, stroke=outline, sw=0.5, name=pad_name)
+                            if rx_pad > pad + 0.05 or ry_pad > pad + 0.05:
+                                _ellipse(px, py, rx_pad, ry_pad, fill, stroke=None, sw=0.0, name=f"{pad_name}_mask")
+                        tb_w = max(pad * 4.0, rx_pad * 2.6)
+                        tb_h = max(pad * 1.9, ry_pad * 2.2)
+                        tb = slide.shapes.add_textbox(Mm(px - tb_w * 0.5), Mm(py - tb_h * 0.5), Mm(tb_w), Mm(tb_h))
                         tb.name = f"schematic_{node['object_id']}_mol_{_sym}"
                         tb.text_frame.margin_left = tb.text_frame.margin_right = tb.text_frame.margin_top = tb.text_frame.margin_bottom = 0
                         tb.text_frame.word_wrap = False
@@ -3182,15 +3484,22 @@ def render_pptx_vector2d(
                         _oval(hx - hr * 0.28, hy - hr * 0.28, layout["head_outer_r"] * 0.30, "#FFFFFF", None, alpha=0.40)
 
         elif gen == "molecule_2d":
-            segments, atoms = _molecule_shapes({"display": "ball_stick", **p0}, colors, mx, my, mw, mh)
+            segments, atoms = _molecule_shapes({"display": "ball_stick", **p0}, colors, mx, my, mw, mh, font_family=ff)
             for x1, y1, x2, y2, ink, width in segments:
                 line = _line(x1, y1, x2, y2, ink, sw=width / 0.3528, round_cap=True)
                 strip_pptx_shadow(line)
-            for symbol, label, px, py, pad, font, ink, fill, stroke in atoms:
+            for symbol, label, px, py, pad, font, ink, fill, stroke, rx_pad, ry_pad in atoms:
                 atom_name = f"mol_atom_{node['object_id']}_{symbol}"
-                _oval(px, py, pad, fill, stroke, sw=0.9, name=atom_name)
+                if stroke is None and (rx_pad > pad + 0.05 or ry_pad > pad + 0.05):
+                    _ellipse(px, py, rx_pad, ry_pad, fill, stroke=None, sw=0.0, name=atom_name)
+                else:
+                    _oval(px, py, pad, fill, stroke, sw=0.9, name=atom_name)
+                    if rx_pad > pad + 0.05 or ry_pad > pad + 0.05:
+                        _ellipse(px, py, rx_pad, ry_pad, fill, stroke=None, sw=0.0, name=f"{atom_name}_mask")
                 if "display" in p0:
-                    textbox = slide.shapes.add_textbox(Mm(px - pad * 2), Mm(py - pad), Mm(pad * 4), Mm(pad * 2))
+                    tb_w = max(pad * 4.0, rx_pad * 2.6)
+                    tb_h = max(pad * 2.0, ry_pad * 2.2)
+                    textbox = slide.shapes.add_textbox(Mm(px - tb_w * 0.5), Mm(py - tb_h * 0.5), Mm(tb_w), Mm(tb_h))
                     textbox.name = f"{atom_name}_label"
                 else:
                     textbox = slide.shapes[-1]

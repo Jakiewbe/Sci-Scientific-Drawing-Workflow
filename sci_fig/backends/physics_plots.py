@@ -17,7 +17,7 @@ from xml.etree import ElementTree as ET
 from lxml import etree as lxml_et
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
-from pptx.enum.text import PP_ALIGN
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Mm, Pt
 
 from sci_fig.compositor.chem_text import (
@@ -110,6 +110,10 @@ def _collision_free_label(x: float, y: float, text: str, font_pt: float, occupie
     return x, y
 
 
+_CARRIER_BADGE_R_MM = 1.90
+_CARRIER_BADGE_FONT_PT = 6.0
+
+
 def _band_labels(layers, show, px, slot, bottom, ey):
     """Place numbers against both badge extents before either writer emits text."""
     n = len(layers)
@@ -117,12 +121,12 @@ def _band_labels(layers, show, px, slot, bottom, ey):
     badges = []
     if show and n >= 3 and layers[active].get("kind") != "metal":
         layer = layers[active]
-        dx = .38*min(slot*.72,14.5 if layer.get("highlight") else 11.2)
+        bw_act = min(slot*.72, 14.5 if layer.get("highlight") else 11.2)
         cx = px+(active+.5)*slot
         if active:
-            badges.append((cx-dx,ey(layer.get("cb",-3.8))-.8))
+            badges.append((cx - 0.46*bw_act, ey(layer.get("cb",-3.8)) - 1.55))
         if active < n-1:
-            badges.append((cx+dx,ey(layer.get("vb",-5.5))+.7))
+            badges.append((cx + 0.48*bw_act, ey(layer.get("vb",-5.5)) + 2.05))
     positions = {}
     for i,layer in enumerate(layers):
         if layer.get("kind") == "metal":
@@ -141,9 +145,10 @@ def _band_labels(layers, show, px, slot, bottom, ey):
                 positions[i,key] = primary_x, y + offset, label
                 continue
             for x0,y0 in [(primary_x,y+offset),(cx-side*min(.28*slot,3.),y+offset),
-                          (cx,y+(-3.4 if side<0 else 5.1)),(cx,y-3.5)]:
+                          (cx,y+(-3.4 if side<0 else 5.1)),(cx,y-3.5),
+                          (cx-side*min(.36*slot,3.6),y+offset),(cx,y-4.4)]:
                 bb = estimate_text_bbox_mm(x0,y0,label,5.8)
-                if all(not boxes_overlap(bb,(u-1.8,v-1.8,u+1.8,v+1.8),.38) for u,v in badges):
+                if all(not boxes_overlap(bb,(u-_CARRIER_BADGE_R_MM,v-_CARRIER_BADGE_R_MM,u+_CARRIER_BADGE_R_MM,v+_CARRIER_BADGE_R_MM),.45) for u,v in badges):
                     positions[i,key] = x0,y0,label
                     break
             else:
@@ -233,7 +238,9 @@ def render_svg_band_alignment(
             fh = min(py1 - yf, max(5.0, ph * 0.32))
             parent.append(_el("rect", {"x": f"{cx - bw * 0.5:.2f}", "y": f"{yf:.2f}", "width": f"{bw:.2f}", "height": f"{max(0.5, fh):.2f}", "fill": f"url(#{gid_m})"}))
             parent.append(_el("line", {"x1": f"{cx - bw * 0.5:.2f}", "y1": f"{yf:.2f}", "x2": f"{cx + bw * 0.5:.2f}", "y2": f"{yf:.2f}", "stroke": c_edge, "stroke-width": "0.62"}))
-            append_svg_rich_text(parent, cx, yf - 1.25, f"−{abs(ef):.1f}" if ef < 0 else f"{ef:.1f}", 5.8, fs_seen, fill=c_edge, anchor="middle", font_family=ff)
+            ef_lbl_x = cx - (bw * 0.14 if (show_transport and idx == 0) else 0.0)
+            ef_lbl_y = yf - (1.90 if (show_transport and idx == 0) else 1.25)
+            append_svg_rich_text(parent, ef_lbl_x, ef_lbl_y, f"−{abs(ef):.1f}" if ef < 0 else f"{ef:.1f}", 5.8, fs_seen, fill=c_edge, anchor="middle", font_family=ff)
             rec["ef_y"] = yf
         else:
             cb = float(lyr.get("cb", -3.8))
@@ -285,24 +292,24 @@ def render_svg_band_alignment(
         act_i = next((i for i, g in enumerate(col_geom) if g["highlight"] and "cb_y" in g), n // 2)
         act = col_geom[act_i]
         if "cb_y" in act and act_i > 0:
-            pts_e: List[Tuple[float, float]] = [(act["cx"] - act["bw"] * 0.38, act["cb_y"] - 0.8)]
+            pts_e: List[Tuple[float, float]] = [(act["cx"] - act["bw"] * 0.46, act["cb_y"] - 1.55)]
             for j in range(act_i - 1, -1, -1):
                 g_j = col_geom[j]
-                yj = (g_j.get("cb_y", g_j.get("ef_y", act["cb_y"]))) - 1.15
+                yj = (g_j.get("cb_y", g_j.get("ef_y", act["cb_y"]))) - (0.85 if j == 0 else 1.15)
                 if j > 0:
                     pts_e.append((g_j["cx"] + g_j["bw"] * 0.28, yj))
                     pts_e.append((g_j["cx"] - g_j["bw"] * 0.28, yj))
                 else:
-                    pts_e.append((g_j["cx"] + g_j["bw"] * 0.30, yj))
+                    pts_e.append((g_j["cx"] + g_j["bw"] * 0.44, yj))
             append_svg_arrow_polyline(
                 parent, pts_e, color="#1E4D6B", stroke_width_mm=0.46, head_style="dart", head_len_mm=1.50,
             )
             ex, ey_c = pts_e[0]
-            parent.append(_el("circle", {"cx": f"{ex:.2f}", "cy": f"{ey_c:.2f}", "r": "1.50", "fill": "#1E4D6B", "stroke": "#FFFFFF", "stroke-width": "0.20"}))
-            append_svg_rich_text(parent, ex, ey_c + 0.55, "e^-", 5.4, fs_seen, fill="#FFFFFF", weight="bold", anchor="middle", font_family=ff)
+            parent.append(_el("circle", {"cx": f"{ex:.2f}", "cy": f"{ey_c:.2f}", "r": f"{_CARRIER_BADGE_R_MM:.2f}", "fill": "#1E4D6B", "stroke": "#FFFFFF", "stroke-width": "0.20"}))
+            append_svg_rich_text(parent, ex, ey_c + _CARRIER_BADGE_FONT_PT * 0.3528 * 0.40, "e^−", _CARRIER_BADGE_FONT_PT, fs_seen, fill="#FFFFFF", weight="bold", anchor="middle", font_family=ff)
 
         if "vb_y" in act and act_i < n - 1:
-            pts_h: List[Tuple[float, float]] = [(act["cx"] + act["bw"] * 0.38, act["vb_y"] + 0.7)]
+            pts_h: List[Tuple[float, float]] = [(act["cx"] + act["bw"] * 0.48, act["vb_y"] + 2.05)]
             for j in range(act_i + 1, n):
                 g_j = col_geom[j]
                 yj = (g_j.get("vb_y", g_j.get("ef_y", act["vb_y"]))) + 1.05
@@ -315,8 +322,8 @@ def render_svg_band_alignment(
                 parent, pts_h, color="#9A2B14", stroke_width_mm=0.46, head_style="dart", head_len_mm=1.50,
             )
             hx_c, hy_c = pts_h[0]
-            parent.append(_el("circle", {"cx": f"{hx_c:.2f}", "cy": f"{hy_c:.2f}", "r": "1.50", "fill": "#FFFFFF", "stroke": "#B8381E", "stroke-width": "0.34"}))
-            append_svg_rich_text(parent, hx_c, hy_c + 0.55, "h^+", 5.4, fs_seen, fill="#B8381E", weight="bold", anchor="middle", font_family=ff)
+            parent.append(_el("circle", {"cx": f"{hx_c:.2f}", "cy": f"{hy_c:.2f}", "r": f"{_CARRIER_BADGE_R_MM:.2f}", "fill": "#FFFFFF", "stroke": "#B8381E", "stroke-width": "0.34"}))
+            append_svg_rich_text(parent, hx_c, hy_c + _CARRIER_BADGE_FONT_PT * 0.3528 * 0.40, "h^+", _CARRIER_BADGE_FONT_PT, fs_seen, fill="#B8381E", weight="bold", anchor="middle", font_family=ff)
 
 
 def render_pptx_band_alignment(
@@ -403,7 +410,9 @@ def render_pptx_band_alignment(
             _set_pptx_fill_alpha(sh, 0.24)
             sh.line.fill.background()
             _line(cx - bw * 0.5, yf, cx + bw * 0.5, yf, c_edge, pt_w=1.7)
-            _tb(cx - 5.5, yf - 3.6, 11.0, 3.2, f"−{abs(ef):.1f}" if ef < 0 else f"{ef:.1f}", 5.8, col=c_edge)
+            ef_lbl_x = cx - (bw * 0.14 if (show_transport and idx == 0) else 0.0)
+            ef_lbl_top = yf - (4.25 if (show_transport and idx == 0) else 3.6)
+            _tb(ef_lbl_x - 5.5, ef_lbl_top, 11.0, 3.2, f"−{abs(ef):.1f}" if ef < 0 else f"{ef:.1f}", 5.8, col=c_edge)
             rec["ef_y"] = yf
         else:
             cb, vb = float(lyr.get("cb", -3.8)), float(lyr.get("vb", -5.5))
@@ -447,29 +456,32 @@ def render_pptx_band_alignment(
         act_i = next((i for i, g in enumerate(col_geom) if g["highlight"] and "cb_y" in g), n // 2)
         act = col_geom[act_i]
         if "cb_y" in act and act_i > 0:
-            pts_e: List[Tuple[float, float]] = [(act["cx"] - act["bw"] * 0.38, act["cb_y"] - 0.8)]
+            pts_e: List[Tuple[float, float]] = [(act["cx"] - act["bw"] * 0.46, act["cb_y"] - 1.55)]
             for j in range(act_i - 1, -1, -1):
                 g_j = col_geom[j]
-                yj = (g_j.get("cb_y", g_j.get("ef_y", act["cb_y"]))) - 1.15
+                yj = (g_j.get("cb_y", g_j.get("ef_y", act["cb_y"]))) - (0.85 if j == 0 else 1.15)
                 if j > 0:
                     pts_e.append((g_j["cx"] + g_j["bw"] * 0.28, yj))
                     pts_e.append((g_j["cx"] - g_j["bw"] * 0.28, yj))
                 else:
-                    pts_e.append((g_j["cx"] + g_j["bw"] * 0.30, yj))
+                    pts_e.append((g_j["cx"] + g_j["bw"] * 0.44, yj))
             for k in range(len(pts_e) - 1):
                 _line(pts_e[k][0], pts_e[k][1], pts_e[k + 1][0], pts_e[k + 1][1], "#1E4D6B", pt_w=1.2, arrow=(k == len(pts_e) - 2))
             ex, ey_c = pts_e[0]
-            ov_e = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(ex - 1.55), Mm(ey_c - 1.55), Mm(3.1), Mm(3.1))
+            r_b = _CARRIER_BADGE_R_MM
+            ov_e = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(ex - r_b), Mm(ey_c - r_b), Mm(2.0 * r_b), Mm(2.0 * r_b))
             _strip_shadow(ov_e)
             ov_e.fill.solid()
             ov_e.fill.fore_color.rgb = RGBColor(*hex_to_rgb("#1E4D6B"))
             ov_e.line.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
             ov_e.line.width = Pt(0.5)
             ov_e.text_frame.margin_left = ov_e.text_frame.margin_right = ov_e.text_frame.margin_top = ov_e.text_frame.margin_bottom = 0
-            add_pptx_rich_text(ov_e.text_frame, "e^-", 5.4, fs_seen, color_hex="#FFFFFF", bold=True, font_family=ff)
+            ov_e.text_frame.word_wrap = False
+            ov_e.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+            add_pptx_rich_text(ov_e.text_frame, "e^−", _CARRIER_BADGE_FONT_PT, fs_seen, color_hex="#FFFFFF", bold=True, font_family=ff)
 
         if "vb_y" in act and act_i < n - 1:
-            pts_h: List[Tuple[float, float]] = [(act["cx"] + act["bw"] * 0.38, act["vb_y"] + 0.7)]
+            pts_h: List[Tuple[float, float]] = [(act["cx"] + act["bw"] * 0.48, act["vb_y"] + 2.05)]
             for j in range(act_i + 1, n):
                 g_j = col_geom[j]
                 yj = (g_j.get("vb_y", g_j.get("ef_y", act["vb_y"]))) + 1.05
@@ -481,14 +493,17 @@ def render_pptx_band_alignment(
             for k in range(len(pts_h) - 1):
                 _line(pts_h[k][0], pts_h[k][1], pts_h[k + 1][0], pts_h[k + 1][1], "#9A2B14", pt_w=1.2, arrow=(k == len(pts_h) - 2))
             hx_c, hy_c = pts_h[0]
-            ov_h = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(hx_c - 1.55), Mm(hy_c - 1.55), Mm(3.1), Mm(3.1))
+            r_b = _CARRIER_BADGE_R_MM
+            ov_h = slide.shapes.add_shape(MSO_SHAPE.OVAL, Mm(hx_c - r_b), Mm(hy_c - r_b), Mm(2.0 * r_b), Mm(2.0 * r_b))
             _strip_shadow(ov_h)
             ov_h.fill.solid()
             ov_h.fill.fore_color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
             ov_h.line.color.rgb = RGBColor(*hex_to_rgb("#B8381E"))
             ov_h.line.width = Pt(0.85)
             ov_h.text_frame.margin_left = ov_h.text_frame.margin_right = ov_h.text_frame.margin_top = ov_h.text_frame.margin_bottom = 0
-            add_pptx_rich_text(ov_h.text_frame, "h^+", 5.4, fs_seen, color_hex="#B8381E", bold=True, font_family=ff)
+            ov_h.text_frame.word_wrap = False
+            ov_h.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+            add_pptx_rich_text(ov_h.text_frame, "h^+", _CARRIER_BADGE_FONT_PT, fs_seen, color_hex="#B8381E", bold=True, font_family=ff)
 
 
 def _energy_ticks(g_min: float, g_max: float, step_v: float, max_ticks: int = 41) -> List[float]:
@@ -536,7 +551,7 @@ def render_svg_energy_profile(
     g_min = float(y_min_raw) if y_min_raw is not None else min(-0.3, min(all_vals) - 0.3)
     g_max = float(y_max_raw) if y_max_raw is not None else max(1.6, max(all_vals) + 0.3)
 
-    pad_l, pad_r, pad_t, pad_b = 11.2, 3.0, 5.0, 11.0
+    pad_l, pad_r, pad_t, pad_b = 11.2, 3.0, 5.0, 12.0
     px0, px1 = x + pad_l, x + w - pad_r
     py0, py1 = y + pad_t, y + h - pad_b
     pw_mm, ph_mm = max(12.0, px1 - px0), max(12.0, py1 - py0)
@@ -562,7 +577,7 @@ def render_svg_energy_profile(
         parent, x + 2.6, ymid, y_label, 6.5, fs_seen, weight="bold", font_family=ff,
         transform=f"rotate(-90 {x + 2.6:.2f} {ymid:.2f})",
     )
-    append_svg_rich_text(parent, (px0 + px1) * 0.5, y + h - 1.6, x_label, 6.2, fs_seen, fill="#0F172A", weight="bold", anchor="middle", font_family=ff)
+    append_svg_rich_text(parent, (px0 + px1) * 0.5, y + h - 2.5, x_label, 6.2, fs_seen, fill="#0F172A", weight="bold", anchor="middle", font_family=ff)
 
     n_st = len(states)
     seg_w = (pw_mm / max(1, n_st)) * 0.52
@@ -660,7 +675,7 @@ def render_pptx_energy_profile(
     g_min = float(y_min_raw) if y_min_raw is not None else min(-0.3, min(all_vals) - 0.3)
     g_max = float(y_max_raw) if y_max_raw is not None else max(1.6, max(all_vals) + 0.3)
 
-    pad_l, pad_r, pad_t, pad_b = 11.2, 3.0, 5.0, 11.0
+    pad_l, pad_r, pad_t, pad_b = 11.2, 3.0, 5.0, 12.0
     px0, px1 = x + pad_l, x + w - pad_r
     py0, py1 = y + pad_t, y + h - pad_b
     pw_mm, ph_mm = max(12.0, px1 - px0), max(12.0, py1 - py0)
@@ -700,7 +715,7 @@ def render_pptx_energy_profile(
 
     yl = _tb(x - 1.5, (py0 + py1) * 0.5 - 2.0, 14.0, 4.0, y_label, 6.5, col="#0F172A", bold=True)
     yl.rotation = 270
-    _tb(px0, y + h - 4.2, pw_mm, 3.8, x_label, 6.2, col="#0F172A", bold=True)
+    _tb(px0, y + h - 4.9, pw_mm, 3.8, x_label, 6.2, col="#0F172A", bold=True)
 
     n_st = len(states)
     seg_w = (pw_mm / max(1, n_st)) * 0.52

@@ -7,6 +7,7 @@ import math
 import re
 import shutil
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 from PIL import Image, ImageOps
@@ -517,10 +518,114 @@ def _line_style(shape: Any, scale: float = 1.0) -> tuple[str | None, float | Non
         return None, None, False
 
 
+def _is_single_ascii_letter_math(txt: str) -> bool:
+    """Return True if `txt` (ignoring surrounding whitespace) is a single ASCII math variable."""
+    s = txt.strip()
+    return len(s) == 1 and s.isascii() and s.isalpha()
+
+
+def _format_math_script(txt: str, mode: str) -> str:
+    prefix = "^" if mode == "super" else "_"
+    if len(txt) == 1 and txt.isascii() and txt.isalnum():
+        return f"{prefix}{txt}"
+    return f"{prefix}{{{txt}}}"
+
+
+def _format_paragraph_rich_runs(tokens: list[tuple[str, str, bool]]) -> str:
+    """Reconstruct SciDrawing rich markup preserving `^{...}`, `_{...}`, and italic `$...$` math spans."""
+    if not tokens:
+        return ""
+
+    # Normalize italic single-letter runs (splitting off leading/trailing whitespace so `$E$` stays crisp).
+    expanded: list[tuple[str, str, bool]] = []
+    for txt, mode, italic in tokens:
+        if mode == "normal" and italic and _is_single_ascii_letter_math(txt):
+            lead_len = len(txt) - len(txt.lstrip())
+            trail_len = len(txt) - len(txt.rstrip())
+            core_end = len(txt) - trail_len if trail_len else len(txt)
+            if lead_len:
+                expanded.append((txt[:lead_len], "normal", False))
+            expanded.append((txt[lead_len:core_end], "normal", True))
+            if trail_len:
+                expanded.append((txt[core_end:], "normal", False))
+        elif mode == "normal" and italic:
+            # Handle contiguous italic math expressions like "k T" or "x = y" (all words length 1).
+            words = re.findall(r"[A-Za-z]+", txt)
+            if words and all(len(w) == 1 for w in words) and "$" not in txt:
+                for seg in re.split(r"([A-Za-z])", txt):
+                    if not seg:
+                        continue
+                    expanded.append((seg, "normal", len(seg) == 1 and seg.isascii() and seg.isalpha()))
+            else:
+                expanded.append((txt, "normal", False))
+        else:
+            expanded.append((txt, mode, False))
+
+    def _is_math_var(idx: int) -> bool:
+        t, m, it = expanded[idx]
+        return m == "normal" and it and len(t) == 1 and t.isascii() and t.isalpha()
+
+    def _is_safe_math_bridge(idx: int) -> bool:
+        t, m, it = expanded[idx]
+        if m != "normal" or it or "$" in t:
+            return False
+        # Must not contain ASCII letters (which parse_rich_runs could italicize inside $...$).
+        return not any(ch.isascii() and ch.isalpha() for ch in t) and len(t.strip()) <= 4
+
+    out: list[str] = []
+    n = len(expanded)
+    i = 0
+    while i < n:
+        if _is_math_var(i):
+            math_buf: list[str] = [expanded[i][0]]
+            prev_was_bare_var = True
+            j = i + 1
+            while j < n:
+                t_j, m_j, _ = expanded[j]
+                if m_j in ("sub", "super") and "$" not in t_j:
+                    math_buf.append(_format_math_script(t_j, m_j))
+                    prev_was_bare_var = False
+                    j += 1
+                    continue
+                if _is_math_var(j) and not prev_was_bare_var:
+                    math_buf.append(t_j)
+                    prev_was_bare_var = True
+                    j += 1
+                    continue
+                # Bridge across short non-letter operators/spaces only when another math var follows.
+                if _is_safe_math_bridge(j):
+                    k = j + 1
+                    while k < n and _is_safe_math_bridge(k):
+                        k += 1
+                    if k < n and _is_math_var(k):
+                        for b in range(j, k):
+                            math_buf.append(expanded[b][0])
+                        prev_was_bare_var = False
+                        j = k
+                        continue
+                break
+            out.append("$" + "".join(math_buf) + "$")
+            i = j
+            continue
+
+        txt, mode, _ = expanded[i]
+        if mode == "super":
+            out.append(f"^{{{txt}}}")
+        elif mode == "sub":
+            out.append(f"_{{{txt}}}")
+        else:
+            out.append(txt)
+        i += 1
+    return "".join(out)
+
+
 def _extract_rich_text(text_frame: Any) -> tuple[str, float | None, bool, str | None, str | None]:
-    """Extract SciDrawing rich markup (preserving ^{...}/_{...}), font size, bold, color, align."""
+    """Extract SciDrawing rich markup (preserving `^{...}`, `_{...}`, italic `$...$` math),
+    non-script median font size, bold, color, and alignment."""
     para_texts: list[str] = []
     font_sizes: list[float] = []
+    non_script_sizes: list[float] = []
+    non_script_ws_sizes: list[float] = []
     bold_votes: list[bool] = []
     colors: list[str] = []
     align: str | None = None
@@ -534,10 +639,10 @@ def _extract_rich_text(text_frame: Any) -> tuple[str, float | None, bool, str | 
     for para in text_frame.paragraphs:
         if align is None and para.alignment in align_map:
             align = align_map[para.alignment]
-        parts: list[str] = []
         p_pr = para._p.find(f"{_A_NS}pPr")
         def_rpr = p_pr.find(f"{_A_NS}defRPr") if p_pr is not None else None
         if para.runs:
+            tokens: list[tuple[str, str, bool]] = []
             for run in para.runs:
                 txt = run.text or ""
                 if not txt:
@@ -550,11 +655,22 @@ def _extract_rich_text(text_frame: Any) -> tuple[str, float | None, bool, str | 
                     except ValueError:
                         baseline = 0
                 if baseline > 0:
-                    parts.append(f"^{{{txt}}}")
+                    mode = "super"
                 elif baseline < 0:
-                    parts.append(f"_{{{txt}}}")
+                    mode = "sub"
                 else:
-                    parts.append(txt)
+                    mode = "normal"
+
+                if run.font.italic is not None:
+                    is_italic = bool(run.font.italic)
+                elif rpr is not None and rpr.get("i") is not None:
+                    is_italic = rpr.get("i") in ("1", "true")
+                elif def_rpr is not None and def_rpr.get("i") is not None:
+                    is_italic = def_rpr.get("i") in ("1", "true")
+                else:
+                    is_italic = False
+
+                tokens.append((txt, mode, is_italic))
 
                 sz_pt: float | None = None
                 if run.font.size is not None:
@@ -565,19 +681,26 @@ def _extract_rich_text(text_frame: Any) -> tuple[str, float | None, bool, str | 
                     sz_pt = int(def_rpr.get("sz")) / 100.0
                 if sz_pt is not None and sz_pt > 0:
                     font_sizes.append(sz_pt)
+                    if mode == "normal":
+                        if txt.strip():
+                            non_script_sizes.append(sz_pt)
+                        else:
+                            non_script_ws_sizes.append(sz_pt)
 
                 if run.font.bold is not None:
                     bold_votes.append(bool(run.font.bold))
                 col = _color_hex_from_color_format(run.font.color)
                 if col:
                     colors.append(col)
+            para_texts.append(_format_paragraph_rich_runs(tokens))
         else:
             raw_ptxt = para.text or ""
-            if raw_ptxt:
-                parts.append(raw_ptxt)
+            para_texts.append(raw_ptxt)
             if def_rpr is not None and def_rpr.get("sz"):
-                font_sizes.append(int(def_rpr.get("sz")) / 100.0)
-        para_texts.append("".join(parts))
+                sz_pt = int(def_rpr.get("sz")) / 100.0
+                font_sizes.append(sz_pt)
+                if raw_ptxt.strip():
+                    non_script_sizes.append(sz_pt)
 
     while para_texts and not para_texts[-1].strip():
         para_texts.pop()
@@ -585,7 +708,12 @@ def _extract_rich_text(text_frame: Any) -> tuple[str, float | None, bool, str | 
         para_texts.pop(0)
 
     joined = "\n".join(para_texts)
-    size_pt = font_sizes[0] if font_sizes else None
+    if non_script_sizes:
+        size_pt: float | None = float(median(non_script_sizes))
+    elif non_script_ws_sizes:
+        size_pt = float(median(non_script_ws_sizes))
+    else:
+        size_pt = font_sizes[0] if font_sizes else None
     is_bold = bool(bold_votes) and (sum(1 for b in bold_votes if b) >= len(bold_votes) / 2.0)
     color_hex = colors[0] if colors else None
     return joined, size_pt, is_bold, color_hex, align

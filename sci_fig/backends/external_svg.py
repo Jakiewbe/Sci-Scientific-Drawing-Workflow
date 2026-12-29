@@ -34,7 +34,7 @@ _ATTRIBUTES = _PROPERTIES | frozenset("""
     width height rx ry r cx cy fx fy fr d points transform rotate textLength lengthAdjust
     href gradientUnits gradientTransform spreadMethod offset clipPathUnits
     maskUnits maskContentUnits markerUnits markerWidth markerHeight refX refY orient
-    patternUnits patternContentUnits patternTransform overflow
+    patternUnits patternContentUnits patternTransform overflow data-script
     {http://www.w3.org/XML/1998/namespace}space
 """.split())
 _DECLARATION = re.compile(r"<!\s*(?:DOCTYPE|ENTITY)\b", re.I)
@@ -64,6 +64,7 @@ class SvgText:
     font_family: str
     font_size_user: float
     transforms: tuple[str, ...]
+    is_script: bool = False
 
 
 @dataclass
@@ -74,6 +75,11 @@ class ExternalSvgInspection:
     colors: set[str]
     outlined_text_detected: bool
     gradient_colors: set[str] = field(default_factory=set)
+    edge_text_warnings: list[dict[str, object]] = field(default_factory=list)
+
+    @property
+    def clipped_text_risks(self) -> list[dict[str, object]]:
+        return self.edge_text_warnings
 
     @property
     def has_native_text(self) -> bool:
@@ -219,14 +225,203 @@ def _nonzero(value: str) -> bool:
         return True
 
 
-def _inspect_content(root: ET.Element, ids: dict[str, ET.Element]) -> tuple[list[SvgText], set[str], set[str]]:
+_TRANSFORM_FN = re.compile(r"([a-zA-Z]+)\s*\(([^)]*)\)")
+
+
+def _affine_mul(
+    m1: tuple[float, float, float, float, float, float],
+    m2: tuple[float, float, float, float, float, float],
+) -> tuple[float, float, float, float, float, float]:
+    a1, b1, c1, d1, e1, f1 = m1
+    a2, b2, c2, d2, e2, f2 = m2
+    return (
+        a1 * a2 + c1 * b2,
+        b1 * a2 + d1 * b2,
+        a1 * c2 + c1 * d2,
+        b1 * c2 + d1 * d2,
+        a1 * e2 + c1 * f2 + e1,
+        b1 * e2 + d1 * f2 + f1,
+    )
+
+
+def _parse_affine(transform: str | None) -> tuple[float, float, float, float, float, float]:
+    m = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    if not transform:
+        return m
+    for fn, args_str in _TRANSFORM_FN.findall(transform):
+        nums = [float(v) for v in re.findall(_NUMBER, args_str)]
+        fn_l = fn.lower()
+        if fn_l == "matrix" and len(nums) >= 6:
+            m = _affine_mul(m, (nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]))
+        elif fn_l == "translate" and len(nums) >= 1:
+            m = _affine_mul(m, (1.0, 0.0, 0.0, 1.0, nums[0], nums[1] if len(nums) >= 2 else 0.0))
+        elif fn_l == "scale" and len(nums) >= 1:
+            sx = nums[0]
+            sy = nums[1] if len(nums) >= 2 else sx
+            m = _affine_mul(m, (sx, 0.0, 0.0, sy, 0.0, 0.0))
+        elif fn_l == "rotate" and len(nums) >= 1:
+            rad = math.radians(nums[0])
+            ca, sa = math.cos(rad), math.sin(rad)
+            if len(nums) >= 3:
+                cx, cy = nums[1], nums[2]
+                m = _affine_mul(m, (1.0, 0.0, 0.0, 1.0, cx, cy))
+                m = _affine_mul(m, (ca, sa, -sa, ca, 0.0, 0.0))
+                m = _affine_mul(m, (1.0, 0.0, 0.0, 1.0, -cx, -cy))
+            else:
+                m = _affine_mul(m, (ca, sa, -sa, ca, 0.0, 0.0))
+        elif fn_l == "skewx" and len(nums) >= 1:
+            m = _affine_mul(m, (1.0, 0.0, math.tan(math.radians(nums[0])), 1.0, 0.0, 0.0))
+        elif fn_l == "skewy" and len(nums) >= 1:
+            m = _affine_mul(m, (1.0, math.tan(math.radians(nums[0])), 0.0, 1.0, 0.0, 0.0))
+    return m
+
+
+def _first_coord(raw: str | None) -> float:
+    if not raw:
+        return 0.0
+    tok = re.split(r"[\s,]+", raw.strip())[0]
+    val = _size(tok, None)
+    return val if math.isfinite(val) else 0.0
+
+
+def _fmt_dy(value: float) -> str:
+    s = f"{round(value, 2):.2f}".rstrip("0").rstrip(".")
+    return "0" if s in ("", "-0") else s
+
+
+def _baseline_shift_target_dy(raw_shift: str, parent_fs: float) -> tuple[float, str | None]:
+    """Convert CSS/SVG baseline-shift value into Illustrator-safe SVG 1.1 numeric dy (user units) & script tag."""
+    val = raw_shift.strip().lower()
+    if val == "sub":
+        return round(parent_fs * 0.25, 2), "sub"
+    if val == "super":
+        return round(-parent_fs * 0.34, 2), "super"
+    if val in ("baseline", "0", "0px", "0pt", "0%", "0em"):
+        return 0.0, None
+    # Positive baseline-shift moves UP (negative dy in SVG y-down coordinates).
+    length = _size(val, parent_fs)
+    if math.isfinite(length) and abs(length) > 1e-6:
+        dy = round(-length, 2)
+        return dy, ("sub" if dy > 0 else "super")
+    return 0.0, None
+
+
+def _normalize_baseline_shifts(root: ET.Element) -> None:
+    """Replace SVG `<tspan baseline-shift="sub|super">` with SVG 1.1 numeric `dy` + `data-script`.
+
+    Preserves exact baseline reset on following sibling `<tspan>` elements and `.tail` text
+    without ever placing `dy` on a whitespace-only `<tspan>`.
+    """
+    def _walk_container(el: ET.Element, parent_fs: float) -> None:
+        own_fs_raw = el.get("font-size")
+        eff_fs = _size(own_fs_raw, parent_fs) if own_fs_raw not in (None, "inherit") else parent_fs
+        if not math.isfinite(eff_fs) or eff_fs <= 0:
+            eff_fs = parent_fs
+        if el.tag == "text":
+            _normalize_text_children(el, eff_fs)
+            return
+        for child in list(el):
+            _walk_container(child, eff_fs)
+
+    def _normalize_text_children(parent_el: ET.Element, parent_fs: float) -> None:
+        # Remove baseline-shift on <text> itself if present.
+        parent_el.attrib.pop("baseline-shift", None)
+        cur_dy = 0.0
+        pending_ws = ""
+        new_children: list[ET.Element] = []
+        orig_children = list(parent_el)
+        for idx, child in enumerate(orig_children):
+            if child.tag != "tspan":
+                _walk_container(child, parent_fs)
+                new_children.append(child)
+                continue
+
+            # Explicit y resets vertical text cursor.
+            if child.get("y") is not None:
+                cur_dy = 0.0
+
+            if pending_ws:
+                child.text = pending_ws + (child.text or "")
+                pending_ws = ""
+
+            bs_raw = child.attrib.pop("baseline-shift", None)
+            existing_dy_raw = child.get("dy")
+            existing_dy = _size(existing_dy_raw, parent_fs) if existing_dy_raw else 0.0
+            if not math.isfinite(existing_dy):
+                existing_dy = 0.0
+
+            if bs_raw is not None:
+                target_dy, script_tag = _baseline_shift_target_dy(bs_raw, parent_fs)
+                if script_tag:
+                    child.set("data-script", script_tag)
+                delta = round(target_dy - cur_dy + existing_dy, 2)
+                if abs(delta) > 1e-6:
+                    child.set("dy", _fmt_dy(delta))
+                else:
+                    child.attrib.pop("dy", None)
+                cur_dy = round(cur_dy + delta, 2)
+            elif abs(cur_dy) > 1e-6:
+                # Following normal sibling <tspan>: reset baseline unless it is whitespace-only.
+                full_child_txt = "".join(child.itertext())
+                if full_child_txt.strip() == "" and idx + 1 < len(orig_children):
+                    # Defer dy reset to the next non-whitespace sibling so Illustrator doesn't drop it.
+                    pass
+                else:
+                    delta = round(-cur_dy + existing_dy, 2)
+                    if abs(delta) > 1e-6:
+                        child.set("dy", _fmt_dy(delta))
+                    else:
+                        child.attrib.pop("dy", None)
+                    cur_dy = round(cur_dy + delta, 2)
+
+            # Recurse into nested <tspan> children if any exist.
+            if any(sub.tag == "tspan" for sub in child):
+                child_fs_raw = child.get("font-size")
+                child_fs = _size(child_fs_raw, parent_fs) if child_fs_raw not in (None, "inherit") else parent_fs
+                if not math.isfinite(child_fs) or child_fs <= 0:
+                    child_fs = parent_fs
+                _normalize_text_children(child, child_fs)
+
+            tail = child.tail
+            new_children.append(child)
+            if tail and abs(cur_dy) > 1e-6:
+                if tail.strip() == "":
+                    # Whitespace-only tail between tspans: fold onto next sibling if any.
+                    if idx + 1 < len(orig_children):
+                        child.tail = None
+                        pending_ws = tail
+                else:
+                    # Non-whitespace tail after a shifted script tspan must reset baseline cleanly.
+                    child.tail = None
+                    reset_attrs = {"dy": _fmt_dy(-cur_dy)}
+                    if tail != tail.strip():
+                        reset_attrs["{http://www.w3.org/XML/1998/namespace}space"] = "preserve"
+                    reset_span = ET.Element("tspan", reset_attrs)
+                    reset_span.text = tail
+                    new_children.append(reset_span)
+                    cur_dy = 0.0
+
+        if pending_ws and new_children:
+            new_children[-1].tail = (new_children[-1].tail or "") + pending_ws
+
+        parent_el[:] = new_children
+
+    _walk_container(root, 16.0)
+
+
+def _inspect_content(
+    root: ET.Element, ids: dict[str, ET.Element], view_box: tuple[float, float, float, float]
+) -> tuple[list[SvgText], set[str], set[str], list[dict[str, object]]]:
     texts: list[SvgText] = []
     colors: set[str] = set()
     gradient_colors: set[str] = set()
+    edge_warnings: list[dict[str, object]] = []
+    vx, vy, vw, vh = view_box
     visits = 0
 
     def walk(el: ET.Element, inherited: dict, parent_size: float, transforms: tuple[str, ...],
-             refs: frozenset[str], *, referenced: bool = False) -> None:
+             refs: frozenset[str], *, referenced: bool = False, in_script: bool = False,
+             affine: tuple[float, float, float, float, float, float] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)) -> None:
         nonlocal visits
         visits += 1
         if visits > 200_000 or len(refs) > 32:
@@ -242,6 +437,21 @@ def _inspect_content(root: ET.Element, ids: dict[str, ET.Element]) -> tuple[list
         size = _size(el.attrib["font-size"], parent_size) if el.get("font-size") not in (None, "inherit") else parent_size
         if el.get("transform"):
             transforms += (el.attrib["transform"],)
+            affine = _affine_mul(affine, _parse_affine(el.attrib["transform"]))
+        bs_val = (el.get("baseline-shift") or computed.get("baseline-shift") or "").strip().lower()
+        ds_val = (el.get("data-script") or "").strip().lower()
+        dy_val = _size(el.get("dy", "0"), parent_size) if el.get("dy") is not None else 0.0
+        is_dy_script = (
+            tag == "tspan"
+            and el.get("dy") is not None
+            and math.isfinite(dy_val)
+            and abs(dy_val) > 1e-6
+            and math.isfinite(size)
+            and math.isfinite(parent_size)
+            and parent_size > 0
+            and size < parent_size * 0.85
+        )
+        is_script = in_script or (tag == "tspan" and (ds_val in ("sub", "super") or bs_val in ("sub", "super") or is_dy_script))
         visible = computed.get("visibility") not in ("hidden", "collapse")
         if visible and tag in _PAINTED:
             painted = False
@@ -261,7 +471,7 @@ def _inspect_content(root: ET.Element, ids: dict[str, ET.Element]) -> tuple[list
                 if ref:
                     target = ids[ref["id"]]
                     if target.tag == "pattern" and ref["id"] not in refs:
-                        walk(target, computed, size, transforms, refs | {ref["id"]}, referenced=True)
+                        walk(target, computed, size, transforms, refs | {ref["id"]}, referenced=True, in_script=is_script, affine=affine)
                     seen = {ref["id"]}
                     while target.tag in {"linearGradient", "radialGradient"}:
                         stops = list(target.iter("stop"))
@@ -294,24 +504,62 @@ def _inspect_content(root: ET.Element, ids: dict[str, ET.Element]) -> tuple[list
             if painted and tag in ("text", "tspan"):
                 content = ((el.text or "") + "".join(child.tail or "" for child in el)).strip()
                 if content:
-                    texts.append(SvgText(content, computed.get("font-family", ""), size, transforms))
+                    texts.append(SvgText(content, computed.get("font-family", ""), size, transforms, is_script=is_script))
+            if painted and tag == "text" and not referenced:
+                full_text = "".join(el.itertext()).strip()
+                if full_text and math.isfinite(size) and size > 0:
+                    lx = _first_coord(el.get("x")) if el.get("x") is not None else (
+                        _first_coord(el[0].get("x")) if len(el) and el[0].tag == "tspan" and el[0].get("x") is not None else 0.0
+                    )
+                    ly = _first_coord(el.get("y")) if el.get("y") is not None else (
+                        _first_coord(el[0].get("y")) if len(el) and el[0].tag == "tspan" and el[0].get("y") is not None else 0.0
+                    )
+                    a, b, c, d, e, f = affine
+                    tx = a * lx + c * ly + e
+                    ty = b * lx + d * ly + f
+                    scale_f = min(math.hypot(a, b), math.hypot(c, d))
+                    eff_fs = size * scale_f
+                    if math.isfinite(tx) and math.isfinite(ty) and math.isfinite(eff_fs) and eff_fs > 0:
+                        threshold = 0.45 * eff_fs
+                        near_edges = []
+                        if tx - vx < threshold:
+                            near_edges.append("left")
+                        if (vx + vw) - tx < threshold:
+                            near_edges.append("right")
+                        if ty - vy < threshold:
+                            near_edges.append("top")
+                        if (vy + vh) - ty < threshold:
+                            near_edges.append("bottom")
+                        if near_edges:
+                            edge_warnings.append({
+                                "content": full_text,
+                                "x": round(tx, 3),
+                                "y": round(ty, 3),
+                                "font_size_user": round(eff_fs, 3),
+                                "edges": near_edges,
+                                "threshold_user": round(threshold, 3),
+                                "message": (
+                                    f"Text {full_text!r} at ({tx:.2f}, {ty:.2f}) is within 0.45*font_size "
+                                    f"({threshold:.2f}) of viewBox {', '.join(near_edges)} boundary"
+                                ),
+                            })
         if tag == "use":
             ref = el.get("href", "")[1:]
             if ref in ids and ref not in refs:
                 target = ids[ref]
                 if any(t.tag in {"text", "tspan"} for t in target.iter()):
                     _reject("cloned SVG text is unsupported for font and editability audit")
-                walk(target, computed, size, transforms, refs | {ref}, referenced=True)
+                walk(target, computed, size, transforms, refs | {ref}, referenced=True, in_script=is_script, affine=affine)
         if visible and tag in _PAINTED:
             for marker in ("marker-start", "marker-mid", "marker-end"):
                 ref = _URL.search(computed.get(marker, ""))
                 if ref and ref["id"] not in refs:
-                    walk(ids[ref["id"]], computed, size, transforms, refs | {ref["id"]}, referenced=True)
+                    walk(ids[ref["id"]], computed, size, transforms, refs | {ref["id"]}, referenced=True, in_script=is_script, affine=affine)
         for child in el:
-            walk(child, computed, size, transforms, refs)
+            walk(child, computed, size, transforms, refs, in_script=is_script, affine=affine)
 
     walk(root, {"fill": "#000", "stroke": "none", "color": "#000"}, 16, (), frozenset())
-    return texts, colors, gradient_colors
+    return texts, colors, gradient_colors, edge_warnings
 
 
 def inspect_and_sanitize_external_svg(
@@ -362,6 +610,8 @@ def inspect_and_sanitize_external_svg(
             if attr not in _ATTRIBUTES:
                 _reject(f"unsupported SVG attribute: {attr}")
             _check_value(value)
+            if attr == "data-script" and value not in ("sub", "super"):
+                _reject(f"unsupported data-script value: {value}")
             if attr == "href":
                 if el.tag == "image":
                     if not re.fullmatch(r"data:image/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}", value):
@@ -409,7 +659,8 @@ def inspect_and_sanitize_external_svg(
                     _reject("unresolved SVG fragment reference")
         if el.get("href", "").startswith("#") and el.attrib["href"][1:] not in ids:
             _reject("unresolved SVG href reference")
-    texts, colors, gradient_colors = _inspect_content(root, ids)
+    _normalize_baseline_shifts(root)
+    texts, colors, gradient_colors, edge_warnings = _inspect_content(root, ids, view_box)
     outlined |= not texts and glyph_like_paths >= 20
 
     for el in root.iter():
@@ -430,7 +681,7 @@ def inspect_and_sanitize_external_svg(
     root.set(XLINK_NS_DECL, "http://www.w3.org/1999/xlink")
     root.set("viewBox", " ".join(map(str, view_box)))
     root.set("overflow", "hidden")
-    return ExternalSvgInspection(root, view_box, texts, colors, outlined, gradient_colors)
+    return ExternalSvgInspection(root, view_box, texts, colors, outlined, gradient_colors, edge_warnings)
 
 
 def place_external_svg(inspection: ExternalSvgInspection, params: dict, box: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
