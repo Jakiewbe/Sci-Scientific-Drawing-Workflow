@@ -1535,21 +1535,28 @@ def build_panel_d() -> None:
 
     # Compact inline legend tucked cleanly into upper-right open area ABOVE the damped tail!
     lx, ly = 35.6, 6.2
-    svg.rect(lx - 0.8, ly - 0.4, 17.5, 7.2, fill="#FFFFFF", fill_opacity=0.94, stroke=NEU_LIGHT, sw=0.18, rx=0.7)
+    svg.rect(lx - 0.8, ly - 0.4, 17.5, 8.4, fill="#FFFFFF", fill_opacity=0.94, stroke=NEU_LIGHT, sw=0.18, rx=0.7)
     # Row 1: |1> coral
-    svg.line(lx, ly + 1.0, lx + 3.0, ly + 1.0, stroke=TERRACOTTA, sw=0.48)
-    svg.circle(lx + 1.5, ly + 1.0, 0.50, fill=TERRACOTTA, stroke="#FFFFFF", sw=0.12)
-    svg.text(lx + 3.9, ly + 1.80, "|1⟩ qubit", size_mm=tick_mm, fill=INK, anchor="start")
+    svg.line(lx, ly + 1.15, lx + 3.0, ly + 1.15, stroke=TERRACOTTA, sw=0.48)
+    svg.circle(lx + 1.5, ly + 1.15, 0.50, fill=TERRACOTTA, stroke="#FFFFFF", sw=0.12)
+    svg.text(lx + 3.9, ly + 1.95, "|1⟩ qubit", size_mm=tick_mm, fill=INK, anchor="start")
     # Row 2: |0> cobalt
-    svg.line(lx, ly + 3.35, lx + 3.0, ly + 3.35, stroke=COBALT, sw=0.48)
+    svg.line(lx, ly + 3.55, lx + 3.0, ly + 3.55, stroke=COBALT, sw=0.48)
     svg.polygon(
-        [(lx + 1.5, ly + 2.80), (lx + 2.02, ly + 3.35), (lx + 1.5, ly + 3.90), (lx + 0.98, ly + 3.35)],
+        [(lx + 1.5, ly + 3.00), (lx + 2.02, ly + 3.55), (lx + 1.5, ly + 4.10), (lx + 0.98, ly + 3.55)],
         fill="#FFFFFF", stroke=COBALT, sw=0.20,
     )
-    svg.text(lx + 3.9, ly + 4.15, "|0⟩ mode", size_mm=tick_mm, fill=INK, anchor="start")
+    svg.text(lx + 3.9, ly + 4.35, "|0⟩ mode", size_mm=tick_mm, fill=INK, anchor="start")
     # Row 3: T1 env.
-    svg.line(lx, ly + 5.65, lx + 3.0, ly + 5.65, stroke=NEU_MID, sw=0.28, dasharray="1.1,0.7")
-    svg.text(lx + 3.9, ly + 6.40, "T<tspan font-size=\"1.85\" baseline-shift=\"sub\">1</tspan> env.", size_mm=tick_mm, fill=INK, anchor="start")
+    svg.line(lx, ly + 5.95, lx + 3.0, ly + 5.95, stroke=NEU_MID, sw=0.28, dasharray="1.1,0.7")
+    svg.text(
+        lx + 3.9,
+        ly + 6.75,
+        'T<tspan font-size="1.86" dy="0.65">1</tspan><tspan dy="-0.65"> env.</tspan>',
+        size_mm=tick_mm,
+        fill=INK,
+        anchor="start",
+    )
 
     out_path = OUT_DIR / "readout_rabi.svg"
     out_path.write_text(svg.render(), encoding="utf-8")

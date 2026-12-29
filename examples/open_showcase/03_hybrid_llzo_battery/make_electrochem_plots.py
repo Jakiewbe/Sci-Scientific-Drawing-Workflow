@@ -46,28 +46,49 @@ def add_rich_text(parent, x, y, parts, *, size=7.4, fill=C_INK, anchor="start", 
     if transform:
         attrs["transform"] = transform
     t = ET.SubElement(parent, "text", attrs)
-    for idx, part in enumerate(parts):
+    if not any(not isinstance(part, str) for part in parts):
+        t.text = "".join(parts)
+        return t
+    sub_dy = round(size * 0.25, 2)
+    super_dy = round(-size * 0.34, 2)
+    script_size = f"{size * 0.72:.2f}"
+    cur_dy = 0.0
+    for part in parts:
         if isinstance(part, str):
-            if idx == 0 and len(t) == 0:
-                t.text = part
-            else:
-                # attach as tail of last child or append tspan
-                if len(t) > 0:
-                    t[-1].tail = (t[-1].tail or "") + part
-                else:
-                    t.text = (t.text or "") + part
+            target_dy = 0.0
+            sp_attrs: dict[str, str] = {}
+            delta_dy = round(target_dy - cur_dy, 2)
+            if abs(delta_dy) > 1e-6:
+                sp_attrs["dy"] = f"{delta_dy:.2f}"
+            sp = ET.SubElement(t, "tspan", sp_attrs)
+            sp.text = part
+            cur_dy = target_dy
         else:
             text_val, shift = part
-            sp = ET.SubElement(
-                t,
-                "tspan",
-                {
-                    "baseline-shift": shift,
-                    "font-size": f"{size * 0.74:.2f}",
-                },
-            )
+            target_dy = sub_dy if shift == "sub" else super_dy
+            delta_dy = round(target_dy - cur_dy, 2)
+            sp_attrs = {
+                "font-size": script_size,
+            }
+            if abs(delta_dy) > 1e-6:
+                sp_attrs["dy"] = f"{delta_dy:.2f}"
+            sp = ET.SubElement(t, "tspan", sp_attrs)
             sp.text = text_val
+            cur_dy = target_dy
     return t
+
+
+def _indent_svg_preserve_text(elem: ET.Element, level: int = 0, space: str = "  ") -> None:
+    """Pretty-print SVG hierarchy without introducing whitespace between <text>/<tspan> siblings."""
+    if elem.tag == "text" or len(elem) == 0:
+        return
+    pad = "\n" + space * (level + 1)
+    end_pad = "\n" + space * level
+    if not elem.text or not elem.text.strip():
+        elem.text = pad
+    for idx, child in enumerate(elem):
+        _indent_svg_preserve_text(child, level + 1, space)
+        child.tail = pad if idx < len(elem) - 1 else end_pad
 
 
 def zarc_impedance(rb: float, r_int: float, alpha: float, freqs: list[float], tau: float, warburg: float = 0.0):
@@ -98,8 +119,8 @@ def build_svg():
     # TOP SUBPLOT: Nyquist EIS (true 1:1 aspect ratio: 600 vs 300 Ohm cm2)
     # -----------------------------------------------------------------------
     g_eis = sub(svg, "g", id="nyquist_eis")
-    px0, py0 = 33.0, 17.5
-    pw, ph = 128.0, 64.0  # 2:1 box for 600:300 data -> exact 1:1 circular semicircle!
+    px0, py0 = 33.0, 18.5
+    pw, ph = 124.0, 62.0  # 2:1 box for 600:300 data -> exact 1:1 circular semicircle, 600 tick unclipped!
 
     def ex(val):
         return px0 + (val / 600.0) * pw
@@ -137,10 +158,10 @@ def build_svg():
         add_rich_text(g_eis, px0 - 4.2, y + 2.5, [str(gy)], size=7.2, fill=C_INK, anchor="end")
 
     # Axis titles
-    add_rich_text(g_eis, px0 + pw * 0.5, py0 + ph + 19.2, ["Z' (Ω cm", ("2", "super"), ")"], size=7.5, fill=C_INK, anchor="middle")
+    add_rich_text(g_eis, px0 + pw * 0.5, py0 + ph + 19.2, ["Z\u2032 (Ω cm", ("2", "super"), ")"], size=7.5, fill=C_INK, anchor="middle")
     yc_eis = py0 + ph * 0.5
     add_rich_text(
-        g_eis, 10.5, yc_eis, ["-Z'' (Ω cm", ("2", "super"), ")"],
+        g_eis, 10.5, yc_eis, ["\u2212Z\u2033 (Ω cm", ("2", "super"), ")"],
         size=7.5, fill=C_INK, anchor="middle",
         transform=f"rotate(-90 10.50 {yc_eis:.2f})",
     )
@@ -245,7 +266,7 @@ def build_svg():
         sub(g_ccd, "line", x1=f"{x:.2f}", y1=f"{cy0+ch:.2f}", x2=f"{x:.2f}", y2=f"{cy0+ch+2.4:.2f}",
             stroke=C_INK, stroke_width="0.70")
         add_rich_text(g_ccd, x, cy0 + ch + 9.6, [str(gt)], size=7.2, fill=C_INK, anchor="middle")
-    for gv, lbl in ((-0.2, "-0.2"), (0.0, "0"), (0.2, "0.2")):
+    for gv, lbl in ((-0.2, "\u22120.2"), (0.0, "0"), (0.2, "0.2")):
         y = cy(gv)
         sub(g_ccd, "line", x1=f"{cx0-2.4:.2f}", y1=f"{y:.2f}", x2=f"{cx0:.2f}", y2=f"{y:.2f}",
             stroke=C_INK, stroke_width="0.70")
@@ -318,23 +339,23 @@ def build_svg():
         fill="none", stroke=C_TERRA, stroke_width="0.72")
     add_rich_text(
         g_ccd, sc_ax + 1.0, sc_ay + 2.0,
-        ["Short @ 0.6 mA cm", ("-2", "super")],
+        ["Short @ 0.6 mA cm", ("\u22122", "super")],
         size=7.2, fill=C_TERRA, anchor="start", bold=True,
     )
 
     add_rich_text(
         g_ccd, cx(13.7), cy(-0.210),
-        ["CCD = 2.4 mA cm", ("-2", "super")],
+        ["CCD = 2.4 mA cm", ("\u22122", "super")],
         size=7.3, fill=C_TEAL, anchor="end", bold=True,
     )
     add_rich_text(
         g_ccd, cx(13.7), cy(0.145),
-        ["0.2 → 2.4 mA cm", ("-2", "super")],
+        ["0.2 → 2.4 mA cm", ("\u22122", "super")],
         size=7.2, fill=C_MUTED, anchor="end",
     )
 
     # Write clean UTF-8 SVG
-    ET.indent(svg, space="  ")
+    _indent_svg_preserve_text(svg, space="  ")
     OUT_PATH.write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(svg, encoding="unicode") + "\n",
         encoding="utf-8",

@@ -11,11 +11,11 @@ description: Enforce publication-grade typography, font floors, chemical formula
 - **Zero overlap**: Keep panel titles concise (<= 22 characters) so PowerPoint and SVG stay single-line with zero wrapping collisions.
 
 ## Chemical & Scientific Markup Syntax (`sci_fig/compositor/chem_text.py`)
-Use explicit markup in `scientific_entities[].formula` and `layout.annotations[].text` so BOTH SVG (`baseline-shift`) and PPTX (`a:rPr baseline`) render true typographic sub/superscripts:
-- **Stoichiometric subscripts**: `Fe_3O_4@C`, `H_2O`, `Li_{1-x}FePO_4`, `FeCl_3·6H_2O`
-- **Ionic charges & oxidation states**: `Li^+`, `Fe^{3+}`, `SO_4^{2-}`, `e^-`
+Use explicit markup in `scientific_entities[].formula` and `layout.annotations[].text` so BOTH SVG (SVG 1.1 numeric `dy` with exact baseline reset and `data-script="sub"|"super"`, never `baseline-shift`) and PPTX (`a:rPr baseline`) render true typographic sub/superscripts; use true Unicode minus `−` (`U+2212`) rather than ASCII hyphen `-` for negative ionic charges and exponents:
+- **Stoichiometric subscripts**: `Fe_3O_4@C`, `H_2O`, `Li_{1−x}FePO_4`, `FeCl_3·6H_2O`
+- **Ionic charges & oxidation states**: `Li^+`, `Fe^{3+}`, `SO_4^{2−}`, `e^{−}`
 - **Hydrates & adducts**: use middle dot `·` (`FeCl_3·6H_2O`), never `*` or `.`
-- **Physical units & ranges**: insert a space before units (`180 °C, 12 h`, `4.027 Å`, `10 mA cm^{-2}`); use en-dash `–` for numeric ranges (`10–50 nm`).
+- **Physical units & ranges**: insert a space before units (`180 °C, 12 h`, `4.027 Å`, `10 mA cm^{−2}`); use en-dash `–` for numeric ranges (`10–50 nm`).
 - **Crystallography**: space groups with minus (`Fm-3m`), planes in parentheses `(111)`, directions in brackets `[110]`, families in braces `{100}`.
 
 ## Contrast & Legibility (W3C WCAG 2.2 AA)

@@ -35,8 +35,9 @@ steps:
     - {kind: text_callout, x: 0.07, y: 0.651, w: 0.2, h: 0.042, text: Carbonate storage, font_pt: 7, bold: true, color: '#233B52'}
     - {kind: text_callout, x: 0.4, y: 0.651, w: 0.22, h: 0.042, text: Nitrification (NO₃⁻), font_pt: 7, bold: true, color: '#233B52'}
     - {kind: divider_line, x: 0.0, y: 0.0, w: 1.0, h: 1.0, points: [[0.625, 0.62], [0.75, 0.62]], color: '#B45309', stroke_width: 0.26, dashed: true, arrow: true, label: Remediation}
+    - {kind: pipeline_module, x: 0.765, y: 0.575, w: 0.175, h: 0.09, kind_style: node, color: '#B45309', title: 'N_{2} sink', subtitle: Denitrification}
     - {kind: bullet_summary, x: 0.04, y: 0.76, w: 0.54, h: 0.22, title: Scope & evidence boundary, title_color: '#0F766E', bullet_color: '#0369A1', bullets: [Gas–liquid–mineral compartments are schematic, Dashed arrows mark proposed coupled flux pathways]}
-    - {kind: legend_bar, x: 0.62, y: 0.8, w: 0.34, h: 0.12, entries: [{label: Carbon, color: '#0369A1'}, {label: Nitrogen, color: '#0F766E'}, {label: Mineral, color: '#B45309'}]}
+    - {kind: legend_bar, x: 0.59, y: 0.8, w: 0.37, h: 0.12, entries: [{label: Carbon, color: '#334155'}, {label: Nitrogen, color: '#2563EB'}, {label: Oxygen, color: '#DC2626'}, {label: Mineral, color: '#9FAFBB'}]}
     - {kind: molecule_inline, x: 0.07, y: 0.32, w: 0.18, h: 0.09899999999999999, display: skeletal, smiles: '[O-]C(=O)[O-]'}
     - {kind: atomic_slab, x: 0.07, y: 0.56, w: 0.2, h: 0.09, cols: 9, rows: 2, atom_color: '#9FAFBB'}
     - {kind: molecule_inline, x: 0.4, y: 0.56, w: 0.22, h: 0.09899999999999999, display: skeletal, smiles: '[O-][N+](=O)[O-]'}

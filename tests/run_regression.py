@@ -71,8 +71,23 @@ STAGES: List[Tuple[str, str, bool, str]] = [
     ("phase41c", "test_phase41c_bridge_and_preview.py", False, "comment-preserving YAML roundtrip, folder init, PPTX import/sync and live preview server"),
     ("phase41d", "test_phase41d_fast_preview_cache.py", False, "persistent Chrome CDP fast preview and incremental base-layer cache"),
     ("phase41e", "test_phase41e_cli_mcp_facade.py", False, "unified CLI subcommands, setup-mcp, MCP --profile core|full and 4 Facade tools"),
+    ("phase41_audit", "test_phase41_audit_fixes.py", False, "Phase 41 audit fixes: declarative PPTX sync, autofix, toposort, security and SVG-blip"),
+    ("release030", "test_release_030.py", False, "release version/gallery/skill parity, continuous ramps, actionable paths and TIFF receipt"),
+    ("svg11_compat", "test_illustrator_svg11_compat.py", False, "Adobe Illustrator SVG 1.1 compatibility: explicit arrowheads, dual halos and numeric dy"),
+    ("v042_ergonomics", "test_v042_ergonomics.py", False, "v0.4.2 Chrome crashpad fallback, font aliases, mesh_shoot views and multi-root MCP"),
     ("qa", "test_end_to_end_qa.py", True, "real-machine PowerPoint COM + headless Chrome export across all 12 example & flagship projects"),
 ]
+
+
+def _stage_command(py: str, script_path: Path) -> List[str]:
+    """Run unittest/script suites directly, and pytest-only suites via `python -m pytest`."""
+    try:
+        src = script_path.read_text(encoding="utf-8")
+    except OSError:
+        return [py, str(script_path)]
+    if "__main__" not in src:
+        return [py, "-m", "pytest", "-q", str(script_path)]
+    return [py, str(script_path)]
 
 
 def _select(only: str | None, skip_qa: bool) -> List[Tuple[str, str, bool, str]]:
@@ -98,7 +113,7 @@ def main(argv=None) -> int:
 
     if args.list:
         for name, script, needs_qa, desc in STAGES:
-            print(f"{name:8s} {script:28s} qa={'yes' if needs_qa else 'no ':3s} {desc}")
+            print(f"{name:16s} {script:34s} qa={'yes' if needs_qa else 'no ':3s} {desc}")
         return 0
 
     py = args.python or sys.executable
@@ -117,7 +132,7 @@ def main(argv=None) -> int:
             continue
         print(f"\n===== [{name}] {script} =====", flush=True)
         t0 = time.perf_counter()
-        proc = subprocess.run([py, str(script_path)], cwd=str(ROOT))
+        proc = subprocess.run(_stage_command(py, script_path), cwd=str(ROOT))
         dt = time.perf_counter() - t0
         results.append((name, proc.returncode == 0, dt, f"exit={proc.returncode}"))
     total = time.perf_counter() - t_all
@@ -125,7 +140,7 @@ def main(argv=None) -> int:
     print("\n================ REGRESSION SUMMARY ================")
     failed = 0
     for name, ok, dt, note in results:
-        print(f"{'PASS' if ok else 'FAIL'}  {name:8s} {dt:7.1f}s  {note}")
+        print(f"{'PASS' if ok else 'FAIL'}  {name:16s} {dt:7.1f}s  {note}")
         if not ok:
             failed += 1
     print(f"Stages: {len(results) - failed}/{len(results)} passed in {total:.1f}s")

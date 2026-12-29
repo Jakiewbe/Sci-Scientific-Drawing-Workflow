@@ -87,8 +87,8 @@ def build_flatband_dos_svg(out_path: Path = OUT_PATH) -> None:
     ):
         fig = plt.figure(figsize=(w_mm / 25.4, h_mm / 25.4), facecolor="none")
 
-        ax_b = fig.add_axes((0.185, 0.185, 0.505, 0.665), facecolor="none")
-        ax_d = fig.add_axes((0.725, 0.185, 0.255, 0.665), facecolor="none", sharey=ax_b)
+        ax_b = fig.add_axes((0.185, 0.185, 0.490, 0.665), facecolor="none")
+        ax_d = fig.add_axes((0.735, 0.185, 0.245, 0.665), facecolor="none", sharey=ax_b)
 
         # --- Band Structure Axis ---
         ax_b.set_xlim(k_K, k_Kp)
@@ -115,7 +115,7 @@ def build_flatband_dos_svg(out_path: Path = OUT_PATH) -> None:
             1.36, 13.6, "Flat bands", color=TERRACOTTA, fontsize=7.2, fontweight="bold", ha="center", va="center", zorder=6
         )
         ax_b.text(
-            0.08, -14.2, "E_F", color=GRAY_MID, fontsize=7.2, ha="left", va="center", zorder=6
+            0.12, -13.8, "E_F", color=GRAY_MID, fontsize=7.2, ha="left", va="center", zorder=6
         )
 
         ax_b.set_xticks([k_K, k_G, k_M, k_Kp])
@@ -169,7 +169,7 @@ def build_flatband_dos_svg(out_path: Path = OUT_PATH) -> None:
 
     svg = buf.getvalue()
     svg = re.sub(r'<!DOCTYPE svg PUBLIC "[^"]+"\s+"[^"]+">\s*', "", svg, count=1)
-    svg = svg.replace(">E_F<", '>E<tspan font-size="6.0px" baseline-shift="sub">F</tspan><')
+    svg = svg.replace(">E_F<", '>E<tspan font-size="5.3px" dy="1.80">F</tspan><')
     out_path.write_text(svg, encoding="utf-8", newline="\n")
     print(f"[generate_plot] Wrote {out_path} ({out_path.stat().st_size} bytes)")
 

@@ -1,6 +1,6 @@
 style: editorial_3d
 lookdev_preset: journal_studio
-title: CO2RR gas-liquid-solid electrode
+title: CO_{2}RR gas-liquid-solid electrode
 layout: hero_detail_plot
 journal_style: nature
 steps:
@@ -55,7 +55,7 @@ steps:
     - 0.085
     side: left
 - name: Active-site cutaway
-  subtitle: Core-shell site with CO2 adsorption
+  subtitle: Core-shell site with CO_{2} adsorption
   asset:
     model: core_shell_particle
     title: Nanostructured active site
@@ -86,6 +86,6 @@ steps:
 - name: Free-energy staircase (illustrative)
   asset:
     model: plot_svg
-    title: CO2RR free-energy profile
+    title: CO_{2}RR free-energy profile
     svg_file: plot_co2rr_free_energy.svg
     plotting_tool: sci-fig-svg

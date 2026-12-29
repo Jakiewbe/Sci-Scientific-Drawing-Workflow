@@ -2,61 +2,59 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="58.40mm" height="79.60mm" viewBox="0 0 165.543 225.638">
   <g id="nyquist_eis">
     <text x="33.00" y="10.50" font-family="Arial" font-size="7.80" fill="#192E43" text-anchor="start" font-weight="bold">Nyquist EIS (illustrative)</text>
-    <line x1="75.67" y1="17.50" x2="75.67" y2="81.50" stroke="#E5E5E5" stroke-width="0.48" stroke-dasharray="2.0,1.6" />
-    <line x1="118.33" y1="17.50" x2="118.33" y2="81.50" stroke="#E5E5E5" stroke-width="0.48" stroke-dasharray="2.0,1.6" />
-    <line x1="161.00" y1="17.50" x2="161.00" y2="81.50" stroke="#E5E5E5" stroke-width="0.48" stroke-dasharray="2.0,1.6" />
-    <line x1="33.00" y1="60.17" x2="161.00" y2="60.17" stroke="#E5E5E5" stroke-width="0.48" stroke-dasharray="2.0,1.6" />
-    <line x1="33.00" y1="38.83" x2="161.00" y2="38.83" stroke="#E5E5E5" stroke-width="0.48" stroke-dasharray="2.0,1.6" />
-    <line x1="33.00" y1="17.50" x2="161.00" y2="17.50" stroke="#E5E5E5" stroke-width="0.48" stroke-dasharray="2.0,1.6" />
-    <line x1="33.00" y1="17.50" x2="33.00" y2="81.50" stroke="#192E43" stroke-width="0.80" />
-    <line x1="33.00" y1="81.50" x2="161.00" y2="81.50" stroke="#192E43" stroke-width="0.80" />
-    <line x1="33.00" y1="81.50" x2="33.00" y2="83.90" stroke="#192E43" stroke-width="0.70" />
-    <text x="33.00" y="91.10" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="middle">0</text>
-    <line x1="75.67" y1="81.50" x2="75.67" y2="83.90" stroke="#192E43" stroke-width="0.70" />
-    <text x="75.67" y="91.10" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="middle">200</text>
-    <line x1="118.33" y1="81.50" x2="118.33" y2="83.90" stroke="#192E43" stroke-width="0.70" />
-    <text x="118.33" y="91.10" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="middle">400</text>
-    <line x1="161.00" y1="81.50" x2="161.00" y2="83.90" stroke="#192E43" stroke-width="0.70" />
-    <text x="161.00" y="91.10" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="middle">600</text>
-    <line x1="30.60" y1="81.50" x2="33.00" y2="81.50" stroke="#192E43" stroke-width="0.70" />
-    <text x="28.80" y="84.00" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="end">0</text>
-    <line x1="30.60" y1="60.17" x2="33.00" y2="60.17" stroke="#192E43" stroke-width="0.70" />
-    <text x="28.80" y="62.67" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="end">100</text>
-    <line x1="30.60" y1="38.83" x2="33.00" y2="38.83" stroke="#192E43" stroke-width="0.70" />
-    <text x="28.80" y="41.33" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="end">200</text>
-    <line x1="30.60" y1="17.50" x2="33.00" y2="17.50" stroke="#192E43" stroke-width="0.70" />
-    <text x="28.80" y="20.00" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="end">300</text>
-    <text x="97.00" y="100.70" font-family="Arial" font-size="7.50" fill="#192E43" text-anchor="middle">Z' (Ω cm<tspan baseline-shift="super" font-size="5.55">2</tspan>)</text>
-    <text x="10.50" y="49.50" font-family="Arial" font-size="7.50" fill="#192E43" text-anchor="middle" transform="rotate(-90 10.50 49.50)">-Z'' (Ω cm<tspan baseline-shift="super" font-size="5.55">2</tspan>)</text>
-    <polygon points="39.04,81.50 39.04,81.20 39.06,81.09 39.09,80.95 39.13,80.75 39.19,80.49 39.26,80.14 39.37,79.66 39.53,79.01 39.75,78.15 40.07,76.98 40.54,75.43 41.24,73.37 42.32,70.66 43.98,67.16 46.54,62.77 50.46,57.48 56.31,51.57 64.61,45.70 75.46,41.04 88.16,38.85 101.18,39.85 112.85,43.68 122.13,49.19 128.86,55.13 133.47,60.61 136.53,65.26 138.55,68.97 139.90,71.84 140.84,73.98 141.53,75.55 142.07,76.66 142.53,77.41 142.96,77.88 143.38,78.11 143.82,78.14 144.30,78.01 144.85,77.73 144.85,81.50" fill="#C24D2C" fill-opacity="0.09" stroke="none" />
-    <polyline points="39.04,81.20 39.06,81.09 39.09,80.95 39.13,80.75 39.19,80.49 39.26,80.14 39.37,79.66 39.53,79.01 39.75,78.15 40.07,76.98 40.54,75.43 41.24,73.37 42.32,70.66 43.98,67.16 46.54,62.77 50.46,57.48 56.31,51.57 64.61,45.70 75.46,41.04 88.16,38.85 101.18,39.85 112.85,43.68 122.13,49.19 128.86,55.13 133.47,60.61 136.53,65.26 138.55,68.97 139.90,71.84 140.84,73.98 141.53,75.55 142.07,76.66 142.53,77.41 142.96,77.88 143.38,78.11 143.82,78.14 144.30,78.01 144.85,77.73" fill="none" stroke="#C24D2C" stroke-width="1.35" stroke-linejoin="round" />
-    <circle cx="39.04" cy="81.20" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
-    <circle cx="39.13" cy="80.75" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
-    <circle cx="39.37" cy="79.66" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
-    <circle cx="40.07" cy="76.98" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
-    <circle cx="42.32" cy="70.66" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
-    <circle cx="50.46" cy="57.48" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
-    <circle cx="75.46" cy="41.04" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
-    <circle cx="112.85" cy="43.68" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
-    <circle cx="133.47" cy="60.61" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
-    <circle cx="139.90" cy="71.84" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
-    <circle cx="142.07" cy="76.66" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
-    <circle cx="143.38" cy="78.11" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
-    <circle cx="144.85" cy="77.73" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
-    <polyline points="38.98,81.48 38.98,81.47 38.98,81.45 38.99,81.42 39.00,81.38 39.01,81.32 39.04,81.23 39.09,81.09 39.19,80.89 39.38,80.63 39.71,80.34 40.22,80.10 40.84,80.04 41.43,80.19 41.85,80.46 42.11,80.74 42.26,80.96 42.34,81.12 42.39,81.22 42.43,81.29 42.46,81.32 42.49,81.33 42.52,81.32 42.56,81.29 42.61,81.25" fill="none" stroke="#166785" stroke-width="1.55" stroke-linejoin="round" />
-    <circle cx="38.98" cy="81.48" r="1.65" fill="#166785" stroke="#FFFFFF" stroke-width="0.45" />
-    <circle cx="39.04" cy="81.23" r="1.65" fill="#166785" stroke="#FFFFFF" stroke-width="0.45" />
-    <circle cx="40.84" cy="80.04" r="1.65" fill="#166785" stroke="#FFFFFF" stroke-width="0.45" />
-    <circle cx="42.39" cy="81.22" r="1.65" fill="#166785" stroke="#FFFFFF" stroke-width="0.45" />
-    <circle cx="42.61" cy="81.25" r="1.65" fill="#166785" stroke="#FFFFFF" stroke-width="0.45" />
-    <text x="97.00" y="26.89" font-family="Arial" font-size="7.50" fill="#C24D2C" text-anchor="middle" font-weight="bold">Bare LLZO</text>
-    <text x="97.00" y="35.42" font-family="Arial" font-size="7.20" fill="#C24D2C" text-anchor="middle">R<tspan baseline-shift="sub" font-size="5.33">int</tspan> ≈ 480 Ω cm<tspan baseline-shift="super" font-size="5.33">2</tspan>
-    </text>
-    <polyline points="43.46,76.59 61.57,62.09 66.57,62.09" fill="none" stroke="#166785" stroke-width="0.80" />
-    <circle cx="43.16" cy="76.89" r="1.4" fill="#166785" stroke="none" />
-    <text x="69.57" y="60.09" font-family="Arial" font-size="7.50" fill="#166785" text-anchor="start" font-weight="bold">Engineered</text>
-    <text x="69.57" y="69.79" font-family="Arial" font-size="7.20" fill="#166785" text-anchor="start">R<tspan baseline-shift="sub" font-size="5.33">int</tspan> ≈ 14 Ω cm<tspan baseline-shift="super" font-size="5.33">2</tspan>
-    </text>
+    <line x1="74.33" y1="18.50" x2="74.33" y2="80.50" stroke="#E5E5E5" stroke-width="0.48" stroke-dasharray="2.0,1.6" />
+    <line x1="115.67" y1="18.50" x2="115.67" y2="80.50" stroke="#E5E5E5" stroke-width="0.48" stroke-dasharray="2.0,1.6" />
+    <line x1="157.00" y1="18.50" x2="157.00" y2="80.50" stroke="#E5E5E5" stroke-width="0.48" stroke-dasharray="2.0,1.6" />
+    <line x1="33.00" y1="59.83" x2="157.00" y2="59.83" stroke="#E5E5E5" stroke-width="0.48" stroke-dasharray="2.0,1.6" />
+    <line x1="33.00" y1="39.17" x2="157.00" y2="39.17" stroke="#E5E5E5" stroke-width="0.48" stroke-dasharray="2.0,1.6" />
+    <line x1="33.00" y1="18.50" x2="157.00" y2="18.50" stroke="#E5E5E5" stroke-width="0.48" stroke-dasharray="2.0,1.6" />
+    <line x1="33.00" y1="18.50" x2="33.00" y2="80.50" stroke="#192E43" stroke-width="0.80" />
+    <line x1="33.00" y1="80.50" x2="157.00" y2="80.50" stroke="#192E43" stroke-width="0.80" />
+    <line x1="33.00" y1="80.50" x2="33.00" y2="82.90" stroke="#192E43" stroke-width="0.70" />
+    <text x="33.00" y="90.10" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="middle">0</text>
+    <line x1="74.33" y1="80.50" x2="74.33" y2="82.90" stroke="#192E43" stroke-width="0.70" />
+    <text x="74.33" y="90.10" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="middle">200</text>
+    <line x1="115.67" y1="80.50" x2="115.67" y2="82.90" stroke="#192E43" stroke-width="0.70" />
+    <text x="115.67" y="90.10" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="middle">400</text>
+    <line x1="157.00" y1="80.50" x2="157.00" y2="82.90" stroke="#192E43" stroke-width="0.70" />
+    <text x="157.00" y="90.10" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="middle">600</text>
+    <line x1="30.60" y1="80.50" x2="33.00" y2="80.50" stroke="#192E43" stroke-width="0.70" />
+    <text x="28.80" y="83.00" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="end">0</text>
+    <line x1="30.60" y1="59.83" x2="33.00" y2="59.83" stroke="#192E43" stroke-width="0.70" />
+    <text x="28.80" y="62.33" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="end">100</text>
+    <line x1="30.60" y1="39.17" x2="33.00" y2="39.17" stroke="#192E43" stroke-width="0.70" />
+    <text x="28.80" y="41.67" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="end">200</text>
+    <line x1="30.60" y1="18.50" x2="33.00" y2="18.50" stroke="#192E43" stroke-width="0.70" />
+    <text x="28.80" y="21.00" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="end">300</text>
+    <text x="95.00" y="99.70" font-family="Arial" font-size="7.50" fill="#192E43" text-anchor="middle"><tspan>Z′ (Ω cm</tspan><tspan font-size="5.40" dy="-2.55">2</tspan><tspan dy="2.55">)</tspan></text>
+    <text x="10.50" y="49.50" font-family="Arial" font-size="7.50" fill="#192E43" text-anchor="middle" transform="rotate(-90 10.50 49.50)"><tspan>−Z″ (Ω cm</tspan><tspan font-size="5.40" dy="-2.55">2</tspan><tspan dy="2.55">)</tspan></text>
+    <polygon points="38.85,80.50 38.85,80.21 38.87,80.10 38.90,79.96 38.94,79.78 38.99,79.52 39.07,79.18 39.17,78.72 39.32,78.09 39.54,77.25 39.85,76.12 40.30,74.62 40.99,72.62 42.03,70.00 43.63,66.61 46.11,62.36 49.91,57.23 55.58,51.50 63.62,45.82 74.13,41.31 86.43,39.19 99.05,40.15 110.36,43.87 119.34,49.20 125.87,54.95 130.33,60.27 133.29,64.77 135.25,68.36 136.56,71.14 137.47,73.22 138.14,74.74 138.67,75.81 139.11,76.54 139.52,76.99 139.93,77.21 140.35,77.25 140.82,77.12 141.35,76.84 141.35,80.50" fill="#C24D2C" fill-opacity="0.09" stroke="none" />
+    <polyline points="38.85,80.21 38.87,80.10 38.90,79.96 38.94,79.78 38.99,79.52 39.07,79.18 39.17,78.72 39.32,78.09 39.54,77.25 39.85,76.12 40.30,74.62 40.99,72.62 42.03,70.00 43.63,66.61 46.11,62.36 49.91,57.23 55.58,51.50 63.62,45.82 74.13,41.31 86.43,39.19 99.05,40.15 110.36,43.87 119.34,49.20 125.87,54.95 130.33,60.27 133.29,64.77 135.25,68.36 136.56,71.14 137.47,73.22 138.14,74.74 138.67,75.81 139.11,76.54 139.52,76.99 139.93,77.21 140.35,77.25 140.82,77.12 141.35,76.84" fill="none" stroke="#C24D2C" stroke-width="1.35" stroke-linejoin="round" />
+    <circle cx="38.85" cy="80.21" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
+    <circle cx="38.94" cy="79.78" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
+    <circle cx="39.17" cy="78.72" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
+    <circle cx="39.85" cy="76.12" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
+    <circle cx="42.03" cy="70.00" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
+    <circle cx="49.91" cy="57.23" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
+    <circle cx="74.13" cy="41.31" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
+    <circle cx="110.36" cy="43.87" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
+    <circle cx="130.33" cy="60.27" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
+    <circle cx="136.56" cy="71.14" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
+    <circle cx="138.67" cy="75.81" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
+    <circle cx="139.93" cy="77.21" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
+    <circle cx="141.35" cy="76.84" r="1.85" fill="#FFFFFF" stroke="#C24D2C" stroke-width="0.90" />
+    <polyline points="38.79,80.48 38.79,80.47 38.80,80.45 38.80,80.42 38.81,80.39 38.83,80.33 38.85,80.23 38.90,80.10 39.00,79.91 39.18,79.66 39.50,79.38 39.99,79.14 40.60,79.08 41.16,79.23 41.58,79.50 41.83,79.76 41.97,79.98 42.05,80.13 42.10,80.23 42.13,80.29 42.16,80.32 42.19,80.33 42.22,80.32 42.26,80.30 42.31,80.26" fill="none" stroke="#166785" stroke-width="1.55" stroke-linejoin="round" />
+    <circle cx="38.79" cy="80.48" r="1.65" fill="#166785" stroke="#FFFFFF" stroke-width="0.45" />
+    <circle cx="38.85" cy="80.23" r="1.65" fill="#166785" stroke="#FFFFFF" stroke-width="0.45" />
+    <circle cx="40.60" cy="79.08" r="1.65" fill="#166785" stroke="#FFFFFF" stroke-width="0.45" />
+    <circle cx="42.10" cy="80.23" r="1.65" fill="#166785" stroke="#FFFFFF" stroke-width="0.45" />
+    <circle cx="42.31" cy="80.26" r="1.65" fill="#166785" stroke="#FFFFFF" stroke-width="0.45" />
+    <text x="95.00" y="27.59" font-family="Arial" font-size="7.50" fill="#C24D2C" text-anchor="middle" font-weight="bold">Bare LLZO</text>
+    <text x="95.00" y="35.86" font-family="Arial" font-size="7.20" fill="#C24D2C" text-anchor="middle"><tspan>R</tspan><tspan font-size="5.18" dy="1.80">int</tspan><tspan dy="-1.80"> ≈ 480 Ω cm</tspan><tspan font-size="5.18" dy="-2.45">2</tspan></text>
+    <polyline points="43.18,75.69 60.59,61.75 65.59,61.75" fill="none" stroke="#166785" stroke-width="0.80" />
+    <circle cx="42.88" cy="75.99" r="1.4" fill="#166785" stroke="none" />
+    <text x="68.59" y="59.75" font-family="Arial" font-size="7.50" fill="#166785" text-anchor="start" font-weight="bold">Engineered</text>
+    <text x="68.59" y="69.45" font-family="Arial" font-size="7.20" fill="#166785" text-anchor="start"><tspan>R</tspan><tspan font-size="5.18" dy="1.80">int</tspan><tspan dy="-1.80"> ≈ 14 Ω cm</tspan><tspan font-size="5.18" dy="-2.45">2</tspan></text>
   </g>
   <g id="ccd_cycling">
     <text x="33.00" y="117.50" font-family="Arial" font-size="7.80" fill="#192E43" text-anchor="start" font-weight="bold">CCD step cycling (illustrative)</text>
@@ -77,7 +75,7 @@
     <line x1="142.71" y1="197.00" x2="142.71" y2="199.40" stroke="#192E43" stroke-width="0.70" />
     <text x="142.71" y="206.60" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="middle">12</text>
     <line x1="30.60" y1="189.00" x2="33.00" y2="189.00" stroke="#192E43" stroke-width="0.70" />
-    <text x="28.80" y="191.50" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="end">-0.2</text>
+    <text x="28.80" y="191.50" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="end">−0.2</text>
     <line x1="30.60" y1="162.33" x2="33.00" y2="162.33" stroke="#192E43" stroke-width="0.70" />
     <text x="28.80" y="164.83" font-family="Arial" font-size="7.20" fill="#192E43" text-anchor="end">0</text>
     <line x1="30.60" y1="135.67" x2="33.00" y2="135.67" stroke="#192E43" stroke-width="0.70" />
@@ -90,11 +88,8 @@
     <line x1="58.91" y1="162.23" x2="62.31" y2="165.63" stroke="#C24D2C" stroke-width="0.90" />
     <line x1="58.91" y1="165.63" x2="62.31" y2="162.23" stroke="#C24D2C" stroke-width="0.90" />
     <polyline points="55.86,130.60 61.17,132.60" fill="none" stroke="#C24D2C" stroke-width="0.72" />
-    <text x="64.17" y="133.40" font-family="Arial" font-size="7.20" fill="#C24D2C" text-anchor="start" font-weight="bold">Short @ 0.6 mA cm<tspan baseline-shift="super" font-size="5.33">-2</tspan>
-    </text>
-    <text x="158.26" y="190.33" font-family="Arial" font-size="7.30" fill="#166785" text-anchor="end" font-weight="bold">CCD = 2.4 mA cm<tspan baseline-shift="super" font-size="5.40">-2</tspan>
-    </text>
-    <text x="158.26" y="143.00" font-family="Arial" font-size="7.20" fill="#595959" text-anchor="end">0.2 → 2.4 mA cm<tspan baseline-shift="super" font-size="5.33">-2</tspan>
-    </text>
+    <text x="64.17" y="133.40" font-family="Arial" font-size="7.20" fill="#C24D2C" text-anchor="start" font-weight="bold"><tspan>Short @ 0.6 mA cm</tspan><tspan font-size="5.18" dy="-2.45">−2</tspan></text>
+    <text x="158.26" y="190.33" font-family="Arial" font-size="7.30" fill="#166785" text-anchor="end" font-weight="bold"><tspan>CCD = 2.4 mA cm</tspan><tspan font-size="5.26" dy="-2.48">−2</tspan></text>
+    <text x="158.26" y="143.00" font-family="Arial" font-size="7.20" fill="#595959" text-anchor="end"><tspan>0.2 → 2.4 mA cm</tspan><tspan font-size="5.18" dy="-2.45">−2</tspan></text>
   </g>
 </svg>

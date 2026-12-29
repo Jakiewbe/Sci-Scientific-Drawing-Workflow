@@ -1,14 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 420" width="1440" height="420" role="img" aria-labelledby="wf-title wf-desc">
   <title id="wf-title">SciDrawing 五阶段工作流：自然语言经科研访谈直出顶刊原生矢量图</title>
-  <desc id="wf-desc">从研究生自然语言输入与 figure-grill-interview 对齐，经 23 个 MCP 工具或短 YAML、双模态 2D/3D 引擎、探索与 critique_figure 自动审稿，最终输出原生可编辑 SVG 与 PPTX 的完整闭环。</desc>
-  <defs>
-    <marker id="wf-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M 1 1.5 L 9 5 L 1 8.5 Z" fill="#475569"/>
-    </marker>
-    <marker id="wf-loop-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M 1 1.5 L 9 5 L 1 8.5 Z" fill="#0369A1"/>
-    </marker>
-  </defs>
+  <desc id="wf-desc">从研究生自然语言输入与 figure-grill-interview 对齐，经 28 个 MCP 工具（8 核心）或短 YAML、双模态 2D/3D 引擎、探索与 critique_figure 自动审稿，最终输出原生可编辑 SVG 与 PPTX 的完整闭环。</desc>
 
   <!-- Pure White Editorial Canvas -->
   <rect x="1" y="1" width="1438" height="418" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
@@ -18,8 +10,8 @@
   <text x="36" y="66" font-family="Microsoft YaHei, PingFang SC, Segoe UI, Arial, sans-serif" font-size="13" fill="#475569">研究生说清科学机理 → AI Agent 最多 5 轮科研访谈对齐 → 纯 2D 零位图矢量（免 Blender）或 3D Cycles / CIF 混排交付</text>
 
   <!-- Right Top Summary Pill -->
-  <rect x="1152" y="24" width="252" height="30" rx="15" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
-  <text x="1278" y="43" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155">Figure IR v1.1.0 · 23 MCP · 11 Skills</text>
+  <rect x="1096" y="24" width="308" height="30" rx="15" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1250" y="43" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155">Figure IR v1.1.0 · 28 MCP (8 core) · 11 Skills</text>
 
   <!-- Subtle Header Divider -->
   <line x1="36" y1="82" x2="1404" y2="82" stroke="#F1F5F9" stroke-width="1.5"/>
@@ -40,7 +32,10 @@
   <text x="64" y="306" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">2D 纯矢量 / 3D 混排路由</text>
 
   <!-- Arrow 1 -> 2 -->
-  <line x1="281" y1="215" x2="311" y2="215" stroke="#475569" stroke-width="1.8" marker-end="url(#wf-arrow)"/>
+  <g data-arrow="true">
+    <line x1="281" y1="215" x2="304" y2="215" stroke="#475569" stroke-width="1.8"/>
+    <polygon points="313,215 303.5,210.5 303.5,219.5" fill="#475569" data-arrowhead="end"/>
+  </g>
 
   <!-- STAGE 2 -->
   <rect x="316" y="102" width="242" height="226" rx="12" fill="#FDF6E7" stroke="#FCD34D" stroke-width="1.2"/>
@@ -48,7 +43,7 @@
   <text x="346" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">2</text>
   <text x="368" y="134" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Agent MCP / 短 YAML</text>
   <line x1="332" y1="150" x2="542" y2="150" stroke="#FDE68A" stroke-width="1"/>
-  <text x="332" y="172" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• 23 个 MCP 工具 + 11 Skills</text>
+  <text x="332" y="172" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• 28 MCP（8 核心）+ 11 Skills</text>
   <text x="342" y="191" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">list_models · flow_build · edit</text>
   <text x="332" y="216" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• 15–30 行 YAML 可审可读</text>
   <text x="342" y="235" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" fill="#475569">降维编译为 Figure IR v1.1.0</text>
@@ -58,7 +53,10 @@
   <text x="344" y="306" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">schematic / data_derived / hypothetical</text>
 
   <!-- Arrow 2 -> 3 -->
-  <line x1="561" y1="215" x2="591" y2="215" stroke="#475569" stroke-width="1.8" marker-end="url(#wf-arrow)"/>
+  <g data-arrow="true">
+    <line x1="561" y1="215" x2="584" y2="215" stroke="#475569" stroke-width="1.8"/>
+    <polygon points="593,215 583.5,210.5 583.5,219.5" fill="#475569" data-arrowhead="end"/>
+  </g>
 
   <!-- STAGE 3 -->
   <rect x="596" y="102" width="256" height="226" rx="12" fill="#ECF8F1" stroke="#86EFAC" stroke-width="1.2"/>
@@ -70,17 +68,20 @@
   <!-- Sub-track 3A: Pure 2D -->
   <rect x="612" y="162" width="224" height="70" rx="8" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1"/>
   <text x="624" y="181" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#047857">A. 纯 2D 顶刊矢量（免 Blender）</text>
-  <text x="624" y="199" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">36 原语（12 种 Nature 洁净原语）</text>
-  <text x="624" y="216" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">61 离线分子 · 4 套顶刊粉彩色板</text>
+  <text x="624" y="199" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">42 原语（12 种 Nature 洁净原语）</text>
+  <text x="624" y="216" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">67 离线分子 · 4 套顶刊粉彩色板</text>
 
   <!-- Sub-track 3B: 3D + 2D -->
   <rect x="612" y="242" width="224" height="70" rx="8" fill="#FFFFFF" stroke="#BBF7D0" stroke-width="1"/>
   <text x="624" y="261" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0F766E">B. 3D + 2D 混排（CPU 可跑）</text>
   <text x="624" y="279" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">18 模型 · 常驻 Cycles · 真实 CIF</text>
-  <text x="624" y="296" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">14 版式 × 7 风格 · 双层哈希缓存</text>
+  <text x="624" y="296" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">15 版式（含 free_canvas）× 7 风格</text>
 
   <!-- Arrow 3 -> 4 -->
-  <line x1="855" y1="215" x2="885" y2="215" stroke="#475569" stroke-width="1.8" marker-end="url(#wf-arrow)"/>
+  <g data-arrow="true">
+    <line x1="855" y1="215" x2="878" y2="215" stroke="#475569" stroke-width="1.8"/>
+    <polygon points="887,215 877.5,210.5 877.5,219.5" fill="#475569" data-arrowhead="end"/>
+  </g>
 
   <!-- STAGE 4 -->
   <rect x="890" y="102" width="242" height="226" rx="12" fill="#FDF1EC" stroke="#FDBA74" stroke-width="1.2"/>
@@ -98,7 +99,10 @@
   <text x="918" y="306" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">paper_style.yaml 整篇复用</text>
 
   <!-- Arrow 4 -> 5 -->
-  <line x1="1135" y1="215" x2="1165" y2="215" stroke="#475569" stroke-width="1.8" marker-end="url(#wf-arrow)"/>
+  <g data-arrow="true">
+    <line x1="1135" y1="215" x2="1158" y2="215" stroke="#475569" stroke-width="1.8"/>
+    <polygon points="1167,215 1157.5,210.5 1157.5,219.5" fill="#475569" data-arrowhead="end"/>
+  </g>
 
   <!-- STAGE 5 -->
   <rect x="1170" y="102" width="234" height="226" rx="12" fill="#F2EFFB" stroke="#C4B5FD" stroke-width="1.2"/>
@@ -116,7 +120,10 @@
   <text x="1198" y="306" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">独立透明图 + 历史版本回退</text>
 
   <!-- Lossless Iteration Feedback Loop (Stage 4 -> Stage 2) -->
-  <path d="M 1011 328 V 366 Q 1011 378 999 378 H 449 Q 437 378 437 366 V 336" fill="none" stroke="#0369A1" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#wf-loop-arrow)"/>
-  <rect x="502" y="362" width="444" height="30" rx="15" fill="#F0F9FF" stroke="#BAE6FD" stroke-width="1"/>
-  <text x="724" y="381" text-anchor="middle" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#0369A1">无损局部迭代：pick / --set / revert · 改字 0 次 3D 重渲 · 42 项回归守护</text>
+  <g data-arrow="true">
+    <path d="M 1011 328 V 366 Q 1011 378 999 378 H 449 Q 437 378 437 366 V 341" fill="none" stroke="#0369A1" stroke-width="1.6" stroke-dasharray="6 4"/>
+    <polygon points="437,331 432.5,342 441.5,342" fill="#0369A1" data-arrowhead="end"/>
+  </g>
+  <rect x="492" y="362" width="464" height="30" rx="15" fill="#F0F9FF" stroke="#BAE6FD" stroke-width="1"/>
+  <text x="724" y="381" text-anchor="middle" font-family="Microsoft YaHei, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#0369A1">无损局部迭代：pick / --set / revert · 改字 0 次 3D 重渲 · 54 项自动回归守护</text>
 </svg>

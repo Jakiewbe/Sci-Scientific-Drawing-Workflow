@@ -100,13 +100,13 @@
 <text x="11.1" y="6.85" font-family="Arial" font-size="2.58" font-weight="normal" fill="#192E43" text-anchor="end">1.0</text>
 <text x="32.7" y="32.2" font-family="Arial" font-size="2.72" font-weight="normal" fill="#192E43" text-anchor="middle">Interaction time <tspan font-style="italic">t</tspan> (ns)</text>
 <text x="3.2" y="15.5" font-family="Arial" font-size="2.72" font-weight="normal" fill="#192E43" text-anchor="middle" transform="rotate(-90 3.2 15.5)">State population</text>
-<rect x="34.8" y="5.8" width="17.5" height="7.2" fill="#FFFFFF" rx="0.7" ry="0.7" fill-opacity="0.94" stroke="#C6CDD2" stroke-width="0.18"/>
-<line x1="35.6" y1="7.2" x2="38.6" y2="7.2" stroke="#C24D2C" stroke-width="0.48" stroke-linecap="round"/>
-<circle cx="37.1" cy="7.2" r="0.5" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.12"/>
-<text x="39.5" y="8" font-family="Arial" font-size="2.58" font-weight="normal" fill="#192E43" text-anchor="start">|1⟩ qubit</text>
-<line x1="35.6" y1="9.55" x2="38.6" y2="9.55" stroke="#1B5E99" stroke-width="0.48" stroke-linecap="round"/>
-<polygon points="37.1,9 37.62,9.55 37.1,10.1 36.58,9.55" fill="#FFFFFF" stroke="#1B5E99" stroke-width="0.2" stroke-linejoin="round"/>
-<text x="39.5" y="10.35" font-family="Arial" font-size="2.58" font-weight="normal" fill="#192E43" text-anchor="start">|0⟩ mode</text>
-<line x1="35.6" y1="11.85" x2="38.6" y2="11.85" stroke="#5A6065" stroke-width="0.28" stroke-linecap="round" stroke-dasharray="1.1,0.7"/>
-<text x="39.5" y="12.6" font-family="Arial" font-size="2.58" font-weight="normal" fill="#192E43" text-anchor="start">T<tspan font-size="1.85" baseline-shift="sub">1</tspan> env.</text>
+<rect x="34.8" y="5.8" width="17.5" height="8.4" fill="#FFFFFF" rx="0.7" ry="0.7" fill-opacity="0.94" stroke="#C6CDD2" stroke-width="0.18"/>
+<line x1="35.6" y1="7.35" x2="38.6" y2="7.35" stroke="#C24D2C" stroke-width="0.48" stroke-linecap="round"/>
+<circle cx="37.1" cy="7.35" r="0.5" fill="#C24D2C" stroke="#FFFFFF" stroke-width="0.12"/>
+<text x="39.5" y="8.15" font-family="Arial" font-size="2.58" font-weight="normal" fill="#192E43" text-anchor="start">|1⟩ qubit</text>
+<line x1="35.6" y1="9.75" x2="38.6" y2="9.75" stroke="#1B5E99" stroke-width="0.48" stroke-linecap="round"/>
+<polygon points="37.1,9.2 37.62,9.75 37.1,10.3 36.58,9.75" fill="#FFFFFF" stroke="#1B5E99" stroke-width="0.2" stroke-linejoin="round"/>
+<text x="39.5" y="10.55" font-family="Arial" font-size="2.58" font-weight="normal" fill="#192E43" text-anchor="start">|0⟩ mode</text>
+<line x1="35.6" y1="12.15" x2="38.6" y2="12.15" stroke="#5A6065" stroke-width="0.28" stroke-linecap="round" stroke-dasharray="1.1,0.7"/>
+<text x="39.5" y="12.95" font-family="Arial" font-size="2.58" font-weight="normal" fill="#192E43" text-anchor="start">T<tspan font-size="1.86" dy="0.65">1</tspan><tspan dy="-0.65"> env.</tspan></text>
 </svg>

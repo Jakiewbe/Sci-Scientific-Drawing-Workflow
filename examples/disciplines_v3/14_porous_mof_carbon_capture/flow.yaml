@@ -47,7 +47,7 @@ steps:
       F: '#306482'
     ground_shadow: false
     zoom: 1.18
-- name: CO2 uptake kinetics (illustrative)
+- name: CO_{2} uptake kinetics (illustrative)
   asset:
     model: plot_svg
     title: Carbon capture kinetics
