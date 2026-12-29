@@ -466,20 +466,25 @@
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
           "render_res": [
             512,
             512
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 6888.34,
-          "render_peak_rss_mb": 472.15,
+          "render_elapsed_ms": 10279.78,
+          "render_peak_rss_mb": 475.56,
           "probe_uvs": {},
           "mesh_members_count": 1,
           "mesh_parts_count": 5,
           "mesh_vertices": 3660,
           "mesh_faces": 7152,
-          "mesh_has_transparent_materials": true
+          "mesh_has_transparent_materials": true,
+          "mesh_geometry_hash": "aec2f9dc69f4de35",
+          "mesh_geometry_cache_hit": false
         }
       },
       "grp_batch": {
@@ -488,20 +493,25 @@
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
           "render_res": [
             512,
             512
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 4070.93,
-          "render_peak_rss_mb": 474.97,
+          "render_elapsed_ms": 3962.53,
+          "render_peak_rss_mb": 489.89,
           "probe_uvs": {},
           "mesh_members_count": 1,
           "mesh_parts_count": 1,
           "mesh_vertices": 10272,
           "mesh_faces": 20480,
-          "mesh_has_transparent_materials": false
+          "mesh_has_transparent_materials": false,
+          "mesh_geometry_hash": "93f4bd92fa14bfea",
+          "mesh_geometry_cache_hit": false
         }
       },
       "grp_lnp": {
@@ -510,14 +520,17 @@
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
           "render_res": [
             512,
             512
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 7184.55,
-          "render_peak_rss_mb": 508.38,
+          "render_elapsed_ms": 9374.46,
+          "render_peak_rss_mb": 527.91,
           "probe_uvs": {
             "anc_lnp_core": [
               0.5,
@@ -530,6 +543,8 @@
           "mesh_vertices": 59028,
           "mesh_faces": 118044,
           "mesh_has_transparent_materials": true,
+          "mesh_geometry_hash": "7b52ccb5bea45fdc",
+          "mesh_geometry_cache_hit": false,
           "probe_world_coords": {
             "anc_lnp_core": [
               0.0,
@@ -545,14 +560,17 @@
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
           "render_res": [
             512,
             512
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 3594.18,
-          "render_peak_rss_mb": 472.1,
+          "render_elapsed_ms": 4089.95,
+          "render_peak_rss_mb": 507.21,
           "probe_uvs": {
             "anc_membrane_core": [
               0.38685,
@@ -565,6 +583,8 @@
           "mesh_vertices": 5768,
           "mesh_faces": 11200,
           "mesh_has_transparent_materials": false,
+          "mesh_geometry_hash": "43d80236b39eecab",
+          "mesh_geometry_cache_hit": false,
           "probe_world_coords": {
             "anc_membrane_core": [
               0.0558,

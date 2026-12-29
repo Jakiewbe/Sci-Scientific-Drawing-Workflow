@@ -634,8 +634,8 @@
     "user_overrides": {},
     "render_cache": {
       "grp_device": {
-        "hash": "bd245747f44d8286",
-        "png_rel_path": "assets/grp_device_bd245747f44d8286.png",
+        "hash": "2c69c6065a677c0d",
+        "png_rel_path": "assets/grp_device_2c69c6065a677c0d.png",
         "backend": "blender_cpu",
         "render_meta": {
           "native_layer_bounds": {
@@ -667,6 +667,7 @@
           "native_watertight": {
             "obj_cell_native": true
           },
+          "native_scatter": {},
           "overlay_visibility": {
             "ov_ion_flow_hero": [
               true,
@@ -718,8 +719,8 @@
           ],
           "render_samples": 28,
           "render_exit_code": 0,
-          "render_elapsed_ms": 81846.5,
-          "render_peak_rss_mb": 2797.57,
+          "render_elapsed_ms": 75587.56,
+          "render_peak_rss_mb": 2951.91,
           "probe_uvs": {
             "anc_al": [
               0.06605,
@@ -760,7 +761,7 @@
           "mesh_members_count": 1,
           "mesh_parts_count": 6,
           "mesh_has_transparent_materials": false,
-          "mesh_geometry_hash": "1d6057cfda680299",
+          "mesh_geometry_hash": "8bb2963a29c7eb99",
           "mesh_geometry_cache_hit": false,
           "probe_world_coords": {
             "anc_al": [

@@ -373,8 +373,8 @@
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 31302.38,
-          "render_peak_rss_mb": 2467.68,
+          "render_elapsed_ms": 36129.73,
+          "render_peak_rss_mb": 2467.87,
           "probe_uvs": {
             "a_0": [
               0.14293,
@@ -423,8 +423,8 @@
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 32014.51,
-          "render_peak_rss_mb": 2495.27,
+          "render_elapsed_ms": 35616.14,
+          "render_peak_rss_mb": 2491.84,
           "probe_uvs": {
             "a_2": [
               0.88046,

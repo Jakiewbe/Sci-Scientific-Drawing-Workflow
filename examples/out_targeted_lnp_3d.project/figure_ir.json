@@ -605,14 +605,17 @@
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
           "render_res": [
             896,
             896
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 25969.46,
-          "render_peak_rss_mb": 929.45,
+          "render_elapsed_ms": 18175.02,
+          "render_peak_rss_mb": 931.26,
           "probe_uvs": {
             "anc_mrna_coil": [
               0.5138,
@@ -635,6 +638,8 @@
           "mesh_vertices": 19222,
           "mesh_faces": 36008,
           "mesh_has_transparent_materials": true,
+          "mesh_geometry_hash": "394e00e3f790d07f",
+          "mesh_geometry_cache_hit": false,
           "probe_world_coords": {
             "anc_mrna_coil": [
               0.1,
@@ -660,42 +665,25 @@
         "backend": "blender_cpu",
         "render_meta": {
           "render_engine": "blender_cycles_cpu_oidn",
+          "render_runtime": "blender_exe",
+          "render_persistent": true,
+          "render_quality": "publication",
           "render_res": [
             960,
             384
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 7905.33,
-          "render_peak_rss_mb": 587.1,
+          "render_elapsed_ms": 5712.28,
+          "render_peak_rss_mb": 618.58,
           "probe_uvs": {},
           "mesh_members_count": 1,
           "mesh_parts_count": 2,
           "mesh_vertices": 44172,
           "mesh_faces": 86400,
-          "mesh_has_transparent_materials": false
-        }
-      },
-      "grp_escape_step": {
-        "hash": "79f5bcf317414b80",
-        "png_rel_path": "assets/grp_escape_step_79f5bcf317414b80.png",
-        "backend": "blender_cpu",
-        "render_meta": {
-          "render_engine": "blender_cycles_cpu_oidn",
-          "render_res": [
-            960,
-            352
-          ],
-          "render_samples": 20,
-          "render_exit_code": 0,
-          "render_elapsed_ms": 5775.2,
-          "render_peak_rss_mb": 534.21,
-          "probe_uvs": {},
-          "mesh_members_count": 1,
-          "mesh_parts_count": 4,
-          "mesh_vertices": 3360,
-          "mesh_faces": 6680,
-          "mesh_has_transparent_materials": false
+          "mesh_has_transparent_materials": false,
+          "mesh_geometry_hash": "c91967c3f9c2e24b",
+          "mesh_geometry_cache_hit": false
         }
       }
     }

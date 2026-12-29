@@ -543,8 +543,8 @@
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 11399.79,
-          "render_peak_rss_mb": 1137.86,
+          "render_elapsed_ms": 17886.73,
+          "render_peak_rss_mb": 1140.5,
           "probe_uvs": {
             "anc_al": [
               0.26518,
@@ -583,7 +583,7 @@
           "mesh_faces": 29736,
           "mesh_has_transparent_materials": true,
           "mesh_geometry_hash": "2792ce510e4f9e17",
-          "mesh_geometry_cache_hit": true,
+          "mesh_geometry_cache_hit": false,
           "probe_world_coords": {
             "anc_al": [
               -0.85,
@@ -633,8 +633,8 @@
           ],
           "render_samples": 20,
           "render_exit_code": 0,
-          "render_elapsed_ms": 3984.34,
-          "render_peak_rss_mb": 768.57,
+          "render_elapsed_ms": 5806.18,
+          "render_peak_rss_mb": 767.93,
           "probe_uvs": {
             "anc_li_ion": [
               0.41238,
@@ -653,7 +653,7 @@
           "mesh_faces": 40064,
           "mesh_has_transparent_materials": false,
           "mesh_geometry_hash": "93e0d52f4c209a07",
-          "mesh_geometry_cache_hit": true,
+          "mesh_geometry_cache_hit": false,
           "probe_world_coords": {
             "anc_li_ion": [
               -0.45,
