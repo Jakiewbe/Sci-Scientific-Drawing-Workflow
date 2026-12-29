@@ -52,6 +52,39 @@ class _CdpCommandError(RuntimeError):
     """Raised when a CDP command returns a protocol-level error payload."""
 
 
+class _JsEvalError(RuntimeError):
+    """Raised when CDP Runtime.evaluate throws a JavaScript exception."""
+
+
+_XML_DECL_RE = re.compile(r"^\s*<\?xml[^>]*\?>\s*", re.IGNORECASE)
+_DOCTYPE_RE = re.compile(r"^\s*<!DOCTYPE[^>]*>\s*", re.IGNORECASE)
+_SCRIPT_BLOCK_RE = re.compile(r"<script\b[^>]*>.*?</script>", re.IGNORECASE | re.DOTALL)
+_SCRIPT_SELF_RE = re.compile(r"<script\b[^>]*/\s*>", re.IGNORECASE)
+_OPEN_TAG_RE = re.compile(r"<[A-Za-z][\w:.-]*\b[^>]*>")
+_TAG_EVENT_ATTR_RE = re.compile(r"""\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+)""", re.IGNORECASE)
+
+
+def _strip_tag_event_attrs(match: re.Match[str]) -> str:
+    return _TAG_EVENT_ATTR_RE.sub("", match.group(0))
+
+
+def _build_svg_eval_html(svg_text: str, css_w: float, css_h: float) -> str:
+    """Wrap sanitized SVG markup in a zero-margin HTML5 document sized to exact CSS px."""
+    body_svg = _XML_DECL_RE.sub("", svg_text, count=1)
+    body_svg = _DOCTYPE_RE.sub("", body_svg, count=1)
+    body_svg = _SCRIPT_BLOCK_RE.sub("", body_svg)
+    body_svg = _SCRIPT_SELF_RE.sub("", body_svg)
+    body_svg = _OPEN_TAG_RE.sub(_strip_tag_event_attrs, body_svg)
+    return (
+        '<!doctype html><html><head><meta charset="utf-8"><title>sci-fig-eval</title><style>'
+        "html, body { margin: 0; padding: 0; background: #ffffff; overflow: visible; }"
+        f"body > svg {{ display: block !important; width: {css_w:.6f}px !important; height: {css_h:.6f}px !important; }}"
+        "</style></head><body>"
+        f"{body_svg}"
+        "</body></html>"
+    )
+
+
 def _mask_payload(data: bytes, mask_key: bytes) -> bytes:
     """Fast O(N) RFC 6455 XOR masking in pure Python stdlib (64 KiB C-speed int chunks)."""
     n = len(data)
@@ -763,6 +796,126 @@ class PersistentChromePreview:
                         continue
             raise ChromeSessionUnavailable(
                 f"Persistent Chrome CDP render failed after restart retry: {last_exc}"
+            ) from last_exc
+
+    def _eval_once_unlocked(
+        self,
+        html: str,
+        css_w: float,
+        css_h: float,
+        js_expr: str,
+        *,
+        timeout_sec: float,
+    ) -> Any:
+        deadline = time.monotonic() + max(1.0, float(timeout_sec))
+
+        def _rem() -> float:
+            r = deadline - time.monotonic()
+            if r <= 0:
+                raise TimeoutError(f"CDP SVG eval timed out after {timeout_sec:.1f}s")
+            return r
+
+        vp_w = max(1, int(math.ceil(css_w)))
+        vp_h = max(1, int(math.ceil(css_h)))
+        self._cdp_call_unlocked(
+            "Emulation.setDeviceMetricsOverride",
+            {
+                "width": vp_w,
+                "height": vp_h,
+                "deviceScaleFactor": 1.0,
+                "mobile": False,
+            },
+            timeout=_rem(),
+        )
+        self._cdp_call_unlocked(
+            "Page.setDocumentContent",
+            {"frameId": self._frame_id, "html": html},
+            timeout=_rem(),
+        )
+        wrapped_expr = (
+            "(async () => {"
+            "  if (document.fonts && document.fonts.ready) { await document.fonts.ready; }"
+            "  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));"
+            f"  return await (\n{js_expr}\n);"
+            "})()"
+        )
+        res = self._cdp_call_unlocked(
+            "Runtime.evaluate",
+            {
+                "expression": wrapped_expr,
+                "awaitPromise": True,
+                "returnByValue": True,
+            },
+            timeout=_rem(),
+        )
+        if "exceptionDetails" in res:
+            details = res["exceptionDetails"]
+            desc = (
+                details.get("exception", {}).get("description")
+                or details.get("text")
+                or str(details)
+            )
+            raise _JsEvalError(f"CDP Runtime.evaluate exception: {desc}")
+        return res.get("result", {}).get("value")
+
+    def eval_svg_metrics(
+        self,
+        svg_text: str,
+        width_mm: float,
+        height_mm: float,
+        js_expr: str,
+        timeout_sec: float = 15.0,
+    ) -> Any:
+        """Load SVG into the persistent headless Chrome DOM, wait for fonts+layout, and evaluate JS."""
+        if (
+            not math.isfinite(width_mm)
+            or not math.isfinite(height_mm)
+            or width_mm <= 0
+            or height_mm <= 0
+        ):
+            raise ValueError(
+                f"EXPORT_INVALID_SVG_SIZE invalid SVG dimensions ({width_mm}x{height_mm} mm)"
+            )
+        if not isinstance(js_expr, str) or not js_expr.strip():
+            raise ValueError("js_expr must be a non-empty JavaScript expression")
+
+        css_w = float(width_mm) * (96.0 / 25.4)
+        css_h = float(height_mm) * (96.0 / 25.4)
+        # Keep extreme oversized documents within a safe viewport while preserving exact aspect ratio.
+        max_dim = max(css_w, css_h)
+        if max_dim > 4096.0:
+            shrink = 4096.0 / max_dim
+            css_w *= shrink
+            css_h *= shrink
+        html = _build_svg_eval_html(svg_text, css_w, css_h)
+
+        with self._lock:
+            self._cancel_idle_timer_unlocked()
+            last_exc: Optional[Exception] = None
+            for attempt in range(2):
+                self._ensure_started_unlocked()
+                try:
+                    value = self._eval_once_unlocked(
+                        html,
+                        css_w,
+                        css_h,
+                        js_expr,
+                        timeout_sec=timeout_sec,
+                    )
+                    self._last_used = time.monotonic()
+                    self._schedule_idle_timer_unlocked()
+                    return value
+                except (ValueError, _JsEvalError):
+                    self._last_used = time.monotonic()
+                    self._schedule_idle_timer_unlocked()
+                    raise
+                except Exception as exc:
+                    last_exc = exc
+                    self._close_unlocked()
+                    if attempt == 0:
+                        continue
+            raise ChromeSessionUnavailable(
+                f"Persistent Chrome CDP SVG eval failed after restart retry: {last_exc}"
             ) from last_exc
 
 

@@ -661,6 +661,7 @@ def audit_publication_compliance(
     journal_preset: str = "custom",
     render_metrics: Optional[Dict[str, Any]] = None,
     base_dir: Optional[Path] = None,
+    check_svg_geometry: bool = False,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Audit journal dimensions, ACTUAL deliverable effective raster PPI, W3C PNG stream integrity,
     rendered font floor, required SVG semantic layer structure, native PPTX text, and project hygiene."""
@@ -850,6 +851,7 @@ def audit_publication_compliance(
     svg_font_families: set[str] = set()
     pptx_font_families: set[str] = set()
     disallowed_fonts: set[str] = set()
+    svg_geometry_audit: Dict[str, Any] = {"checked": False, "available": None, "status": "SKIPPED"}
     if not svg_path.exists():
         issues.append(
             {
@@ -1277,6 +1279,36 @@ def audit_publication_compliance(
 
                 if svg_font_pts:
                     svg_min_font_pt = min(svg_font_pts)
+
+                if check_svg_geometry:
+                    from sci_fig.validation.svg_bbox_guard import audit_svg_geometry
+
+                    geom = audit_svg_geometry(svg_path)
+                    svg_geometry_audit = {
+                        "available": geom["available"],
+                        "checked": geom["checked"],
+                        "status": geom["status"],
+                        "text_count": geom["text_count"],
+                        "tspan_count": geom["tspan_count"],
+                        "container_pairs": geom["container_pairs"],
+                        "elapsed_ms": geom["elapsed_ms"],
+                        "finding_counts": geom.get("finding_counts", {}),
+                        **({"reason": geom["reason"]} if "reason" in geom else {}),
+                    }
+                    for gf in geom["findings"]:
+                        issues.append(
+                            {
+                                "layer": "L5_PUBLICATION",
+                                "code": gf["code"],
+                                "severity": gf["severity"],
+                                "target_id": gf.get("target_id") or "figure_editable.svg",
+                                "message": gf["message"],
+                                "suggested_patch": {
+                                    "action": gf["suggested_action"],
+                                    **(gf.get("details") or {}),
+                                },
+                            }
+                        )
         except Exception as exc:
             issues.append(
                 {
@@ -1654,5 +1686,6 @@ def audit_publication_compliance(
         "stray_tmp_count": len(tmp_files),
         "export_manifest_checked": export_checked,
         "external_svg_panels": list(external_panels.values()),
+        "svg_geometry_audit": svg_geometry_audit,
     }
     return issues, metrics

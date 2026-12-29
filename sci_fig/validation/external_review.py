@@ -235,7 +235,7 @@ def _review_pptx(path, spec, width, findings):
             "native_vector_shapes": sum(p["native_vector_shapes"] for p in pages), **_typography(fonts, sizes, spec, findings)}
 
 
-def _review_svg(path, spec, width, findings):
+def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
     root = ET.parse(path).getroot()
     vb = [float(v) for v in (root.get("viewBox") or "").replace(",", " ").split()]
     if root.tag.rsplit("}", 1)[-1] != "svg" or len(vb) != 4 or not all(map(math.isfinite, vb)) or min(vb[2:]) <= 0:
@@ -372,9 +372,27 @@ def _review_svg(path, spec, width, findings):
             f"SVG uses SVG 2.0/CSS constructs that break in Adobe Illustrator ({summary}).",
             "Use explicit vector polygon arrowheads, dual-layer text halos, single-font <tspan> runs, and numeric dy sub/superscripts.",
         ))
+    extra = {}
+    if check_svg_geometry:
+        from sci_fig.validation.svg_bbox_guard import audit_svg_geometry
+        geom = audit_svg_geometry(path, target_width_mm=width)
+        extra["svg_geometry_audit"] = {
+            "available": geom["available"],
+            "checked": geom["checked"],
+            "status": geom["status"],
+            "text_count": geom["text_count"],
+            "tspan_count": geom["tspan_count"],
+            "container_pairs": geom["container_pairs"],
+            "elapsed_ms": geom["elapsed_ms"],
+            "finding_counts": geom.get("finding_counts", {}),
+            **({"reason": geom["reason"]} if "reason" in geom else {}),
+        }
+        for item in geom["findings"]:
+            findings.append(_finding(item["code"], item["message"], item["suggested_action"], item["severity"]))
     return {"format": "svg", "font_hierarchy_pt":_hierarchy(labels,findings), "view_box": vb, "size_mm": [w, h], "text_count": tags["text"],
             "path_count": tags["path"], "image_count": tags["image"], "external_links": external,
             "svg11_illustrator_issues": dict(svg11_hits),
+            **extra,
             **_typography(fonts, sizes, spec, findings), **_palette([c for c,_ in colors.most_common()], findings)}
 
 
@@ -442,7 +460,7 @@ def _review_pdf(path, spec, width, findings):
     return dict(format="pdf",page_count=len(pages),size_mm=pages[0],images=images,color_modes=sorted(colors))
 
 
-def _review_directory(path, journal, width, findings):
+def _review_directory(path, journal, width, findings, *, check_svg_geometry=False):
     files = {"svg":"figure_editable.svg","pptx":"figure_editable.pptx","pdf":"figure.pdf",
              "png":"figure_300dpi.png","tiff":"figure_600dpi.tiff"}
     # Prefer an explicitly assembled delivery. The CLI exports into exports/
@@ -479,6 +497,7 @@ def _review_directory(path, journal, width, findings):
             f,
             journal=journal,
             target_width_mm=width or (physical[0] if physical else None),
+            check_svg_geometry=check_svg_geometry if kind == "svg" else False,
             _standalone=False,
         )
         metrics = report["metrics"]
@@ -505,6 +524,7 @@ def review_external_figure(
     *,
     journal: str = "nature_double",
     target_width_mm: float | None = None,
+    check_svg_geometry: bool = False,
     _standalone: bool = True,
 ) -> dict:
     path = Path(path)
@@ -512,14 +532,18 @@ def review_external_figure(
     inspect = (
         (lambda p, s, w, f: _review_image(p, s, w, f, check_text_residue=_standalone))
         if suffix in RASTERS
-        else {".svg": _review_svg, ".pptx": _review_pptx, ".pdf": _review_pdf}.get(suffix)
+        else {
+            ".svg": (lambda p, s, w, f: _review_svg(p, s, w, f, check_svg_geometry=check_svg_geometry)),
+            ".pptx": _review_pptx,
+            ".pdf": _review_pdf,
+        }.get(suffix)
     )
     findings, metrics = [], {}
     if journal not in PRESETS or (target_width_mm is not None and
                                   (not math.isfinite(target_width_mm) or target_width_mm <= 0)):
         findings.append(_finding("INVALID_TARGET", "Invalid review target.", "Choose a preset and a positive width.", "error"))
     elif path.is_dir():
-        metrics = _review_directory(path,journal,target_width_mm,findings)
+        metrics = _review_directory(path, journal, target_width_mm, findings, check_svg_geometry=check_svg_geometry)
     elif not path.exists():
         findings.append(_finding("FILE_NOT_FOUND", f"Figure not found: {path.name!r}.",
                                  "Check the input path relative to the current directory.", "error"))
