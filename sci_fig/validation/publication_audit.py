@@ -1062,13 +1062,38 @@ def audit_publication_compliance(
                                 tx_u = _parse_svg_user_length(el.get("x"), pct_ref=vb_w, allow_signed=True)
                                 ty_u = _parse_svg_user_length(el.get("y"), pct_ref=vb_h, allow_signed=True)
                                 if tx_u is not None and ty_u is not None:
-                                    label = "".join(t_chunks)
+                                    label_parts: List[str] = []
+                                    if el.text and el.text.strip():
+                                        label_parts.append(el.text.strip("\r\n"))
+                                    for sp in el:
+                                        if _local_tag(sp.tag) == "tspan" and not _is_svg_element_hidden(sp):
+                                            if sp.get("x") and (sp.get("y") or sp.get("dy")) and any(p.strip() for p in label_parts):
+                                                label_parts.append("\n")
+                                            label_parts.append("".join(sp.itertext()))
+                                        if sp.tail:
+                                            if sp.tail.strip():
+                                                label_parts.append(sp.tail.strip("\r\n"))
+                                            elif "\n" not in sp.tail and "\r" not in sp.tail:
+                                                label_parts.append(sp.tail)
+                                    label = "".join(label_parts)
+                                    if not label.strip():
+                                        label = "".join(t_chunks)
+                                    cjk_ff = next(
+                                        (
+                                            part
+                                            for ff in t_fams
+                                            for part in (p.strip().strip("'\"") for p in ff.split(","))
+                                            if part in CJK_FONT_FAMILIES
+                                        ),
+                                        None,
+                                    ) or meta.get("cjk_font_family")
                                     box = estimate_text_bbox_mm(
                                         (tx_u - float(vb[0])) * sx_mm,
                                         (ty_u - float(vb[1])) * sy_mm,
                                         label, cur_font_user * loc_font_mm / 0.3528,
                                         anchor=_get_svg_prop(el, "text-anchor") or "start",
                                         font_family=cur_ff or "Arial",
+                                        cjk_font_family=cjk_ff,
                                     )
                                     if outside_canvas(box, phys_w, phys_h):
                                         issues.append({

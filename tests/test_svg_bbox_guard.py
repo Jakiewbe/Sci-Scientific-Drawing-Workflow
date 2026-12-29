@@ -22,6 +22,7 @@ from sci_fig.export.chrome_session import (
     shutdown_preview_chrome,
 )
 from sci_fig.flow_specs import compile_flow_spec, flow_to_ir, load_flow_spec
+from sci_fig.validation.critique import audit_figure_project
 from sci_fig.validation.external_review import review_external_figure
 from sci_fig.validation.publication_audit import audit_publication_compliance
 from sci_fig.validation.svg_bbox_guard import (
@@ -513,8 +514,9 @@ class SvgBboxGuardTests(unittest.TestCase):
             self.assertEqual(rep_bi["metrics"]["svg_geometry_audit"]["status"], "PASS")
             self.assertEqual([f for f in rep_bi["findings"] if f["code"] in geom_codes], [])
 
-            # 2. Real open_showcase figures (2.5D quantum chip, hybrid LLZO battery, 3D Moire graphene)
+            # 2. Real open_showcase figures (2D CAR-T synapse, 2.5D quantum chip, hybrid LLZO battery, 3D Moire graphene)
             for rel in (
+                "examples/open_showcase/01_2d_cart_synapse/flow.yaml",
                 "examples/open_showcase/02_25d_quantum_chip/flow.yaml",
                 "examples/open_showcase/03_hybrid_llzo_battery/flow.yaml",
                 "examples/open_showcase/04_3d_moire_graphene/flow.yaml",
@@ -524,13 +526,92 @@ class SvgBboxGuardTests(unittest.TestCase):
                     out = td_root / spec.parent.name
                     out.mkdir(parents=True, exist_ok=True)
                     compile_flow_spec(load_flow_spec(spec), spec, out, "final", None, (), None, None)
+                    audit = audit_figure_project(out, journal_preset="nature_double")
+                    self.assertEqual(audit["summary"]["errors"], 0, audit["issues"])
+                    self.assertEqual(audit["summary"]["warnings"], 0, audit["issues"])
                     svg_p = out / "figure_editable.svg"
                     rep = review_external_figure(svg_p, journal="nature_double", check_svg_geometry=True)
                     self.assertEqual(rep["status"], "PASS", rep["findings"])
+                    self.assertEqual(rep["findings"], [], rep["findings"])
                     self.assertTrue(rep["metrics"]["svg_geometry_audit"]["checked"])
                     self.assertEqual(rep["metrics"]["svg_geometry_audit"]["status"], "PASS")
                     self.assertGreater(rep["metrics"]["svg_geometry_audit"]["text_count"], 0)
                     self.assertEqual([f for f in rep["findings"] if f["code"] in geom_codes], [])
+
+    def test_publication_audit_multiline_tspan_and_cjk_bbox_guard(self) -> None:
+        """Verify publication_audit preserves multiline <tspan> breaks and forwards cjk_font_family to bbox guard."""
+        from sci_fig.compositor.layout_guard import estimate_text_bbox_mm as real_estimate_text_bbox_mm
+
+        ir = json.loads(EXAMPLE_IR.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory(prefix="scifig_ml_audit_") as td:
+            pdir = Path(td) / "proj"
+            compile_figure_v1(ir, pdir, render_group_fn=_make_dummy_render(512), backend_tag="dummy", base_dir=ROOT)
+            saved_ir = json.loads((pdir / "figure_ir.json").read_text(encoding="utf-8"))
+            svg_p = pdir / "figure_editable.svg"
+            base_svg = svg_p.read_text(encoding="utf-8")
+
+            def _inject_annotations(snippet: str) -> None:
+                if '<g id="layer_annotations">' in base_svg:
+                    patched = base_svg.replace('<g id="layer_annotations">', f'<g id="layer_annotations">{snippet}', 1)
+                else:
+                    patched = base_svg.replace("</svg>", f'<g id="layer_annotations">{snippet}</g></svg>', 1)
+                svg_p.write_text(patched, encoding="utf-8")
+
+            # 1. Multiline <tspan> labels (y-break and dy-break) fit cleanly inside x=12.05 with text-anchor="end"
+            #    (would falsely trigger ANNOTATION_OUT_OF_CANVAS if concatenated into 'Lyticgranules' / 'Apoptoticnucleus')
+            ml_ok_snippet = (
+                '<g data-text-halo="true" id="ml_granules">'
+                '<text x="12.05" y="26.02" font-family="Arial" font-size="2.54" text-anchor="end" '
+                'fill="none" stroke="#FFFFFF" stroke-width="0.9" data-halo="true">'
+                '<tspan>Lytic</tspan><tspan x="12.05" y="28.94">granules</tspan></text>'
+                '<text x="12.05" y="26.02" font-family="Arial" font-size="2.54" text-anchor="end" '
+                'fill="#192E43" stroke="none" data-halo-fg="true">'
+                '<tspan>Lytic</tspan><tspan x="12.05" y="28.94">granules</tspan></text>'
+                '</g>'
+                '<text id="ml_apop" x="12.05" y="48.0" font-family="Arial" font-size="2.54" text-anchor="end" fill="#6A539B">'
+                '<tspan>Apoptotic</tspan><tspan x="12.05" dy="2.92">nucleus</tspan></text>'
+            )
+            _inject_annotations(ml_ok_snippet)
+            issues_ok, _ = audit_publication_compliance(saved_ir, pdir, "custom")
+            self.assertEqual([i for i in issues_ok if i["code"] == "ANNOTATION_OUT_OF_CANVAS"], [], issues_ok)
+
+            # 2. Genuine off-canvas multiline <tspan> label MUST still fail ANNOTATION_OUT_OF_CANVAS with '\n' preserved
+            _inject_annotations(
+                '<text id="ml_overflow" x="12.05" y="48.0" font-family="Arial" font-size="2.54" text-anchor="end" fill="#192E43">'
+                '<tspan>Short</tspan><tspan x="12.05" y="50.92">ExtremelyLongOverflowLine</tspan></text>'
+            )
+            issues_bad, _ = audit_publication_compliance(saved_ir, pdir, "custom")
+            ovf = [i for i in issues_bad if i["code"] == "ANNOTATION_OUT_OF_CANVAS" and i["target_id"] == "ml_overflow"]
+            self.assertEqual(len(ovf), 1, issues_bad)
+            self.assertIn("Short\nExtremelyLongOverflowLine", ovf[0]["message"])
+
+            # 3. cjk_font_family is forwarded from <tspan> and from ir["meta"]["cjk_font_family"]
+            _inject_annotations(
+                '<text id="cjk_from_span" x="40.0" y="25.0" font-family="Arial" font-size="3.18" text-anchor="start" fill="#0F172A">'
+                '<tspan font-family="SimSun">单原子</tspan><tspan x="40.0" y="29.0" font-family="Arial">Fe-N4</tspan></text>'
+                '<text id="cjk_from_meta" x="10.0" y="38.0" font-family="Arial" font-size="3.18" text-anchor="end" fill="#0F172A">'
+                '<tspan>单原子电催化中心</tspan></text>'
+            )
+            ir_cjk = copy.deepcopy(saved_ir)
+            ir_cjk["meta"]["cjk_font_family"] = "Microsoft YaHei"
+            seen_calls = []
+
+            def _spy_estimate(*args, **kwargs):
+                seen_calls.append((args[2], kwargs.get("cjk_font_family")))
+                return real_estimate_text_bbox_mm(*args, **kwargs)
+
+            with patch("sci_fig.validation.publication_audit.estimate_text_bbox_mm", side_effect=_spy_estimate):
+                issues_cjk, _ = audit_publication_compliance(ir_cjk, pdir, "custom")
+
+            self.assertIn(("单原子\nFe-N4", "SimSun"), seen_calls, seen_calls)
+            self.assertIn(("单原子电催化中心", "Microsoft YaHei"), seen_calls, seen_calls)
+            cjk_ovf = [i for i in issues_cjk if i["code"] == "ANNOTATION_OUT_OF_CANVAS" and i["target_id"] == "cjk_from_meta"]
+            self.assertEqual(len(cjk_ovf), 1, issues_cjk)
+            self.assertEqual(
+                [i for i in issues_cjk if i["code"] == "ANNOTATION_OUT_OF_CANVAS" and i["target_id"] == "cjk_from_span"],
+                [],
+                issues_cjk,
+            )
 
     def test_publication_audit_external_svg_skips_scripts_and_warns_edge_text(self) -> None:
         """Verify publication_audit skips SvgText.is_script=True font-floor checks and flags edge text risks."""
