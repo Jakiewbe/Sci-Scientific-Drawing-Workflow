@@ -126,26 +126,41 @@ try {
 
 
 class Phase17DFlagshipTests(unittest.TestCase):
+    _fresh_td: tempfile.TemporaryDirectory[str] | None = None
+    _fresh_proj: Path | None = None
+
+    @classmethod
+    def tearDownClass(cls):
+        shutdown_persistent_workers()
+        if cls._fresh_td is not None:
+            cls._fresh_td.cleanup()
+            cls._fresh_td = None
+            cls._fresh_proj = None
+
+    @classmethod
+    def _ensure_fresh_flagship(cls) -> Path:
+        """Compile and export Flagship 1 hermetically into a temp dir (never audit stale repo artifacts)."""
+        if cls._fresh_proj is not None and (cls._fresh_proj / "figure_editable.svg").is_file():
+            return cls._fresh_proj
+        ir = json.loads((EXAMPLES / "solid_state_battery_v2.figure.json").read_text(encoding="utf-8"))
+        td = tempfile.TemporaryDirectory(prefix="scifig_17d_fresh_")
+        try:
+            tproj = Path(td.name) / "out_v2.project"
+            compile_figure_v1(ir, tproj, backend_tag="blender", render_params={"samples": 24}, base_dir=EXAMPLES)
+            export_figure_project(tproj, formats=("pdf", "png"), dpi=300)
+        except Exception:
+            td.cleanup()
+            raise
+        cls._fresh_td = td
+        cls._fresh_proj = tproj
+        return tproj
+
     def tearDown(self):
         shutdown_persistent_workers()
 
     def test_flagship_v2_strict_audit_and_svg_pptx_semantics(self):
-        proj = EXAMPLES / "out_solid_state_battery_v2.project"
-        has_local = (
-            (proj / "figure_editable.svg").is_file()
-            and (proj / "assets").is_dir()
-            and any((proj / "assets").glob("*.png"))
-            and (proj / "exports" / "export_manifest.json").is_file()
-        )
-        if has_local:
-            self._assert_flagship(proj)
-        else:
-            ir = json.loads((EXAMPLES / "solid_state_battery_v2.figure.json").read_text(encoding="utf-8"))
-            with tempfile.TemporaryDirectory(prefix="scifig_17d_fresh_") as td:
-                tproj = Path(td) / "out_v2.project"
-                compile_figure_v1(ir, tproj, backend_tag="blender", render_params={"samples": 24}, base_dir=EXAMPLES)
-                export_figure_project(tproj, formats=("pdf", "png"), dpi=300)
-                self._assert_flagship(tproj)
+        tproj = self._ensure_fresh_flagship()
+        self._assert_flagship(tproj)
 
     def _assert_flagship(self, proj: Path) -> None:
         report = audit_figure_project(proj, journal_preset="nature_double")
@@ -167,13 +182,12 @@ class Phase17DFlagshipTests(unittest.TestCase):
         self.assertTrue(
             any(
                 sp.text == "a"
-                and (
-                    sp.get("baseline-shift") == "sub"
-                    or (sp.get("data-script") == "sub" and float(sp.get("dy", "0")) > 0)
-                )
+                and sp.get("data-script") == "sub"
+                and float(sp.get("dy", "0")) > 0
                 for sp in spans
             )
         )
+        self.assertNotIn("baseline-shift", svg_txt)
         self.assertTrue(any((el.get("id") or "").startswith("overlay_ov_ion_flow_hero_vis_") for el in root.iter()))
         self.assertTrue(any((el.get("id") or "").startswith("overlay_ov_ion_flow_hero_occ_") for el in root.iter()))
         self.assertTrue(any((el.get("id") or "") == "overlay_ov_ion_flow_detail_vis_0" for el in root.iter()))
@@ -203,11 +217,9 @@ class Phase17DFlagshipTests(unittest.TestCase):
 
     @unittest.skipUnless(_has_powerpoint_com(), "PowerPoint COM not available on this host")
     def test_real_powerpoint_com_edit_save_reopen_roundtrip(self):
-        proj = EXAMPLES / "out_solid_state_battery_v2.project"
-        pptx = proj / "figure_editable.pptx"
-        if not pptx.is_file():
-            self.skipTest("Build examples/out_solid_state_battery_v2.project first")
-        res = _com_export_and_edit_roundtrip(pptx, proj / "qa_v2_ppt_thumb.jpg")
+        tproj = self._ensure_fresh_flagship()
+        pptx = tproj / "figure_editable.pptx"
+        res = _com_export_and_edit_roundtrip(pptx, tproj / "qa_v2_ppt_thumb.jpg")
         self.assertEqual(res["reopened_text"].strip(), "LiF SEI (COM edited)")
         self.assertAlmostEqual(res["delta_left"], 18.0, delta=0.25)
 

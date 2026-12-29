@@ -65,7 +65,16 @@ class Phase32EndToEndPolishTests(unittest.TestCase):
         self.assertGreater(min(peak_ys), 0.0)
         self.assertNotEqual(round(peak_ys[0], 2), round(peak_ys[1], 2))
         self.assertIn("<tspan>e</tspan>", svg_text)
-        self.assertIn("O⁻", "".join(t.text or "" for t in svg_root.findall(".//s:tspan", NS)))
+        svg_super_pairs = {
+            (cur.text or "", nxt.text or "")
+            for text_el in svg_root.findall(".//s:text", NS)
+            for cur, nxt in zip(text_el.findall("s:tspan", NS), text_el.findall("s:tspan", NS)[1:])
+            if cur.get("data-script") is None
+            and nxt.get("data-script") == "super"
+            and float(nxt.get("dy") or 0.0) < 0.0
+        }
+        self.assertIn(("O", "−"), svg_super_pairs)
+        self.assertNotIn("baseline-shift", svg_text)
 
         with zipfile.ZipFile(result["pptx_path"]) as zf:
             slide_xml = zf.read("ppt/slides/slide1.xml").decode("utf-8", "ignore")
@@ -74,7 +83,19 @@ class Phase32EndToEndPolishTests(unittest.TestCase):
         self.assertIn("profile_level_0", slide_xml)
         self.assertIn("transfer_arc_11", slide_xml)
         self.assertIn("mol_O_pad", slide_xml)
-        self.assertIn("O⁻", "".join(t.text or "" for t in slide_root.findall(".//a:t", NS)))
+        pptx_super_pairs = set()
+        for para in slide_root.findall(".//a:p", NS):
+            runs = para.findall("a:r", NS)
+            for cur, nxt in zip(runs, runs[1:]):
+                cur_rpr = cur.find("a:rPr", NS)
+                nxt_rpr = nxt.find("a:rPr", NS)
+                cur_base = int(cur_rpr.get("baseline", "0")) if cur_rpr is not None else 0
+                nxt_base = int(nxt_rpr.get("baseline", "0")) if nxt_rpr is not None else 0
+                if cur_base == 0 and nxt_base > 0:
+                    cur_t = cur.find("a:t", NS)
+                    nxt_t = nxt.find("a:t", NS)
+                    pptx_super_pairs.add((cur_t.text if cur_t is not None else "", nxt_t.text if nxt_t is not None else ""))
+        self.assertIn(("O", "−"), pptx_super_pairs)
         # Connectors emitted via _line() must strip default PowerPoint shadows.
         connectors = slide_root.findall(".//p:cxnSp", NS)
         self.assertTrue(connectors and all(c.find("p:spPr/a:effectLst", NS) is not None for c in connectors))

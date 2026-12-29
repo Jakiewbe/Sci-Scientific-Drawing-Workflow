@@ -1,12 +1,17 @@
 """Regression guards for scientific rich-text scripts, CJK metrics, PPTX spacing, and box fit."""
 from __future__ import annotations
 
+import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
 from xml.etree import ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 import numpy as np
 from pptx import Presentation
@@ -30,7 +35,10 @@ from sci_fig.compositor.layout_guard import (
     measure_text_width_mm,
 )
 from sci_fig.export.chrome_session import get_preview_chrome, shutdown_preview_chrome
-from tests.test_illustrator_svg11_compat import assert_illustrator_svg11_clean
+try:
+    from tests.test_illustrator_svg11_compat import assert_illustrator_svg11_clean
+except ImportError:
+    from test_illustrator_svg11_compat import assert_illustrator_svg11_clean
 
 
 def _local(tag: str) -> str:

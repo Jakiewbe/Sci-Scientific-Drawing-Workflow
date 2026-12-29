@@ -50,6 +50,36 @@ def endpoints(shape):
             (y + h, y) if xfrm.get("flipV") in ("1", "true") else (y, y + h))
 
 
+def svg_super_pairs(svg):
+    pairs = set()
+    for text_el in svg.findall(".//s:text", NS):
+        spans = text_el.findall("s:tspan", NS)
+        for cur, nxt in zip(spans, spans[1:]):
+            if (
+                cur.get("data-script") is None
+                and nxt.get("data-script") == "super"
+                and float(nxt.get("dy") or 0.0) < 0.0
+            ):
+                pairs.add((cur.text or "", nxt.text or ""))
+    return pairs
+
+
+def pptx_super_pairs(slide):
+    pairs = set()
+    for para in slide.findall(".//a:p", NS):
+        runs = para.findall("a:r", NS)
+        for cur, nxt in zip(runs, runs[1:]):
+            cur_rpr = cur.find("a:rPr", NS)
+            nxt_rpr = nxt.find("a:rPr", NS)
+            cur_base = int(cur_rpr.get("baseline", "0")) if cur_rpr is not None else 0
+            nxt_base = int(nxt_rpr.get("baseline", "0")) if nxt_rpr is not None else 0
+            if cur_base == 0 and nxt_base > 0:
+                cur_t = cur.find("a:t", NS)
+                nxt_t = nxt.find("a:t", NS)
+                pairs.add((cur_t.text if cur_t is not None else "", nxt_t.text if nxt_t is not None else ""))
+    return pairs
+
+
 class Phase31PublicationPolishTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -188,35 +218,38 @@ class Phase31PublicationPolishTests(unittest.TestCase):
         with patch("sci_fig.backends.molecule_adapter.has_rdkit", return_value=False):
             co_ir = asset_to_ir({"model": "molecule", "style": "flat", "smiles": "[C-]#[O+]", "display": "skeletal"}, self.spec)
             co_svg, co_slide = self.read_vectors(compile_spec(co_ir, self.root / "co_charged", "preview"))
-            co_svg_texts = ["".join(t.itertext()) for t in co_svg.findall(".//s:text", NS)]
-            co_ppt_texts = [t.text for t in co_slide.findall(".//a:t", NS)]
-            self.assertIn("C⁻", co_svg_texts)
-            self.assertIn("O⁺", co_svg_texts)
-            self.assertIn("C⁻", co_ppt_texts)
-            self.assertIn("O⁺", co_ppt_texts)
+            co_svg_super = svg_super_pairs(co_svg)
+            co_ppt_super = pptx_super_pairs(co_slide)
+            self.assertIn(("C", "−"), co_svg_super)
+            self.assertIn(("O", "+"), co_svg_super)
+            self.assertIn(("C", "−"), co_ppt_super)
+            self.assertIn(("O", "+"), co_ppt_super)
+            self.assertNotIn("baseline-shift", ET.tostring(co_svg, encoding="unicode"))
         oxy_ir = asset_to_ir({
             "model": "molecule", "style": "flat", "display": "skeletal",
             "atoms": [{"symbol": "C", "xy": [0.0, 0.0]}, {"symbol": "O", "xy": [1.0, 0.0], "charge": -1}],
             "bonds": [{"i": 0, "j": 1, "order": 1}],
         }, self.spec)
-        oxy_svg, _ = self.read_vectors(compile_spec(oxy_ir, self.root / "oxy_charged", "preview"))
+        oxy_svg, oxy_slide = self.read_vectors(compile_spec(oxy_ir, self.root / "oxy_charged", "preview"))
         oxy_texts = ["".join(t.itertext()) for t in oxy_svg.findall(".//s:text", NS)]
-        self.assertIn("O⁻", oxy_texts)
+        self.assertIn(("O", "−"), svg_super_pairs(oxy_svg))
+        self.assertIn(("O", "−"), pptx_super_pairs(oxy_slide))
         self.assertNotIn("OH", oxy_texts)
 
-        # Multivalent charges (|charge| >= 2) render with Unicode superscript magnitude + sign in SVG & PPTX.
+        # Multivalent charges (|charge| >= 2) render with structured superscript magnitude + sign in SVG & PPTX.
         multi_ir = asset_to_ir({
             "model": "molecule", "style": "flat", "display": "skeletal",
             "atoms": [{"symbol": "Fe", "xy": [0.0, 0.0], "charge": 3}, {"symbol": "O", "xy": [1.0, 0.0], "charge": -2}],
             "bonds": [{"i": 0, "j": 1, "order": 1}],
         }, self.spec)
         multi_svg, multi_slide = self.read_vectors(compile_spec(multi_ir, self.root / "multi_charged", "preview"))
-        multi_svg_texts = ["".join(t.itertext()) for t in multi_svg.findall(".//s:text", NS)]
-        multi_ppt_texts = [t.text for t in multi_slide.findall(".//a:t", NS)]
-        self.assertIn("Fe³⁺", multi_svg_texts)
-        self.assertIn("O²⁻", multi_svg_texts)
-        self.assertIn("Fe³⁺", multi_ppt_texts)
-        self.assertIn("O²⁻", multi_ppt_texts)
+        multi_svg_super = svg_super_pairs(multi_svg)
+        multi_ppt_super = pptx_super_pairs(multi_slide)
+        self.assertIn(("Fe", "3+"), multi_svg_super)
+        self.assertIn(("O", "2−"), multi_svg_super)
+        self.assertIn(("Fe", "3+"), multi_ppt_super)
+        self.assertIn(("O", "2−"), multi_ppt_super)
+        self.assertNotIn("baseline-shift", ET.tostring(multi_svg, encoding="unicode"))
 
     def write_flow(self, **fields):
         base = {

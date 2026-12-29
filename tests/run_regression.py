@@ -10,6 +10,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import time
@@ -93,6 +94,16 @@ def _stage_command(py: str, script_path: Path) -> List[str]:
     return [py, str(script_path)]
 
 
+def _stage_env() -> dict[str, str]:
+    """Ensure child test stages resolve this checkout's `sci_fig` and `tests` packages first."""
+    env = os.environ.copy()
+    root_str = str(ROOT)
+    existing = env.get("PYTHONPATH", "")
+    parts = [p for p in existing.split(os.pathsep) if p and p != root_str]
+    env["PYTHONPATH"] = os.pathsep.join([root_str, *parts])
+    return env
+
+
 def _select(only: str | None, skip_qa: bool) -> List[Tuple[str, str, bool, str]]:
     chosen = list(STAGES)
     if only:
@@ -126,6 +137,7 @@ def main(argv=None) -> int:
         return 0
 
     results: List[Tuple[str, bool, float, str]] = []
+    stage_env = _stage_env()
     t_all = time.perf_counter()
     for name, script, _needs_qa, _desc in selected:
         script_path = TESTS / script
@@ -135,7 +147,7 @@ def main(argv=None) -> int:
             continue
         print(f"\n===== [{name}] {script} =====", flush=True)
         t0 = time.perf_counter()
-        proc = subprocess.run(_stage_command(py, script_path), cwd=str(ROOT))
+        proc = subprocess.run(_stage_command(py, script_path), cwd=str(ROOT), env=stage_env)
         dt = time.perf_counter() - t0
         results.append((name, proc.returncode == 0, dt, f"exit={proc.returncode}"))
     total = time.perf_counter() - t_all

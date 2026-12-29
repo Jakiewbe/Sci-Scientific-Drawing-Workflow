@@ -148,7 +148,22 @@ class Phase29MechanismEngineTests(unittest.TestCase):
         self.assertEqual(validate_ir_v1(ir), [])
         result = self._compile(ir)
         svg = Path(result["svg_path"]).read_text(encoding="utf-8")
-        self.assertIn("CO₂", svg)
+        root = ET.fromstring(svg)
+        ns = {"svg": "http://www.w3.org/2000/svg"}
+        co2_structured = []
+        for text_el in root.findall(".//svg:text", ns):
+            spans = text_el.findall("svg:tspan", ns)
+            for cur, nxt in zip(spans, spans[1:]):
+                if (
+                    (cur.text or "").endswith("CO")
+                    and nxt.get("data-script") == "sub"
+                    and nxt.text == "2"
+                    and float(nxt.get("dy") or 0.0) > 0.0
+                ):
+                    co2_structured.append("".join(text_el.itertext()))
+        self.assertIn("CO2", co2_structured)
+        self.assertIn("CO2*", co2_structured)
+        self.assertNotIn("baseline-shift", svg)
         self.assertIn("PCET", svg)
 
     def test_phase29_catalogue_skeletal_paper_style_and_pptx_alpha(self):
