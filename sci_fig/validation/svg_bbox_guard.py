@@ -763,6 +763,8 @@ def _is_valid_rect(rect: Any) -> bool:
     return (
         isinstance(rect, dict)
         and all(_is_finite_number(rect.get(k)) for k in ("x0", "y0", "x1", "y1"))
+        and float(rect["x1"]) >= float(rect["x0"]) - 1e-6
+        and float(rect["y1"]) >= float(rect["y0"]) - 1e-6
     )
 
 
@@ -785,8 +787,28 @@ def _validate_dom_payload(raw: Any) -> None:
     if not isinstance(texts, list):
         raise RuntimeError("SVG_BBOX_MEASURE_FAILED: missing or invalid texts list")
     for idx, item in enumerate(texts):
-        if not isinstance(item, dict) or not _is_valid_rect(item.get("rect")):
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("id"), str)
+            or not isinstance(item.get("text"), str)
+            or not _is_valid_rect(item.get("rect"))
+        ):
             raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: malformed text entry at index {idx}")
+        spans = item.get("spans")
+        if spans is not None:
+            if not isinstance(spans, list):
+                raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: malformed spans list at index {idx}")
+            for s_idx, sp in enumerate(spans):
+                if not isinstance(sp, dict) or not _is_valid_rect(sp.get("rect")):
+                    raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: malformed span {s_idx} at text index {idx}")
+        line_rects = item.get("line_rects")
+        if line_rects is not None:
+            if not isinstance(line_rects, list) or not all(_is_valid_rect(lr) for lr in line_rects):
+                raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: malformed line_rects at text index {idx}")
+        cont = item.get("container")
+        if cont is not None:
+            if not isinstance(cont, dict) or not _is_valid_rect(cont.get("rect")):
+                raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: malformed container at text index {idx}")
 
 
 def _apply_affine_2d(mat: Sequence[float], x: float, y: float) -> Tuple[float, float]:

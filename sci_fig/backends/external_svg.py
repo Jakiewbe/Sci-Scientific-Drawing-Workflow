@@ -299,6 +299,53 @@ def _has_descendant_baseline_shift(el: ET.Element) -> bool:
     )
 
 
+def _has_same_line_body_reset(
+    following_siblings: list[ET.Element] | tuple[ET.Element, ...],
+    parent_size: float,
+    vb_h: float | None,
+    *,
+    expected_cur_dy: float | None = None,
+) -> float | None:
+    """Return inferred script dy if a following normal-size sibling on the same line resets baseline."""
+    if not following_siblings or not math.isfinite(parent_size) or parent_size <= 0:
+        return None
+    running_dy = expected_cur_dy
+    extra_dy = 0.0
+    for sib in following_siblings:
+        sib_tag = sib.tag.rsplit("}", 1)[-1] if isinstance(sib.tag, str) else ""
+        if sib_tag != "tspan":
+            continue
+        if sib.get("x") is not None or sib.get("y") is not None:
+            return None
+        if not "".join(sib.itertext()).strip():
+            continue
+        sib_fs_raw = sib.get("font-size")
+        sib_fs = _size(sib_fs_raw, parent_size) if sib_fs_raw not in (None, "inherit") else parent_size
+        if not math.isfinite(sib_fs) or sib_fs <= 0:
+            sib_fs = parent_size
+        sib_dy_raw = sib.get("dy")
+        sib_dy = _coord_value(sib_dy_raw, ref_size=vb_h, em_ref=sib_fs) if sib_dy_raw is not None else 0.0
+        if not math.isfinite(sib_dy):
+            sib_dy = 0.0
+        sib_has_dy = sib_dy_raw is not None and abs(sib_dy) > 1e-6
+        if sib_fs > 0.85 * parent_size + 1e-6:
+            if running_dy is not None:
+                if sib_has_dy and abs(running_dy + sib_dy) <= max(0.12 * parent_size, 1e-3):
+                    return round(expected_cur_dy, 4) if expected_cur_dy is not None else None
+                return None
+            if sib_has_dy and max(0.08 * parent_size, 1e-4) <= abs(sib_dy) <= 0.65 * parent_size + 1e-6:
+                return round(-(sib_dy + extra_dy), 4)
+            return None
+        if sib_has_dy:
+            if abs(sib_dy) > 0.65 * parent_size + 1e-6:
+                return None
+            if running_dy is not None:
+                running_dy += sib_dy
+            else:
+                extra_dy += sib_dy
+    return None
+
+
 def classify_svg_script_tspan(
     tag: str,
     el: ET.Element,
@@ -310,12 +357,14 @@ def classify_svg_script_tspan(
     in_script: bool = False,
     baseline_shift: str = "",
     allow_trusted_data_script: bool = False,
+    following_siblings: list[ET.Element] | tuple[ET.Element, ...] = (),
+    trusted_script_dy: float | None = None,
 ) -> bool:
     """Single-source SVG sub/superscript classifier shared across all SVG auditors.
 
     Resolves `%` `dy` against `vb_h` (viewBox height, never `parent_size`) and `em`
     against `eff_size`, tracks cumulative baseline `dy_state["cur_dy"]` per `<text>`,
-    and never exempts independently positioned lines (`x` or `y`) or baseline resets.
+    and verifies geometric script offsets/same-line resets without trusting raw `data-script`.
     """
     if dy_state is None:
         dy_state = {"cur_dy": 0.0}
@@ -325,17 +374,23 @@ def classify_svg_script_tspan(
     if tag != "tspan":
         return False
 
-    starts_new_line = (el.get("x") is not None or el.get("y") is not None)
-    if starts_new_line:
-        dy_state["cur_dy"] = 0.0
-        return False
-
     size_ok = (
         math.isfinite(parent_size)
         and parent_size > 0
         and math.isfinite(eff_size)
         and eff_size > 0
     )
+    if (
+        allow_trusted_data_script
+        and trusted_script_dy is not None
+        and size_ok
+        and abs(trusted_script_dy) >= max(0.08 * parent_size, 1e-4)
+        and eff_size <= parent_size * 1.001
+    ):
+        dy_state["cur_dy"] = round(trusted_script_dy, 4)
+        return True
+
+    starts_new_line = (el.get("x") is not None or el.get("y") is not None)
     dy_raw = el.get("dy")
     em_ref = eff_size if (math.isfinite(eff_size) and eff_size > 0) else (
         parent_size if (math.isfinite(parent_size) and parent_size > 0) else None
@@ -344,8 +399,31 @@ def classify_svg_script_tspan(
     has_dy = dy_raw is not None and math.isfinite(dy_val) and abs(dy_val) > 1e-6
     small_dy = has_dy and size_ok and abs(dy_val) <= 0.65 * parent_size + 1e-6
 
+    if starts_new_line:
+        if small_dy:
+            dy_state["cur_dy"] = round(dy_val, 4)
+            if (
+                abs(dy_val) >= max(0.08 * parent_size, 1e-4)
+                and eff_size <= parent_size * 0.85 + 1e-6
+                and _has_same_line_body_reset(following_siblings, parent_size, vb_h, expected_cur_dy=dy_val) is not None
+            ):
+                return True
+            return False
+        if has_dy and size_ok and eff_size <= parent_size * 0.85 + 1e-6:
+            inferred = _has_same_line_body_reset(following_siblings, parent_size, vb_h, expected_cur_dy=None)
+            if inferred is not None:
+                dy_state["cur_dy"] = round(inferred, 4)
+                return True
+        dy_state["cur_dy"] = 0.0
+        return False
+
     prev_cur_dy = float(dy_state.get("cur_dy", 0.0))
     if has_dy and not small_dy:
+        if size_ok and eff_size <= parent_size * 0.85 + 1e-6:
+            inferred = _has_same_line_body_reset(following_siblings, parent_size, vb_h, expected_cur_dy=None)
+            if inferred is not None:
+                dy_state["cur_dy"] = round(inferred, 4)
+                return True
         next_cur_dy = 0.0
     elif has_dy:
         next_cur_dy = prev_cur_dy + dy_val
@@ -369,7 +447,7 @@ def classify_svg_script_tspan(
         and (not has_dy or small_dy)
     ):
         return True
-    if small_dy and meaningful_offset and eff_size <= parent_size * 0.85 + 1e-6:
+    if (not has_dy or small_dy) and meaningful_offset and eff_size <= parent_size * 0.85 + 1e-6:
         return True
     return False
 
@@ -404,14 +482,16 @@ def _baseline_shift_target_dy(raw_shift: str, parent_fs: float) -> tuple[float, 
 def _normalize_baseline_shifts(
     root: ET.Element,
     view_box: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0),
-) -> None:
+) -> dict[int, float]:
     """Replace SVG `<tspan baseline-shift="sub|super">` with SVG 1.1 numeric `dy` + `data-script`.
 
     Tracks temporary sub/superscript displacement (`script_dy`) separately from permanent
     line-break `dy` across nested `<tspan>` recursion within each `<text>` element,
-    never placing `dy` on a whitespace-only `<tspan>`.
+    never placing `dy` on a whitespace-only `<tspan>`. Returns an in-memory map
+    `{id(tspan_el): script_dy}` for normalized script nodes whose `dy` absorbed a wrapper line shift.
     """
     vh = view_box[3] if view_box[3] > 0 else None
+    trusted_script_dys: dict[int, float] = {}
 
     def _walk_container(el: ET.Element, parent_fs: float) -> None:
         own_fs_raw = el.get("font-size")
@@ -499,6 +579,8 @@ def _normalize_baseline_shifts(
                 child_base_dy = round(effective_parent_base + shift_dy, 2)
                 if script_tag and child.get("x") is None and not has_explicit_y:
                     child.set("data-script", script_tag)
+                    if abs(child_base_dy) > 1e-6:
+                        trusted_script_dys[id(child)] = child_base_dy
             else:
                 child_base_dy = effective_parent_base
 
@@ -544,10 +626,14 @@ def _normalize_baseline_shifts(
         parent_el[:] = new_children
 
     _walk_container(root, 16.0)
+    return trusted_script_dys
 
 
 def _inspect_content(
-    root: ET.Element, ids: dict[str, ET.Element], view_box: tuple[float, float, float, float]
+    root: ET.Element,
+    ids: dict[str, ET.Element],
+    view_box: tuple[float, float, float, float],
+    trusted_script_dys: dict[int, float] | None = None,
 ) -> tuple[list[SvgText], set[str], set[str], list[dict[str, object]]]:
     texts: list[SvgText] = []
     colors: set[str] = set()
@@ -559,6 +645,7 @@ def _inspect_content(
     def walk(el: ET.Element, inherited: dict, parent_size: float, transforms: tuple[str, ...],
              refs: frozenset[str], *, referenced: bool = False, in_script: bool = False,
              in_text: bool = False, text_dy_state: dict[str, float] | None = None,
+             following_siblings: tuple[ET.Element, ...] = (),
              affine: tuple[float, float, float, float, float, float] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)) -> None:
         nonlocal visits
         visits += 1
@@ -603,6 +690,8 @@ def _inspect_content(
                 in_script=in_script,
                 baseline_shift=bs_val,
                 allow_trusted_data_script=True,
+                following_siblings=following_siblings,
+                trusted_script_dy=(trusted_script_dys or {}).get(id(el)),
             )
         else:
             child_dy_state = text_dy_state
@@ -718,7 +807,8 @@ def _inspect_content(
                 ref = _URL.search(computed.get(marker, ""))
                 if ref and ref["id"] not in refs:
                     walk(ids[ref["id"]], computed, size, transforms, refs | {ref["id"]}, referenced=True, in_script=is_script, affine=affine)
-        for child in el:
+        children = list(el)
+        for idx, child in enumerate(children):
             walk(
                 child,
                 computed,
@@ -728,6 +818,7 @@ def _inspect_content(
                 in_script=is_script,
                 in_text=next_in_text,
                 text_dy_state=child_dy_state,
+                following_siblings=tuple(children[idx + 1 :]) if next_in_text else (),
                 affine=affine,
             )
 
@@ -836,8 +927,8 @@ def inspect_and_sanitize_external_svg(
     # legitimately normalized baseline-shift elements carry internal data-script.
     for el in root.iter():
         el.attrib.pop("data-script", None)
-    _normalize_baseline_shifts(root, view_box)
-    texts, colors, gradient_colors, edge_warnings = _inspect_content(root, ids, view_box)
+    trusted_script_dys = _normalize_baseline_shifts(root, view_box)
+    texts, colors, gradient_colors, edge_warnings = _inspect_content(root, ids, view_box, trusted_script_dys)
     outlined |= not texts and glyph_like_paths >= 20
 
     for el in root.iter():

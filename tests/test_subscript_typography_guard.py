@@ -1118,6 +1118,135 @@ class SubscriptTypographyGuardTests(unittest.TestCase):
                 issues_ok,
             )
 
+            # R3 BLOCKING #3: Mixed font sizes before <tspan y="40"> must sum per-segment widths (~91.14mm <= 100mm)
+            _inject_ann(
+                '<text id="tspan_y_mixed_fs_ok" x="60" y="30" font-family="Arial" font-size="8" fill="#0F172A">'
+                'W<tspan font-size="3">WWW</tspan><tspan y="40">WW</tspan></text>'
+            )
+            issues_mixed, _ = audit_publication_compliance(ir, proj, journal_preset="custom")
+            self.assertEqual(
+                [
+                    i
+                    for i in issues_mixed
+                    if i["code"] == "ANNOTATION_OUT_OF_CANVAS" and i["target_id"] == "tspan_y_mixed_fs_ok"
+                ],
+                [],
+                issues_mixed,
+            )
+
+    def test_r3_blocker1_script_classification_line_start_dy_native_multiline_mixed_font_and_wrapper(self) -> None:
+        """R3 BLOCKING #1: verify line-start dy leak, native A\\n^{13}C & A_{x中}, and wrapper-merged dy script."""
+        import copy
+        from sci_fig.backends.external_svg import inspect_and_sanitize_external_svg
+        from sci_fig.validation.external_review import review_external_figure
+        from sci_fig.validation.publication_audit import audit_publication_compliance
+
+        with tempfile.TemporaryDirectory(prefix="r3_b1_scripts_") as td:
+            td_p = Path(td)
+
+            # 1a. <tspan y="20" dy="1">B</tspan><tspan dy="-1" font-size="1.4">caption</tspan>
+            #     Span 2 returns to body baseline (cur_dy == 0) -> 3.97pt MUST NOT be exempted in ANY auditor!
+            leak_svg = (
+                '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60">'
+                '<text x="10" y="20" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                '<tspan y="20" dy="1">B</tspan>'
+                '<tspan dy="-1" font-size="1.4">caption</tspan>'
+                '</text></svg>'
+            )
+            leak_path = td_p / "leak_y_dy.svg"
+            leak_path.write_text(leak_svg, encoding="utf-8")
+
+            insp_leak = inspect_and_sanitize_external_svg(leak_path, "r3_1a")
+            cap_runs = [t for t in insp_leak.texts if "caption" in t.content]
+            self.assertEqual(len(cap_runs), 1, insp_leak.texts)
+            self.assertFalse(cap_runs[0].is_script, f"Returned-to-baseline caption falsely marked script: {cap_runs}")
+
+            rep_leak = review_external_figure(leak_path, journal="acs_double", check_svg_geometry=False)
+            self.assertLess(rep_leak["metrics"]["min_font_pt"], 5.0, rep_leak["metrics"])
+            self.assertTrue(
+                any(f["code"] in ("FONT_TOO_SMALL", "FONT_SIZE_BELOW_FLOOR") for f in rep_leak["findings"]),
+                rep_leak["findings"],
+            )
+
+            # 1c. Wrapper dy="4.2" + child baseline-shift="sub" (font-size 1.8 under 3.5 -> merged dy=5.08):
+            #     MUST remain is_script=True in external_svg AND not trigger FONT_TOO_SMALL in external_review!
+            wrap_svg = (
+                '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60">'
+                '<text x="20" y="20" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                'Line1<tspan x="20" dy="4.2"><tspan font-size="1.8" baseline-shift="sub">2</tspan>O</tspan>'
+                '</text></svg>'
+            )
+            wrap_path = td_p / "wrap_dy_sub.svg"
+            wrap_path.write_text(wrap_svg, encoding="utf-8")
+            insp_wrap = inspect_and_sanitize_external_svg(wrap_path, "r3_1c")
+            sub_runs = [t for t in insp_wrap.texts if t.content == "2"]
+            o_runs = [t for t in insp_wrap.texts if t.content == "O"]
+            self.assertEqual(len(sub_runs), 1, insp_wrap.texts)
+            self.assertTrue(sub_runs[0].is_script, f"Wrapper-merged subscript lost is_script: {insp_wrap.texts}")
+            self.assertEqual(len(o_runs), 1, insp_wrap.texts)
+            self.assertFalse(o_runs[0].is_script, f"Trailing O falsely marked script: {insp_wrap.texts}")
+
+            # Also check serialized normalized SVG through standalone external_review
+            norm_path = td_p / "wrap_dy_sub_norm.svg"
+            insp_wrap.root.set("width", "100mm")
+            insp_wrap.root.set("height", "60mm")
+            norm_path.write_text(ET.tostring(insp_wrap.root, encoding="unicode"), encoding="utf-8")
+            rep_wrap = review_external_figure(norm_path, journal="acs_double", check_svg_geometry=False)
+            self.assertGreaterEqual(rep_wrap["metrics"]["min_font_pt"], 9.0, rep_wrap["metrics"])
+
+            # 1b. Native 7pt multiline isotope A\n^{13}C and mixed-font subscript A_{x中}:
+            #     5.05pt scripts MUST NOT trigger ACS FONT_SIZE_BELOW_JOURNAL_FLOOR!
+            ir = copy.deepcopy(build_chrome_verification_ir())
+            ir["layout"]["nodes"][0]["style"]["label_position"] = "none"
+            ir["layout"]["overlays"] = [
+                {
+                    "id": "iso_multiline",
+                    "type": "text",
+                    "x_mm": 50.0,
+                    "y_mm": 20.0,
+                    "z_index": 20,
+                    "text": "A\n^{13}C",
+                    "align": "center",
+                    "font_size_pt": 7.0,
+                    "color": "#0F172A",
+                },
+                {
+                    "id": "mixed_cjk_sub",
+                    "type": "text",
+                    "x_mm": 120.0,
+                    "y_mm": 20.0,
+                    "z_index": 20,
+                    "text": "A_{x中}",
+                    "align": "center",
+                    "font_size_pt": 7.0,
+                    "color": "#0F172A",
+                },
+            ]
+            proj = td_p / "native_7pt.project"
+            compile_figure_v1(ir, proj, backend_tag="vector2d")
+            issues_7pt, metrics_7pt = audit_publication_compliance(ir, proj, journal_preset="acs_double")
+            font_errs = [i for i in issues_7pt if i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR"]
+            self.assertEqual(font_errs, [], f"Native 7pt scripts falsely triggered ACS font floor: {font_errs}")
+            self.assertGreaterEqual(metrics_7pt["min_rendered_font_pt"], 6.9, metrics_7pt)
+
+            # Confirm 1a leak ALSO caught inside publication_audit when injected into figure_editable.svg
+            svg_p = proj / "figure_editable.svg"
+            base_svg = svg_p.read_text(encoding="utf-8")
+            svg_p.write_text(
+                base_svg.replace(
+                    "</svg>",
+                    '<text id="leak_y_dy" x="10" y="20" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                    '<tspan y="20" dy="1">B</tspan><tspan dy="-1" font-size="1.4">caption</tspan></text></svg>',
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            issues_leak, _ = audit_publication_compliance(ir, proj, journal_preset="acs_double")
+            self.assertTrue(
+                any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in issues_leak),
+                issues_leak,
+            )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

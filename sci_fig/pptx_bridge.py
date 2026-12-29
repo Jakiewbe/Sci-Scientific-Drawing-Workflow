@@ -579,12 +579,27 @@ def _can_embed_in_mathrm(txt: str) -> bool:
 
 
 def _format_safe_normal_token(txt: str, *, force_wrap: bool = False) -> str:
-    """Encode a normal upright run so `parse_rich_runs` recovers it verbatim with zero noise on safe text."""
+    """Encode a normal upright run so `parse_rich_runs` recovers it verbatim with zero noise on safe text.
+
+    Splits on whitespace first so wrapping-sensitive prose (e.g. `Sample A_1 after thermal treatment`)
+    only wraps the minimal hazardous word token (`$\\mathrm{A_1}$`), keeping every space outside `$...$`
+    for exact open_canvas word-wrapping parity.
+    """
     if not txt:
         return ""
     expected = _coalesce_rich_runs([(txt, "normal", False)], normalize_scripts=True)
     if not force_wrap and _coalesce_rich_runs(parse_rich_runs(txt), normalize_scripts=True) == expected:
         return txt
+
+    if not force_wrap and re.search(r"\s", txt):
+        word_chunks = re.split(r"(\s+)", txt)
+        encoded_words = [
+            chunk if (not chunk or chunk.isspace()) else _format_safe_normal_token(chunk, force_wrap=False)
+            for chunk in word_chunks
+        ]
+        word_cand = "".join(encoded_words)
+        if _coalesce_rich_runs(parse_rich_runs(word_cand), normalize_scripts=True) == expected:
+            return word_cand
 
     parts = _MATHRM_FORBIDDEN_RE.split(txt)
 

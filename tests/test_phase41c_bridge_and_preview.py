@@ -1311,6 +1311,49 @@ class TestPhase41CBridgeAndPreview(unittest.TestCase):
             ov_after = load_flow_spec(flow_yaml)["overlays"][0]
             self.assertAlmostEqual(ov_after["pos"][1], 52.0, places=2)
 
+    def test_r3_blocker2_pptx_literal_underscore_preserves_word_wrap_and_bounds(self):
+        """R3 BLOCKING #2: literal `_1` in prose must wrap per-word, not collapse 3 lines into 1."""
+        from pptx import Presentation
+        from pptx.util import Mm
+        from sci_fig.compositor.chem_text import parse_rich_runs
+        from sci_fig.compositor.open_canvas import _text_layout, mark_bounds
+        from sci_fig.pptx_bridge import _coalesce_rich_runs, _extract_rich_text_with_runs
+
+        prose = "Sample A_1 after thermal treatment"
+        prs = Presentation()
+        prs.slide_width = Mm(100)
+        prs.slide_height = Mm(60)
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        tb = slide.shapes.add_textbox(Mm(10), Mm(10), Mm(20), Mm(20))
+        tf = tb.text_frame
+        tf.paragraphs[0].text = prose
+
+        readback, *_ = _extract_rich_text_with_runs(tf)
+        # 1. Exact literal run equivalence (no subscript mutation of `_1`)
+        self.assertEqual(
+            _coalesce_rich_runs(parse_rich_runs(readback), normalize_scripts=True),
+            [(prose, "normal", False)],
+            f"Readback mutated literal runs: {readback!r}",
+        )
+        # 2. Wrapping at 9pt, w_mm=20, x_mm=20 MUST remain multiline (3 lines) inside [10, 30]mm!
+        item = {
+            "id": "wrap_prose_a1",
+            "type": "text",
+            "x_mm": 20.0,
+            "y_mm": 20.0,
+            "w_mm": 20.0,
+            "text": readback,
+            "font_size_pt": 9.0,
+            "align": "center",
+            "color": "#0F172A",
+        }
+        wrapped, bb, _ = _text_layout(item, "Arial")
+        lines = wrapped.split("\n")
+        self.assertGreaterEqual(len(lines), 3, f"Readback {readback!r} collapsed wrapping to {lines!r}")
+        x0, _y0, x1, _y1 = mark_bounds(item, "Arial")
+        self.assertGreaterEqual(x0, 9.5, f"Wrapped bounds overflowed left: {(x0, x1)} for {readback!r}")
+        self.assertLessEqual(x1, 30.5, f"Wrapped bounds overflowed right: {(x0, x1)} for {readback!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

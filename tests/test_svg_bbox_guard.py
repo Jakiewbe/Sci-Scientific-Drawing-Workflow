@@ -1218,6 +1218,128 @@ class SvgBboxGuardTests(unittest.TestCase):
             f"Expected per-line line1_* corner protrusion on ml_round_ovf, got {ml_corners}",
         )
 
+    def test_r3_blocker4_external_ref_marker_end_and_data_uri_mask_semicolon(self) -> None:
+        """R3 BLOCKING #4 + Suggestion #2: catch marker-end/cursor external refs & allow data:image/png;base64 in style."""
+        import base64
+        from sci_fig.validation.external_review import _css_has_external_ref
+
+        # Valid 1x1 PNG data URI (contains `;base64,` which naive `;` split used to truncate!)
+        tiny_png_b64 = base64.b64encode(
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc```\x00\x00"
+            b"\x00\x04\x00\x01\xf6\x178U\x00\x00\x00\x00IEND\xaeB`\x82"
+        ).decode("ascii")
+        safe_data_uri = f"data:image/png;base64,{tiny_png_b64}"
+
+        with tempfile.TemporaryDirectory(prefix="r3_b4_extref_") as td:
+            # 1. marker-end external URL MUST trigger SVG_EXTERNAL_LINK and block CDP!
+            marker_svg = _svg_wrap(
+                '<line x1="10" y1="20" x2="80" y2="20" stroke="#0F172A" '
+                'marker-end="url(https://evil.example/marker.svg#arrow)"/>'
+                '<text x="20" y="40" font-family="Arial" font-size="3.18" fill="#0F172A">Marker</text>'
+            )
+            marker_p = Path(td) / "marker_ext.svg"
+            marker_p.write_text(marker_svg, encoding="utf-8")
+            with patch(
+                "sci_fig.validation.svg_bbox_guard.audit_svg_geometry",
+                side_effect=AssertionError("CDP must NOT run when marker-end has external URL"),
+            ):
+                rep_m = review_external_figure(marker_p, journal="nature_double", check_svg_geometry=True)
+            self.assertEqual(rep_m["status"], "FAIL", rep_m["findings"])
+            self.assertTrue(any(f["code"] == "SVG_EXTERNAL_LINK" for f in rep_m["findings"]), rep_m["findings"])
+            self.assertEqual(rep_m["metrics"]["svg_geometry_audit"]["status"], "BLOCKED_EXTERNAL_REF")
+
+            # 2. cursor external URL MUST also trigger SVG_EXTERNAL_LINK and block CDP!
+            cursor_svg = _svg_wrap(
+                '<rect x="10" y="10" width="30" height="20" cursor="url(https://evil.example/a.cur), pointer" fill="#CBD5E1"/>'
+                '<text x="20" y="45" font-family="Arial" font-size="3.18" fill="#0F172A">Cursor</text>'
+            )
+            cursor_p = Path(td) / "cursor_ext.svg"
+            cursor_p.write_text(cursor_svg, encoding="utf-8")
+            with patch(
+                "sci_fig.validation.svg_bbox_guard.audit_svg_geometry",
+                side_effect=AssertionError("CDP must NOT run when cursor has external URL"),
+            ):
+                rep_c = review_external_figure(cursor_p, journal="nature_double", check_svg_geometry=True)
+            self.assertEqual(rep_c["status"], "FAIL", rep_c["findings"])
+            self.assertTrue(any(f["code"] == "SVG_EXTERNAL_LINK" for f in rep_c["findings"]), rep_c["findings"])
+
+            # 3. Legitimate inline style="mask:url(data:image/png;base64,...);fill:#0F172A" MUST NOT false-positive!
+            mask_svg = _svg_wrap(
+                f'<rect x="10" y="10" width="20" height="10" style="mask:url({safe_data_uri});fill:#0F172A"/>'
+                '<text x="20" y="40" font-family="Arial" font-size="3.18" fill="#0F172A">Safe mask</text>'
+            )
+            mask_p = Path(td) / "safe_data_mask.svg"
+            mask_p.write_text(mask_svg, encoding="utf-8")
+            rep_ok = review_external_figure(mask_p, journal="nature_double", check_svg_geometry=True)
+            self.assertEqual(
+                [f for f in rep_ok["findings"] if f["code"] == "SVG_EXTERNAL_LINK"],
+                [],
+                rep_ok["findings"],
+            )
+            self.assertNotEqual(rep_ok["metrics"]["svg_geometry_audit"]["status"], "BLOCKED_EXTERNAL_REF")
+
+        # 4. Linear-time single-pass scan on repeated unclosed `url(` inputs
+        self.assertTrue(_css_has_external_ref("url(a " * 300))
+
+    def test_r3_suggestion1_cdp_payload_reversed_rect_missing_id_text_and_bad_spans(self) -> None:
+        """R3 Suggestion #1: reversed rect, missing id/text, and malformed spans=[None] must fail closed."""
+        svg = _svg_wrap(
+            '<text id="ok" x="20" y="25" font-family="Arial" font-size="3.18" fill="#0F172A">Label</text>'
+        )
+        bad_payloads = [
+            (
+                "reversed_rect_missing_id_text",
+                {
+                    "svg_rect_px": {"width": 400.0, "height": 200.0},
+                    "texts": [{"rect": {"x0": 30.0, "y0": 20.0, "x1": 10.0, "y1": 10.0}}],
+                },
+            ),
+            (
+                "spans_contains_none",
+                {
+                    "svg_rect_px": {"width": 400.0, "height": 200.0},
+                    "texts": [
+                        {
+                            "id": "ok",
+                            "text": "Label",
+                            "rect": {"x0": 10.0, "y0": 10.0, "x1": 30.0, "y1": 20.0},
+                            "spans": [None],
+                        }
+                    ],
+                },
+            ),
+            (
+                "bad_container_rect",
+                {
+                    "svg_rect_px": {"width": 400.0, "height": 200.0},
+                    "texts": [
+                        {
+                            "id": "ok",
+                            "text": "Label",
+                            "rect": {"x0": 10.0, "y0": 10.0, "x1": 30.0, "y1": 20.0},
+                            "container": {"id": "c1", "rect": {"x0": 50.0, "y0": 10.0, "x1": 10.0, "y1": 20.0}},
+                        }
+                    ],
+                },
+            ),
+        ]
+        for name, payload in bad_payloads:
+            with self.subTest(case=name):
+                from unittest.mock import MagicMock
+
+                fake_sess = MagicMock()
+                fake_sess.eval_svg_metrics.return_value = payload
+                with patch("sci_fig.validation.svg_bbox_guard.find_chrome_bin", return_value=Path("chrome.exe")), \
+                     patch("sci_fig.validation.svg_bbox_guard.get_preview_chrome", return_value=fake_sess):
+                    rep = audit_svg_geometry(svg)
+                self.assertEqual(rep["status"], "ERROR", f"{name}: {rep}")
+                self.assertFalse(rep["checked"], f"{name}: {rep}")
+                self.assertTrue(
+                    any(f["code"] == "SVG_GEOMETRY_AUDIT_FAILED" and f["severity"] == "error" for f in rep["findings"]),
+                    rep,
+                )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

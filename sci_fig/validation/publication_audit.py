@@ -63,12 +63,51 @@ def _local_tag(tag: str) -> str:
     return tag.rsplit("}", 1)[-1] if "}" in tag else tag
 
 
+def _split_css_declarations(style_str: str) -> List[str]:
+    """Split CSS inline declarations on top-level `;` without breaking `url(data:...;base64,...)` or quotes."""
+    parts: List[str] = []
+    buf: List[str] = []
+    depth = 0
+    quote: Optional[str] = None
+    i = 0
+    n = len(style_str)
+    while i < n:
+        ch = style_str[i]
+        if ch == "\\" and i + 1 < n:
+            buf.append(ch)
+            buf.append(style_str[i + 1])
+            i += 2
+            continue
+        if quote is not None:
+            buf.append(ch)
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+            buf.append(ch)
+        elif ch == "(":
+            depth += 1
+            buf.append(ch)
+        elif ch == ")" and depth > 0:
+            depth -= 1
+            buf.append(ch)
+        elif ch == ";" and depth == 0:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+        i += 1
+    if buf:
+        parts.append("".join(buf))
+    return parts
+
+
 def _parse_inline_style(style_str: Optional[str]) -> Dict[str, str]:
     """Parse CSS inline style declarations honoring `!important` cascade priority."""
     winners: Dict[str, Tuple[str, bool]] = {}
     if not style_str:
         return {}
-    for part in style_str.split(";"):
+    for part in _split_css_declarations(style_str):
         if ":" not in part:
             continue
         k, raw_v = part.split(":", 1)
@@ -563,6 +602,7 @@ def _walk_svg_text_nodes(
     collected_families: Optional[List[str]] = None,
     vb_h: Optional[float] = None,
     dy_state: Optional[Dict[str, float]] = None,
+    following_siblings: Tuple[ET.Element, ...] = (),
 ) -> None:
     """Recursively traverse `<text>` and nested `<tspan>` children respecting visibility, paint, and CSS cascade."""
     if _is_svg_element_hidden(el):
@@ -590,6 +630,7 @@ def _walk_svg_text_nodes(
         in_script=in_sub_super,
         baseline_shift=bs,
         allow_trusted_data_script=False,
+        following_siblings=following_siblings,
     )
     eff_pt = eff_user * mm_per_user_unit * (72.0 / 25.4)
     own_ff = _get_svg_prop(el, "font-family")
@@ -602,7 +643,8 @@ def _walk_svg_text_nodes(
         if not is_sub:
             collected_pts.append(eff_pt)
 
-    for child in el:
+    children = list(el)
+    for idx, child in enumerate(children):
         ctag = _local_tag(child.tag)
         if ctag == "tspan":
             _walk_svg_text_nodes(
@@ -618,6 +660,7 @@ def _walk_svg_text_nodes(
                 collected_families=collected_families,
                 vb_h=vb_h,
                 dy_state=child_dy_state,
+                following_siblings=tuple(children[idx + 1 :]),
             )
         if painted and (child.tail or "").strip():
             visible_chunks.append(child.tail.strip())
@@ -689,6 +732,7 @@ def _estimate_svg_text_canvas_bbox(
             "x_u": x_u,
             "y_u": y_u,
             "chunks": [],
+            "segments": [],
             "font_user": fs_u,
             "anchor": anchor,
             "latin_ff": latin,
@@ -711,6 +755,85 @@ def _estimate_svg_text_canvas_bbox(
         if cur_line is None:
             cur_line = _new_line(cur_x_u, cur_y_u, fs_u, anchor, latin, cjk, bold)
         cur_line["chunks"].append(piece)
+        cur_line["segments"].append((piece, fs_u, latin, cjk, bold))
+
+    def _line_width_mm(ln: Optional[Dict[str, Any]]) -> float:
+        if ln is None or not ln["segments"]:
+            return 0.0
+        total_mm = 0.0
+        for piece, seg_fs_u, seg_latin, seg_cjk, seg_bold in ln["segments"]:
+            if not piece:
+                continue
+            total_mm += measure_text_width_mm(
+                piece,
+                seg_fs_u * loc_font_mm / 0.3528,
+                font_family=seg_latin,
+                bold=seg_bold,
+                cjk_font_family=seg_cjk,
+            )
+        return total_mm
+
+    def _has_mixed_segments(ln: Dict[str, Any]) -> bool:
+        segs = ln.get("segments") or []
+        if len(segs) <= 1:
+            return False
+        _, fs0, lat0, cjk0, b0 = segs[0]
+        return any(
+            abs(fs - fs0) > 1e-3 or lat != lat0 or cjk != cjk0 or b != b0
+            for _, fs, lat, cjk, b in segs[1:]
+        )
+
+    def _line_bbox_mm(ln: Dict[str, Any], txt: str) -> Tuple[float, float, float, float]:
+        x_mm = (ln["x_u"] - vb_x) * sx_mm
+        y_mm = (ln["y_u"] - vb_y) * sy_mm
+        if not _has_mixed_segments(ln):
+            return estimate_text_bbox_mm(
+                x_mm,
+                y_mm,
+                txt,
+                ln["font_user"] * loc_font_mm / 0.3528,
+                anchor=ln["anchor"],
+                font_family=ln["latin_ff"],
+                bold=ln["bold"],
+                cjk_font_family=ln["cjk_ff"],
+            )
+        w_mm = _line_width_mm(ln)
+        anc = ln["anchor"]
+        if anc == "middle":
+            x0, x1 = x_mm - 0.5 * w_mm, x_mm + 0.5 * w_mm
+        elif anc == "end":
+            x0, x1 = x_mm - w_mm, x_mm
+        else:
+            x0, x1 = x_mm, x_mm + w_mm
+        y0_min = float("inf")
+        y1_max = float("-inf")
+        for piece, seg_fs_u, seg_latin, seg_cjk, seg_bold in ln["segments"]:
+            if not piece.strip():
+                continue
+            sb = estimate_text_bbox_mm(
+                x_mm,
+                y_mm,
+                piece,
+                seg_fs_u * loc_font_mm / 0.3528,
+                anchor="start",
+                font_family=seg_latin,
+                bold=seg_bold,
+                cjk_font_family=seg_cjk,
+            )
+            y0_min = min(y0_min, sb[1])
+            y1_max = max(y1_max, sb[3])
+        if not math.isfinite(y0_min):
+            return estimate_text_bbox_mm(
+                x_mm,
+                y_mm,
+                txt,
+                ln["font_user"] * loc_font_mm / 0.3528,
+                anchor=anc,
+                font_family=ln["latin_ff"],
+                bold=ln["bold"],
+                cjk_font_family=ln["cjk_ff"],
+            )
+        return (x0, y0_min, x1, y1_max)
 
     def _approx_line_width_u(ln: Optional[Dict[str, Any]]) -> float:
         if ln is None or not ln["chunks"] or sx_mm <= 1e-6:
@@ -718,14 +841,7 @@ def _estimate_svg_text_canvas_bbox(
         txt = "".join(ln["chunks"])
         if not txt.strip():
             return 0.0
-        w_mm = measure_text_width_mm(
-            txt,
-            ln["font_user"] * loc_font_mm / 0.3528,
-            font_family=ln["latin_ff"],
-            bold=ln["bold"],
-            cjk_font_family=ln["cjk_ff"],
-        )
-        return w_mm / sx_mm
+        return _line_width_mm(ln) / sx_mm
 
     def _line_end_x_u(x_u: float, ln: Optional[Dict[str, Any]], fallback_anchor: str) -> float:
         prev_w = _approx_line_width_u(ln)
@@ -879,27 +995,20 @@ def _estimate_svg_text_canvas_bbox(
     # (mathematically equivalent to per-line union when line_spacing matches actual dy).
     if len(visible_lines) == 1:
         ln0 = visible_lines[0]
-        box = estimate_text_bbox_mm(
-            (ln0["x_u"] - vb_x) * sx_mm,
-            (ln0["y_u"] - vb_y) * sy_mm,
-            line_texts[0],
-            ln0["font_user"] * loc_font_mm / 0.3528,
-            anchor=ln0["anchor"],
-            font_family=ln0["latin_ff"],
-            bold=ln0["bold"],
-            cjk_font_family=ln0["cjk_ff"],
-        )
-        return full_label, box
+        return full_label, _line_bbox_mm(ln0, line_texts[0])
 
     ln0 = visible_lines[0]
-    same_style = all(
-        abs(ln["x_u"] - ln0["x_u"]) <= 1e-3
-        and ln["anchor"] == ln0["anchor"]
-        and abs(ln["font_user"] - ln0["font_user"]) <= 1e-3
-        and ln["latin_ff"] == ln0["latin_ff"]
-        and ln["cjk_ff"] == ln0["cjk_ff"]
-        and ln["bold"] == ln0["bold"]
-        for ln in visible_lines[1:]
+    same_style = (
+        not any(_has_mixed_segments(ln) for ln in visible_lines)
+        and all(
+            abs(ln["x_u"] - ln0["x_u"]) <= 1e-3
+            and ln["anchor"] == ln0["anchor"]
+            and abs(ln["font_user"] - ln0["font_user"]) <= 1e-3
+            and ln["latin_ff"] == ln0["latin_ff"]
+            and ln["cjk_ff"] == ln0["cjk_ff"]
+            and ln["bold"] == ln0["bold"]
+            for ln in visible_lines[1:]
+        )
     )
     if same_style:
         dys_mm = [
@@ -927,16 +1036,7 @@ def _estimate_svg_text_canvas_bbox(
     # General per-line bounding box union across actual resolved <tspan> positions
     union_box: Optional[Tuple[float, float, float, float]] = None
     for ln, txt in zip(visible_lines, line_texts):
-        b = estimate_text_bbox_mm(
-            (ln["x_u"] - vb_x) * sx_mm,
-            (ln["y_u"] - vb_y) * sy_mm,
-            txt,
-            ln["font_user"] * loc_font_mm / 0.3528,
-            anchor=ln["anchor"],
-            font_family=ln["latin_ff"],
-            bold=ln["bold"],
-            cjk_font_family=ln["cjk_ff"],
-        )
+        b = _line_bbox_mm(ln, txt)
         if union_box is None:
             union_box = b
         else:
