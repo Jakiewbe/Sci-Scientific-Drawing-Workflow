@@ -477,6 +477,467 @@ class SubscriptTypographyGuardTests(unittest.TestCase):
                     # Subscript B extends > 5 px below T's restored normal baseline at 300 DPI.
                     self.assertGreater(kb_bot - t_bot, 5, f"T appears stuck on subscript baseline: kb_bot={kb_bot}, t_bot={t_bot}")
 
+    def test_external_svg_baseline_shift_nested_multiline_and_trailing_ws(self) -> None:
+        from sci_fig.backends.external_svg import inspect_and_sanitize_external_svg
+
+        def _inspect(svg_xml: str):
+            with tempfile.TemporaryDirectory(prefix="extsvg_b3_") as td:
+                p = Path(td) / "case.svg"
+                p.write_text(svg_xml, encoding="utf-8")
+                return inspect_and_sanitize_external_svg(p, "b3")
+
+        # 3a. Nested <tspan><tspan baseline-shift="sub">2</tspan></tspan>O MUST reset outer trailing 'O'
+        nested_xml = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60">'
+            '<text x="20" y="30" font-family="Arial" font-size="10">'
+            'H<tspan><tspan font-size="7" baseline-shift="sub">2</tspan></tspan>O'
+            '</text>'
+            '<text x="20" y="48" font-family="Arial" font-size="10">'
+            'H<tspan font-size="7" baseline-shift="sub">2<tspan font-style="italic">x</tspan></tspan>O'
+            '</text>'
+            '</svg>'
+        )
+        insp_nested = _inspect(nested_xml)
+        ser_nested = ET.tostring(insp_nested.root, encoding="unicode")
+        self.assertNotIn("baseline-shift", ser_nested)
+        texts_nested = list(insp_nested.root.iter("text"))
+        self.assertEqual(len(texts_nested), 2)
+        for t_el in texts_nested:
+            # Find the <tspan> carrying trailing 'O' and check its dy resets baseline (-2.5)
+            o_spans = [sp for sp in t_el.iter("tspan") if "O" in (sp.text or "")]
+            self.assertEqual(len(o_spans), 1, ET.tostring(t_el, encoding="unicode"))
+            self.assertIsNotNone(o_spans[0].get("dy"), f"Outer trailing O lost baseline reset: {ET.tostring(t_el, encoding='unicode')}")
+            self.assertAlmostEqual(float(o_spans[0].get("dy")), -2.5, places=2)
+            # Net dy across all tspans in this <text> MUST return to 0.0
+            net_dy = sum(float(sp.get("dy")) for sp in t_el.iter("tspan") if sp.get("dy") is not None)
+            self.assertAlmostEqual(net_dy, 0.0, places=2, msg=ET.tostring(t_el, encoding="unicode"))
+        # Inner italic 'x' inside baseline-shift="sub" must stay on subscript baseline (no premature reset)
+        x_span = next(sp for sp in texts_nested[1].iter("tspan") if sp.text == "x")
+        self.assertIsNone(x_span.get("dy"), f"Inner x inside sub was wrongly shifted: {ET.tostring(texts_nested[1], encoding='unicode')}")
+
+        # 3b. New line with explicit dy="12" after subscript MUST NOT pull trailing text back up by -12
+        multiline_xml = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 80">'
+            '<text x="20" y="25" font-family="Arial" font-size="10">'
+            'H<tspan font-size="7" baseline-shift="sub">2</tspan>'
+            '<tspan x="20" dy="12">line 2</tspan>tail'
+            '</text>'
+            '<text x="20" y="55" font-family="Arial" font-size="10">'
+            'H<tspan font-size="7" baseline-shift="sub">2</tspan>'
+            '<tspan dy="12">line 2</tspan>tail'
+            '</text>'
+            '</svg>'
+        )
+        insp_ml = _inspect(multiline_xml)
+        ser_ml = ET.tostring(insp_ml.root, encoding="unicode")
+        self.assertNotIn("baseline-shift", ser_ml)
+        for t_el in insp_ml.root.iter("text"):
+            line2_span = next(sp for sp in t_el.iter("tspan") if sp.text == "line 2")
+            self.assertAlmostEqual(float(line2_span.get("dy")), 9.5, places=2, msg=ET.tostring(t_el, encoding="unicode"))
+            # Trailing 'tail' MUST NOT be wrapped in a negative-dy tspan pulling it back up onto line 1
+            tail_spans = [sp for sp in t_el.iter("tspan") if "tail" in (sp.text or "")]
+            self.assertEqual(tail_spans, [], f"Trailing text after line break erroneously shifted: {ET.tostring(t_el, encoding='unicode')}")
+            self.assertEqual(line2_span.tail, "tail")
+            net_dy = sum(float(sp.get("dy")) for sp in t_el.iter("tspan") if sp.get("dy") is not None)
+            self.assertAlmostEqual(net_dy, 12.0, places=2, msg=ET.tostring(t_el, encoding="unicode"))
+
+        # 3c. Trailing whitespace-only <tspan> </tspan> after subscript MUST NOT receive dy
+        ws_xml = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60">'
+            '<text x="20" y="25" font-family="Arial" font-size="10">'
+            'H<tspan font-size="7" baseline-shift="sub">2</tspan><tspan> </tspan>'
+            '</text>'
+            '<text x="20" y="45" font-family="Arial" font-size="10">'
+            'H<tspan font-size="7" baseline-shift="sub">2</tspan><tspan> </tspan>O'
+            '</text>'
+            '</svg>'
+        )
+        insp_ws = _inspect(ws_xml)
+        ser_ws = ET.tostring(insp_ws.root, encoding="unicode")
+        self.assertNotIn("baseline-shift", ser_ws)
+        for sp in insp_ws.root.iter("tspan"):
+            if "".join(sp.itertext()).strip() == "":
+                self.assertIsNone(sp.get("dy"), f"Whitespace-only tspan received dy: {ET.tostring(sp, encoding='unicode')}")
+        # Second text's visible tail 'O' after whitespace-only <tspan> </tspan> MUST still reset baseline
+        ws_texts = list(insp_ws.root.iter("text"))
+        o_sp = next((sp for sp in ws_texts[1].iter("tspan") if (sp.text or "").strip() == "O"), None)
+        self.assertIsNotNone(o_sp, ET.tostring(ws_texts[1], encoding="unicode"))
+        self.assertAlmostEqual(float(o_sp.get("dy")), -2.5, places=2)
+        net_dy_ws1 = sum(float(sp.get("dy")) for sp in ws_texts[1].iter("tspan") if sp.get("dy") is not None)
+        self.assertAlmostEqual(net_dy_ws1, 0.0, places=2)
+
+    def test_font_floor_cannot_be_bypassed_by_spoofed_script_or_newline_tspan(self) -> None:
+        from sci_fig.backends.external_svg import inspect_and_sanitize_external_svg
+        from sci_fig.validation.publication_audit import audit_publication_compliance
+
+        # 4a. Spoofed raw data-script on <text>/<tspan> and new-line small caption MUST NOT get is_script=True
+        spoof_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80">'
+            '<text x="20" y="20" font-family="Arial" font-size="4" data-script="super">spoof text</text>'
+            '<text x="20" y="40" font-family="Arial" font-size="10">'
+            'Body<tspan data-script="super" font-size="4">spoof span</tspan>'
+            '</text>'
+            '<text x="20" y="55" font-family="Arial" font-size="10">'
+            'Line1<tspan x="20" dy="12" font-size="5">newline caption</tspan>'
+            '</text>'
+            '</svg>'
+        )
+        with tempfile.TemporaryDirectory(prefix="extsvg_b4_") as td:
+            p = Path(td) / "spoof.svg"
+            p.write_text(spoof_svg, encoding="utf-8")
+            insp = inspect_and_sanitize_external_svg(p, "b4")
+        by_txt = {t.content: t for t in insp.texts}
+        self.assertFalse(by_txt["spoof text"].is_script)
+        self.assertFalse(by_txt["spoof span"].is_script)
+        self.assertFalse(by_txt["newline caption"].is_script)
+        # Untrusted raw data-script must be stripped
+        self.assertNotIn("data-script", ET.tostring(insp.root, encoding="unicode"))
+
+        # 4b. Our regenerated discipline plot SVGs (with <tspan font-size="6.48" data-script="sub" dy="2.25">)
+        #     MUST still recognize genuine geometric subscripts as is_script=True and keep 0 edge warnings
+        for plot_svg in sorted((ROOT / "examples" / "disciplines_v3").glob("*/plot_*.svg")):
+            insp_disc = inspect_and_sanitize_external_svg(plot_svg, plot_svg.stem)
+            self.assertEqual(insp_disc.edge_text_warnings, [], f"{plot_svg.name}: {insp_disc.edge_text_warnings}")
+            for t in insp_disc.texts:
+                if t.content in ("2", "4", "0", "−1") and t.font_size_user < 6.6:
+                    self.assertTrue(t.is_script, f"Expected real script in {plot_svg.name}: {t}")
+                elif "(%)" in t.content or "RR" in t.content:
+                    self.assertFalse(t.is_script, f"Reset span misclassified as script in {plot_svg.name}: {t}")
+
+        # 4c. Native figure_editable.svg audit MUST catch spoofed <text data-script="super" font-size="1.4">
+        #     and new-line small caption <tspan x="10" dy="4.2" font-size="1.75"> as FONT_SIZE_BELOW_JOURNAL_FLOOR
+        ir = build_chrome_verification_ir()
+        with tempfile.TemporaryDirectory(prefix="pub_b4_") as td:
+            proj = Path(td) / "b4.project"
+            compile_figure_v1(ir, proj, backend_tag="vector2d")
+            svg_p = proj / "figure_editable.svg"
+            base_svg = svg_p.read_text(encoding="utf-8")
+            for snippet_name, snippet in (
+                (
+                    "spoof_text_attr",
+                    '<text id="spoof_t" x="30" y="20" font-family="Arial" font-size="1.4" data-script="super" fill="#0F172A">tiny4pt</text>',
+                ),
+                (
+                    "newline_caption",
+                    '<text id="cap_t" x="30" y="20" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                    'Heading<tspan x="30" dy="4.2" font-size="1.75">tiny5ptcaption</tspan></text>',
+                ),
+            ):
+                with self.subTest(case=snippet_name):
+                    svg_p.write_text(
+                        base_svg.replace("</svg>", f'<g id="tmp_b4">{snippet}</g></svg>', 1),
+                        encoding="utf-8",
+                    )
+                    issues, _ = audit_publication_compliance(ir, proj, journal_preset="acs_double")
+                    codes = [i["code"] for i in issues if i["severity"] == "error"]
+                    self.assertIn("FONT_SIZE_BELOW_JOURNAL_FLOOR", codes, issues)
+
+        # 4d. End-to-end embedded external_svg audit MUST reject spoofed data-script & new-line small caption
+        if find_chrome_bin() is not None:
+            import json as _json
+            from sci_fig.flow_specs import compile_flow_spec
+
+            for ext_case, ext_snippet in (
+                (
+                    "ext_spoof_data_script",
+                    '<text x="70" y="30" text-anchor="middle" font-family="Arial" font-size="1.4" data-script="super" fill="#0F172A">spoof4pt</text>',
+                ),
+                (
+                    "ext_newline_small_caption",
+                    '<text x="70" y="25" text-anchor="middle" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                    'Header<tspan x="70" dy="6.0" font-size="1.75">caption5pt</tspan></text>',
+                ),
+            ):
+                with self.subTest(case=ext_case), tempfile.TemporaryDirectory(prefix="extsvg_pub_b4_") as td:
+                    td_root = Path(td)
+                    src = td_root / "src"
+                    src.mkdir()
+                    (src / "panel.svg").write_text(
+                        '<?xml version="1.0" encoding="utf-8"?>'
+                        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 60">'
+                        '<path d="M12 45 L55 18 L128 32" fill="none" stroke="#1B5E99" stroke-width="1.2"/>'
+                        f"{ext_snippet}"
+                        "</svg>",
+                        encoding="utf-8",
+                    )
+                    flow_spec = {
+                        "layout": "free_canvas",
+                        "canvas": [160.0, 80.0],
+                        "style": "flat",
+                        "font_family": "Arial",
+                        "steps": [
+                            {
+                                "id": "plot_panel",
+                                "unit": "mm",
+                                "x": 10.0,
+                                "y": 10.0,
+                                "w": 140.0,
+                                "h": 60.0,
+                                "chrome": "none",
+                                "label_position": "none",
+                                "asset": {
+                                    "model": "plot_svg",
+                                    "svg_file": "panel.svg",
+                                    "plotting_tool": "python-test",
+                                },
+                            }
+                        ],
+                        "overlays": [
+                            {
+                                "id": "panel_title",
+                                "type": "text",
+                                "unit": "mm",
+                                "pos": [12.0, 6.0],
+                                "align": "left",
+                                "text": "Panel a",
+                                "font_size_pt": 8.5,
+                                "bold": True,
+                                "color": "#0F172A",
+                            }
+                        ],
+                    }
+                    spec_p = src / "flow.yaml"
+                    spec_p.write_text(_json.dumps(flow_spec), encoding="utf-8")
+                    out_p = td_root / "out.project"
+                    out_p.mkdir()
+                    compile_flow_spec(flow_spec, spec_p, out_p, "final", None, (), None, None)
+                    saved_ir = _json.loads((out_p / "figure_ir.json").read_text(encoding="utf-8"))
+                    ext_issues, _ = audit_publication_compliance(saved_ir, out_p, journal_preset="acs_double")
+                    self.assertTrue(
+                        any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" and i["severity"] == "error" for i in ext_issues),
+                        ext_issues,
+                    )
+
+    def test_figure_level_cjk_font_family_wrapping_parity_svg_pptx_audit(self) -> None:
+        from sci_fig.compositor.chem_text import _figure_cjk
+        from sci_fig.compositor.open_canvas import _text_layout
+        from sci_fig.validation.critique import audit_figure_project
+
+        sample_text = "单原子催化中心位点"
+        probe_item = {
+            "id": "cjk_wrap_probe",
+            "type": "text",
+            "x_mm": 60.0,
+            "y_mm": 30.0,
+            "w_mm": 13.0,
+            "text": sample_text,
+            "font_size_pt": 9.0,
+            "bold": True,
+            "align": "center",
+            "color": "#0F172A",
+            "z_index": 20,
+        }
+        explicit_wrapped, _, _ = _text_layout(probe_item, "Arial", cjk_font="Microsoft YaHei")
+        # ContextVar fallback inside _text_layout_detail must match explicit cjk_font
+        tok = _figure_cjk.set("Microsoft YaHei")
+        try:
+            ctx_wrapped, _, _ = _text_layout(probe_item, "Arial")
+        finally:
+            _figure_cjk.reset(tok)
+        self.assertEqual(ctx_wrapped, explicit_wrapped)
+
+        # Full compile + audit with figure-level cjk_font_family="Microsoft YaHei" (no item-level override)
+        ir = build_chrome_verification_ir()
+        ir["meta"]["cjk_font_family"] = "Microsoft YaHei"
+        ir["layout"]["nodes"][0]["style"]["label_position"] = "none"
+        ir["layout"]["overlays"] = [
+            probe_item,
+            {
+                "id": "hdr_cjk_parity",
+                "type": "text",
+                "x_mm": 91.5,
+                "y_mm": 6.0,
+                "z_index": 20,
+                "text": "CJK Wrapping Parity Check",
+                "align": "center",
+                "font_size_pt": 9.0,
+                "bold": True,
+                "color": "#0F172A",
+            },
+        ]
+        with tempfile.TemporaryDirectory(prefix="cjk_parity_") as td:
+            proj = Path(td) / "cjk_msyh.project"
+            res = compile_figure_v1(ir, proj, backend_tag="vector2d")
+            # Inspect SVG wrapped lines
+            svg_root = ET.fromstring(Path(res["svg_path"]).read_text(encoding="utf-8"))
+            svg_el = svg_root.find(".//*[@id='cjk_wrap_probe']")
+            self.assertIsNotNone(svg_el)
+            svg_text = (svg_el.text or "") + "".join(
+                ("\n" if sp.get("x") and (sp.get("y") or sp.get("dy")) else "")
+                + "".join(sp.itertext()) + (sp.tail or "")
+                for sp in svg_el
+            )
+            # Inspect PPTX wrapped lines
+            prs = Presentation(res["pptx_path"])
+            pptx_sh = next(sh for sh in prs.slides[0].shapes if sh.name == "cjk_wrap_probe")
+            pptx_text = pptx_sh.text_frame.text
+
+            self.assertEqual(svg_text, explicit_wrapped)
+            self.assertEqual(pptx_text, explicit_wrapped)
+            if _font_path("Microsoft YaHei", True):
+                self.assertEqual([len(ln) for ln in svg_text.split("\n")], [4, 4, 1], repr(svg_text))
+
+            audit = audit_figure_project(proj, journal_preset="nature_double")
+            missing = [i for i in audit["issues"] if i["code"] == "NATIVE_ELEMENT_MISSING"]
+            self.assertEqual(missing, [], audit["issues"])
+            self.assertEqual(audit["summary"]["errors"], 0, audit["issues"])
+
+    def test_publication_audit_cdp_geometry_error_fails_closed(self) -> None:
+        from sci_fig.validation.publication_audit import audit_publication_compliance
+
+        ir = build_chrome_verification_ir()
+        with tempfile.TemporaryDirectory(prefix="cdp_failclosed_") as td:
+            proj = Path(td) / "cdp.project"
+            compile_figure_v1(ir, proj, backend_tag="vector2d")
+
+            # 6a. status="ERROR" with empty findings MUST still emit severity="error" SVG_GEOMETRY_AUDIT_FAILED
+            err_payload_empty = {
+                "available": True,
+                "checked": False,
+                "status": "ERROR",
+                "reason": "CDP Runtime.evaluate timed out after retry",
+                "text_count": 0,
+                "tspan_count": 0,
+                "container_pairs": 0,
+                "elapsed_ms": 15000.0,
+                "finding_counts": {},
+                "findings": [],
+            }
+            with mock.patch("sci_fig.validation.svg_bbox_guard.audit_svg_geometry", return_value=err_payload_empty):
+                issues, metrics = audit_publication_compliance(ir, proj, check_svg_geometry=True)
+            geom_errs = [i for i in issues if i["code"] == "SVG_GEOMETRY_AUDIT_FAILED" and i["severity"] == "error"]
+            self.assertEqual(len(geom_errs), 1, issues)
+            self.assertEqual(metrics["svg_geometry_audit"]["status"], "ERROR")
+
+            # 6b. status="ERROR" with finding using 'suggestion' key MUST emit single error without KeyError
+            err_payload_finding = {
+                "available": True,
+                "checked": False,
+                "status": "ERROR",
+                "reason": "JS exception in CDP",
+                "findings": [
+                    {
+                        "code": "SVG_GEOMETRY_AUDIT_FAILED",
+                        "severity": "error",
+                        "message": "CDP JS eval failed",
+                        "suggestion": "Inspect Chrome CDP session",
+                    }
+                ],
+            }
+            with mock.patch("sci_fig.validation.svg_bbox_guard.audit_svg_geometry", return_value=err_payload_finding):
+                issues_f, metrics_f = audit_publication_compliance(ir, proj, check_svg_geometry=True)
+            geom_errs_f = [i for i in issues_f if i["code"] == "SVG_GEOMETRY_AUDIT_FAILED" and i["severity"] == "error"]
+            self.assertEqual(len(geom_errs_f), 1, issues_f)
+            self.assertEqual(metrics_f["svg_geometry_audit"]["status"], "ERROR")
+
+            # 6c. Uncaught exception from audit_svg_geometry MUST emit SVG_GEOMETRY_AUDIT_FAILED (NOT SVG_XML_INVALID)
+            with mock.patch("sci_fig.validation.svg_bbox_guard.audit_svg_geometry", side_effect=RuntimeError("CDP socket reset")):
+                issues_exc, metrics_exc = audit_publication_compliance(ir, proj, check_svg_geometry=True)
+            self.assertTrue(
+                any(i["code"] == "SVG_GEOMETRY_AUDIT_FAILED" and i["severity"] == "error" for i in issues_exc),
+                issues_exc,
+            )
+            self.assertFalse(any(i["code"] == "SVG_XML_INVALID" for i in issues_exc), issues_exc)
+            self.assertTrue(metrics_exc["svg_valid"])
+            self.assertEqual(metrics_exc["svg_geometry_audit"]["status"], "ERROR")
+
+            # 6d. Genuine Chrome absence (available=False, status="SKIPPED") skips cleanly with 0 error issues
+            skip_payload = {
+                "available": False,
+                "checked": False,
+                "status": "SKIPPED",
+                "reason": "Chrome/Edge unavailable",
+                "text_count": 0,
+                "tspan_count": 0,
+                "container_pairs": 0,
+                "elapsed_ms": 0.0,
+                "finding_counts": {},
+                "findings": [],
+            }
+            with mock.patch("sci_fig.validation.svg_bbox_guard.audit_svg_geometry", return_value=skip_payload):
+                issues_skip, metrics_skip = audit_publication_compliance(ir, proj, journal_preset="nature_double", check_svg_geometry=True)
+            self.assertFalse(any(i["code"] == "SVG_GEOMETRY_AUDIT_FAILED" for i in issues_skip), issues_skip)
+            self.assertEqual(metrics_skip["svg_geometry_audit"]["status"], "SKIPPED")
+
+    def test_percent_coords_and_multiline_tspan_actual_positions(self) -> None:
+        from sci_fig.backends.external_svg import inspect_and_sanitize_external_svg
+        from sci_fig.validation.publication_audit import audit_publication_compliance
+
+        # 8a. External SVG % coordinates resolve against viewBox (50%, 50%) -> (50.0, 30.0), 0 false edge warnings
+        with tempfile.TemporaryDirectory(prefix="pct_extsvg_") as td:
+            p_ok = Path(td) / "pct_center.svg"
+            p_ok.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60">'
+                '<text x="50%" y="50%" text-anchor="middle" font-family="Arial" font-size="10">Centered</text>'
+                '</svg>',
+                encoding="utf-8",
+            )
+            insp_ok = inspect_and_sanitize_external_svg(p_ok, "pct_ok")
+            self.assertEqual(insp_ok.edge_text_warnings, [], insp_ok.edge_text_warnings)
+
+            p_edge = Path(td) / "pct_edge.svg"
+            p_edge.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60">'
+                '<text x="2%" y="50%" font-family="Arial" font-size="10">LeftEdge</text>'
+                '</svg>',
+                encoding="utf-8",
+            )
+            insp_edge = inspect_and_sanitize_external_svg(p_edge, "pct_edge")
+            self.assertEqual(len(insp_edge.edge_text_warnings), 1)
+            self.assertIn("left", insp_edge.edge_text_warnings[0]["edges"])
+            self.assertAlmostEqual(insp_edge.edge_text_warnings[0]["x"], 2.0, places=2)
+            self.assertAlmostEqual(insp_edge.edge_text_warnings[0]["y"], 30.0, places=2)
+
+        # 8b. publication_audit catches per-line shifted <tspan> coordinates, %, em, and CJK extents
+        ir = build_chrome_verification_ir()
+        ir["meta"]["cjk_font_family"] = "Microsoft YaHei"
+        with tempfile.TemporaryDirectory(prefix="ml_coords_") as td:
+            proj = Path(td) / "ml.project"
+            compile_figure_v1(ir, proj, backend_tag="vector2d")
+            svg_p = proj / "figure_editable.svg"
+            base_svg = svg_p.read_text(encoding="utf-8")
+
+            def _inject_ann(snippet: str) -> None:
+                if '<g id="layer_annotations">' in base_svg:
+                    patched = base_svg.replace('<g id="layer_annotations">', f'<g id="layer_annotations">{snippet}', 1)
+                else:
+                    patched = base_svg.replace("</svg>", f'<g id="layer_annotations">{snippet}</g></svg>', 1)
+                svg_p.write_text(patched, encoding="utf-8")
+
+            # Shifted 2nd tspan x="250" dy="5" off 183 mm canvas MUST be caught
+            _inject_ann(
+                '<text id="ml_shifted_x" x="20" y="20" font-family="Arial" font-size="3.18" fill="#0F172A">'
+                '<tspan>Line 1</tspan><tspan x="250" dy="5">Line 2 off right</tspan></text>'
+            )
+            issues_x, _ = audit_publication_compliance(ir, proj, journal_preset="nature_double")
+            self.assertTrue(
+                any(i["code"] == "ANNOTATION_OUT_OF_CANVAS" and i["target_id"] == "ml_shifted_x" for i in issues_x),
+                issues_x,
+            )
+
+            # % and em coordinates: 105% off right edge -> caught; 50%/50% + 1.2em centered -> clean
+            _inject_ann(
+                '<text id="ml_pct_off" x="20" y="20" font-family="Arial" font-size="3.18" fill="#0F172A">'
+                '<tspan>Line 1</tspan><tspan x="105%" dy="2em">Pct off right</tspan></text>'
+                '<text id="ml_pct_ok" x="50%" y="50%" font-family="Arial" font-size="3.18" text-anchor="middle" fill="#0F172A">'
+                '<tspan>Center 1</tspan><tspan x="50%" dy="1.2em">Center 2</tspan></text>'
+            )
+            issues_pct, _ = audit_publication_compliance(ir, proj, journal_preset="nature_double")
+            oob_ids = {i["target_id"] for i in issues_pct if i["code"] == "ANNOTATION_OUT_OF_CANVAS"}
+            self.assertIn("ml_pct_off", oob_ids, issues_pct)
+            self.assertNotIn("ml_pct_ok", oob_ids, issues_pct)
+
+            # CJK line shifted near right edge extends beyond 183 mm canvas -> caught
+            _inject_ann(
+                '<text id="ml_cjk_off" x="20" y="20" font-family="Arial" font-size="3.18" fill="#0F172A">'
+                '<tspan>Line 1</tspan><tspan x="172" dy="5">单原子催化中心</tspan></text>'
+            )
+            issues_cjk, _ = audit_publication_compliance(ir, proj, journal_preset="nature_double")
+            self.assertTrue(
+                any(i["code"] == "ANNOTATION_OUT_OF_CANVAS" and i["target_id"] == "ml_cjk_off" for i in issues_cjk),
+                issues_cjk,
+            )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

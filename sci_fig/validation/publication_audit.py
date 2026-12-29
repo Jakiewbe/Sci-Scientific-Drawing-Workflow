@@ -23,9 +23,9 @@ from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
-from sci_fig.compositor.chem_text import ALLOWED_FONT_FAMILIES, CJK_FONT_FAMILIES, strip_rich_markup
+from sci_fig.compositor.chem_text import ALLOWED_FONT_FAMILIES, CJK_FONT_FAMILIES, effective_line_spacing, strip_rich_markup
 from sci_fig.compositor.chrome import resolve_node_style
-from sci_fig.compositor.layout_guard import estimate_text_bbox_mm, outside_canvas
+from sci_fig.compositor.layout_guard import estimate_text_bbox_mm, measure_text_width_mm, outside_canvas
 from sci_fig.validation.render_audit import resolve_project_assets_dir, validate_png_bytes
 
 # Publisher figure dimension limits (mm):
@@ -246,6 +246,43 @@ def _parse_svg_user_length(raw: Optional[str], pct_ref: Optional[float] = None, 
         return val * 96.0
     if unit == "%":
         return (pct_ref * val / 100.0) if pct_ref is not None else None
+    return None
+
+
+def _parse_svg_coord_user(
+    raw: Optional[str],
+    pct_ref: Optional[float] = None,
+    em_ref: Optional[float] = None,
+) -> Optional[float]:
+    """Parse an SVG coordinate or offset list (first value) into local user units.
+
+    Resolves `%` against `pct_ref` (viewBox width/height) and `em` against `em_ref` (font size).
+    """
+    if not raw:
+        return None
+    s = _CSS_IMPORTANT_RE.sub("", raw).strip()
+    if not s:
+        return None
+    tok = re.split(r"[\s,]+", s)[0]
+    m = re.match(rf"^\s*({_SIGNED_NUM_RE})\s*(px|pt|mm|cm|in|%|em)?\s*$", tok, re.IGNORECASE)
+    if not m:
+        return None
+    val = float(m.group(1))
+    unit = (m.group(2) or "").lower()
+    if unit in ("", "px"):
+        return val
+    if unit == "pt":
+        return val * (96.0 / 72.0)
+    if unit == "mm":
+        return val * (96.0 / 25.4)
+    if unit == "cm":
+        return val * (960.0 / 25.4)
+    if unit == "in":
+        return val * 96.0
+    if unit == "%":
+        return (pct_ref * val / 100.0) if pct_ref is not None else None
+    if unit == "em":
+        return (em_ref * val) if em_ref is not None else None
     return None
 
 
@@ -523,6 +560,8 @@ def _walk_svg_text_nodes(
     visible_chunks: List[str],
     inherited_font_family: Optional[str] = None,
     collected_families: Optional[List[str]] = None,
+    vb_h: Optional[float] = None,
+    dy_state: Optional[Dict[str, float]] = None,
 ) -> None:
     """Recursively traverse `<text>` and nested `<tspan>` children respecting visibility, paint, and CSS cascade."""
     if _is_svg_element_hidden(el):
@@ -530,19 +569,67 @@ def _walk_svg_text_nodes(
     has_fill, has_stroke, fill, stroke, sw, fop, sop = _is_svg_painted(el, *paint_state, vb_diag)
     painted = has_fill or has_stroke
     next_paint = (fill, stroke, sw, fop, sop)
+    tag = _local_tag(el.tag)
     bs = (_get_svg_prop(el, "baseline-shift") or "").strip().lower()
     ds = (el.get("data-script") or "").strip().lower()
-    dy_raw = _parse_svg_user_length(el.get("dy"), allow_signed=True)
     own_user = _parse_svg_font_size_user(_get_svg_prop(el, "font-size"), parent_user)
-    is_dy_sub = (
-        _local_tag(el.tag) == "tspan"
-        and dy_raw is not None
-        and abs(dy_raw) > 1e-6
-        and own_user is not None
-        and own_user < parent_user * 0.85
-    )
-    is_sub = in_sub_super or (bs in ("sub", "super")) or (ds in ("sub", "super")) or is_dy_sub
     eff_user = own_user if own_user is not None else parent_user
+    if tag == "text":
+        is_sub = False
+        child_dy_state: Optional[Dict[str, float]] = {"cur_dy": 0.0}
+    elif tag == "tspan":
+        child_dy_state = dy_state if dy_state is not None else {"cur_dy": 0.0}
+        has_x = el.get("x") is not None
+        has_y = el.get("y") is not None
+        starts_new_line = has_x or has_y
+        if has_y:
+            child_dy_state["cur_dy"] = 0.0
+        dy_val = _parse_svg_coord_user(el.get("dy"), pct_ref=vb_h, em_ref=eff_user)
+        has_dy = dy_val is not None and abs(dy_val) > 1e-6
+        small_dy = has_dy and parent_user > 0 and abs(dy_val) <= 0.65 * parent_user + 1e-6
+        if starts_new_line:
+            next_cur_dy = dy_val if (has_y and small_dy) else 0.0
+        elif has_dy and not small_dy:
+            next_cur_dy = 0.0
+        elif has_dy:
+            next_cur_dy = child_dy_state["cur_dy"] + dy_val
+        else:
+            next_cur_dy = child_dy_state["cur_dy"]
+        child_dy_state["cur_dy"] = round(next_cur_dy, 4)
+
+        if in_sub_super and not starts_new_line:
+            is_sub = True
+        elif (
+            bs in ("sub", "super")
+            and not starts_new_line
+            and parent_user > 0
+            and eff_user <= parent_user * 1.001
+            and (not has_dy or small_dy)
+        ):
+            is_sub = True
+        elif (
+            ds in ("sub", "super")
+            and parent_user > 0
+            and eff_user <= parent_user * 0.85 + 1e-6
+            and (
+                (not starts_new_line and abs(next_cur_dy) > 1e-6 and (not has_dy or small_dy))
+                or (has_y and small_dy)
+            )
+        ):
+            is_sub = True
+        elif (
+            not starts_new_line
+            and small_dy
+            and abs(next_cur_dy) > 1e-6
+            and parent_user > 0
+            and eff_user <= parent_user * 0.85 + 1e-6
+        ):
+            is_sub = True
+        else:
+            is_sub = False
+    else:
+        is_sub = in_sub_super
+        child_dy_state = dy_state
     eff_pt = eff_user * mm_per_user_unit * (72.0 / 25.4)
     own_ff = _get_svg_prop(el, "font-family")
     eff_ff = own_ff.strip() if (own_ff and own_ff.strip()) else inherited_font_family
@@ -568,6 +655,8 @@ def _walk_svg_text_nodes(
                 visible_chunks,
                 inherited_font_family=eff_ff,
                 collected_families=collected_families,
+                vb_h=vb_h,
+                dy_state=child_dy_state,
             )
         if painted and (child.tail or "").strip():
             visible_chunks.append(child.tail.strip())
@@ -575,6 +664,314 @@ def _walk_svg_text_nodes(
                 collected_families.append(eff_ff or "")
             if not is_sub:
                 collected_pts.append(eff_pt)
+
+
+def _split_latin_and_cjk_family(
+    raw_ff: Optional[str],
+    inherited_latin: str,
+    inherited_cjk: Optional[str],
+) -> Tuple[str, Optional[str]]:
+    if not raw_ff or not raw_ff.strip():
+        return inherited_latin, inherited_cjk
+    parts = [p.strip().strip("'\"") for p in raw_ff.split(",") if p.strip()]
+    latin = inherited_latin
+    cjk = inherited_cjk
+    for p in parts:
+        if p in CJK_FONT_FAMILIES:
+            cjk = p
+        elif p in ALLOWED_FONT_FAMILIES:
+            latin = p
+    return latin, cjk
+
+
+def _estimate_svg_text_canvas_bbox(
+    el: ET.Element,
+    vb_x: float,
+    vb_y: float,
+    vb_w: float,
+    vb_h: float,
+    sx_mm: float,
+    sy_mm: float,
+    loc_font_mm: float,
+    text_font_user: float,
+    text_ff: str,
+    text_cjk_ff: Optional[str],
+    fallback_chunks: List[str],
+) -> Tuple[str, Optional[Tuple[float, float, float, float]]]:
+    """Resolve per-line SVG `<text>` / `<tspan>` coordinates (`x`, `y`, `dx`, `dy`, `%`, `em`)
+    and compute the union bounding box in physical mm."""
+    first_sp = next((ch for ch in el if _local_tag(ch.tag) == "tspan" and not _is_svg_element_hidden(ch)), None)
+    x_raw = el.get("x") if el.get("x") is not None else (first_sp.get("x") if first_sp is not None else None)
+    y_raw = el.get("y") if el.get("y") is not None else (first_sp.get("y") if first_sp is not None else None)
+    base_x_u = _parse_svg_coord_user(x_raw, pct_ref=vb_w, em_ref=text_font_user)
+    base_y_u = _parse_svg_coord_user(y_raw, pct_ref=vb_h, em_ref=text_font_user)
+    if base_x_u is None or base_y_u is None:
+        return "", None
+    root_dx_u = _parse_svg_coord_user(el.get("dx"), pct_ref=vb_w, em_ref=text_font_user) or 0.0
+    root_dy_u = _parse_svg_coord_user(el.get("dy"), pct_ref=vb_h, em_ref=text_font_user) or 0.0
+    base_x_u += root_dx_u
+    base_y_u += root_dy_u
+
+    root_anchor = (_get_svg_prop(el, "text-anchor") or "start").strip().lower()
+    root_latin, root_cjk = _split_latin_and_cjk_family(text_ff, "Arial", text_cjk_ff)
+    root_weight = (_get_svg_prop(el, "font-weight") or "").strip().lower()
+    root_bold = root_weight in ("bold", "700", "800", "900")
+
+    lines: List[Dict[str, Any]] = []
+    cur_line: Optional[Dict[str, Any]] = None
+    cur_x_u = base_x_u
+    cur_y_u = base_y_u
+    cur_script_dy_u = 0.0
+
+    def _new_line(x_u: float, y_u: float, fs_u: float, anchor: str, latin: str, cjk: Optional[str], bold: bool) -> Dict[str, Any]:
+        ln = {
+            "x_u": x_u,
+            "y_u": y_u,
+            "chunks": [],
+            "font_user": fs_u,
+            "anchor": anchor,
+            "latin_ff": latin,
+            "cjk_ff": cjk,
+            "bold": bold,
+        }
+        lines.append(ln)
+        return ln
+
+    def _append_chunk(txt: Optional[str], fs_u: float, anchor: str, latin: str, cjk: Optional[str], bold: bool) -> None:
+        nonlocal cur_line
+        if not txt:
+            return
+        if txt.strip():
+            piece = txt.strip("\r\n")
+        elif "\n" not in txt and "\r" not in txt and cur_line is not None and cur_line["chunks"]:
+            piece = txt
+        else:
+            return
+        if cur_line is None:
+            cur_line = _new_line(cur_x_u, cur_y_u, fs_u, anchor, latin, cjk, bold)
+        cur_line["chunks"].append(piece)
+
+    def _approx_line_width_u(ln: Optional[Dict[str, Any]]) -> float:
+        if ln is None or not ln["chunks"] or sx_mm <= 1e-6:
+            return 0.0
+        txt = "".join(ln["chunks"])
+        if not txt.strip():
+            return 0.0
+        w_mm = measure_text_width_mm(
+            txt,
+            ln["font_user"] * loc_font_mm / 0.3528,
+            font_family=ln["latin_ff"],
+            bold=ln["bold"],
+            cjk_font_family=ln["cjk_ff"],
+        )
+        return w_mm / sx_mm
+
+    if el.text:
+        _append_chunk(el.text, text_font_user, root_anchor, root_latin, root_cjk, root_bold)
+
+    def _walk_spans(
+        parent: ET.Element,
+        p_fs: float,
+        p_anchor: str,
+        p_latin: str,
+        p_cjk: Optional[str],
+        p_bold: bool,
+    ) -> None:
+        nonlocal cur_line, cur_x_u, cur_y_u, cur_script_dy_u
+        for ch in parent:
+            if _local_tag(ch.tag) == "tspan" and not _is_svg_element_hidden(ch):
+                sp_own_fs = _parse_svg_font_size_user(_get_svg_prop(ch, "font-size"), p_fs)
+                sp_fs = sp_own_fs if sp_own_fs is not None else p_fs
+                sp_anchor = (_get_svg_prop(ch, "text-anchor") or p_anchor).strip().lower()
+                sp_latin, sp_cjk = _split_latin_and_cjk_family(_get_svg_prop(ch, "font-family"), p_latin, p_cjk)
+                sp_w = (_get_svg_prop(ch, "font-weight") or "").strip().lower()
+                sp_bold = (sp_w in ("bold", "700", "800", "900")) if sp_w else p_bold
+
+                sp_x = _parse_svg_coord_user(ch.get("x"), pct_ref=vb_w, em_ref=sp_fs)
+                sp_y = _parse_svg_coord_user(ch.get("y"), pct_ref=vb_h, em_ref=sp_fs)
+                sp_dx = _parse_svg_coord_user(ch.get("dx"), pct_ref=vb_w, em_ref=sp_fs)
+                sp_dy = _parse_svg_coord_user(ch.get("dy"), pct_ref=vb_h, em_ref=sp_fs)
+
+                ds = (ch.get("data-script") or "").strip().lower()
+                bs = (_get_svg_prop(ch, "baseline-shift") or "").strip().lower()
+                has_dy = sp_dy is not None and abs(sp_dy) > 1e-6
+                small_dy = has_dy and p_fs > 0 and abs(sp_dy) <= 0.65 * p_fs + 1e-6
+                is_script_span = (
+                    (ds in ("sub", "super") or bs in ("sub", "super"))
+                    and sp_fs <= p_fs * 1.001
+                    and (not has_dy or small_dy)
+                ) or (
+                    sp_x is None
+                    and sp_y is None
+                    and small_dy
+                    and sp_fs <= p_fs * 0.85 + 1e-6
+                    and abs(cur_script_dy_u + (sp_dy or 0.0)) > 1e-6
+                )
+                is_baseline_reset = (
+                    sp_x is None
+                    and sp_y is None
+                    and has_dy
+                    and abs(cur_script_dy_u) > 1e-6
+                    and abs(cur_script_dy_u + (sp_dy or 0.0)) <= max(0.15 * p_fs, 1e-3)
+                )
+
+                repositioned = False
+                if sp_x is not None or sp_y is not None:
+                    repositioned = True
+                    nx = (sp_x if sp_x is not None else cur_x_u) + (sp_dx or 0.0)
+                    if sp_y is not None:
+                        if is_script_span and small_dy:
+                            ny = sp_y
+                            cur_script_dy_u = sp_dy or 0.0
+                        else:
+                            ny = sp_y + (sp_dy or 0.0)
+                            cur_script_dy_u = 0.0
+                    else:
+                        if has_dy:
+                            ny = cur_y_u + cur_script_dy_u + (sp_dy or 0.0)
+                            cur_script_dy_u = 0.0
+                        else:
+                            ny = cur_y_u
+                    cur_x_u, cur_y_u = nx, ny
+                elif is_script_span:
+                    if has_dy:
+                        cur_script_dy_u = round(cur_script_dy_u + (sp_dy or 0.0), 4)
+                    if sp_dx is not None and abs(sp_dx) > 1e-6:
+                        repositioned = True
+                        cur_x_u = cur_x_u + _approx_line_width_u(cur_line) + sp_dx
+                elif is_baseline_reset:
+                    cur_script_dy_u = 0.0
+                    if sp_dx is not None and abs(sp_dx) > 1e-6:
+                        repositioned = True
+                        cur_x_u = cur_x_u + _approx_line_width_u(cur_line) + sp_dx
+                elif has_dy or (sp_dx is not None and abs(sp_dx) > 1e-6):
+                    repositioned = True
+                    if sp_anchor == "start":
+                        cur_x_u = cur_x_u + _approx_line_width_u(cur_line) + (sp_dx or 0.0)
+                    elif sp_dx is not None:
+                        cur_x_u = cur_x_u + sp_dx
+                    if has_dy:
+                        cur_y_u = cur_y_u + cur_script_dy_u + (sp_dy or 0.0)
+                        cur_script_dy_u = 0.0
+
+                if repositioned:
+                    line_fs = p_fs if is_script_span else sp_fs
+                    if cur_line is not None and any(c.strip() for c in cur_line["chunks"]):
+                        cur_line = _new_line(cur_x_u, cur_y_u, line_fs, sp_anchor, sp_latin, sp_cjk, sp_bold)
+                    elif cur_line is not None:
+                        cur_line.update(
+                            x_u=cur_x_u,
+                            y_u=cur_y_u,
+                            font_user=line_fs,
+                            anchor=sp_anchor,
+                            latin_ff=sp_latin,
+                            cjk_ff=sp_cjk,
+                            bold=sp_bold,
+                        )
+                    else:
+                        cur_line = _new_line(cur_x_u, cur_y_u, line_fs, sp_anchor, sp_latin, sp_cjk, sp_bold)
+
+                if ch.text:
+                    _append_chunk(ch.text, p_fs if is_script_span else sp_fs, sp_anchor, sp_latin, sp_cjk, sp_bold)
+                if len(ch):
+                    _walk_spans(ch, sp_fs, sp_anchor, sp_latin, sp_cjk, sp_bold)
+            if ch.tail:
+                _append_chunk(ch.tail, p_fs, p_anchor, p_latin, p_cjk, p_bold)
+
+    _walk_spans(el, text_font_user, root_anchor, root_latin, root_cjk, root_bold)
+
+    visible_lines = [ln for ln in lines if "".join(ln["chunks"]).strip()]
+    if not visible_lines:
+        fallback = "".join(fallback_chunks)
+        if not fallback.strip():
+            return "", None
+        box = estimate_text_bbox_mm(
+            (base_x_u - vb_x) * sx_mm,
+            (base_y_u - vb_y) * sy_mm,
+            fallback,
+            text_font_user * loc_font_mm / 0.3528,
+            anchor=root_anchor,
+            font_family=root_latin,
+            bold=root_bold,
+            cjk_font_family=root_cjk,
+        )
+        return fallback, box
+
+    line_texts = ["".join(ln["chunks"]) for ln in visible_lines]
+    full_label = "\n".join(line_texts)
+
+    # Fast exact path for single-line or uniformly aligned & spaced multiline blocks
+    # (mathematically equivalent to per-line union when line_spacing matches actual dy).
+    if len(visible_lines) == 1:
+        ln0 = visible_lines[0]
+        box = estimate_text_bbox_mm(
+            (ln0["x_u"] - vb_x) * sx_mm,
+            (ln0["y_u"] - vb_y) * sy_mm,
+            line_texts[0],
+            ln0["font_user"] * loc_font_mm / 0.3528,
+            anchor=ln0["anchor"],
+            font_family=ln0["latin_ff"],
+            bold=ln0["bold"],
+            cjk_font_family=ln0["cjk_ff"],
+        )
+        return full_label, box
+
+    ln0 = visible_lines[0]
+    same_style = all(
+        abs(ln["x_u"] - ln0["x_u"]) <= 1e-3
+        and ln["anchor"] == ln0["anchor"]
+        and abs(ln["font_user"] - ln0["font_user"]) <= 1e-3
+        and ln["latin_ff"] == ln0["latin_ff"]
+        and ln["cjk_ff"] == ln0["cjk_ff"]
+        and ln["bold"] == ln0["bold"]
+        for ln in visible_lines[1:]
+    )
+    if same_style:
+        dys_mm = [
+            (visible_lines[i]["y_u"] - visible_lines[i - 1]["y_u"]) * sy_mm
+            for i in range(1, len(visible_lines))
+        ]
+        fs_mm = ln0["font_user"] * loc_font_mm
+        if fs_mm > 1e-6 and all(0.8 * fs_mm <= d <= 1.8 * fs_mm for d in dys_mm):
+            if max(dys_mm) - min(dys_mm) <= 0.05:
+                measured_ls = dys_mm[0] / fs_mm
+                if abs(effective_line_spacing(full_label, measured_ls) - measured_ls) <= 1e-4:
+                    box = estimate_text_bbox_mm(
+                        (ln0["x_u"] - vb_x) * sx_mm,
+                        (ln0["y_u"] - vb_y) * sy_mm,
+                        full_label,
+                        ln0["font_user"] * loc_font_mm / 0.3528,
+                        anchor=ln0["anchor"],
+                        font_family=ln0["latin_ff"],
+                        bold=ln0["bold"],
+                        cjk_font_family=ln0["cjk_ff"],
+                        line_spacing=measured_ls,
+                    )
+                    return full_label, box
+
+    # General per-line bounding box union across actual resolved <tspan> positions
+    union_box: Optional[Tuple[float, float, float, float]] = None
+    for ln, txt in zip(visible_lines, line_texts):
+        b = estimate_text_bbox_mm(
+            (ln["x_u"] - vb_x) * sx_mm,
+            (ln["y_u"] - vb_y) * sy_mm,
+            txt,
+            ln["font_user"] * loc_font_mm / 0.3528,
+            anchor=ln["anchor"],
+            font_family=ln["latin_ff"],
+            bold=ln["bold"],
+            cjk_font_family=ln["cjk_ff"],
+        )
+        if union_box is None:
+            union_box = b
+        else:
+            union_box = (
+                min(union_box[0], b[0]),
+                min(union_box[1], b[1]),
+                max(union_box[2], b[2]),
+                max(union_box[3], b[3]),
+            )
+    return full_label, union_box
 
 
 def _iter_pptx_shapes(
@@ -742,7 +1139,11 @@ def audit_publication_compliance(
                     if (mark.get("bg_color") and mark.get("bg_opacity", 1)) or (mark.get("border_color") and mark.get("border_width_pt", .5)):
                         expected_native[mark["id"]+"_bg"] = "box"
                 from sci_fig.compositor.open_canvas import _text_layout
-                text, _, _ = _text_layout(mark, ir["meta"].get("font_family", "Arial"))
+                text, _, _ = _text_layout(
+                    mark,
+                    ir["meta"].get("font_family", "Arial"),
+                    cjk_font=ir["meta"].get("cjk_font_family"),
+                )
                 key = mark["id"] if mark["type"] == "text" else mark["id"]+"_text"
                 expected_native[key] = strip_rich_markup(text)
 
@@ -1051,58 +1452,46 @@ def audit_publication_compliance(
                             t_chunks,
                             inherited_font_family=inherited_font_family,
                             collected_families=t_fams,
+                            vb_h=vb_h,
                         )
                         if t_chunks:
                             all_visible_texts.extend(t_chunks)
                             if el.get("id") in expected_native:
                                 native_svg[el.get("id")] = (el.text or "") + "".join(
-                                    ("\n" if sp.get("x") and (sp.get("y") or sp.get("dy")) else "")
+                                    ("\n" if sp.get("x") is not None and (sp.get("y") is not None or sp.get("dy") is not None) else "")
                                     + "".join(sp.itertext()) + (sp.tail or "") for sp in el)
-                            if el in plain_labels and el.get("x") and el.get("y"):
-                                tx_u = _parse_svg_user_length(el.get("x"), pct_ref=vb_w, allow_signed=True)
-                                ty_u = _parse_svg_user_length(el.get("y"), pct_ref=vb_h, allow_signed=True)
-                                if tx_u is not None and ty_u is not None:
-                                    label_parts: List[str] = []
-                                    if el.text and el.text.strip():
-                                        label_parts.append(el.text.strip("\r\n"))
-                                    for sp in el:
-                                        if _local_tag(sp.tag) == "tspan" and not _is_svg_element_hidden(sp):
-                                            if sp.get("x") and (sp.get("y") or sp.get("dy")) and any(p.strip() for p in label_parts):
-                                                label_parts.append("\n")
-                                            label_parts.append("".join(sp.itertext()))
-                                        if sp.tail:
-                                            if sp.tail.strip():
-                                                label_parts.append(sp.tail.strip("\r\n"))
-                                            elif "\n" not in sp.tail and "\r" not in sp.tail:
-                                                label_parts.append(sp.tail)
-                                    label = "".join(label_parts)
-                                    if not label.strip():
-                                        label = "".join(t_chunks)
-                                    cjk_ff = next(
-                                        (
-                                            part
-                                            for ff in t_fams
-                                            for part in (p.strip().strip("'\"") for p in ff.split(","))
-                                            if part in CJK_FONT_FAMILIES
-                                        ),
-                                        None,
-                                    ) or meta.get("cjk_font_family")
-                                    box = estimate_text_bbox_mm(
-                                        (tx_u - float(vb[0])) * sx_mm,
-                                        (ty_u - float(vb[1])) * sy_mm,
-                                        label, cur_font_user * loc_font_mm / 0.3528,
-                                        anchor=_get_svg_prop(el, "text-anchor") or "start",
-                                        font_family=cur_ff or "Arial",
-                                        cjk_font_family=cjk_ff,
-                                    )
-                                    if outside_canvas(box, phys_w, phys_h):
-                                        issues.append({
-                                            "layer": "L5_PUBLICATION", "severity": "error",
-                                            "code": "ANNOTATION_OUT_OF_CANVAS",
-                                            "target_id": el.get("id") or "layer_annotations",
-                                            "message": f"Estimated bounds for '{label}' extend beyond the SVG canvas.",
-                                            "suggested_patch": {"action": "adjust_annotation_offset"},
-                                        })
+                            if el in plain_labels:
+                                cjk_ff = next(
+                                    (
+                                        part
+                                        for ff in t_fams
+                                        for part in (p.strip().strip("'\"") for p in ff.split(","))
+                                        if part in CJK_FONT_FAMILIES
+                                    ),
+                                    None,
+                                ) or meta.get("cjk_font_family")
+                                label, box = _estimate_svg_text_canvas_bbox(
+                                    el,
+                                    float(vb[0]),
+                                    float(vb[1]),
+                                    vb_w,
+                                    vb_h,
+                                    sx_mm,
+                                    sy_mm,
+                                    loc_font_mm,
+                                    cur_font_user,
+                                    cur_ff or "Arial",
+                                    cjk_ff,
+                                    t_chunks,
+                                )
+                                if box is not None and outside_canvas(box, phys_w, phys_h):
+                                    issues.append({
+                                        "layer": "L5_PUBLICATION", "severity": "error",
+                                        "code": "ANNOTATION_OUT_OF_CANVAS",
+                                        "target_id": el.get("id") or "layer_annotations",
+                                        "message": f"Estimated bounds for '{label}' extend beyond the SVG canvas.",
+                                        "suggested_patch": {"action": "adjust_annotation_offset"},
+                                    })
                             svg_font_pts.extend(t_pts)
                             for ff in t_fams:
                                 ff_clean = ff.strip().strip("'\"")
@@ -1332,32 +1721,87 @@ def audit_publication_compliance(
                 if check_svg_geometry:
                     from sci_fig.validation.svg_bbox_guard import audit_svg_geometry
 
-                    geom = audit_svg_geometry(svg_path)
-                    svg_geometry_audit = {
-                        "available": geom["available"],
-                        "checked": geom["checked"],
-                        "status": geom["status"],
-                        "text_count": geom["text_count"],
-                        "tspan_count": geom["tspan_count"],
-                        "container_pairs": geom["container_pairs"],
-                        "elapsed_ms": geom["elapsed_ms"],
-                        "finding_counts": geom.get("finding_counts", {}),
-                        **({"reason": geom["reason"]} if "reason" in geom else {}),
-                    }
-                    for gf in geom["findings"]:
+                    try:
+                        geom = audit_svg_geometry(svg_path)
+                    except Exception as geom_exc:
+                        svg_geometry_audit = {
+                            "available": True,
+                            "checked": False,
+                            "status": "ERROR",
+                            "text_count": 0,
+                            "tspan_count": 0,
+                            "container_pairs": 0,
+                            "elapsed_ms": 0.0,
+                            "finding_counts": {"SVG_GEOMETRY_AUDIT_FAILED": 1},
+                            "reason": str(geom_exc),
+                        }
                         issues.append(
                             {
                                 "layer": "L5_PUBLICATION",
-                                "code": gf["code"],
-                                "severity": gf["severity"],
-                                "target_id": gf.get("target_id") or "figure_editable.svg",
-                                "message": gf["message"],
+                                "code": "SVG_GEOMETRY_AUDIT_FAILED",
+                                "severity": "error",
+                                "target_id": "figure_editable.svg",
+                                "message": f"SVG CDP geometry audit failed: {geom_exc}",
                                 "suggested_patch": {
-                                    "action": gf["suggested_action"],
-                                    **(gf.get("details") or {}),
+                                    "action": "Check headless Chrome/Edge CDP availability and re-run geometry audit.",
                                 },
                             }
                         )
+                    else:
+                        geom_status = str(geom.get("status") or "ERROR")
+                        geom_avail = geom.get("available")
+                        if geom_status == "SKIPPED" and geom_avail is not False:
+                            geom_status = "ERROR"
+                        geom_findings = list(geom.get("findings") or [])
+                        svg_geometry_audit = {
+                            "available": geom_avail,
+                            "checked": bool(geom.get("checked", False)),
+                            "status": geom_status,
+                            "text_count": int(geom.get("text_count", 0)),
+                            "tspan_count": int(geom.get("tspan_count", 0)),
+                            "container_pairs": int(geom.get("container_pairs", 0)),
+                            "elapsed_ms": float(geom.get("elapsed_ms", 0.0)),
+                            "finding_counts": dict(geom.get("finding_counts") or {}),
+                            **({"reason": geom["reason"]} if "reason" in geom else {}),
+                        }
+                        emitted_audit_failed = False
+                        for gf in geom_findings:
+                            code = gf["code"]
+                            sev = gf.get("severity", "error")
+                            if code == "SVG_GEOMETRY_AUDIT_FAILED" and sev == "error":
+                                emitted_audit_failed = True
+                            action = gf.get("suggested_action") or gf.get("suggestion") or ""
+                            issues.append(
+                                {
+                                    "layer": "L5_PUBLICATION",
+                                    "code": code,
+                                    "severity": sev,
+                                    "target_id": gf.get("target_id") or "figure_editable.svg",
+                                    "message": gf["message"],
+                                    "suggested_patch": {
+                                        "action": action,
+                                        **(gf.get("details") or {}),
+                                    },
+                                }
+                            )
+                        if geom_status not in ("PASS", "WARN", "FAIL", "SKIPPED") and not emitted_audit_failed:
+                            reason = geom.get("reason") or f"unexpected SVG geometry audit status {geom_status!r}"
+                            svg_geometry_audit["status"] = "ERROR"
+                            svg_geometry_audit["finding_counts"]["SVG_GEOMETRY_AUDIT_FAILED"] = (
+                                svg_geometry_audit["finding_counts"].get("SVG_GEOMETRY_AUDIT_FAILED", 0) + 1
+                            )
+                            issues.append(
+                                {
+                                    "layer": "L5_PUBLICATION",
+                                    "code": "SVG_GEOMETRY_AUDIT_FAILED",
+                                    "severity": "error",
+                                    "target_id": "figure_editable.svg",
+                                    "message": f"SVG CDP geometry audit failed: {reason}",
+                                    "suggested_patch": {
+                                        "action": "Check headless Chrome/Edge CDP availability and re-run geometry audit.",
+                                    },
+                                }
+                            )
         except Exception as exc:
             issues.append(
                 {

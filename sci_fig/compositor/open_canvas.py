@@ -14,7 +14,7 @@ from pptx.util import Mm, Pt
 
 from sci_fig.backends.image_prep import apply_image_prep
 from sci_fig.backends.open_assets import image_bytes, read_asset
-from sci_fig.compositor.chem_text import add_pptx_rich_text, append_svg_rich_text, hex_to_rgb
+from sci_fig.compositor.chem_text import _figure_cjk, add_pptx_rich_text, append_svg_rich_text, hex_to_rgb
 
 
 
@@ -132,7 +132,7 @@ def _text_layout_detail(item, font, cjk_font=None):
     x, y = text_position(item)
     pt = item.get("font_size_pt", 9)
     bold = bool(item.get("bold", False))
-    eff_cjk = item.get("cjk_font_family") or cjk_font
+    eff_cjk = item.get("cjk_font_family") or cjk_font or _figure_cjk.get()
     width = item.get("w_mm")
     align = item.get("align", "center")
 
@@ -269,7 +269,7 @@ def svg_mark(item, parent, defs, markers, font, sizes, boxes, cjk_font=None):
     text = item.get("text", item.get("label"))
     if text:
         pt = item.get("font_size_pt", 9)
-        eff_cjk = item.get("cjk_font_family") or cjk_font
+        eff_cjk = item.get("cjk_font_family") or cjk_font or _figure_cjk.get()
         text, bb, pad, y_base, x_svg, eff_ls, _inset_x = _text_layout_detail(item, font, cjk_font=eff_cjk)
         align = item.get("align", "center")
         anchor = {"left": "start", "right": "end", "center": "middle"}.get(align, "middle")
@@ -384,7 +384,7 @@ def pptx_mark(item, slide, font, sizes, cjk_font=None):
                 head.attrib.update({"type": "triangle", "w": size, "len": size})
                 line.append(head)
     if item.get("text") or item.get("label"):
-        eff_cjk = item.get("cjk_font_family") or cjk_font
+        eff_cjk = item.get("cjk_font_family") or cjk_font or _figure_cjk.get()
         text, bounds, pad, _y_base, _x_svg, eff_ls, inset_x = _text_layout_detail(item, font, cjk_font=eff_cjk)
         l, t, r, b = bounds
         if item.get("bg_color") or item.get("border_color"):

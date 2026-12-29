@@ -276,11 +276,23 @@ def _parse_affine(transform: str | None) -> tuple[float, float, float, float, fl
     return m
 
 
-def _first_coord(raw: str | None) -> float:
+def _coord_value(raw: str | None, ref_size: float | None = None, em_ref: float | None = None) -> float:
     if not raw:
-        return 0.0
+        return math.nan
     tok = re.split(r"[\s,]+", raw.strip())[0]
-    val = _size(tok, None)
+    m = _FONT_SIZE.fullmatch(tok)
+    if not m:
+        return math.nan
+    number, unit = float(m[1]), m[2] or ""
+    if unit == "%":
+        return number * ref_size / 100.0 if ref_size is not None else math.nan
+    if unit == "em":
+        return number * em_ref if em_ref is not None else math.nan
+    return number * _LENGTH_FACTORS[unit]
+
+
+def _first_coord(raw: str | None, ref_size: float | None = None, *, em_ref: float | None = None) -> float:
+    val = _coord_value(raw, ref_size=ref_size, em_ref=em_ref)
     return val if math.isfinite(val) else 0.0
 
 
@@ -306,103 +318,144 @@ def _baseline_shift_target_dy(raw_shift: str, parent_fs: float) -> tuple[float, 
     return 0.0, None
 
 
-def _normalize_baseline_shifts(root: ET.Element) -> None:
+def _normalize_baseline_shifts(
+    root: ET.Element,
+    view_box: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0),
+) -> None:
     """Replace SVG `<tspan baseline-shift="sub|super">` with SVG 1.1 numeric `dy` + `data-script`.
 
-    Preserves exact baseline reset on following sibling `<tspan>` elements and `.tail` text
-    without ever placing `dy` on a whitespace-only `<tspan>`.
+    Tracks temporary sub/superscript displacement (`script_dy`) separately from permanent
+    line-break `dy` across nested `<tspan>` recursion within each `<text>` element,
+    never placing `dy` on a whitespace-only `<tspan>`.
     """
+    vh = view_box[3] if view_box[3] > 0 else None
+
     def _walk_container(el: ET.Element, parent_fs: float) -> None:
         own_fs_raw = el.get("font-size")
         eff_fs = _size(own_fs_raw, parent_fs) if own_fs_raw not in (None, "inherit") else parent_fs
         if not math.isfinite(eff_fs) or eff_fs <= 0:
             eff_fs = parent_fs
         if el.tag == "text":
-            _normalize_text_children(el, eff_fs)
+            el.attrib.pop("baseline-shift", None)
+            state = {"script_dy": 0.0, "pending_line_dy": 0.0}
+            _normalize_text_children(el, eff_fs, 0.0, state)
             return
         for child in list(el):
             _walk_container(child, eff_fs)
 
-    def _normalize_text_children(parent_el: ET.Element, parent_fs: float) -> None:
-        # Remove baseline-shift on <text> itself if present.
-        parent_el.attrib.pop("baseline-shift", None)
-        cur_dy = 0.0
-        pending_ws = ""
+    def _emit_reset_tail(
+        tail: str,
+        target_base_dy: float,
+        state: dict[str, float],
+    ) -> ET.Element | None:
+        delta = round((target_base_dy - state["script_dy"]) + state["pending_line_dy"], 2)
+        state["script_dy"] = target_base_dy
+        state["pending_line_dy"] = 0.0
+        if abs(delta) <= 1e-6:
+            return None
+        reset_attrs = {"dy": _fmt_dy(delta)}
+        if tail != tail.strip() or "  " in tail:
+            reset_attrs["{http://www.w3.org/XML/1998/namespace}space"] = "preserve"
+        reset_span = ET.Element("tspan", reset_attrs)
+        reset_span.text = tail
+        return reset_span
+
+    def _normalize_text_children(
+        parent_el: ET.Element,
+        parent_fs: float,
+        target_base_dy: float,
+        state: dict[str, float],
+    ) -> None:
         new_children: list[ET.Element] = []
         orig_children = list(parent_el)
-        for idx, child in enumerate(orig_children):
+        for child in orig_children:
             if child.tag != "tspan":
                 _walk_container(child, parent_fs)
                 new_children.append(child)
                 continue
 
-            # Explicit y resets vertical text cursor.
-            if child.get("y") is not None:
-                cur_dy = 0.0
+            child_fs_raw = child.get("font-size")
+            child_fs = _size(child_fs_raw, parent_fs) if child_fs_raw not in (None, "inherit") else parent_fs
+            if not math.isfinite(child_fs) or child_fs <= 0:
+                child_fs = parent_fs
 
-            if pending_ws:
-                child.text = pending_ws + (child.text or "")
-                pending_ws = ""
+            has_explicit_y = child.get("y") is not None
+            if has_explicit_y:
+                state["script_dy"] = 0.0
+                state["pending_line_dy"] = 0.0
 
             bs_raw = child.attrib.pop("baseline-shift", None)
             existing_dy_raw = child.get("dy")
-            existing_dy = _size(existing_dy_raw, parent_fs) if existing_dy_raw else 0.0
+            existing_dy = _coord_value(existing_dy_raw, ref_size=vh, em_ref=child_fs) if existing_dy_raw else 0.0
             if not math.isfinite(existing_dy):
                 existing_dy = 0.0
 
+            has_child_tspans = any(sub.tag == "tspan" for sub in child)
+            has_direct_visible = bool((child.text or "").strip())
+            has_any_visible = bool("".join(child.itertext()).strip())
+
+            # Whitespace-only <tspan> (no visible text or descendants): never attach script dy;
+            # keep script_dy pending until the next visible sibling or tail.
+            if not has_any_visible:
+                if has_child_tspans:
+                    _normalize_text_children(child, child_fs, target_base_dy, state)
+                new_children.append(child)
+                tail = child.tail
+                if tail and tail.strip() and (
+                    abs(state["script_dy"] - target_base_dy) > 1e-6 or abs(state["pending_line_dy"]) > 1e-6
+                ):
+                    reset_span = _emit_reset_tail(tail, target_base_dy, state)
+                    if reset_span is not None:
+                        child.tail = None
+                        new_children.append(reset_span)
+                continue
+
+            effective_parent_base = 0.0 if has_explicit_y else target_base_dy
             if bs_raw is not None:
-                target_dy, script_tag = _baseline_shift_target_dy(bs_raw, parent_fs)
-                if script_tag:
+                shift_dy, script_tag = _baseline_shift_target_dy(bs_raw, parent_fs)
+                child_base_dy = round(effective_parent_base + shift_dy, 2)
+                if script_tag and child.get("x") is None and not has_explicit_y:
                     child.set("data-script", script_tag)
-                delta = round(target_dy - cur_dy + existing_dy, 2)
-                if abs(delta) > 1e-6:
-                    child.set("dy", _fmt_dy(delta))
-                else:
-                    child.attrib.pop("dy", None)
-                cur_dy = round(cur_dy + delta, 2)
-            elif abs(cur_dy) > 1e-6:
-                # Following normal sibling <tspan>: reset baseline unless it is whitespace-only.
-                full_child_txt = "".join(child.itertext())
-                if full_child_txt.strip() == "" and idx + 1 < len(orig_children):
-                    # Defer dy reset to the next non-whitespace sibling so Illustrator doesn't drop it.
-                    pass
-                else:
-                    delta = round(-cur_dy + existing_dy, 2)
+            else:
+                child_base_dy = effective_parent_base
+
+            if has_direct_visible or not has_child_tspans:
+                need_shift = (
+                    bs_raw is not None
+                    or abs(child_base_dy - state["script_dy"]) > 1e-6
+                    or abs(state["pending_line_dy"]) > 1e-6
+                )
+                if need_shift:
+                    delta = round((child_base_dy - state["script_dy"]) + existing_dy + state["pending_line_dy"], 2)
                     if abs(delta) > 1e-6:
                         child.set("dy", _fmt_dy(delta))
                     else:
                         child.attrib.pop("dy", None)
-                    cur_dy = round(cur_dy + delta, 2)
+                    state["script_dy"] = child_base_dy
+                    state["pending_line_dy"] = 0.0
+                if has_child_tspans:
+                    _normalize_text_children(child, child_fs, child_base_dy, state)
+            else:
+                # Wrapper <tspan> with no direct visible text before nested <tspan> children:
+                # defer dy to the first visible descendant so SVG inner dy never overrides outer dy.
+                if existing_dy_raw is not None and (
+                    bs_raw is not None
+                    or abs(child_base_dy - state["script_dy"]) > 1e-6
+                    or abs(state["pending_line_dy"]) > 1e-6
+                ):
+                    child.attrib.pop("dy", None)
+                    state["pending_line_dy"] = round(state["pending_line_dy"] + existing_dy, 2)
+                _normalize_text_children(child, child_fs, child_base_dy, state)
 
-            # Recurse into nested <tspan> children if any exist.
-            if any(sub.tag == "tspan" for sub in child):
-                child_fs_raw = child.get("font-size")
-                child_fs = _size(child_fs_raw, parent_fs) if child_fs_raw not in (None, "inherit") else parent_fs
-                if not math.isfinite(child_fs) or child_fs <= 0:
-                    child_fs = parent_fs
-                _normalize_text_children(child, child_fs)
-
-            tail = child.tail
             new_children.append(child)
-            if tail and abs(cur_dy) > 1e-6:
-                if tail.strip() == "":
-                    # Whitespace-only tail between tspans: fold onto next sibling if any.
-                    if idx + 1 < len(orig_children):
-                        child.tail = None
-                        pending_ws = tail
-                else:
-                    # Non-whitespace tail after a shifted script tspan must reset baseline cleanly.
+            tail = child.tail
+            if tail and tail.strip() and (
+                abs(state["script_dy"] - target_base_dy) > 1e-6 or abs(state["pending_line_dy"]) > 1e-6
+            ):
+                reset_span = _emit_reset_tail(tail, target_base_dy, state)
+                if reset_span is not None:
                     child.tail = None
-                    reset_attrs = {"dy": _fmt_dy(-cur_dy)}
-                    if tail != tail.strip():
-                        reset_attrs["{http://www.w3.org/XML/1998/namespace}space"] = "preserve"
-                    reset_span = ET.Element("tspan", reset_attrs)
-                    reset_span.text = tail
                     new_children.append(reset_span)
-                    cur_dy = 0.0
-
-        if pending_ws and new_children:
-            new_children[-1].tail = (new_children[-1].tail or "") + pending_ws
 
         parent_el[:] = new_children
 
@@ -421,6 +474,7 @@ def _inspect_content(
 
     def walk(el: ET.Element, inherited: dict, parent_size: float, transforms: tuple[str, ...],
              refs: frozenset[str], *, referenced: bool = False, in_script: bool = False,
+             in_text: bool = False, text_dy_state: dict[str, float] | None = None,
              affine: tuple[float, float, float, float, float, float] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)) -> None:
         nonlocal visits
         visits += 1
@@ -440,18 +494,48 @@ def _inspect_content(
             affine = _affine_mul(affine, _parse_affine(el.attrib["transform"]))
         bs_val = (el.get("baseline-shift") or computed.get("baseline-shift") or "").strip().lower()
         ds_val = (el.get("data-script") or "").strip().lower()
-        dy_val = _size(el.get("dy", "0"), parent_size) if el.get("dy") is not None else 0.0
-        is_dy_script = (
-            tag == "tspan"
-            and el.get("dy") is not None
-            and math.isfinite(dy_val)
-            and abs(dy_val) > 1e-6
-            and math.isfinite(size)
-            and math.isfinite(parent_size)
-            and parent_size > 0
-            and size < parent_size * 0.85
-        )
-        is_script = in_script or (tag == "tspan" and (ds_val in ("sub", "super") or bs_val in ("sub", "super") or is_dy_script))
+        next_in_text = in_text or (tag == "text")
+        if tag == "text":
+            child_dy_state: dict[str, float] | None = {"cur_dy": 0.0}
+            is_script = False
+        elif tag == "tspan" and in_text:
+            child_dy_state = text_dy_state if text_dy_state is not None else {"cur_dy": 0.0}
+            starts_new_line = (el.get("x") is not None or el.get("y") is not None)
+            if el.get("y") is not None:
+                child_dy_state["cur_dy"] = 0.0
+            dy_raw = el.get("dy")
+            dy_em_ref = size if math.isfinite(size) and size > 0 else parent_size
+            dy_val = _coord_value(dy_raw, ref_size=vh, em_ref=dy_em_ref) if dy_raw is not None else 0.0
+            has_dy = dy_raw is not None and math.isfinite(dy_val) and abs(dy_val) > 1e-6
+            size_ok = math.isfinite(size) and math.isfinite(parent_size) and parent_size > 0
+            small_dy = has_dy and size_ok and abs(dy_val) <= 0.65 * parent_size + 1e-6
+            if starts_new_line or (has_dy and not small_dy):
+                next_cur_dy = 0.0
+            elif has_dy:
+                next_cur_dy = child_dy_state["cur_dy"] + dy_val
+            else:
+                next_cur_dy = child_dy_state["cur_dy"]
+            child_dy_state["cur_dy"] = round(next_cur_dy, 4)
+            if starts_new_line:
+                is_script = False
+            elif in_script:
+                is_script = True
+            else:
+                has_trusted_script = (
+                    (ds_val in ("sub", "super") or bs_val in ("sub", "super"))
+                    and size_ok
+                    and size <= parent_size * 1.001
+                    and (not has_dy or small_dy)
+                )
+                is_dy_script = (
+                    small_dy
+                    and size <= parent_size * 0.85 + 1e-6
+                    and abs(next_cur_dy) > 1e-6
+                )
+                is_script = has_trusted_script or is_dy_script
+        else:
+            child_dy_state = text_dy_state
+            is_script = False
         visible = computed.get("visibility") not in ("hidden", "collapse")
         if visible and tag in _PAINTED:
             painted = False
@@ -508,12 +592,20 @@ def _inspect_content(
             if painted and tag == "text" and not referenced:
                 full_text = "".join(el.itertext()).strip()
                 if full_text and math.isfinite(size) and size > 0:
-                    lx = _first_coord(el.get("x")) if el.get("x") is not None else (
-                        _first_coord(el[0].get("x")) if len(el) and el[0].tag == "tspan" and el[0].get("x") is not None else 0.0
+                    lx = _first_coord(el.get("x"), vw, em_ref=size) if el.get("x") is not None else (
+                        _first_coord(el[0].get("x"), vw, em_ref=size) if len(el) and el[0].tag == "tspan" and el[0].get("x") is not None else 0.0
                     )
-                    ly = _first_coord(el.get("y")) if el.get("y") is not None else (
-                        _first_coord(el[0].get("y")) if len(el) and el[0].tag == "tspan" and el[0].get("y") is not None else 0.0
+                    ly = _first_coord(el.get("y"), vh, em_ref=size) if el.get("y") is not None else (
+                        _first_coord(el[0].get("y"), vh, em_ref=size) if len(el) and el[0].tag == "tspan" and el[0].get("y") is not None else 0.0
                     )
+                    if el.get("dx") is not None:
+                        lx += _first_coord(el.get("dx"), vw, em_ref=size)
+                    elif not (el.text or "").strip() and len(el) and el[0].tag == "tspan" and el[0].get("dx") is not None:
+                        lx += _first_coord(el[0].get("dx"), vw, em_ref=size)
+                    if el.get("dy") is not None:
+                        ly += _first_coord(el.get("dy"), vh, em_ref=size)
+                    elif not (el.text or "").strip() and len(el) and el[0].tag == "tspan" and el[0].get("dy") is not None:
+                        ly += _first_coord(el[0].get("dy"), vh, em_ref=size)
                     a, b, c, d, e, f = affine
                     tx = a * lx + c * ly + e
                     ty = b * lx + d * ly + f
@@ -556,7 +648,17 @@ def _inspect_content(
                 if ref and ref["id"] not in refs:
                     walk(ids[ref["id"]], computed, size, transforms, refs | {ref["id"]}, referenced=True, in_script=is_script, affine=affine)
         for child in el:
-            walk(child, computed, size, transforms, refs, in_script=is_script, affine=affine)
+            walk(
+                child,
+                computed,
+                size,
+                transforms,
+                refs,
+                in_script=is_script,
+                in_text=next_in_text,
+                text_dy_state=child_dy_state,
+                affine=affine,
+            )
 
     walk(root, {"fill": "#000", "stroke": "none", "color": "#000"}, 16, (), frozenset())
     return texts, colors, gradient_colors, edge_warnings
@@ -659,7 +761,11 @@ def inspect_and_sanitize_external_svg(
                     _reject("unresolved SVG fragment reference")
         if el.get("href", "").startswith("#") and el.attrib["href"][1:] not in ids:
             _reject("unresolved SVG href reference")
-    _normalize_baseline_shifts(root)
+    # Strip any untrusted raw data-script attributes before normalization so ONLY
+    # legitimately normalized baseline-shift elements carry internal data-script.
+    for el in root.iter():
+        el.attrib.pop("data-script", None)
+    _normalize_baseline_shifts(root, view_box)
     texts, colors, gradient_colors, edge_warnings = _inspect_content(root, ids, view_box)
     outlined |= not texts and glyph_like_paths >= 20
 
