@@ -115,6 +115,8 @@ py -3.12 -m venv .venv
 
 **哪些部分能直接改？** 文字、化学上下标、箭头和图例是原生对象。照片、三维渲染图和外部 SVG 面板在 PPTX 里可以整块移动。要改变孔道形貌或粒子位置，请改绘图源码。07 的合成 SVG 保留矢量路径，在 PPTX 中则是 4 个插图面板、25 个文本框和 26 个原生矢量形状。
 
+**上下标排版与真机字形防遮挡。** 化学式、同位素与数学上下标（如 `H_2O`、`Fe^{2+}`、`^{13}C`、`Li_7La_3Zr_2O_{12}` 及 Unicode 上下标）在 SVG 中统一以 Illustrator 兼容的 SVG 1.1 数值 `dy` 偏移与复位输出，在 PPTX 中映射为原生 `baseline` 偏移，并在 `scidrawing sync` 双向回写时保持斜体数学变量、字面下划线与段落换行一致。中英混排按 `cjk_font_family` 真实全角字宽和上下标扩增行距计算背景框与避让留白，减少下标被底边截断或行间碰撞。外部 SVG 导入自动规范化 `baseline-shift` 并提示画布边缘文字裁切风险；需要逐字形核验时，可通过 `audit_publication_compliance(..., check_svg_geometry=True)`、`review_external_figure(..., check_svg_geometry=True)` 或 `svg_bbox_guard.audit_svg_geometry()` 在沙箱无头 Chrome CDP 中读取真实渲染包围盒，检出上下标越界、容器溢出、多行碰撞和标签重叠。
+
 <details>
 <summary>看一个标注如何跟随底图移动</summary>
 
@@ -740,7 +742,7 @@ scidrawing asset pick build/views C --quality final --out build/final --save-sty
 
 ### 源码与研究资料
 
-- **绘图与合成**　[开放素材](sci_fig/backends/open_assets.py) · [底图清洗](sci_fig/backends/image_prep.py) · [一键棚拍](sci_fig/backends/mesh_shoot.py) · [自由画布](sci_fig/compositor/open_canvas.py) · [自动排版与避让](sci_fig/compositor/auto_layout.py) · [导出与极速预览](sci_fig/export/) · [成图检查](sci_fig/validation/external_review.py)
+- **绘图与合成**　[开放素材](sci_fig/backends/open_assets.py) · [底图清洗](sci_fig/backends/image_prep.py) · [一键棚拍](sci_fig/backends/mesh_shoot.py) · [自由画布](sci_fig/compositor/open_canvas.py) · [化学式与中英排版](sci_fig/compositor/chem_text.py) · [自动排版与避让](sci_fig/compositor/auto_layout.py) · [导出与极速预览](sci_fig/export/) · [成图检查](sci_fig/validation/external_review.py) · [真机字形几何门禁](sci_fig/validation/svg_bbox_guard.py)
 - **轻交互与集成**　[PPTX 双向桥](sci_fig/pptx_bridge.py) · [本地预览器](sci_fig/preview_server.py) · [MCP 服务](sci_fig/mcp/server.py) · [一键接入](sci_fig/setup_mcp.py) · [Agent 技能](skills/) · [回归测试](tests/run_regression.py)
 - **示例**　[原创全模态实战图](examples/open_showcase/) · [论文对照](examples/journal_benchmark_open/) · [二维图元](examples/editorial_2d/) · [跨学科混排](examples/disciplines_v3/) · [三维素材](examples/showcase_v3/)
 - **论文语料**　[检索脚本](docs/research/collect_journal_figure_corpus.py)和[调研报告](docs/journal_visual_corpus_report.md)记录了 Europe PMC 中 2,500 篇开放论文的元数据与筛选范围。

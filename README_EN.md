@@ -115,6 +115,8 @@ Open `build/readme-film/figure_editable.pptx` and try changing a process label o
 
 **What can you edit?** Labels, chemical subscripts and superscripts, arrows and legends are native objects. In PowerPoint, photos, 3D renders and imported SVG panels move as individual pictures. Edit the artwork source to change pore geometry or particle positions. Example 07 retains vector paths in SVG. Its PPTX contains four picture panels, 25 text boxes and 26 native vector shapes.
 
+**Subscript/superscript typography & live glyph geometry guard.** Chemical formulas, isotopes and math scripts (such as `H_2O`, `Fe^{2+}`, `^{13}C`, `Li_7La_3Zr_2O_{12}`, and Unicode sub/superscripts) are normalized into Illustrator-compatible SVG 1.1 numeric `dy` shifts/resets and native PPTX `baseline` offsets, preserving italic math variables, literal underscores and line wrapping across `scidrawing sync` round-trips. Bilingual Latin/CJK labels use full-width `cjk_font_family` metrics and script-aware line spacing so subscripts do not clip at box edges or collide across lines. Imported external SVGs automatically normalize `baseline-shift` and flag edge-clipping risks; for rendered-glyph verification, `audit_publication_compliance(..., check_svg_geometry=True)`, `review_external_figure(..., check_svg_geometry=True)`, and `svg_bbox_guard.audit_svg_geometry()` inspect real Chromium CDP bounding boxes inside an isolated sandbox to catch canvas clipping, container overflow, multiline collisions and label overlap.
+
 <details>
 <summary>How a callout follows an image</summary>
 
@@ -716,7 +718,7 @@ Once a main figure is close to final, lock critical objects in out-of-band `.loc
 
 ### Source code and research materials
 
-- **Drawing and composition** · [Asset import](sci_fig/backends/open_assets.py) · [Image prep](sci_fig/backends/image_prep.py) · [Mesh studio shoot](sci_fig/backends/mesh_shoot.py) · [Free canvas](sci_fig/compositor/open_canvas.py) · [Auto layout & solver](sci_fig/compositor/auto_layout.py) · [Export & fast preview](sci_fig/export/) · [File review](sci_fig/validation/external_review.py)
+- **Drawing and composition** · [Asset import](sci_fig/backends/open_assets.py) · [Image prep](sci_fig/backends/image_prep.py) · [Mesh studio shoot](sci_fig/backends/mesh_shoot.py) · [Free canvas](sci_fig/compositor/open_canvas.py) · [Chemistry & CJK typography](sci_fig/compositor/chem_text.py) · [Auto layout & solver](sci_fig/compositor/auto_layout.py) · [Export & fast preview](sci_fig/export/) · [File review](sci_fig/validation/external_review.py) · [CDP glyph geometry guard](sci_fig/validation/svg_bbox_guard.py)
 - **Interactive bridges & integration** · [PPTX bridge](sci_fig/pptx_bridge.py) · [Local previewer](sci_fig/preview_server.py) · [MCP server](sci_fig/mcp/server.py) · [MCP setup](sci_fig/setup_mcp.py) · [Agent skills](skills/) · [Regression tests](tests/run_regression.py)
 - **Examples** · [Original showcases](examples/open_showcase/) · [Published figures](examples/journal_benchmark_open/) · [2D primitives](examples/editorial_2d/) · [Mixed panels](examples/disciplines_v3/) · [3D assets](examples/showcase_v3/)
 - **Literature corpus** · The [collection script](docs/research/collect_journal_figure_corpus.py) and [report](docs/journal_visual_corpus_report.md) document the metadata and selection criteria for 2,500 open-access papers in Europe PMC.
