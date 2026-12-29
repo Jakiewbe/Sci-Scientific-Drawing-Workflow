@@ -43,7 +43,7 @@ _ID = r"[^\s#'\"()<>\\]+"
 _URL = re.compile(r"""url\(\s*(?P<quote>['"]?)#(?P<id>""" + _ID + r""")(?P=quote)\s*\)""", re.I)
 _SELECTOR = re.compile(r"(?P<tag>\*|[a-zA-Z][\w-]*)?(?P<qualifier>[.#][\w-]+)?\Z")
 _NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
-_FONT_SIZE = re.compile(rf"({_NUMBER})(px|pt|pc|mm|cm|in|em|%|)?\Z")
+_FONT_SIZE = re.compile(rf"({_NUMBER})(px|pt|pc|mm|cm|in|em|%|)?\Z", re.I)
 _LENGTH_FACTORS = {"": 1, "px": 1, "pt": 96 / 72, "pc": 16, "mm": 96 / 25.4, "cm": 96 / 2.54, "in": 96}
 _GLYPH = re.compile(r"(?:DejaVuSans|Arial|LiberationSans|STIX|ComputerModern)[\w-]*-[0-9a-f]{2,6}$", re.I)
 
@@ -161,7 +161,7 @@ def _size(value: str, parent: float | None) -> float:
     m = _FONT_SIZE.fullmatch(value.strip())
     if not m:
         return math.nan
-    number, unit = float(m[1]), m[2] or ""
+    number, unit = float(m[1]), (m[2] or "").lower()
     if unit in ("em", "%"):
         return number * parent / (100 if unit == "%" else 1) if parent is not None else math.nan
     return number * _LENGTH_FACTORS[unit]
@@ -283,12 +283,95 @@ def _coord_value(raw: str | None, ref_size: float | None = None, em_ref: float |
     m = _FONT_SIZE.fullmatch(tok)
     if not m:
         return math.nan
-    number, unit = float(m[1]), m[2] or ""
+    number, unit = float(m[1]), (m[2] or "").lower()
     if unit == "%":
         return number * ref_size / 100.0 if ref_size is not None else math.nan
     if unit == "em":
         return number * em_ref if em_ref is not None else math.nan
     return number * _LENGTH_FACTORS[unit]
+
+
+def _has_descendant_baseline_shift(el: ET.Element) -> bool:
+    """Return True if any descendant `<tspan>` carries a `baseline-shift` attribute."""
+    return any(
+        desc is not el and desc.tag == "tspan" and desc.get("baseline-shift") is not None
+        for desc in el.iter()
+    )
+
+
+def classify_svg_script_tspan(
+    tag: str,
+    el: ET.Element,
+    parent_size: float,
+    eff_size: float,
+    *,
+    vb_h: float | None,
+    dy_state: dict[str, float] | None,
+    in_script: bool = False,
+    baseline_shift: str = "",
+    allow_trusted_data_script: bool = False,
+) -> bool:
+    """Single-source SVG sub/superscript classifier shared across all SVG auditors.
+
+    Resolves `%` `dy` against `vb_h` (viewBox height, never `parent_size`) and `em`
+    against `eff_size`, tracks cumulative baseline `dy_state["cur_dy"]` per `<text>`,
+    and never exempts independently positioned lines (`x` or `y`) or baseline resets.
+    """
+    if dy_state is None:
+        dy_state = {"cur_dy": 0.0}
+    if tag == "text":
+        dy_state["cur_dy"] = 0.0
+        return False
+    if tag != "tspan":
+        return False
+
+    starts_new_line = (el.get("x") is not None or el.get("y") is not None)
+    if starts_new_line:
+        dy_state["cur_dy"] = 0.0
+        return False
+
+    size_ok = (
+        math.isfinite(parent_size)
+        and parent_size > 0
+        and math.isfinite(eff_size)
+        and eff_size > 0
+    )
+    dy_raw = el.get("dy")
+    em_ref = eff_size if (math.isfinite(eff_size) and eff_size > 0) else (
+        parent_size if (math.isfinite(parent_size) and parent_size > 0) else None
+    )
+    dy_val = _coord_value(dy_raw, ref_size=vb_h, em_ref=em_ref) if dy_raw is not None else math.nan
+    has_dy = dy_raw is not None and math.isfinite(dy_val) and abs(dy_val) > 1e-6
+    small_dy = has_dy and size_ok and abs(dy_val) <= 0.65 * parent_size + 1e-6
+
+    prev_cur_dy = float(dy_state.get("cur_dy", 0.0))
+    if has_dy and not small_dy:
+        next_cur_dy = 0.0
+    elif has_dy:
+        next_cur_dy = prev_cur_dy + dy_val
+    else:
+        next_cur_dy = prev_cur_dy
+    dy_state["cur_dy"] = round(next_cur_dy, 4)
+
+    bs = (baseline_shift or "").strip().lower()
+    ds = (el.get("data-script") or "").strip().lower()
+    meaningful_offset = size_ok and abs(next_cur_dy) >= max(0.08 * parent_size, 1e-4)
+
+    if in_script and bs != "baseline" and (not has_dy or (small_dy and meaningful_offset)):
+        return True
+    if size_ok and bs in ("sub", "super") and eff_size <= parent_size * 1.001 and (not has_dy or small_dy):
+        return True
+    if (
+        allow_trusted_data_script
+        and size_ok
+        and ds in ("sub", "super")
+        and eff_size <= parent_size * 1.001
+        and (not has_dy or small_dy)
+    ):
+        return True
+    if small_dy and meaningful_offset and eff_size <= parent_size * 0.85 + 1e-6:
+        return True
+    return False
 
 
 def _first_coord(raw: str | None, ref_size: float | None = None, *, em_ref: float | None = None) -> float:
@@ -442,6 +525,7 @@ def _normalize_baseline_shifts(
                     bs_raw is not None
                     or abs(child_base_dy - state["script_dy"]) > 1e-6
                     or abs(state["pending_line_dy"]) > 1e-6
+                    or _has_descendant_baseline_shift(child)
                 ):
                     child.attrib.pop("dy", None)
                     state["pending_line_dy"] = round(state["pending_line_dy"] + existing_dy, 2)
@@ -493,46 +577,33 @@ def _inspect_content(
             transforms += (el.attrib["transform"],)
             affine = _affine_mul(affine, _parse_affine(el.attrib["transform"]))
         bs_val = (el.get("baseline-shift") or computed.get("baseline-shift") or "").strip().lower()
-        ds_val = (el.get("data-script") or "").strip().lower()
         next_in_text = in_text or (tag == "text")
         if tag == "text":
             child_dy_state: dict[str, float] | None = {"cur_dy": 0.0}
-            is_script = False
+            is_script = classify_svg_script_tspan(
+                tag,
+                el,
+                parent_size,
+                size,
+                vb_h=vh,
+                dy_state=child_dy_state,
+                in_script=False,
+                baseline_shift=bs_val,
+                allow_trusted_data_script=True,
+            )
         elif tag == "tspan" and in_text:
             child_dy_state = text_dy_state if text_dy_state is not None else {"cur_dy": 0.0}
-            starts_new_line = (el.get("x") is not None or el.get("y") is not None)
-            if el.get("y") is not None:
-                child_dy_state["cur_dy"] = 0.0
-            dy_raw = el.get("dy")
-            dy_em_ref = size if math.isfinite(size) and size > 0 else parent_size
-            dy_val = _coord_value(dy_raw, ref_size=vh, em_ref=dy_em_ref) if dy_raw is not None else 0.0
-            has_dy = dy_raw is not None and math.isfinite(dy_val) and abs(dy_val) > 1e-6
-            size_ok = math.isfinite(size) and math.isfinite(parent_size) and parent_size > 0
-            small_dy = has_dy and size_ok and abs(dy_val) <= 0.65 * parent_size + 1e-6
-            if starts_new_line or (has_dy and not small_dy):
-                next_cur_dy = 0.0
-            elif has_dy:
-                next_cur_dy = child_dy_state["cur_dy"] + dy_val
-            else:
-                next_cur_dy = child_dy_state["cur_dy"]
-            child_dy_state["cur_dy"] = round(next_cur_dy, 4)
-            if starts_new_line:
-                is_script = False
-            elif in_script:
-                is_script = True
-            else:
-                has_trusted_script = (
-                    (ds_val in ("sub", "super") or bs_val in ("sub", "super"))
-                    and size_ok
-                    and size <= parent_size * 1.001
-                    and (not has_dy or small_dy)
-                )
-                is_dy_script = (
-                    small_dy
-                    and size <= parent_size * 0.85 + 1e-6
-                    and abs(next_cur_dy) > 1e-6
-                )
-                is_script = has_trusted_script or is_dy_script
+            is_script = classify_svg_script_tspan(
+                tag,
+                el,
+                parent_size,
+                size,
+                vb_h=vh,
+                dy_state=child_dy_state,
+                in_script=in_script,
+                baseline_shift=bs_val,
+                allow_trusted_data_script=True,
+            )
         else:
             child_dy_state = text_dy_state
             is_script = False

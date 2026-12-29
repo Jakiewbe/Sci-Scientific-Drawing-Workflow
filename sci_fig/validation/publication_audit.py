@@ -23,6 +23,7 @@ from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
+from sci_fig.backends.external_svg import classify_svg_script_tspan
 from sci_fig.compositor.chem_text import ALLOWED_FONT_FAMILIES, CJK_FONT_FAMILIES, effective_line_spacing, strip_rich_markup
 from sci_fig.compositor.chrome import resolve_node_style
 from sci_fig.compositor.layout_guard import estimate_text_bbox_mm, measure_text_width_mm, outside_canvas
@@ -571,65 +572,25 @@ def _walk_svg_text_nodes(
     next_paint = (fill, stroke, sw, fop, sop)
     tag = _local_tag(el.tag)
     bs = (_get_svg_prop(el, "baseline-shift") or "").strip().lower()
-    ds = (el.get("data-script") or "").strip().lower()
     own_user = _parse_svg_font_size_user(_get_svg_prop(el, "font-size"), parent_user)
     eff_user = own_user if own_user is not None else parent_user
     if tag == "text":
-        is_sub = False
         child_dy_state: Optional[Dict[str, float]] = {"cur_dy": 0.0}
     elif tag == "tspan":
         child_dy_state = dy_state if dy_state is not None else {"cur_dy": 0.0}
-        has_x = el.get("x") is not None
-        has_y = el.get("y") is not None
-        starts_new_line = has_x or has_y
-        if has_y:
-            child_dy_state["cur_dy"] = 0.0
-        dy_val = _parse_svg_coord_user(el.get("dy"), pct_ref=vb_h, em_ref=eff_user)
-        has_dy = dy_val is not None and abs(dy_val) > 1e-6
-        small_dy = has_dy and parent_user > 0 and abs(dy_val) <= 0.65 * parent_user + 1e-6
-        if starts_new_line:
-            next_cur_dy = dy_val if (has_y and small_dy) else 0.0
-        elif has_dy and not small_dy:
-            next_cur_dy = 0.0
-        elif has_dy:
-            next_cur_dy = child_dy_state["cur_dy"] + dy_val
-        else:
-            next_cur_dy = child_dy_state["cur_dy"]
-        child_dy_state["cur_dy"] = round(next_cur_dy, 4)
-
-        if in_sub_super and not starts_new_line:
-            is_sub = True
-        elif (
-            bs in ("sub", "super")
-            and not starts_new_line
-            and parent_user > 0
-            and eff_user <= parent_user * 1.001
-            and (not has_dy or small_dy)
-        ):
-            is_sub = True
-        elif (
-            ds in ("sub", "super")
-            and parent_user > 0
-            and eff_user <= parent_user * 0.85 + 1e-6
-            and (
-                (not starts_new_line and abs(next_cur_dy) > 1e-6 and (not has_dy or small_dy))
-                or (has_y and small_dy)
-            )
-        ):
-            is_sub = True
-        elif (
-            not starts_new_line
-            and small_dy
-            and abs(next_cur_dy) > 1e-6
-            and parent_user > 0
-            and eff_user <= parent_user * 0.85 + 1e-6
-        ):
-            is_sub = True
-        else:
-            is_sub = False
     else:
-        is_sub = in_sub_super
         child_dy_state = dy_state
+    is_sub = classify_svg_script_tspan(
+        tag,
+        el,
+        parent_user,
+        eff_user,
+        vb_h=vb_h,
+        dy_state=child_dy_state,
+        in_script=in_sub_super,
+        baseline_shift=bs,
+        allow_trusted_data_script=False,
+    )
     eff_pt = eff_user * mm_per_user_unit * (72.0 / 25.4)
     own_ff = _get_svg_prop(el, "font-family")
     eff_ff = own_ff.strip() if (own_ff and own_ff.strip()) else inherited_font_family
@@ -766,6 +727,17 @@ def _estimate_svg_text_canvas_bbox(
         )
         return w_mm / sx_mm
 
+    def _line_end_x_u(x_u: float, ln: Optional[Dict[str, Any]], fallback_anchor: str) -> float:
+        prev_w = _approx_line_width_u(ln)
+        if prev_w <= 0.0:
+            return x_u
+        prev_anchor = ln["anchor"] if ln is not None else fallback_anchor
+        if prev_anchor == "start":
+            return x_u + prev_w
+        if prev_anchor == "middle":
+            return x_u + 0.5 * prev_w
+        return x_u
+
     if el.text:
         _append_chunk(el.text, text_font_user, root_anchor, root_latin, root_cjk, root_bold)
 
@@ -818,7 +790,10 @@ def _estimate_svg_text_canvas_bbox(
                 repositioned = False
                 if sp_x is not None or sp_y is not None:
                     repositioned = True
-                    nx = (sp_x if sp_x is not None else cur_x_u) + (sp_dx or 0.0)
+                    if sp_x is not None:
+                        nx = sp_x + (sp_dx or 0.0)
+                    else:
+                        nx = _line_end_x_u(cur_x_u, cur_line, p_anchor) + (sp_dx or 0.0)
                     if sp_y is not None:
                         if is_script_span and small_dy:
                             ny = sp_y

@@ -1071,6 +1071,153 @@ class SvgBboxGuardTests(unittest.TestCase):
         self.assertIn("padding", edge_warns[0]["suggested_patch"].get("hint", "").lower())
         self.assertEqual([i for i in issues_edge if i["severity"] == "error"], [], issues_edge)
 
+    # ------------------------------------------------------------------
+    # Codex Round 2 fixes: quoted/spaced local #fragment URLs, CDP payload
+    # schema validation, rotated container & multiline corner containment
+    # ------------------------------------------------------------------
+    def test_external_review_quoted_spaced_local_fragment_urls_and_external_rejection(self) -> None:
+        """BLOCKING #1: quoted/spaced local #fragment URLs pass review + CDP; real external URLs still fail."""
+        self._require_chrome()
+        with tempfile.TemporaryDirectory(prefix="scifig_r2_b1_urls_") as td:
+            base = Path(td)
+            safe_svg = (
+                '<?xml version="1.0" encoding="utf-8"?>'
+                '<svg xmlns="http://www.w3.org/2000/svg" width="120mm" height="60mm" viewBox="0 0 120 60">'
+                '<defs><linearGradient id="grad"><stop offset="0%" stop-color="#E0F2FE"/>'
+                '<stop offset="100%" stop-color="#BAE6FD"/></linearGradient></defs>'
+                '<style>.card { fill: /* local */ url( \'#grad\' ); }</style>'
+                '<rect x="0" y="0" width="120" height="60" fill="#FFFFFF"/>'
+                '<rect x="6" y="8" width="22" height="12" style="fill:url(\'#grad\')"/>'
+                '<rect x="34" y="8" width="22" height="12" style="fill:url( #grad )"/>'
+                '<rect x="62" y="8" width="22" height="12" fill="url( \'#grad\' )"/>'
+                '<rect x="90" y="8" width="22" height="12" class="card"/>'
+                '<text id="lbl_ok" x="60" y="40" text-anchor="middle" font-family="Arial" font-size="3.18" fill="#0F172A">'
+                'Local Fragment Gradients</text>'
+                '</svg>'
+            )
+            safe_path = base / "local_frag.svg"
+            safe_path.write_text(safe_svg, encoding="utf-8")
+            rep_ok = review_external_figure(safe_path, journal="nature_double", check_svg_geometry=True)
+            self.assertNotIn("SVG_EXTERNAL_LINK", {f["code"] for f in rep_ok["findings"]}, rep_ok["findings"])
+            self.assertEqual(rep_ok["status"], "PASS", rep_ok["findings"])
+            self.assertTrue(rep_ok["metrics"]["svg_geometry_audit"]["checked"])
+            self.assertEqual(rep_ok["metrics"]["svg_geometry_audit"]["status"], "PASS")
+
+            evil_cases = (
+                ("http_quoted", '<rect x="10" y="10" width="20" height="10" style="fill:url(\'http://evil/x\')"/>'),
+                ("file_scheme", '<rect x="10" y="10" width="20" height="10" style="fill:url(file:///c:/x)"/>'),
+                ("css_import", '<style>@import url("http://evil/a.css");</style>'),
+                ("data_html", '<rect x="10" y="10" width="20" height="10" style="fill:url(data:text/html,x)"/>'),
+                ("attr_http", '<rect x="10" y="10" width="20" height="10" fill="url(\'http://evil/x\')"/>'),
+                ("unclosed_url", '<rect x="10" y="10" width="20" height="10" style="fill:url(http://evil/x"/>'),
+                ("hex_escaped_import", '<style>@\\69 mport "http://evil/a.css";</style>'),
+            )
+            for name, snippet in evil_cases:
+                with self.subTest(case=name):
+                    p = base / f"evil_{name}.svg"
+                    p.write_text(
+                        _svg_wrap(
+                            f'{snippet}<text id="t" x="60" y="40" font-family="Arial" font-size="3.18" fill="#0F172A">X</text>'
+                        ),
+                        encoding="utf-8",
+                    )
+                    with patch(
+                        "sci_fig.validation.svg_bbox_guard.audit_svg_geometry",
+                        side_effect=AssertionError("CDP must be blocked when external ref is present"),
+                    ):
+                        rep_evil = review_external_figure(p, journal="nature_double", check_svg_geometry=True)
+                    self.assertEqual(rep_evil["status"], "FAIL", rep_evil)
+                    self.assertIn("SVG_EXTERNAL_LINK", {f["code"] for f in rep_evil["findings"]}, rep_evil["findings"])
+                    self.assertEqual(rep_evil["metrics"]["svg_geometry_audit"]["status"], "BLOCKED_EXTERNAL_REF")
+                    self.assertFalse(rep_evil["metrics"]["svg_geometry_audit"]["checked"])
+
+    def test_malformed_cdp_payload_schema_fails_closed(self) -> None:
+        """Round 2 suggestion: empty or malformed eval_svg_metrics payloads must return ERROR, never PASS."""
+        svg = _svg_wrap('<text id="t" x="20" y="25" font-family="Arial" font-size="3.18">OK</text>')
+        bad_payloads = (
+            ("empty_dict", {}),
+            ("none_svg_rect_px", {"svg_rect_px": None}),
+            ("zero_svg_rect_px", {"svg_rect_px": {"width": 0, "height": 50}, "texts": []}),
+            ("bad_texts_type", {"svg_rect_px": {"width": 100, "height": 50}, "texts": "oops"}),
+            ("bad_text_rect", {"svg_rect_px": {"width": 100, "height": 50}, "texts": [{"id": "t", "rect": None}]}),
+        )
+        for name, payload in bad_payloads:
+            with self.subTest(case=name), patch(
+                "sci_fig.validation.svg_bbox_guard.find_chrome_bin", return_value=Path("chrome.exe")
+            ), patch(
+                "sci_fig.export.chrome_session.PersistentChromePreview.eval_svg_metrics",
+                return_value=payload,
+            ):
+                rep = audit_svg_geometry(svg)
+                self.assertEqual(rep["status"], "ERROR", f"{name}: {rep}")
+                self.assertFalse(rep["checked"], f"{name}: {rep}")
+                self.assertTrue(rep["available"], f"{name}: {rep}")
+                self.assertTrue(
+                    any(f["code"] == "SVG_GEOMETRY_AUDIT_FAILED" and f["severity"] == "error" for f in rep["findings"]),
+                    f"{name}: {rep['findings']}",
+                )
+
+    def test_rotated_container_and_multiline_corner_containment(self) -> None:
+        """Round 2 suggestion: rotated rounded-rect/ellipse and multiline corner protrusion checks."""
+        self._require_chrome()
+        svg = _svg_wrap(
+            # 1. Rotated rounded-rect (30 deg around (28, 25)) with unrotated text protruding past rotated edges/corners
+            #    while remaining inside the container's world AABB!
+            '<rect id="rot_rect_ovf_bg" x="18" y="21" width="20" height="8" rx="3" ry="3" '
+            'transform="rotate(30 28 25)" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="0.25"/>'
+            '<text id="rot_rect_ovf" x="28" y="26.0" text-anchor="middle" font-family="Arial" font-size="3.18" fill="#0F172A">'
+            'CATALYST</text>'
+            # 2. Rotated ellipse (30 deg around (72, 25)) with unrotated text protruding outside rotated ellipse boundary
+            '<ellipse id="rot_ell_ovf_bg" cx="72" cy="25" rx="11" ry="4.5" '
+            'transform="rotate(30 72 25)" fill="#F5F3FF" stroke="#7C3AED" stroke-width="0.25"/>'
+            '<text id="rot_ell_ovf" x="72" y="26.0" text-anchor="middle" font-family="Arial" font-size="3.18" fill="#0F172A">'
+            'REACTION</text>'
+            # 3. Centered short text inside rotated rounded-rect -> MUST pass cleanly
+            '<rect id="rot_rect_ok_bg" x="18" y="42" width="20" height="9" rx="3" ry="3" '
+            'transform="rotate(30 28 46.5)" fill="#ECFDF5" stroke="#059669" stroke-width="0.25"/>'
+            '<text id="rot_rect_ok" x="28" y="47.5" text-anchor="middle" font-family="Arial" font-size="2.8" fill="#0F172A">'
+            'Fe</text>'
+            # 4. Co-rotated text cleanly inside rotated rounded-rect -> MUST pass cleanly
+            '<g transform="rotate(30 72 46.5)">'
+            '<rect id="rot_both_ok_bg" x="58" y="42" width="28" height="9" rx="3" ry="3" '
+            'fill="#ECFDF5" stroke="#059669" stroke-width="0.25"/>'
+            '<text id="rot_both_ok" x="72" y="47.5" text-anchor="middle" font-family="Arial" font-size="2.8" fill="#0F172A">'
+            'Catalyst</text>'
+            '</g>'
+            # 5. Multiline text inside rounded container where line 1's bottom corners protrude outside rx=5 arc
+            #    while staying strictly inside the outer rectangle [98, 20, 116, 31] on all 4 edges!
+            '<rect id="ml_round_ovf_bg" x="98" y="20" width="18" height="11" rx="5" ry="5" '
+            'fill="#FEF3C7" stroke="#D97706" stroke-width="0.25"/>'
+            '<text id="ml_round_ovf" x="107" y="24.2" text-anchor="middle" font-family="Arial" font-size="3.1" fill="#0F172A">'
+            '<tspan x="107" y="24.2">Fe</tspan>'
+            '<tspan x="107" y="29.8">CATALYST</tspan>'
+            '</text>',
+            w_mm=125.0,
+            h_mm=60.0,
+        )
+        meas = measure_svg_text_geometry(svg)
+        self.assertTrue(meas["available"])
+        by_id = {t["id"]: t for t in meas["texts"]}
+        # Confirm all 3 overflow counterexamples stay strictly inside their containers' world AABBs
+        for tid in ("rot_rect_ovf", "rot_ell_ovf", "ml_round_ovf"):
+            tr = by_id[tid]["rect"]
+            cr = by_id[tid]["container"]["rect"]
+            self.assertGreater(tr["x0"], cr["x0"], f"{tid} should be inside world AABB left")
+            self.assertLess(tr["x1"], cr["x1"], f"{tid} should be inside world AABB right")
+            self.assertGreater(tr["y0"], cr["y0"], f"{tid} should be inside world AABB top")
+            self.assertLess(tr["y1"], cr["y1"], f"{tid} should be inside world AABB bottom")
+
+        rep = audit_svg_geometry(svg)
+        ovf_by_id = {f["target_id"]: f for f in rep["findings"] if f["code"] == "SVG_TEXT_OVERFLOWS_CONTAINER"}
+        self.assertEqual(set(ovf_by_id.keys()), {"rot_rect_ovf", "rot_ell_ovf", "ml_round_ovf"}, rep["findings"])
+        self.assertNotIn("rot_rect_ok", ovf_by_id)
+        self.assertNotIn("rot_both_ok", ovf_by_id)
+        ml_corners = ovf_by_id["ml_round_ovf"]["details"].get("corner_protrusions_mm") or {}
+        self.assertTrue(
+            any(k.startswith("line1_") for k in ml_corners),
+            f"Expected per-line line1_* corner protrusion on ml_round_ovf, got {ml_corners}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -938,6 +938,186 @@ class SubscriptTypographyGuardTests(unittest.TestCase):
                 issues_cjk,
             )
 
+    def test_external_svg_nested_wrapper_dy_preserved_with_descendant_baseline_shift(self) -> None:
+        """BLOCKING #3: wrapper <tspan x='20' dy='12'> with descendant baseline-shift must defer dy to first visible descendant."""
+        from sci_fig.backends.external_svg import inspect_and_sanitize_external_svg
+
+        cases = (
+            (
+                "one_level_wrapper",
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60">'
+                '<text x="20" y="30" font-family="Arial" font-size="10">'
+                'Line1<tspan id="wrap1" x="20" dy="12"><tspan font-size="7" baseline-shift="sub">2</tspan>O</tspan>'
+                '</text>'
+                '</svg>',
+            ),
+            (
+                "two_level_wrapper",
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60">'
+                '<text x="20" y="30" font-family="Arial" font-size="10">'
+                'Line1<tspan id="wrap1" x="20" dy="12">'
+                '<tspan id="wrap2" font-style="italic"><tspan font-size="7" baseline-shift="sub">2</tspan></tspan>O'
+                '</tspan>'
+                '</text>'
+                '</svg>',
+            ),
+        )
+        for name, svg_xml in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory(prefix="extsvg_r2_b3_") as td:
+                p = Path(td) / "case.svg"
+                p.write_text(svg_xml, encoding="utf-8")
+                insp = inspect_and_sanitize_external_svg(p, f"r2_b3_{name}")
+                ser = ET.tostring(insp.root, encoding="unicode")
+                self.assertNotIn("baseline-shift", ser)
+                t_el = next(insp.root.iter("text"))
+                wrappers = [sp for sp in t_el.iter("tspan") if (sp.get("id") or "").endswith(("wrap1", "wrap2"))]
+                self.assertGreaterEqual(len(wrappers), 1, ser)
+                for w_el in wrappers:
+                    self.assertIsNone(w_el.get("dy"), f"{name}: wrapper kept dy: {ser}")
+                sub_span = next(sp for sp in t_el.iter("tspan") if (sp.text or "") == "2")
+                self.assertIsNotNone(sub_span.get("dy"), f"{name}: sub span missing dy: {ser}")
+                self.assertAlmostEqual(float(sub_span.get("dy")), 14.5, places=2, msg=ser)
+                o_span = next(sp for sp in t_el.iter("tspan") if (sp.text or "") == "O")
+                self.assertIsNotNone(o_span.get("dy"), f"{name}: trailing O missing reset dy: {ser}")
+                self.assertAlmostEqual(float(o_span.get("dy")), -2.5, places=2, msg=ser)
+                net_dy = sum(float(sp.get("dy")) for sp in t_el.iter("tspan") if sp.get("dy") is not None)
+                self.assertAlmostEqual(net_dy, 12.0, places=2, msg=ser)
+
+    def test_single_source_script_classifier_blocks_percent_dy_reset_and_spoofed_y(self) -> None:
+        """BLOCKING #4: single-source script classifier blocks % dy vs viewBox, cur_dy==0 reset, and spoofed data-script."""
+        from sci_fig.validation.external_review import review_external_figure
+        from sci_fig.validation.publication_audit import audit_publication_compliance
+
+        with tempfile.TemporaryDirectory(prefix="r2_b4_extrev_") as td:
+            # 4a. external_review: dy="20%" on 100mm/100u SVG shifts 20u (NOT 0.7u) -> 3.97pt caption MUST fail floor
+            p_pct = Path(td) / "pct_dy.svg"
+            p_pct.write_text(
+                '<?xml version="1.0" encoding="utf-8"?>'
+                '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">'
+                '<text x="20" y="30" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                'Body<tspan dy="20%" font-size="1.4">caption</tspan>'
+                '</text></svg>',
+                encoding="utf-8",
+            )
+            rep_pct = review_external_figure(p_pct, journal="nature_double")
+            self.assertIn("FONT_TOO_SMALL", {f["code"] for f in rep_pct["findings"]}, rep_pct)
+            self.assertIsNotNone(rep_pct["metrics"]["min_font_pt"])
+            self.assertLess(rep_pct["metrics"]["min_font_pt"], 5.0, rep_pct["metrics"])
+
+            # 4b. external_review: dy="1" followed by dy="-1" returns to cur_dy==0 -> span 2 MUST fail floor
+            p_reset = Path(td) / "dy_reset.svg"
+            p_reset.write_text(
+                '<?xml version="1.0" encoding="utf-8"?>'
+                '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">'
+                '<text x="20" y="30" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                'Body<tspan dy="1" font-size="1.4">a</tspan>'
+                '<tspan dy="-1" font-size="1.4">body back</tspan>'
+                '</text></svg>',
+                encoding="utf-8",
+            )
+            rep_reset = review_external_figure(p_reset, journal="nature_double")
+            self.assertIn("FONT_TOO_SMALL", {f["code"] for f in rep_reset["findings"]}, rep_reset)
+            self.assertIsNotNone(rep_reset["metrics"]["min_font_pt"])
+            self.assertLess(rep_reset["metrics"]["min_font_pt"], 5.0, rep_reset["metrics"])
+
+        # 4c. publication_audit: spoofed <tspan data-script="sub" x="20" y="60" dy="0.1" font-size="1.4"> MUST fail floor
+        ir = build_chrome_verification_ir()
+        with tempfile.TemporaryDirectory(prefix="r2_b4_pub_") as td:
+            proj = Path(td) / "b4_r2.project"
+            compile_figure_v1(ir, proj, backend_tag="vector2d")
+            svg_p = proj / "figure_editable.svg"
+            base_svg = svg_p.read_text(encoding="utf-8")
+            for case_name, snippet in (
+                (
+                    "spoof_x_y_tiny_dy",
+                    '<text id="spoof_xy" x="20" y="40" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                    'Body<tspan data-script="sub" x="20" y="60" dy="0.1" font-size="1.4">fake sub</tspan></text>',
+                ),
+                (
+                    "spoof_tiny_dy_no_xy",
+                    '<text id="spoof_dy" x="20" y="40" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                    'Body<tspan data-script="sub" dy="0.1" font-size="1.4">tiny dy</tspan></text>',
+                ),
+            ):
+                with self.subTest(case=case_name):
+                    svg_p.write_text(
+                        base_svg.replace("</svg>", f'<g id="tmp_r2_b4">{snippet}</g></svg>', 1),
+                        encoding="utf-8",
+                    )
+                    issues, _ = audit_publication_compliance(ir, proj, journal_preset="acs_double")
+                    codes = [i["code"] for i in issues if i["severity"] == "error"]
+                    self.assertIn("FONT_SIZE_BELOW_JOURNAL_FLOOR", codes, issues)
+
+    def test_publication_audit_tspan_y_without_x_continues_from_prev_end_x(self) -> None:
+        """BLOCKING #6: <tspan y='40'> without x inherits previous chunk's end x per SVG 1.1."""
+        import copy
+        from sci_fig.validation.publication_audit import audit_publication_compliance
+
+        ir = copy.deepcopy(build_chrome_verification_ir())
+        ir["meta"]["canvas_mm"] = {"width": 100.0, "height": 60.0}
+        ir["layout"]["nodes"] = [
+            {
+                "node_id": "n_probe",
+                "kind": "scene_group",
+                "ref_id": "g_probe",
+                "entity_id": "e_f",
+                "x_mm": 8.0,
+                "y_mm": 12.0,
+                "w_mm": 32.0,
+                "h_mm": 22.0,
+                "label": "CO_{2}",
+                "style": {"chrome": "frame", "label_position": "bottom", "numbering": "none", "evidence_display": "none"},
+            }
+        ]
+        ir["layout"]["overlays"] = [
+            {
+                "id": "hdr_100",
+                "type": "text",
+                "x_mm": 50.0,
+                "y_mm": 6.0,
+                "z_index": 20,
+                "text": "Canvas 100mm",
+                "align": "center",
+                "font_size_pt": 9.0,
+                "color": "#0F172A",
+            }
+        ]
+        with tempfile.TemporaryDirectory(prefix="r2_b6_tspan_y_") as td:
+            proj = Path(td) / "b6.project"
+            compile_figure_v1(ir, proj, backend_tag="vector2d")
+            svg_p = proj / "figure_editable.svg"
+            base_svg = svg_p.read_text(encoding="utf-8")
+
+            def _inject_ann(snippet: str) -> None:
+                if '<g id="layer_annotations">' in base_svg:
+                    patched = base_svg.replace('<g id="layer_annotations">', f'<g id="layer_annotations">{snippet}', 1)
+                else:
+                    patched = base_svg.replace("</svg>", f'<g id="layer_annotations">{snippet}</g></svg>', 1)
+                svg_p.write_text(patched, encoding="utf-8")
+
+            # <tspan y="40"> without x continues from end of first "WWW" (~99mm -> ~108mm > 100mm) -> MUST flag!
+            _inject_ann(
+                '<text id="tspan_y_only_off" x="90" y="30" font-family="Arial" font-size="3.18" fill="#0F172A">'
+                'WWW<tspan y="40">WWW</tspan></text>'
+            )
+            issues_off, _ = audit_publication_compliance(ir, proj, journal_preset="custom")
+            self.assertTrue(
+                any(i["code"] == "ANNOTATION_OUT_OF_CANVAS" and i["target_id"] == "tspan_y_only_off" for i in issues_off),
+                issues_off,
+            )
+
+            # Explicit x="90" y="40" stays inside [90, ~99mm] <= 100mm -> 0 ANNOTATION_OUT_OF_CANVAS!
+            _inject_ann(
+                '<text id="tspan_xy_ok" x="90" y="30" font-family="Arial" font-size="3.18" fill="#0F172A">'
+                'WWW<tspan x="90" y="40">WWW</tspan></text>'
+            )
+            issues_ok, _ = audit_publication_compliance(ir, proj, journal_preset="custom")
+            self.assertEqual(
+                [i for i in issues_ok if i["code"] == "ANNOTATION_OUT_OF_CANVAS" and i["target_id"] == "tspan_xy_ok"],
+                [],
+                issues_ok,
+            )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

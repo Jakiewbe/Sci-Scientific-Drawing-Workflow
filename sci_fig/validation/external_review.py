@@ -18,6 +18,7 @@ from PIL import Image, ImageColor, ImageOps
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 
+from sci_fig.backends.external_svg import classify_svg_script_tspan
 from sci_fig.compositor.chem_text import ALLOWED_FONT_FAMILIES, CJK_FONT_FAMILIES
 from sci_fig.validation.color_audit import delta_e_lab, simulate_cvd_hex, wcag_contrast_ratio
 from sci_fig.validation.publication_audit import (
@@ -28,6 +29,50 @@ from sci_fig.validation.publication_audit import (
 
 PRESETS = {**JOURNAL_PRESETS, "thesis_a4": {"max_width_mm": 150, "rec_font_pt": 8},
            "slide_16x9": {"max_width_mm": 338.67, "rec_font_pt": 8}}
+
+_CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+_CSS_HEX_ESC_RE = re.compile(r"\\([0-9a-fA-F]{1,6})\s?")
+_CSS_CHAR_ESC_RE = re.compile(r"\\([^\r\n0-9a-fA-F])")
+_CSS_IMPORT_RE = re.compile(r"@import\b", re.IGNORECASE)
+_CSS_URL_CLOSED_RE = re.compile(r"\burl\s*\(([^)]*)\)", re.IGNORECASE)
+_CSS_URL_OPEN_RE = re.compile(r"\burl\s*\(", re.IGNORECASE)
+_SAFE_LOCAL_FRAGMENT_RE = re.compile(r"""^#[^\s"'<>()\\]+$""")
+_SAFE_DATA_IMG_RE = re.compile(
+    r"^data:image/(?:png|jpeg);base64,[A-Za-z0-9+/=\s]+$", re.IGNORECASE
+)
+
+
+def _css_has_external_ref(css_text: str) -> bool:
+    """Return True if CSS/presentation text contains @import or any non-local/non-safe-data url(...)."""
+    if not css_text:
+        return False
+    out = _CSS_COMMENT_RE.sub("", css_text)
+
+    def _decode_hex_esc(match: re.Match[str]) -> str:
+        try:
+            cp = int(match.group(1), 16)
+            if 0 < cp <= 0x10FFFF:
+                return chr(cp)
+        except ValueError:
+            pass
+        return ""
+
+    out = _CSS_HEX_ESC_RE.sub(_decode_hex_esc, out)
+    out = _CSS_CHAR_ESC_RE.sub(r"\1", out)
+    out = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]+", "", out)
+
+    if _CSS_IMPORT_RE.search(out):
+        return True
+
+    for match in _CSS_URL_CLOSED_RE.finditer(out):
+        inner = match.group(1).strip().strip("'\"").strip()
+        if not (_SAFE_LOCAL_FRAGMENT_RE.match(inner) or _SAFE_DATA_IMG_RE.match(inner)):
+            return True
+
+    remainder = _CSS_URL_CLOSED_RE.sub("", out)
+    if _CSS_URL_OPEN_RE.search(remainder):
+        return True
+    return False
 
 
 def _finding(code, message, action, severity="warning"):
@@ -261,17 +306,17 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
         for key, val in el.attrib.items():
             if key.rsplit("}", 1)[-1].lower() in ("href", "src") and not val.strip().startswith(("#", "data:")):
                 external = True
-        style = (el.get("style") or "") + (el.text or "" if el.tag.rsplit("}", 1)[-1].lower() == "style" else "")
-        if re.search(r"@import|url\(\s*['\"]?(?!#|data:image/(?:png|jpeg);base64,)", style, re.I):
+        if _css_has_external_ref(el.get("style") or ""):
+            external = True
+        if el.tag.rsplit("}", 1)[-1].lower() == "style" and _css_has_external_ref(el.text or ""):
             external = True
         for key in ("fill", "stroke", "filter", "clip-path", "mask"):
-            value = _get_svg_prop(el, key) or ""
-            if "url(" in value.lower() and not re.match(r"""url\(\s*['"]?#""", value, re.I):
+            if _css_has_external_ref(el.get(key) or "") or _css_has_external_ref(_get_svg_prop(el, key) or ""):
                 external = True
     if external:
         findings.append(_finding("SVG_EXTERNAL_LINK", "External reference detected.", "Embed the asset or use a local fragment.", "error"))
 
-    def visit(el, parent_size, family, matrix, group_id=""):
+    def visit(el, parent_size, family, matrix, group_id="", cur_vb_h=vb[3], dy_state=None, in_script=False):
         tag = el.tag.rsplit("}", 1)[-1]
         if (
             tag in ("defs", "metadata", "script", "style", "linearGradient", "radialGradient", "stop")
@@ -289,6 +334,7 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
                 except ValueError:
                     nvb = []
                 if len(nvb) == 4 and all(map(math.isfinite, nvb)) and min(nvb[2:]) > 0:
+                    cur_vb_h = nvb[3]
                     def _nested_user_len(raw):
                         if not raw:
                             return None
@@ -317,25 +363,25 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
                     colors["#%02x%02x%02x" % ImageColor.getrgb(color)[:3]] += 1
                 except ValueError:
                     continue
+        bs = (_get_svg_prop(el, "baseline-shift") or "").strip().lower()
+        if tag == "text":
+            child_dy_state = {"cur_dy": 0.0}
+        elif tag == "tspan":
+            child_dy_state = dy_state if dy_state is not None else {"cur_dy": 0.0}
+        else:
+            child_dy_state = dy_state
+        is_script = classify_svg_script_tspan(
+            tag,
+            el,
+            parent_size,
+            size,
+            vb_h=cur_vb_h,
+            dy_state=child_dy_state,
+            in_script=in_script,
+            baseline_shift=bs,
+            allow_trusted_data_script=False,
+        )
         if tag in ("text", "tspan") and ((el.text or "").strip() or any((c.tail or "").strip() for c in el)):
-            bs = (_get_svg_prop(el, "baseline-shift") or "").strip().lower()
-            dy_attr = (el.get("dy") or "").strip()
-            dy_user = None
-            if dy_attr:
-                dy_tok = re.split(r"[\s,]+", dy_attr)[0]
-                dy_mag = _parse_svg_font_size_user(dy_tok.lstrip("+-"), parent_size)
-                if dy_mag is not None:
-                    dy_user = -dy_mag if dy_tok.startswith("-") else dy_mag
-            starts_new_line = el.get("x") is not None or el.get("y") is not None
-            small_dy = dy_user is not None and 1e-6 < abs(dy_user) <= parent_size * 0.65 + 1e-6
-            is_script = (
-                tag == "tspan"
-                and not starts_new_line
-                and (
-                    (bs in ("sub", "super") and size <= parent_size * 1.001)
-                    or (small_dy and size <= parent_size * 0.85 + 1e-6)
-                )
-            )
             if not is_script:
                 sizes.append(size*mm*72/25.4*min(math.hypot(*matrix[:2]), math.hypot(*matrix[2:])))
             fonts.update(f.strip().strip("'\"") for f in family.split(",")
@@ -343,7 +389,7 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
         first = len(sizes)
         next_gid = el.get("id", "") if (tag == "g" and el.get("data-text-halo") == "true") else group_id
         for child in el:
-            visit(child, size, family, matrix, next_gid)
+            visit(child, size, family, matrix, next_gid, cur_vb_h, child_dy_state, is_script)
         if tag=="text":
             points = sizes[first:] or [size*mm*72/25.4*min(math.hypot(*matrix[:2]),math.hypot(*matrix[2:]))]
             labels.append((el.get("id","") or (group_id if el.get("data-halo-fg") == "true" else ""), "".join(el.itertext()), max(points)))

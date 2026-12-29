@@ -190,54 +190,100 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
 
   const rectArea = (r) => Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0);
 
-  const getContainerRadiiMm = (el, tag, cm) => {{
-    const wMm = Math.max(0, cm.x1 - cm.x0);
-    const hMm = Math.max(0, cm.y1 - cm.y0);
+  const getLocalRadiiUser = (el, tag, bb) => {{
     if (tag === 'circle' || tag === 'ellipse') {{
-      return [wMm * 0.5, hMm * 0.5];
+      return [bb.width * 0.5, bb.height * 0.5];
     }}
     if (tag !== 'rect') return [0, 0];
+    const hasRx = el.hasAttribute('rx');
+    const hasRy = el.hasAttribute('ry');
+    let rxU = hasRx ? (el.rx && el.rx.baseVal ? el.rx.baseVal.value : 0) : null;
+    let ryU = hasRy ? (el.ry && el.ry.baseVal ? el.ry.baseVal.value : 0) : null;
+    if ((rxU === null || Number.isNaN(rxU)) && (ryU === null || Number.isNaN(ryU))) {{
+      const cs = getComputedStyle(el);
+      const crx = parseFloat(cs.rx);
+      const cry = parseFloat(cs.ry);
+      if (Number.isFinite(crx) && crx > 0) rxU = crx;
+      if (Number.isFinite(cry) && cry > 0) ryU = cry;
+    }}
+    if (rxU === null && ryU !== null) rxU = ryU;
+    if (ryU === null && rxU !== null) ryU = rxU;
+    rxU = Math.max(0, Math.min(Number(rxU) || 0, bb.width * 0.5));
+    ryU = Math.max(0, Math.min(Number(ryU) || 0, bb.height * 0.5));
+    return [rxU, ryU];
+  }};
+
+  const buildContainerGeom = (el, tag) => {{
+    const r = el.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return null;
+    const mm = toMm(r);
+    const wMm = Math.max(0, mm.x1 - mm.x0);
+    const hMm = Math.max(0, mm.y1 - mm.y0);
+    let rxMm = (tag === 'circle' || tag === 'ellipse') ? wMm * 0.5 : 0;
+    let ryMm = (tag === 'circle' || tag === 'ellipse') ? hMm * 0.5 : 0;
+    let localBox = null;
+    let mmToLocal = null;
+    let isRotatedCont = false;
     try {{
       const bb = el.getBBox();
-      if (!(bb.width > 0 && bb.height > 0)) return [0, 0];
-      const hasRx = el.hasAttribute('rx');
-      const hasRy = el.hasAttribute('ry');
-      let rxU = hasRx ? (el.rx && el.rx.baseVal ? el.rx.baseVal.value : 0) : null;
-      let ryU = hasRy ? (el.ry && el.ry.baseVal ? el.ry.baseVal.value : 0) : null;
-      if ((rxU === null || Number.isNaN(rxU)) && (ryU === null || Number.isNaN(ryU))) {{
-        const cs = getComputedStyle(el);
-        const crx = parseFloat(cs.rx);
-        const cry = parseFloat(cs.ry);
-        if (Number.isFinite(crx) && crx > 0) rxU = crx;
-        if (Number.isFinite(cry) && cry > 0) ryU = cry;
+      if (bb.width > 0 && bb.height > 0) {{
+        const [rxU, ryU] = getLocalRadiiUser(el, tag, bb);
+        if (tag === 'rect') {{
+          rxMm = (rxU / bb.width) * wMm;
+          ryMm = (ryU / bb.height) * hMm;
+        }}
+        const ctm = el.getScreenCTM();
+        if (ctm) {{
+          const det = ctm.a * ctm.d - ctm.b * ctm.c;
+          const scaleX = Math.hypot(ctm.a * sx, ctm.b * sy);
+          const scaleY = Math.hypot(ctm.c * sx, ctm.d * sy);
+          if (Math.abs(det) > 1e-9 && scaleX > 1e-9 && scaleY > 1e-9) {{
+            const inv = ctm.inverse();
+            const deg0or180 = Math.abs(ctm.b) < 1e-3 && Math.abs(ctm.c) < 1e-3;
+            isRotatedCont = !deg0or180;
+            localBox = {{
+              x0: bb.x * scaleX,
+              y0: bb.y * scaleY,
+              x1: (bb.x + bb.width) * scaleX,
+              y1: (bb.y + bb.height) * scaleY,
+              rx_mm: rxU * scaleX,
+              ry_mm: ryU * scaleY,
+            }};
+            mmToLocal = [
+              (inv.a / sx) * scaleX,
+              (inv.b / sx) * scaleY,
+              (inv.c / sy) * scaleX,
+              (inv.d / sy) * scaleY,
+              (inv.a * sr.left + inv.c * sr.top + inv.e) * scaleX,
+              (inv.b * sr.left + inv.d * sr.top + inv.f) * scaleY,
+            ];
+          }}
+        }}
       }}
-      if (rxU === null && ryU !== null) rxU = ryU;
-      if (ryU === null && rxU !== null) ryU = rxU;
-      rxU = Math.max(0, Math.min(Number(rxU) || 0, bb.width * 0.5));
-      ryU = Math.max(0, Math.min(Number(ryU) || 0, bb.height * 0.5));
-      return [(rxU / bb.width) * wMm, (ryU / bb.height) * hMm];
     }} catch (_e) {{
-      return [0, 0];
+      localBox = null;
+      mmToLocal = null;
     }}
+    return {{
+      tag: tag,
+      rect: mm,
+      rx_mm: rxMm,
+      ry_mm: ryMm,
+      is_rotated: isRotatedCont,
+      local_box: localBox,
+      mm_to_local: mmToLocal,
+      painted: isElementPainted(el),
+    }};
   }};
 
   // Index visible container shapes with explicit IDs for paired *_bg lookup
   const containersById = {{}};
   for (const el of rootSvg.querySelectorAll('rect[id], circle[id], ellipse[id]')) {{
     if (isHidden(el)) continue;
-    const r = el.getBoundingClientRect();
-    if (!(r.width > 0 && r.height > 0)) continue;
-    const mm = toMm(r);
     const tag = el.tagName.toLowerCase();
-    const [rxMm, ryMm] = getContainerRadiiMm(el, tag, mm);
-    containersById[el.id] = {{
-      id: el.id,
-      tag: tag,
-      rect: mm,
-      rx_mm: rxMm,
-      ry_mm: ryMm,
-      painted: isElementPainted(el),
-    }};
+    const geom = buildContainerGeom(el, tag);
+    if (!geom) continue;
+    containersById[el.id] = {{ id: el.id, ...geom }};
   }}
 
   const texts = [];
@@ -500,6 +546,9 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
             rect: containersById[cid].rect,
             rx_mm: containersById[cid].rx_mm,
             ry_mm: containersById[cid].ry_mm,
+            is_rotated: containersById[cid].is_rotated,
+            local_box: containersById[cid].local_box,
+            mm_to_local: containersById[cid].mm_to_local,
             source: 'id_bg',
           }};
           break;
@@ -531,13 +580,9 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
               directTexts += 1;
             }}
           }} else if ((ctag === 'rect' || ctag === 'circle' || ctag === 'ellipse') && !isHidden(ch) && isElementPainted(ch)) {{
-            const cr = ch.getBoundingClientRect();
-            if (cr.width > 0 && cr.height > 0) {{
-              const cm = toMm(cr);
-              if (rectArea(cm) <= 0.80 * W * H) {{
-                const [rxMm, ryMm] = getContainerRadiiMm(ch, ctag, cm);
-                directShapes.push({{ el: ch, tag: ctag, rect: cm, rx_mm: rxMm, ry_mm: ryMm }});
-              }}
+            const geom = buildContainerGeom(ch, ctag);
+            if (geom && rectArea(geom.rect) <= 0.80 * W * H) {{
+              directShapes.push({{ el: ch, ...geom }});
             }}
           }}
         }}
@@ -552,6 +597,9 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
               rect: sh.rect,
               rx_mm: sh.rx_mm,
               ry_mm: sh.ry_mm,
+              is_rotated: sh.is_rotated,
+              local_box: sh.local_box,
+              mm_to_local: sh.mm_to_local,
               source: 'parent_group',
             }};
           }}
@@ -581,7 +629,7 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
 
   return {{
     canvas_mm: [W, H],
-    svg_rect_px: [sr.width, sr.height],
+    svg_rect_px: {{ width: sr.width, height: sr.height }},
     texts: texts,
   }};
 }})()"""
@@ -707,6 +755,149 @@ def _container_corner_protrusions_mm(
     return outs
 
 
+def _is_finite_number(val: Any) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+
+
+def _is_valid_rect(rect: Any) -> bool:
+    return (
+        isinstance(rect, dict)
+        and all(_is_finite_number(rect.get(k)) for k in ("x0", "y0", "x1", "y1"))
+    )
+
+
+def _validate_dom_payload(raw: Any) -> None:
+    """Strictly validate the Chromium CDP measurement payload schema before trusting results."""
+    if not isinstance(raw, dict):
+        raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: unexpected payload {type(raw).__name__}")
+    if "error" in raw:
+        raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: {raw['error']}")
+    sr = raw.get("svg_rect_px")
+    if (
+        not isinstance(sr, dict)
+        or not _is_finite_number(sr.get("width"))
+        or not _is_finite_number(sr.get("height"))
+        or float(sr["width"]) <= 0.0
+        or float(sr["height"]) <= 0.0
+    ):
+        raise RuntimeError("SVG_BBOX_MEASURE_FAILED: missing or invalid svg_rect_px")
+    texts = raw.get("texts")
+    if not isinstance(texts, list):
+        raise RuntimeError("SVG_BBOX_MEASURE_FAILED: missing or invalid texts list")
+    for idx, item in enumerate(texts):
+        if not isinstance(item, dict) or not _is_valid_rect(item.get("rect")):
+            raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: malformed text entry at index {idx}")
+
+
+def _apply_affine_2d(mat: Sequence[float], x: float, y: float) -> Tuple[float, float]:
+    a, b, c, d, e, f = (
+        float(mat[0]),
+        float(mat[1]),
+        float(mat[2]),
+        float(mat[3]),
+        float(mat[4]),
+        float(mat[5]),
+    )
+    return (a * x + c * y + e, b * x + d * y + f)
+
+
+def _text_corner_sets(t: Dict[str, Any]) -> List[Tuple[str, List[Tuple[float, float]]]]:
+    """Collect outer text OBB/rect corners plus per-line corners for multiline containment checks."""
+    r = t["rect"]
+    outer = [tuple(p) for p in t["obb"]] if t.get("obb") else _rect_poly(r)
+    sets: List[Tuple[str, List[Tuple[float, float]]]] = [("outer", outer)]
+    line_obbs = t.get("line_obbs")
+    line_rects = t.get("line_rects")
+    if not t.get("axis_aligned", True) and line_obbs:
+        for idx, lob in enumerate(line_obbs):
+            sets.append((f"line{idx}", [tuple(p) for p in lob]))
+    elif line_rects and len(line_rects) >= 2:
+        for idx, lr in enumerate(line_rects):
+            sets.append((f"line{idx}", _rect_poly(lr)))
+    return sets
+
+
+def _evaluate_container_overflow(
+    t: Dict[str, Any],
+    cont: Dict[str, Any],
+    overflow_tol_mm: float,
+) -> Tuple[Dict[str, float], Dict[str, float]]:
+    """Evaluate text overflow against container straight edges & curved corners in container local mm space."""
+    sides: Dict[str, float] = {}
+    corner_outs: Dict[str, float] = {}
+    corner_sets = _text_corner_sets(t)
+
+    local_box = cont.get("local_box")
+    mm_to_local = cont.get("mm_to_local")
+    use_local = (
+        isinstance(local_box, dict)
+        and _is_valid_rect(local_box)
+        and isinstance(mm_to_local, (list, tuple))
+        and len(mm_to_local) == 6
+        and all(_is_finite_number(v) for v in mm_to_local)
+    )
+
+    if use_local:
+        lx0, ly0, lx1, ly1 = (
+            float(local_box["x0"]),
+            float(local_box["y0"]),
+            float(local_box["x1"]),
+            float(local_box["y1"]),
+        )
+        local_cont = {
+            "tag": cont.get("tag"),
+            "rect": local_box,
+            "rx_mm": local_box.get("rx_mm", 0.0),
+            "ry_mm": local_box.get("ry_mm", 0.0),
+        }
+        left_out = top_out = right_out = bottom_out = 0.0
+        for set_name, pts in corner_sets:
+            lpts = [_apply_affine_2d(mm_to_local, float(px), float(py)) for px, py in pts]
+            for lx, ly in lpts:
+                left_out = max(left_out, lx0 - lx)
+                top_out = max(top_out, ly0 - ly)
+                right_out = max(right_out, lx - lx1)
+                bottom_out = max(bottom_out, ly - ly1)
+            c_outs = _container_corner_protrusions_mm(lpts, local_cont, overflow_tol_mm)
+            for cname, dist in c_outs.items():
+                key = cname if set_name == "outer" else f"{set_name}_{cname}"
+                if key not in corner_outs or dist > corner_outs[key]:
+                    corner_outs[key] = dist
+        if left_out > overflow_tol_mm:
+            sides["left"] = round(left_out, 3)
+        if top_out > overflow_tol_mm:
+            sides["top"] = round(top_out, 3)
+        if right_out > overflow_tol_mm:
+            sides["right"] = round(right_out, 3)
+        if bottom_out > overflow_tol_mm:
+            sides["bottom"] = round(bottom_out, 3)
+    else:
+        r = t["rect"]
+        c = cont["rect"]
+        left_out = max(0.0, float(c["x0"]) - float(r["x0"]))
+        top_out = max(0.0, float(c["y0"]) - float(r["y0"]))
+        right_out = max(0.0, float(r["x1"]) - float(c["x1"]))
+        bottom_out = max(0.0, float(r["y1"]) - float(c["y1"]))
+        if left_out > overflow_tol_mm:
+            sides["left"] = round(left_out, 3)
+        if top_out > overflow_tol_mm:
+            sides["top"] = round(top_out, 3)
+        if right_out > overflow_tol_mm:
+            sides["right"] = round(right_out, 3)
+        if bottom_out > overflow_tol_mm:
+            sides["bottom"] = round(bottom_out, 3)
+        for set_name, pts in corner_sets:
+            c_outs = _container_corner_protrusions_mm(pts, cont, overflow_tol_mm)
+            for cname, dist in c_outs.items():
+                key = cname if set_name == "outer" else f"{set_name}_{cname}"
+                if key not in corner_outs or dist > corner_outs[key]:
+                    corner_outs[key] = dist
+
+    if corner_outs:
+        sides["corner"] = max(corner_outs.values())
+    return sides, corner_outs
+
+
 def _short_text(value: str, limit: int = 40) -> str:
     clean = " ".join(str(value).split())
     return clean if len(clean) <= limit else (clean[: limit - 1] + "…")
@@ -778,9 +969,7 @@ def measure_svg_text_geometry(
             js_expr,
             timeout_sec=timeout_sec,
         )
-        if not isinstance(raw, dict) or "error" in raw:
-            err = raw.get("error") if isinstance(raw, dict) else f"unexpected payload {type(raw).__name__}"
-            raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: {err}")
+        _validate_dom_payload(raw)
     except Exception as exc:
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         msg = str(exc).strip() or type(exc).__name__
@@ -817,7 +1006,7 @@ def analyze_svg_text_geometry(
     container_overflow_mm: float = CONTAINER_OVERFLOW_MM,
 ) -> List[Dict[str, Any]]:
     """Run deterministic geometry QA checks on physical-mm browser measurements."""
-    if not measurement.get("available") or measurement.get("status") == "ERROR":
+    if not measurement.get("available") or measurement.get("status") != "OK":
         return []
 
     canvas = measurement.get("canvas_mm") or [0.0, 0.0]
@@ -897,24 +1086,7 @@ def analyze_svg_text_geometry(
             continue
         r = t["rect"]
         c = cont["rect"]
-        sides = {}
-        left_out = max(0.0, float(c["x0"]) - float(r["x0"]))
-        top_out = max(0.0, float(c["y0"]) - float(r["y0"]))
-        right_out = max(0.0, float(r["x1"]) - float(c["x1"]))
-        bottom_out = max(0.0, float(r["y1"]) - float(c["y1"]))
-        if left_out > container_overflow_mm:
-            sides["left"] = round(left_out, 3)
-        if top_out > container_overflow_mm:
-            sides["top"] = round(top_out, 3)
-        if right_out > container_overflow_mm:
-            sides["right"] = round(right_out, 3)
-        if bottom_out > container_overflow_mm:
-            sides["bottom"] = round(bottom_out, 3)
-
-        corners = [tuple(p) for p in t["obb"]] if t.get("obb") else _rect_poly(r)
-        corner_outs = _container_corner_protrusions_mm(corners, cont, container_overflow_mm)
-        if corner_outs:
-            sides["corner"] = max(corner_outs.values())
+        sides, corner_outs = _evaluate_container_overflow(t, cont, container_overflow_mm)
 
         if sides:
             max_out = max(sides.values())
@@ -1147,8 +1319,8 @@ def audit_svg_geometry(
             "findings": [],
         }
 
-    if meas.get("status") == "ERROR":
-        reason = str(meas.get("reason") or "Unknown CDP SVG geometry failure")
+    if meas.get("status") != "OK":
+        reason = str(meas.get("reason") or f"Unexpected CDP SVG geometry status: {meas.get('status')!r}")
         suggestion = "Inspect SVG XML validity and headless Chrome/Edge CDP health, then re-run SVG geometry audit."
         return {
             "available": True,
