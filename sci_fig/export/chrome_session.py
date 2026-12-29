@@ -30,6 +30,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional, Tuple
+from xml.etree import ElementTree as ET
 
 import psutil
 from PIL import Image
@@ -56,27 +57,250 @@ class _JsEvalError(RuntimeError):
     """Raised when CDP Runtime.evaluate throws a JavaScript exception."""
 
 
+_SVG_NS = "http://www.w3.org/2000/svg"
+_XLINK_NS = "http://www.w3.org/1999/xlink"
+_XML_NS = "http://www.w3.org/XML/1998/namespace"
+_EVAL_CSP = (
+    "default-src 'none'; img-src data:; style-src 'unsafe-inline'; "
+    "font-src 'none'; connect-src 'none'; script-src 'none';"
+)
+_BLOCKED_CDP_URLS = (
+    "http://*",
+    "https://*",
+    "file://*",
+    "ftp://*",
+    "ws://*",
+    "wss://*",
+)
+_DANGEROUS_SVG_TAGS = frozenset({
+    "script",
+    "foreignobject",
+    "iframe",
+    "object",
+    "embed",
+    "audio",
+    "video",
+    "animate",
+    "animatemotion",
+    "animatetransform",
+    "animatecolor",
+    "set",
+    "handler",
+    "discard",
+    "link",
+    "meta",
+    "base",
+    "applet",
+    "frame",
+    "frameset",
+    "canvas",
+    "portal",
+})
+_URL_ATTRS = frozenset({
+    "href",
+    "src",
+    "srcset",
+    "poster",
+    "action",
+    "formaction",
+    "background",
+    "ping",
+    "cite",
+    "codebase",
+})
+_STYLE_URL_ATTRS = frozenset({
+    "fill",
+    "stroke",
+    "filter",
+    "clip-path",
+    "mask",
+    "marker",
+    "marker-start",
+    "marker-mid",
+    "marker-end",
+    "cursor",
+    "shape-inside",
+    "shape-subtract",
+})
 _XML_DECL_RE = re.compile(r"^\s*<\?xml[^>]*\?>\s*", re.IGNORECASE)
-_DOCTYPE_RE = re.compile(r"^\s*<!DOCTYPE[^>]*>\s*", re.IGNORECASE)
-_SCRIPT_BLOCK_RE = re.compile(r"<script\b[^>]*>.*?</script>", re.IGNORECASE | re.DOTALL)
-_SCRIPT_SELF_RE = re.compile(r"<script\b[^>]*/\s*>", re.IGNORECASE)
-_OPEN_TAG_RE = re.compile(r"<[A-Za-z][\w:.-]*\b[^>]*>")
-_TAG_EVENT_ATTR_RE = re.compile(r"""\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+)""", re.IGNORECASE)
+_ENTITY_DECL_RE = re.compile(r"<!\s*ENTITY\b", re.IGNORECASE)
+_DOCTYPE_SUBSET_RE = re.compile(r"<!\s*DOCTYPE\b[^>\[]*\[", re.IGNORECASE)
+_DOCTYPE_SIMPLE_RE = re.compile(r"<!\s*DOCTYPE\b[^>]*>", re.IGNORECASE)
+_SAFE_FRAGMENT_RE = re.compile(r"""^#[^\s"'<>()\\]+$""")
+_SAFE_DATA_IMG_RE = re.compile(
+    r"^data:image/(?:png|jpeg);base64,[A-Za-z0-9+/=\s]+$", re.IGNORECASE
+)
+_SCRIPT_URI_RE = re.compile(r"(?:javascript|vbscript)\s*:", re.IGNORECASE)
+_CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+_CSS_HEX_ESC_RE = re.compile(r"\\([0-9a-fA-F]{1,6})\s?")
+_CSS_CHAR_ESC_RE = re.compile(r"\\([^\r\n0-9a-fA-F])")
+_CSS_IMPORT_RE = re.compile(
+    r"""@import\s+(?:url\s*\([^)]*\)|"[^"]*"|'[^']*'|[^;{}\r\n]+)(?:\s+[^;{}\r\n]*)?(?:;|\r?\n|$)""",
+    re.IGNORECASE,
+)
+_CSS_IMPORT_FALLBACK_RE = re.compile(r"@import\b[^;{}\r\n]*;?", re.IGNORECASE)
+_CSS_FONT_FACE_RE = re.compile(r"@font-face\s*\{[^}]*\}", re.IGNORECASE | re.DOTALL)
+_CSS_URL_RE = re.compile(r"url\s*\(([^)]*)\)", re.IGNORECASE)
+_CSS_IMAGE_SET_RE = re.compile(r"(?:-webkit-)?image-set\s*\([^)]*\)", re.IGNORECASE)
 
 
-def _strip_tag_event_attrs(match: re.Match[str]) -> str:
-    return _TAG_EVENT_ATTR_RE.sub("", match.group(0))
+def _split_qname(name: str) -> Tuple[str, str]:
+    if name.startswith("{") and "}" in name:
+        ns, local = name[1:].split("}", 1)
+        return ns, local
+    return "", name
+
+
+def _has_script_uri(value: str) -> bool:
+    compact = re.sub(r"[\x00-\x20]+", "", value)
+    return bool(_SCRIPT_URI_RE.search(compact))
+
+
+def _is_safe_href_value(value: str, *, local_fragment_only: bool = False) -> bool:
+    cleaned = value.strip()
+    if not cleaned or _has_script_uri(cleaned):
+        return False
+    if _SAFE_FRAGMENT_RE.match(cleaned):
+        return True
+    if not local_fragment_only and _SAFE_DATA_IMG_RE.match(cleaned):
+        return True
+    return False
+
+
+def _sanitize_css_text(css: str) -> str:
+    """Strip CSS comments, @import, @font-face, non-fragment url(...), and script URIs."""
+    if not css:
+        return ""
+    out = _CSS_COMMENT_RE.sub("", css)
+
+    def _decode_hex_esc(match: re.Match[str]) -> str:
+        try:
+            cp = int(match.group(1), 16)
+            if 0 < cp <= 0x10FFFF:
+                return chr(cp)
+        except ValueError:
+            pass
+        return ""
+
+    out = _CSS_HEX_ESC_RE.sub(_decode_hex_esc, out)
+    out = _CSS_CHAR_ESC_RE.sub(r"\1", out)
+    out = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]+", "", out)
+    out = _CSS_IMPORT_RE.sub("", out)
+    out = _CSS_IMPORT_FALLBACK_RE.sub("", out)
+    out = _CSS_FONT_FACE_RE.sub("", out)
+    out = _CSS_IMAGE_SET_RE.sub("none", out)
+
+    def _clean_url(match: re.Match[str]) -> str:
+        inner = match.group(1).strip().strip("'\"").strip()
+        if _SAFE_FRAGMENT_RE.match(inner) and not _has_script_uri(inner):
+            return f"url({inner})"
+        return "none"
+
+    out = _CSS_URL_RE.sub(_clean_url, out)
+    out = _SCRIPT_URI_RE.sub("", out)
+    if _has_script_uri(out):
+        # Defense-in-depth against whitespace-obfuscated javascript:/vbscript: tokens
+        out = re.sub(r"(?:j\s*a\s*v\s*a|v\s*b)\s*s\s*c\s*r\s*i\s*p\s*t\s*:", "", out, flags=re.IGNORECASE)
+    return out
+
+
+def _sanitize_svg_for_eval(svg_text: str) -> str:
+    """Parse and strictly sanitize SVG XML via ElementTree before loading into Chrome CDP."""
+    if not isinstance(svg_text, str) or not svg_text.strip():
+        raise ValueError("SVG_EMPTY: SVG markup is empty")
+    if _ENTITY_DECL_RE.search(svg_text):
+        raise ValueError("SVG_UNSAFE_XML: <!ENTITY> declarations are not allowed")
+    if _DOCTYPE_SUBSET_RE.search(svg_text):
+        raise ValueError("SVG_UNSAFE_XML: <!DOCTYPE> internal subset is not allowed")
+
+    cleaned = _XML_DECL_RE.sub("", svg_text, count=1)
+    cleaned = _DOCTYPE_SIMPLE_RE.sub("", cleaned)
+
+    try:
+        root = ET.fromstring(cleaned)
+    except ET.ParseError as exc:
+        raise ValueError(f"SVG_MALFORMED_XML: {exc}") from exc
+
+    root_ns, root_local = _split_qname(root.tag)
+    if root_local.lower() != "svg" or root_ns not in ("", _SVG_NS):
+        raise ValueError(f"SVG_INVALID_ROOT: expected <svg>, got <{root.tag}>")
+
+    used_xlink = False
+
+    def _clone_sanitized(el: ET.Element) -> Optional[ET.Element]:
+        nonlocal used_xlink
+        ns, local = _split_qname(el.tag)
+        local_low = local.lower()
+        if ns not in ("", _SVG_NS) or local_low in _DANGEROUS_SVG_TAGS:
+            return None
+
+        clean_attrs: Dict[str, str] = {}
+        for raw_k, raw_v in el.attrib.items():
+            ans, alocal = _split_qname(raw_k)
+            alocal_low = alocal.lower()
+            if alocal_low.startswith("on") or alocal_low == "xmlns" or raw_k.lower().startswith("xmlns:"):
+                continue
+            if ans == "":
+                out_k = alocal
+            elif ans == _XLINK_NS:
+                out_k = f"xlink:{alocal}"
+            elif ans == _XML_NS and alocal_low in ("space", "lang", "id"):
+                out_k = f"xml:{alocal}"
+            else:
+                continue
+
+            if _has_script_uri(raw_v):
+                continue
+
+            if alocal_low in _URL_ATTRS:
+                if not _is_safe_href_value(raw_v, local_fragment_only=(local_low == "use")):
+                    continue
+                clean_v = raw_v.strip()
+            elif alocal_low == "style":
+                clean_v = _sanitize_css_text(raw_v)
+            elif alocal_low in _STYLE_URL_ATTRS and "url(" in raw_v.lower():
+                clean_v = _sanitize_css_text(raw_v)
+            else:
+                clean_v = raw_v
+
+            if ans == _XLINK_NS:
+                used_xlink = True
+            clean_attrs[out_k] = clean_v
+
+        new_el = ET.Element(local, clean_attrs)
+        if local_low == "style":
+            new_el.text = _sanitize_css_text(el.text or "")
+        else:
+            new_el.text = el.text
+
+        for child in el:
+            san_child = _clone_sanitized(child)
+            if san_child is not None:
+                san_child.tail = child.tail
+                new_el.append(san_child)
+            elif child.tail:
+                if len(new_el) > 0:
+                    new_el[-1].tail = (new_el[-1].tail or "") + child.tail
+                else:
+                    new_el.text = (new_el.text or "") + child.tail
+        return new_el
+
+    clean_root = _clone_sanitized(root)
+    if clean_root is None:
+        raise ValueError("SVG_INVALID_ROOT: root <svg> element could not be sanitized")
+    clean_root.attrib["xmlns"] = _SVG_NS
+    if used_xlink:
+        clean_root.attrib["xmlns:xlink"] = _XLINK_NS
+    return ET.tostring(clean_root, encoding="unicode")
 
 
 def _build_svg_eval_html(svg_text: str, css_w: float, css_h: float) -> str:
-    """Wrap sanitized SVG markup in a zero-margin HTML5 document sized to exact CSS px."""
-    body_svg = _XML_DECL_RE.sub("", svg_text, count=1)
-    body_svg = _DOCTYPE_RE.sub("", body_svg, count=1)
-    body_svg = _SCRIPT_BLOCK_RE.sub("", body_svg)
-    body_svg = _SCRIPT_SELF_RE.sub("", body_svg)
-    body_svg = _OPEN_TAG_RE.sub(_strip_tag_event_attrs, body_svg)
+    """Wrap XML-sanitized SVG markup in a CSP-locked HTML5 document sized to exact CSS px."""
+    body_svg = _sanitize_svg_for_eval(svg_text)
     return (
-        '<!doctype html><html><head><meta charset="utf-8"><title>sci-fig-eval</title><style>'
+        '<!doctype html><html><head><meta charset="utf-8">'
+        f'<meta http-equiv="Content-Security-Policy" content="{_EVAL_CSP}">'
+        "<title>sci-fig-eval</title><style>"
         "html, body { margin: 0; padding: 0; background: #ffffff; overflow: visible; }"
         f"body > svg {{ display: block !important; width: {css_w:.6f}px !important; height: {css_h:.6f}px !important; }}"
         "</style></head><body>"
@@ -314,17 +538,21 @@ def _fetch_local_json(url: str, timeout: float) -> Any:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
-def _terminate_process_tree(pid: int) -> None:
+def _terminate_process_tree(pid: int, extra_procs: Optional[List[psutil.Process]] = None) -> None:
     """Deterministically terminate a process and every descendant via psutil."""
+    seen: Dict[int, psutil.Process] = {}
+    for ep in extra_procs or ():
+        seen[ep.pid] = ep
     try:
         root = psutil.Process(pid)
+        for child in root.children(recursive=True):
+            seen[child.pid] = child
+        seen[root.pid] = root
     except psutil.NoSuchProcess:
+        pass
+    procs = list(seen.values())
+    if not procs:
         return
-    try:
-        children = root.children(recursive=True)
-    except psutil.Error:
-        children = []
-    procs = children + [root]
     for p in procs:
         try:
             p.terminate()
@@ -337,7 +565,13 @@ def _terminate_process_tree(pid: int) -> None:
                 p.kill()
             except psutil.Error:
                 pass
-        psutil.wait_procs(alive, timeout=2.0)
+        psutil.wait_procs(alive, timeout=3.0)
+    # Wait briefly for Windows kernel PID table teardown on any terminated handle.
+    deadline = time.monotonic() + 1.5
+    while time.monotonic() < deadline:
+        if not any(psutil.pid_exists(p.pid) for p in procs):
+            break
+        time.sleep(0.05)
 
 
 def _remove_dir_with_retries(path: Path, attempts: int = 15, delay_sec: float = 0.05) -> None:
@@ -427,13 +661,19 @@ class PersistentChromePreview:
         self._ws = None
         self._frame_id = None
         self._port = None
+        proc = self._proc
+        self._proc = None
+        pre_children: List[psutil.Process] = []
+        if proc is not None:
+            try:
+                pre_children = psutil.Process(proc.pid).children(recursive=True)
+            except psutil.Error:
+                pre_children = []
         if ws is not None:
             ws.close()
 
-        proc = self._proc
-        self._proc = None
         if proc is not None:
-            _terminate_process_tree(proc.pid)
+            _terminate_process_tree(proc.pid, extra_procs=pre_children)
             try:
                 proc.wait(timeout=2.0)
             except Exception:
@@ -622,6 +862,15 @@ class PersistentChromePreview:
             if not isinstance(frame_id, str) or not frame_id:
                 raise ChromeSessionUnavailable("CDP Page.getFrameTree returned no main frameId")
             self._frame_id = frame_id
+            # Enforce browser-layer CDP network egress blocking for all external/local schemes.
+            rem = max(1.0, deadline - time.monotonic())
+            self._cdp_call_unlocked("Network.enable", {}, timeout=rem)
+            rem = max(1.0, deadline - time.monotonic())
+            self._cdp_call_unlocked(
+                "Network.setBlockedURLs",
+                {"urls": list(_BLOCKED_CDP_URLS)},
+                timeout=rem,
+            )
             self._last_used = time.monotonic()
         except ChromeSessionUnavailable:
             self._close_unlocked()
@@ -672,8 +921,18 @@ class PersistentChromePreview:
             timeout=_rem(),
         )
         self._cdp_call_unlocked(
+            "Emulation.setScriptExecutionDisabled",
+            {"value": True},
+            timeout=_rem(),
+        )
+        self._cdp_call_unlocked(
             "Page.setDocumentContent",
             {"frameId": self._frame_id, "html": html},
+            timeout=_rem(),
+        )
+        self._cdp_call_unlocked(
+            "Emulation.setScriptExecutionDisabled",
+            {"value": False},
             timeout=_rem(),
         )
         self._cdp_call_unlocked(
@@ -828,8 +1087,18 @@ class PersistentChromePreview:
             timeout=_rem(),
         )
         self._cdp_call_unlocked(
+            "Emulation.setScriptExecutionDisabled",
+            {"value": True},
+            timeout=_rem(),
+        )
+        self._cdp_call_unlocked(
             "Page.setDocumentContent",
             {"frameId": self._frame_id, "html": html},
+            timeout=_rem(),
+        )
+        self._cdp_call_unlocked(
+            "Emulation.setScriptExecutionDisabled",
+            {"value": False},
             timeout=_rem(),
         )
         wrapped_expr = (
@@ -914,6 +1183,10 @@ class PersistentChromePreview:
                     self._close_unlocked()
                     if attempt == 0:
                         continue
+            if isinstance(last_exc, TimeoutError):
+                raise TimeoutError(
+                    f"Persistent Chrome CDP SVG eval timed out after restart retry: {last_exc}"
+                ) from last_exc
             raise ChromeSessionUnavailable(
                 f"Persistent Chrome CDP SVG eval failed after restart retry: {last_exc}"
             ) from last_exc

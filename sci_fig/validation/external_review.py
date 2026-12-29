@@ -259,14 +259,14 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
     external = False
     for el in root.iter():
         for key, val in el.attrib.items():
-            if key.rsplit("}", 1)[-1] in ("href", "src") and not val.strip().startswith(("#", "data:")):
+            if key.rsplit("}", 1)[-1].lower() in ("href", "src") and not val.strip().startswith(("#", "data:")):
                 external = True
-        style = (el.get("style") or "") + (el.text or "" if el.tag.endswith("style") else "")
-        if re.search(r"@import|url\(\s*['\"]?(?:https?:|file:|//|\.\.?/)", style, re.I):
+        style = (el.get("style") or "") + (el.text or "" if el.tag.rsplit("}", 1)[-1].lower() == "style" else "")
+        if re.search(r"@import|url\(\s*['\"]?(?!#|data:image/(?:png|jpeg);base64,)", style, re.I):
             external = True
         for key in ("fill", "stroke", "filter", "clip-path", "mask"):
             value = _get_svg_prop(el, key) or ""
-            if "url(" in value and not re.match(r"""url\(\s*['"]?#""", value):
+            if "url(" in value.lower() and not re.match(r"""url\(\s*['"]?#""", value, re.I):
                 external = True
     if external:
         findings.append(_finding("SVG_EXTERNAL_LINK", "External reference detected.", "Embed the asset or use a local fragment.", "error"))
@@ -319,17 +319,22 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
                     continue
         if tag in ("text", "tspan") and ((el.text or "").strip() or any((c.tail or "").strip() for c in el)):
             bs = (_get_svg_prop(el, "baseline-shift") or "").strip().lower()
-            ds = (el.get("data-script") or "").strip().lower()
-            dy_raw = _parse_svg_length_mm(el.get("dy"))
-            if dy_raw is None and el.get("dy"):
-                try:
-                    dy_raw = float(el.get("dy").strip())
-                except ValueError:
-                    dy_raw = None
+            dy_attr = (el.get("dy") or "").strip()
+            dy_user = None
+            if dy_attr:
+                dy_tok = re.split(r"[\s,]+", dy_attr)[0]
+                dy_mag = _parse_svg_font_size_user(dy_tok.lstrip("+-"), parent_size)
+                if dy_mag is not None:
+                    dy_user = -dy_mag if dy_tok.startswith("-") else dy_mag
+            starts_new_line = el.get("x") is not None or el.get("y") is not None
+            small_dy = dy_user is not None and 1e-6 < abs(dy_user) <= parent_size * 0.65 + 1e-6
             is_script = (
-                bs in ("sub", "super")
-                or ds in ("sub", "super")
-                or (tag == "tspan" and dy_raw is not None and abs(dy_raw) > 1e-6 and size < parent_size * 0.85)
+                tag == "tspan"
+                and not starts_new_line
+                and (
+                    (bs in ("sub", "super") and size <= parent_size * 1.001)
+                    or (small_dy and size <= parent_size * 0.85 + 1e-6)
+                )
             )
             if not is_script:
                 sizes.append(size*mm*72/25.4*min(math.hypot(*matrix[:2]), math.hypot(*matrix[2:])))
@@ -374,21 +379,69 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
         ))
     extra = {}
     if check_svg_geometry:
-        from sci_fig.validation.svg_bbox_guard import audit_svg_geometry
-        geom = audit_svg_geometry(path, target_width_mm=width)
-        extra["svg_geometry_audit"] = {
-            "available": geom["available"],
-            "checked": geom["checked"],
-            "status": geom["status"],
-            "text_count": geom["text_count"],
-            "tspan_count": geom["tspan_count"],
-            "container_pairs": geom["container_pairs"],
-            "elapsed_ms": geom["elapsed_ms"],
-            "finding_counts": geom.get("finding_counts", {}),
-            **({"reason": geom["reason"]} if "reason" in geom else {}),
-        }
-        for item in geom["findings"]:
-            findings.append(_finding(item["code"], item["message"], item["suggested_action"], item["severity"]))
+        if external:
+            extra["svg_geometry_audit"] = {
+                "available": None,
+                "checked": False,
+                "status": "BLOCKED_EXTERNAL_REF",
+                "text_count": 0,
+                "tspan_count": 0,
+                "container_pairs": 0,
+                "elapsed_ms": 0.0,
+                "finding_counts": {},
+                "reason": "Skipped CDP geometry audit because SVG contains external references (SVG_EXTERNAL_LINK).",
+            }
+        else:
+            from sci_fig.validation.svg_bbox_guard import audit_svg_geometry
+            try:
+                geom = audit_svg_geometry(path, target_width_mm=width)
+            except Exception as exc:
+                reason = str(exc).strip() or type(exc).__name__
+                if type(exc).__name__ not in reason:
+                    reason = f"{type(exc).__name__}: {reason}"
+                extra["svg_geometry_audit"] = {
+                    "available": True,
+                    "checked": False,
+                    "status": "ERROR",
+                    "text_count": 0,
+                    "tspan_count": 0,
+                    "container_pairs": 0,
+                    "elapsed_ms": 0.0,
+                    "finding_counts": {"SVG_GEOMETRY_AUDIT_FAILED": 1},
+                    "reason": reason,
+                }
+                findings.append(_finding(
+                    "SVG_GEOMETRY_AUDIT_FAILED",
+                    f"Chrome CDP SVG geometry audit failed: {reason}",
+                    "Inspect SVG markup and headless Chrome/Edge CDP health, then re-run SVG geometry audit.",
+                    "error",
+                ))
+            else:
+                extra["svg_geometry_audit"] = {
+                    "available": geom["available"],
+                    "checked": geom["checked"],
+                    "status": geom["status"],
+                    "text_count": geom["text_count"],
+                    "tspan_count": geom["tspan_count"],
+                    "container_pairs": geom["container_pairs"],
+                    "elapsed_ms": geom["elapsed_ms"],
+                    "finding_counts": geom.get("finding_counts", {}),
+                    **({"reason": geom["reason"]} if "reason" in geom else {}),
+                }
+                has_audit_failed = False
+                for item in geom["findings"]:
+                    action = item.get("suggested_action") or item.get("suggestion") or "Inspect SVG geometry and re-run."
+                    findings.append(_finding(item["code"], item["message"], action, item["severity"]))
+                    if item.get("code") == "SVG_GEOMETRY_AUDIT_FAILED" and item.get("severity") == "error":
+                        has_audit_failed = True
+                if geom.get("status") == "ERROR" and not has_audit_failed:
+                    reason = str(geom.get("reason") or "Unknown CDP geometry audit failure")
+                    findings.append(_finding(
+                        "SVG_GEOMETRY_AUDIT_FAILED",
+                        f"Chrome CDP SVG geometry audit failed: {reason}",
+                        "Inspect SVG markup and headless Chrome/Edge CDP health, then re-run SVG geometry audit.",
+                        "error",
+                    ))
     return {"format": "svg", "font_hierarchy_pt":_hierarchy(labels,findings), "view_box": vb, "size_mm": [w, h], "text_count": tags["text"],
             "path_count": tags["path"], "image_count": tags["image"], "external_links": external,
             "svg11_illustrator_issues": dict(svg11_hits),

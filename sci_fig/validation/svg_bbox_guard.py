@@ -190,6 +190,37 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
 
   const rectArea = (r) => Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0);
 
+  const getContainerRadiiMm = (el, tag, cm) => {{
+    const wMm = Math.max(0, cm.x1 - cm.x0);
+    const hMm = Math.max(0, cm.y1 - cm.y0);
+    if (tag === 'circle' || tag === 'ellipse') {{
+      return [wMm * 0.5, hMm * 0.5];
+    }}
+    if (tag !== 'rect') return [0, 0];
+    try {{
+      const bb = el.getBBox();
+      if (!(bb.width > 0 && bb.height > 0)) return [0, 0];
+      const hasRx = el.hasAttribute('rx');
+      const hasRy = el.hasAttribute('ry');
+      let rxU = hasRx ? (el.rx && el.rx.baseVal ? el.rx.baseVal.value : 0) : null;
+      let ryU = hasRy ? (el.ry && el.ry.baseVal ? el.ry.baseVal.value : 0) : null;
+      if ((rxU === null || Number.isNaN(rxU)) && (ryU === null || Number.isNaN(ryU))) {{
+        const cs = getComputedStyle(el);
+        const crx = parseFloat(cs.rx);
+        const cry = parseFloat(cs.ry);
+        if (Number.isFinite(crx) && crx > 0) rxU = crx;
+        if (Number.isFinite(cry) && cry > 0) ryU = cry;
+      }}
+      if (rxU === null && ryU !== null) rxU = ryU;
+      if (ryU === null && rxU !== null) ryU = rxU;
+      rxU = Math.max(0, Math.min(Number(rxU) || 0, bb.width * 0.5));
+      ryU = Math.max(0, Math.min(Number(ryU) || 0, bb.height * 0.5));
+      return [(rxU / bb.width) * wMm, (ryU / bb.height) * hMm];
+    }} catch (_e) {{
+      return [0, 0];
+    }}
+  }};
+
   // Index visible container shapes with explicit IDs for paired *_bg lookup
   const containersById = {{}};
   for (const el of rootSvg.querySelectorAll('rect[id], circle[id], ellipse[id]')) {{
@@ -197,10 +228,14 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
     const r = el.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0)) continue;
     const mm = toMm(r);
+    const tag = el.tagName.toLowerCase();
+    const [rxMm, ryMm] = getContainerRadiiMm(el, tag, mm);
     containersById[el.id] = {{
       id: el.id,
-      tag: el.tagName.toLowerCase(),
+      tag: tag,
       rect: mm,
+      rx_mm: rxMm,
+      ry_mm: ryMm,
       painted: isElementPainted(el),
     }};
   }}
@@ -326,6 +361,13 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
               startedNewLine = true;
             }} else if (hasX && dyNum !== null && Math.abs(dyNum) > 1e-6 && !isExplicitScript) {{
               startedNewLine = true;
+            }} else if (
+              !isExplicitScript &&
+              dyNum !== null &&
+              Math.abs(curDy + dyNum) > 0.85 * parentFs &&
+              spFs >= parentFs * 0.85
+            ) {{
+              startedNewLine = true;
             }}
           }}
           if (startedNewLine) {{
@@ -359,17 +401,27 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
               const spr = child.getBoundingClientRect();
               if (spr.width > 0 && spr.height > 0) {{
                 let localRect = null;
-                if (isRotated) {{
+                let localSvgBb = null;
+                if (isRotated || !axisAligned) {{
                   try {{
                     const sbb = child.getBBox();
-                    localRect = {{
-                      x0: sbb.x * localScaleX,
-                      y0: sbb.y * localScaleY,
-                      x1: (sbb.x + sbb.width) * localScaleX,
-                      y1: (sbb.y + sbb.height) * localScaleY,
+                    localSvgBb = {{
+                      x0: sbb.x,
+                      y0: sbb.y,
+                      x1: sbb.x + sbb.width,
+                      y1: sbb.y + sbb.height,
                     }};
+                    if (isRotated) {{
+                      localRect = {{
+                        x0: sbb.x * localScaleX,
+                        y0: sbb.y * localScaleY,
+                        x1: (sbb.x + sbb.width) * localScaleX,
+                        y1: (sbb.y + sbb.height) * localScaleY,
+                      }};
+                    }}
                   }} catch (_e) {{
                     localRect = null;
+                    localSvgBb = null;
                   }}
                 }}
                 spans.push({{
@@ -378,6 +430,7 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
                   script: scriptKind,
                   rect: toMm(spr),
                   local_rect: localRect,
+                  _svg_bb: localSvgBb,
                 }});
               }}
             }}
@@ -390,8 +443,42 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
 
     // Union of <text> rect and all visible <tspan> rects (guarantees protruding scripts are captured)
     let glyphRect = textRectMm;
+    const lineRectMap = new Map();
+    const lineSvgBbMap = new Map();
     for (const sp of spans) {{
       glyphRect = unionRect(glyphRect, sp.rect);
+      lineRectMap.set(sp.line, unionRect(lineRectMap.get(sp.line), sp.rect));
+      if (!axisAligned && sp._svg_bb) {{
+        lineSvgBbMap.set(sp.line, unionRect(lineSvgBbMap.get(sp.line), sp._svg_bb));
+      }}
+      delete sp._svg_bb;
+    }}
+    const orderedLineKeys = Array.from(lineRectMap.keys()).sort((a, b) => a - b);
+    const lineRects = orderedLineKeys.length >= 2
+      ? orderedLineKeys.map((k) => lineRectMap.get(k))
+      : [glyphRect];
+    let lineObbs = null;
+    if (!axisAligned && ctm) {{
+      if (orderedLineKeys.length >= 2 && orderedLineKeys.every((k) => lineSvgBbMap.has(k))) {{
+        lineObbs = orderedLineKeys.map((k) => {{
+          const lb = lineSvgBbMap.get(k);
+          const pts = [
+            [lb.x0, lb.y0],
+            [lb.x1, lb.y0],
+            [lb.x1, lb.y1],
+            [lb.x0, lb.y1],
+          ];
+          return pts.map(([px, py]) => {{
+            const pt = rootSvg.createSVGPoint();
+            pt.x = px;
+            pt.y = py;
+            const tp = pt.matrixTransform(ctm);
+            return [(tp.x - sr.left) * sx, (tp.y - sr.top) * sy];
+          }});
+        }});
+      }} else if (obbCorners) {{
+        lineObbs = [obbCorners];
+      }}
     }}
 
     // Resolve paired background container
@@ -411,6 +498,8 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
             id: containersById[cid].id,
             tag: containersById[cid].tag,
             rect: containersById[cid].rect,
+            rx_mm: containersById[cid].rx_mm,
+            ry_mm: containersById[cid].ry_mm,
             source: 'id_bg',
           }};
           break;
@@ -418,7 +507,7 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
       }}
     }}
 
-    // Fallback: guarded direct parent <g> containing a single <rect>/<circle> and single <text>
+    // Fallback: guarded direct parent <g> containing a single <rect>/<circle>/<ellipse> and single <text>
     if (!container && !inExternalSvg) {{
       const hostEl = isHaloGroup ? parent : textEl;
       const parentG = hostEl.parentElement;
@@ -441,12 +530,13 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
             if (!isHidden(ch) && (ch.textContent || '').trim()) {{
               directTexts += 1;
             }}
-          }} else if ((ctag === 'rect' || ctag === 'circle') && !isHidden(ch) && isElementPainted(ch)) {{
+          }} else if ((ctag === 'rect' || ctag === 'circle' || ctag === 'ellipse') && !isHidden(ch) && isElementPainted(ch)) {{
             const cr = ch.getBoundingClientRect();
             if (cr.width > 0 && cr.height > 0) {{
               const cm = toMm(cr);
               if (rectArea(cm) <= 0.80 * W * H) {{
-                directShapes.push({{ el: ch, tag: ctag, rect: cm }});
+                const [rxMm, ryMm] = getContainerRadiiMm(ch, ctag, cm);
+                directShapes.push({{ el: ch, tag: ctag, rect: cm, rx_mm: rxMm, ry_mm: ryMm }});
               }}
             }}
           }}
@@ -460,6 +550,8 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
               id: sh.el.id || ((parentG.id || effId) + '_' + sh.tag),
               tag: sh.tag,
               rect: sh.rect,
+              rx_mm: sh.rx_mm,
+              ry_mm: sh.ry_mm,
               source: 'parent_group',
             }};
           }}
@@ -473,8 +565,10 @@ def _build_dom_measure_js(width_mm: float, height_mm: float) -> str:
       text: fullText.trim(),
       rect: glyphRect,
       text_rect: textRectMm,
+      line_rects: lineRects,
+      line_obbs: lineObbs,
       spans: spans,
-      line_count: lineIdx + 1,
+      line_count: lineRects.length,
       is_halo_group: isHaloGroup,
       in_external_svg: inExternalSvg,
       external_svg_id: externalSvgId,
@@ -536,6 +630,83 @@ def _convex_polys_intersect(
     return True
 
 
+def _point_outside_ellipse_mm(ux: float, uy: float, a: float, b: float) -> float:
+    """Exact Euclidean distance (mm) from first-quadrant point (ux, uy) outside ellipse (a, b)."""
+    if a <= 1e-9 or b <= 1e-9:
+        return math.hypot(max(0.0, ux), max(0.0, uy))
+    ux = max(0.0, float(ux))
+    uy = max(0.0, float(uy))
+    if (ux / a) ** 2 + (uy / b) ** 2 <= 1.0 + 1e-12:
+        return 0.0
+    if abs(a - b) <= 1e-9:
+        return max(0.0, math.hypot(ux, uy) - a)
+
+    # Solve f(t) = (b^2 - a^2) cos(t) sin(t) + a*ux*sin(t) - b*uy*cos(t) = 0 on [0, pi/2]
+    lo = 0.0
+    hi = math.pi * 0.5
+    t = math.atan2(a * uy, b * ux)
+    diff = b * b - a * a
+    for _ in range(10):
+        st = math.sin(t)
+        ct = math.cos(t)
+        f = diff * ct * st + a * ux * st - b * uy * ct
+        if abs(f) <= 1e-12:
+            break
+        if f < 0.0:
+            lo = t
+        else:
+            hi = t
+        df = diff * (ct * ct - st * st) + a * ux * ct + b * uy * st
+        if abs(df) > 1e-12:
+            cand = t - f / df
+            t = cand if (lo < cand < hi) else (0.5 * (lo + hi))
+        else:
+            t = 0.5 * (lo + hi)
+    qx = a * math.cos(t)
+    qy = b * math.sin(t)
+    return math.hypot(ux - qx, uy - qy)
+
+
+def _container_corner_protrusions_mm(
+    corners: Sequence[Tuple[float, float]],
+    cont: Dict[str, Any],
+    overflow_tol_mm: float,
+) -> Dict[str, float]:
+    """Check whether all 4 text bbox corners lie inside a circle, ellipse, or rounded-rect."""
+    c = cont["rect"]
+    cx0, cy0, cx1, cy1 = float(c["x0"]), float(c["y0"]), float(c["x1"]), float(c["y1"])
+    cw = max(0.0, cx1 - cx0)
+    ch = max(0.0, cy1 - cy0)
+    if cw <= 1e-6 or ch <= 1e-6:
+        return {}
+
+    tag = str(cont.get("tag") or "rect").lower()
+    if tag in ("circle", "ellipse"):
+        rx = cw * 0.5
+        ry = ch * 0.5
+    else:
+        rx = min(cw * 0.5, max(0.0, float(cont.get("rx_mm") or 0.0)))
+        ry = min(ch * 0.5, max(0.0, float(cont.get("ry_mm") or 0.0)))
+        if rx <= 1e-4 or ry <= 1e-4:
+            return {}
+
+    mx = 0.5 * (cx0 + cx1)
+    my = 0.5 * (cy0 + cy1)
+    ix = max(0.0, cw * 0.5 - rx)
+    iy = max(0.0, ch * 0.5 - ry)
+    corner_names = ("top_left", "top_right", "bottom_right", "bottom_left")
+    outs: Dict[str, float] = {}
+    for idx, (px, py) in enumerate(corners):
+        ux = abs(float(px) - mx) - ix
+        uy = abs(float(py) - my) - iy
+        if ux > 0.0 and uy > 0.0:
+            dist = _point_outside_ellipse_mm(ux, uy, rx, ry)
+            if dist > overflow_tol_mm:
+                label = corner_names[idx] if idx < len(corner_names) else f"corner_{idx}"
+                outs[label] = round(dist, 3)
+    return outs
+
+
 def _short_text(value: str, limit: int = 40) -> str:
     clean = " ".join(str(value).split())
     return clean if len(clean) <= limit else (clean[: limit - 1] + "…")
@@ -549,32 +720,56 @@ def measure_svg_text_geometry(
 ) -> Dict[str, Any]:
     """Measure real rendered SVG glyph & container bboxes via persistent headless Chrome CDP.
 
-    Accepts either an SVG `Path` or an SVG XML string. Returns `available=False` ONLY when
-    no Chrome/Edge binary is found or the persistent CDP session cannot be initialized.
+    Accepts either an SVG `Path` or an SVG XML string.
+    Returns `available=False, status="SKIPPED"` ONLY when headless Chrome/Edge is genuinely
+    not installed (`find_chrome_bin() is None`). When Chrome IS installed and measurement fails
+    (timeout after retry, JS error, CDP/socket error, malformed XML/payload), returns
+    `available=True, status="ERROR", reason=<concise error>`.
     """
-    if isinstance(svg_source, Path):
-        svg_text = svg_source.read_text(encoding="utf-8")
-    elif isinstance(svg_source, str) and not svg_source.lstrip().startswith("<") and Path(svg_source).is_file():
-        svg_text = Path(svg_source).read_text(encoding="utf-8")
-    else:
-        svg_text = str(svg_source)
-
-    w_mm, h_mm, view_box = _resolve_svg_canvas_mm(svg_text, target_width_mm=target_width_mm)
-
     chrome_bin = find_chrome_bin()
     if chrome_bin is None:
+        canvas_mm = [0.0, 0.0]
+        view_box = None
+        try:
+            if isinstance(svg_source, Path):
+                svg_preview = svg_source.read_text(encoding="utf-8")
+            elif (
+                isinstance(svg_source, str)
+                and not svg_source.lstrip().startswith("<")
+                and Path(svg_source).is_file()
+            ):
+                svg_preview = Path(svg_source).read_text(encoding="utf-8")
+            else:
+                svg_preview = str(svg_source)
+            w_mm, h_mm, view_box = _resolve_svg_canvas_mm(svg_preview, target_width_mm=target_width_mm)
+            canvas_mm = [round(w_mm, 3), round(h_mm, 3)]
+        except Exception:
+            pass
         return {
             "available": False,
-            "reason": "Headless Chrome/Edge binary not found.",
-            "canvas_mm": [round(w_mm, 3), round(h_mm, 3)],
+            "status": "SKIPPED",
+            "reason": "Chrome/Edge unavailable",
+            "canvas_mm": canvas_mm,
             "view_box": view_box,
             "texts": [],
             "elapsed_ms": 0.0,
         }
 
-    js_expr = _build_dom_measure_js(w_mm, h_mm)
     t0 = time.perf_counter()
+    canvas_mm = [0.0, 0.0]
+    view_box = None
     try:
+        if isinstance(svg_source, Path):
+            svg_text = svg_source.read_text(encoding="utf-8")
+        elif isinstance(svg_source, str) and not svg_source.lstrip().startswith("<") and Path(svg_source).is_file():
+            svg_text = Path(svg_source).read_text(encoding="utf-8")
+        else:
+            svg_text = str(svg_source)
+
+        w_mm, h_mm, view_box = _resolve_svg_canvas_mm(svg_text, target_width_mm=target_width_mm)
+        canvas_mm = [round(w_mm, 3), round(h_mm, 3)]
+
+        js_expr = _build_dom_measure_js(w_mm, h_mm)
         sess = get_preview_chrome(chrome_bin=chrome_bin)
         raw = sess.eval_svg_metrics(
             svg_text,
@@ -583,24 +778,28 @@ def measure_svg_text_geometry(
             js_expr,
             timeout_sec=timeout_sec,
         )
-    except ChromeSessionUnavailable as exc:
+        if not isinstance(raw, dict) or "error" in raw:
+            err = raw.get("error") if isinstance(raw, dict) else f"unexpected payload {type(raw).__name__}"
+            raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: {err}")
+    except Exception as exc:
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        msg = str(exc).strip() or type(exc).__name__
+        reason = msg if type(exc).__name__ in msg else f"{type(exc).__name__}: {msg}"
         return {
-            "available": False,
-            "reason": str(exc),
-            "canvas_mm": [round(w_mm, 3), round(h_mm, 3)],
+            "available": True,
+            "status": "ERROR",
+            "reason": reason,
+            "canvas_mm": canvas_mm,
             "view_box": view_box,
             "texts": [],
-            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "elapsed_ms": round(elapsed_ms, 2),
         }
 
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
-    if not isinstance(raw, dict) or "error" in raw:
-        err = raw.get("error") if isinstance(raw, dict) else f"unexpected payload {type(raw).__name__}"
-        raise RuntimeError(f"SVG_BBOX_MEASURE_FAILED: {err}")
-
     return {
         "available": True,
-        "canvas_mm": [round(w_mm, 3), round(h_mm, 3)],
+        "status": "OK",
+        "canvas_mm": canvas_mm,
         "view_box": view_box,
         "svg_rect_px": raw.get("svg_rect_px"),
         "texts": raw.get("texts") or [],
@@ -618,7 +817,7 @@ def analyze_svg_text_geometry(
     container_overflow_mm: float = CONTAINER_OVERFLOW_MM,
 ) -> List[Dict[str, Any]]:
     """Run deterministic geometry QA checks on physical-mm browser measurements."""
-    if not measurement.get("available"):
+    if not measurement.get("available") or measurement.get("status") == "ERROR":
         return []
 
     canvas = measurement.get("canvas_mm") or [0.0, 0.0]
@@ -712,9 +911,27 @@ def analyze_svg_text_geometry(
         if bottom_out > container_overflow_mm:
             sides["bottom"] = round(bottom_out, 3)
 
+        corners = [tuple(p) for p in t["obb"]] if t.get("obb") else _rect_poly(r)
+        corner_outs = _container_corner_protrusions_mm(corners, cont, container_overflow_mm)
+        if corner_outs:
+            sides["corner"] = max(corner_outs.values())
+
         if sides:
             max_out = max(sides.values())
             side_desc = ", ".join(f"{k}={v:.2f} mm" for k, v in sides.items())
+            details: Dict[str, Any] = {
+                "target_id": t["id"],
+                "container_id": cont["id"],
+                "container_tag": cont.get("tag"),
+                "container_source": cont.get("source"),
+                "text": t["text"],
+                "bbox_mm": _round_rect(r),
+                "container_bbox_mm": _round_rect(c),
+                "protrusion_mm": sides,
+                "max_overflow_mm": round(max_out, 3),
+            }
+            if corner_outs:
+                details["corner_protrusions_mm"] = corner_outs
             findings.append({
                 "code": "SVG_TEXT_OVERFLOWS_CONTAINER",
                 "severity": "warning",
@@ -726,16 +943,7 @@ def analyze_svg_text_geometry(
                 "suggested_action": (
                     "Widen/enlarge the background container or pad_mm to accommodate real CJK/sub/superscript glyph extents."
                 ),
-                "details": {
-                    "target_id": t["id"],
-                    "container_id": cont["id"],
-                    "container_source": cont.get("source"),
-                    "text": t["text"],
-                    "bbox_mm": _round_rect(r),
-                    "container_bbox_mm": _round_rect(c),
-                    "protrusion_mm": sides,
-                    "max_overflow_mm": round(max_out, 3),
-                },
+                "details": details,
             })
 
     # 3. Multiline script/line collision (`SVG_SCRIPT_LINE_COLLISION`)
@@ -808,6 +1016,8 @@ def analyze_svg_text_geometry(
         area_a = max(0.0, float(ra["x1"]) - float(ra["x0"])) * max(0.0, float(ra["y1"]) - float(ra["y0"]))
         if area_a <= 1e-6:
             continue
+        lines_a = ta.get("line_rects") or [ra]
+        obbs_a = ta.get("line_obbs")
         for j in range(i + 1, n_texts):
             tb = indexed[j]
             rb = tb["rect"]
@@ -821,28 +1031,60 @@ def analyze_svg_text_geometry(
             ):
                 continue
 
-            ox = min(float(ra["x1"]), float(rb["x1"])) - max(float(ra["x0"]), float(rb["x0"]))
-            if ox <= overlap_axis_mm:
+            # Fast coarse outer-bbox pre-filter
+            outer_ox = min(float(ra["x1"]), float(rb["x1"])) - max(float(ra["x0"]), float(rb["x0"]))
+            if outer_ox <= overlap_axis_mm:
                 continue
-            oy = min(float(ra["y1"]), float(rb["y1"])) - max(float(ra["y0"]), float(rb["y0"]))
-            if oy <= overlap_axis_mm:
-                continue
-
-            area_b = max(0.0, float(rb["x1"]) - float(rb["x0"])) * max(0.0, float(rb["y1"]) - float(rb["y0"]))
-            min_area = min(area_a, area_b)
-            if min_area <= 1e-6:
-                continue
-            frac = (ox * oy) / min_area
-            if frac <= overlap_area_frac:
+            outer_oy = min(float(ra["y1"]), float(rb["y1"])) - max(float(ra["y0"]), float(rb["y0"]))
+            if outer_oy <= overlap_axis_mm:
                 continue
 
-            # For oblique rotated labels, verify actual oriented bounding boxes intersect
-            if not ta.get("axis_aligned", True) or not tb.get("axis_aligned", True):
-                poly_a = [tuple(p) for p in ta["obb"]] if ta.get("obb") else _rect_poly(ra)
-                poly_b = [tuple(p) for p in tb["obb"]] if tb.get("obb") else _rect_poly(rb)
-                if not _convex_polys_intersect(poly_a, poly_b, min_penetration=overlap_axis_mm):
+            lines_b = tb.get("line_rects") or [rb]
+            obbs_b = tb.get("line_obbs")
+            need_obb = (not ta.get("axis_aligned", True)) or (not tb.get("axis_aligned", True))
+            worst_hit: Optional[Tuple[float, float, float, Dict[str, float], Dict[str, float]]] = None
+
+            for idx_a, la in enumerate(lines_a):
+                la_area = max(0.0, float(la["x1"]) - float(la["x0"])) * max(0.0, float(la["y1"]) - float(la["y0"]))
+                if la_area <= 1e-6:
                     continue
+                for idx_b, lb in enumerate(lines_b):
+                    lox = min(float(la["x1"]), float(lb["x1"])) - max(float(la["x0"]), float(lb["x0"]))
+                    if lox <= overlap_axis_mm:
+                        continue
+                    loy = min(float(la["y1"]), float(lb["y1"])) - max(float(la["y0"]), float(lb["y0"]))
+                    if loy <= overlap_axis_mm:
+                        continue
+                    lb_area = max(0.0, float(lb["x1"]) - float(lb["x0"])) * max(0.0, float(lb["y1"]) - float(lb["y0"]))
+                    min_l_area = min(la_area, lb_area)
+                    if min_l_area <= 1e-6:
+                        continue
+                    lfrac = (lox * loy) / min_l_area
+                    if lfrac <= overlap_area_frac:
+                        continue
+                    if need_obb:
+                        if obbs_a and idx_a < len(obbs_a):
+                            poly_a = [tuple(p) for p in obbs_a[idx_a]]
+                        elif ta.get("obb"):
+                            poly_a = [tuple(p) for p in ta["obb"]]
+                        else:
+                            poly_a = _rect_poly(la)
+                        if obbs_b and idx_b < len(obbs_b):
+                            poly_b = [tuple(p) for p in obbs_b[idx_b]]
+                        elif tb.get("obb"):
+                            poly_b = [tuple(p) for p in tb["obb"]]
+                        else:
+                            poly_b = _rect_poly(lb)
+                        if not _convex_polys_intersect(poly_a, poly_b, min_penetration=overlap_axis_mm):
+                            continue
+                    area_hit = lox * loy
+                    if worst_hit is None or area_hit > worst_hit[0] * worst_hit[1]:
+                        worst_hit = (lox, loy, lfrac, la, lb)
 
+            if worst_hit is None:
+                continue
+
+            ox, oy, frac, hit_la, hit_lb = worst_hit
             findings.append({
                 "code": "SVG_TEXT_OVERLAP",
                 "severity": "warning",
@@ -862,6 +1104,8 @@ def analyze_svg_text_geometry(
                     "text_b": tb["text"],
                     "bbox_a_mm": _round_rect(ra),
                     "bbox_b_mm": _round_rect(rb),
+                    "line_bbox_a_mm": _round_rect(hit_la),
+                    "line_bbox_b_mm": _round_rect(hit_lb),
                     "overlap_x_mm": round(ox, 3),
                     "overlap_y_mm": round(oy, 3),
                     "overlap_area_frac": round(frac, 4),
@@ -893,7 +1137,7 @@ def audit_svg_geometry(
             "available": False,
             "checked": False,
             "status": "SKIPPED",
-            "reason": meas.get("reason", "Chrome unavailable"),
+            "reason": meas.get("reason", "Chrome/Edge unavailable"),
             "canvas_mm": meas.get("canvas_mm", [0.0, 0.0]),
             "text_count": 0,
             "tspan_count": 0,
@@ -901,6 +1145,33 @@ def audit_svg_geometry(
             "elapsed_ms": meas.get("elapsed_ms", 0.0),
             "finding_counts": {},
             "findings": [],
+        }
+
+    if meas.get("status") == "ERROR":
+        reason = str(meas.get("reason") or "Unknown CDP SVG geometry failure")
+        suggestion = "Inspect SVG XML validity and headless Chrome/Edge CDP health, then re-run SVG geometry audit."
+        return {
+            "available": True,
+            "checked": False,
+            "status": "ERROR",
+            "reason": reason,
+            "canvas_mm": meas.get("canvas_mm", [0.0, 0.0]),
+            "text_count": 0,
+            "tspan_count": 0,
+            "container_pairs": 0,
+            "elapsed_ms": meas.get("elapsed_ms", 0.0),
+            "finding_counts": {"SVG_GEOMETRY_AUDIT_FAILED": 1},
+            "findings": [
+                {
+                    "code": "SVG_GEOMETRY_AUDIT_FAILED",
+                    "severity": "error",
+                    "target_id": "svg",
+                    "message": f"Chrome CDP SVG geometry audit failed: {reason}",
+                    "suggested_action": suggestion,
+                    "suggestion": suggestion,
+                    "details": {"reason": reason},
+                }
+            ],
         }
 
     findings = analyze_svg_text_geometry(

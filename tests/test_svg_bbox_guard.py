@@ -377,9 +377,369 @@ class SvgBboxGuardTests(unittest.TestCase):
             side_effect=ChromeSessionUnavailable("sandbox blocked"),
         ), patch("sci_fig.validation.svg_bbox_guard.find_chrome_bin", return_value=Path("chrome.exe")):
             rep_unavail = audit_svg_geometry(svg)
-            self.assertFalse(rep_unavail["available"])
-            self.assertEqual(rep_unavail["status"], "SKIPPED")
+            self.assertTrue(rep_unavail["available"])
+            self.assertFalse(rep_unavail["checked"])
+            self.assertEqual(rep_unavail["status"], "ERROR")
             self.assertIn("sandbox blocked", rep_unavail["reason"])
+            self.assertTrue(
+                any(
+                    f["code"] == "SVG_GEOMETRY_AUDIT_FAILED" and f["severity"] == "error"
+                    for f in rep_unavail["findings"]
+                ),
+                rep_unavail["findings"],
+            )
+
+    # ------------------------------------------------------------------
+    # Codex Round 1 fixes: Security boundary, fail-closed CDP errors,
+    # circle/rounded-rect containment, and per-line multiline overlap
+    # ------------------------------------------------------------------
+    def test_security_external_svg_blocks_http_trap_and_scripts(self) -> None:
+        """BLOCKING #1: untrusted SVG with scripts/foreignObject/HTTP refs triggers 0 HTTP hits & 0 JS."""
+        import base64
+        import http.server
+        import io
+        import socketserver
+        import threading
+        import time
+
+        self._require_chrome()
+        hits: list[str] = []
+
+        class _TrapHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                hits.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(b"trapped")
+
+            def log_message(self, *args) -> None:
+                pass
+
+        srv = socketserver.TCPServer(("127.0.0.1", 0), _TrapHandler)
+        port = srv.server_address[1]
+        server_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        server_thread.start()
+
+        try:
+            malicious_svg = (
+                '<?xml version="1.0" encoding="utf-8"?>'
+                f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+                f'width="120mm" height="60mm" viewBox="0 0 120 60" onload="window.__xss_onload=1">'
+                f'<style>@import url(http://127.0.0.1:{port}/trap.css); '
+                f'.bg {{ fill: url(http://127.0.0.1:{port}/trap_style.png); }}</style>'
+                f'<script>window.__xss_script=1; fetch("http://127.0.0.1:{port}/trap_js");</script>'
+                f'<rect x="0" y="0" width="120" height="60" fill="#FFFFFF"/>'
+                f'<image x="5" y="5" width="20" height="20" href="http://127.0.0.1:{port}/trap.png"/>'
+                f'<image x="30" y="5" width="20" height="20" xlink:href="http://127.0.0.1:{port}/trap_xlink.png"/>'
+                f'<foreignObject x="55" y="5" width="40" height="20">'
+                f'<img xmlns="http://www.w3.org/1999/xhtml" src="http://127.0.0.1:{port}/trap_fo.png" '
+                f'onerror="window.__xss_fo=1"/>'
+                f'</foreignObject>'
+                f'<set attributeName="href" to="http://127.0.0.1:{port}/trap_set.png"/>'
+                f'<a href="javascript:window.__xss_href=1">'
+                f'<text id="safe_lbl" onclick="window.__xss_click=1" x="15" y="42" '
+                f'font-family="Arial" font-size="3.18" fill="#0F172A">Safe Label</text>'
+                f'</a>'
+                f'</svg>'
+            )
+
+            with tempfile.TemporaryDirectory(prefix="scifig_sec_svg_") as td:
+                svg_path = Path(td) / "untrusted.svg"
+                svg_path.write_text(malicious_svg, encoding="utf-8")
+
+                # 1. review_external_figure detects SVG_EXTERNAL_LINK, blocks CDP, and returns FAIL
+                with patch(
+                    "sci_fig.validation.svg_bbox_guard.audit_svg_geometry",
+                    side_effect=AssertionError("CDP audit_svg_geometry must NOT run when SVG_EXTERNAL_LINK is detected"),
+                ):
+                    rep_ext = review_external_figure(svg_path, journal="nature_double", check_svg_geometry=True)
+                self.assertEqual(rep_ext["status"], "FAIL")
+                self.assertIn("SVG_EXTERNAL_LINK", {f["code"] for f in rep_ext["findings"]})
+                self.assertEqual(rep_ext["metrics"]["svg_geometry_audit"]["checked"], False)
+                self.assertEqual(rep_ext["metrics"]["svg_geometry_audit"]["status"], "BLOCKED_EXTERNAL_REF")
+                self.assertEqual(hits, [], f"HTTP trap hit during review_external_figure: {hits}")
+
+            # 2. Direct audit_svg_geometry() sanitizes SVG + enforces CSP & CDP network block (0 HTTP hits, 0 JS)
+            rep_direct = audit_svg_geometry(malicious_svg)
+            self.assertTrue(rep_direct["available"])
+            self.assertEqual(rep_direct["status"], "PASS", rep_direct["findings"])
+            self.assertEqual(rep_direct["text_count"], 1)
+
+            sess = get_preview_chrome()
+            probe = sess.eval_svg_metrics(
+                malicious_svg,
+                120.0,
+                60.0,
+                "(() => {"
+                "  const csp = document.querySelector('meta[http-equiv=\"Content-Security-Policy\"]');"
+                "  const imgs = Array.from(document.querySelectorAll('image'));"
+                "  return {"
+                "    xss_script: Boolean(window.__xss_script),"
+                "    xss_onload: Boolean(window.__xss_onload),"
+                "    xss_fo: Boolean(window.__xss_fo),"
+                "    xss_href: Boolean(window.__xss_href),"
+                "    xss_click: Boolean(window.__xss_click),"
+                "    dangerous_count: document.querySelectorAll('script, foreignObject, iframe, object, embed, audio, video, animate, set, handler').length,"
+                "    img_hrefs: imgs.map(i => i.getAttribute('href') || i.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || ''),"
+                "    a_href: document.querySelector('a') ? (document.querySelector('a').getAttribute('href') || '') : '',"
+                "    has_csp: Boolean(csp && (csp.getAttribute('content') || '').includes(\"default-src 'none'\")),"
+                "    label: document.getElementById('safe_lbl') ? document.getElementById('safe_lbl').textContent : null"
+                "  };"
+                "})()",
+            )
+            time.sleep(0.1)
+            self.assertFalse(probe["xss_script"])
+            self.assertFalse(probe["xss_onload"])
+            self.assertFalse(probe["xss_fo"])
+            self.assertFalse(probe["xss_href"])
+            self.assertFalse(probe["xss_click"])
+            self.assertEqual(probe["dangerous_count"], 0)
+            self.assertTrue(all(h == "" for h in probe["img_hrefs"]), probe["img_hrefs"])
+            self.assertEqual(probe["a_href"], "")
+            self.assertTrue(probe["has_csp"])
+            self.assertEqual(probe["label"], "Safe Label")
+            self.assertEqual(hits, [], f"HTTP trap hit during direct audit_svg_geometry/eval_svg_metrics: {hits}")
+
+            # 3. Browser-layer CDP network block + CSP holds EVEN if raw unsanitized HTML hits _eval_once_unlocked
+            raw_attack_html = (
+                '<!doctype html><html><head><meta charset="utf-8">'
+                '<meta http-equiv="Content-Security-Policy" '
+                'content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; '
+                'font-src \'none\'; connect-src \'none\'; script-src \'none\';">'
+                f'<style>@import url(http://127.0.0.1:{port}/trap_raw.css);</style></head><body>'
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="120px" height="60px" viewBox="0 0 120 60" onload="window.__raw_xss=1">'
+                f'<script>window.__raw_xss=2;</script>'
+                f'<image href="http://127.0.0.1:{port}/trap_raw.png" width="10" height="10"/>'
+                f'</svg></body></html>'
+            )
+            with sess._lock:
+                sess._ensure_started_unlocked()
+                raw_probe = sess._eval_once_unlocked(
+                    raw_attack_html,
+                    120.0,
+                    60.0,
+                    "({ raw_xss: Boolean(window.__raw_xss) })",
+                    timeout_sec=10.0,
+                )
+            time.sleep(0.1)
+            self.assertFalse(raw_probe["raw_xss"])
+            self.assertEqual(hits, [], f"Browser-layer CDP block leaked HTTP requests: {hits}")
+
+            # 4. Malformed XML and <!ENTITY> declarations fail cleanly (ERROR + SVG_GEOMETRY_AUDIT_FAILED, 0 HTTP hits)
+            xxe_svg = (
+                '<?xml version="1.0"?>'
+                f'<!DOCTYPE svg [<!ENTITY xxe SYSTEM "http://127.0.0.1:{port}/trap_xxe">]>'
+                '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50">'
+                '<text x="10" y="20">&xxe;</text></svg>'
+            )
+            rep_xxe = audit_svg_geometry(xxe_svg)
+            self.assertEqual(rep_xxe["status"], "ERROR")
+            self.assertTrue(any(f["code"] == "SVG_GEOMETRY_AUDIT_FAILED" and f["severity"] == "error" for f in rep_xxe["findings"]))
+            self.assertEqual(hits, [], f"HTTP trap hit on XXE SVG: {hits}")
+
+            malformed_svg = '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm"><text>unclosed'
+            rep_bad_xml = audit_svg_geometry(malformed_svg)
+            self.assertEqual(rep_bad_xml["status"], "ERROR")
+            self.assertTrue(any(f["code"] == "SVG_GEOMETRY_AUDIT_FAILED" and f["severity"] == "error" for f in rep_bad_xml["findings"]))
+
+            # 5. Legitimate data:image/png;base64,... and local #fragment hrefs remain intact
+            buf = io.BytesIO()
+            Image.new("RGB", (8, 8), (30, 120, 200)).save(buf, format="PNG")
+            b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            safe_data_svg = _svg_wrap(
+                '<defs><circle id="dot_ref" r="2" fill="#0F172A"/></defs>'
+                f'<image id="ok_img" x="5" y="5" width="10" height="10" href="data:image/png;base64,{b64}"/>'
+                '<use id="ok_use" xlink:href="#dot_ref" x="30" y="10"/>'
+                '<text id="ok_t" x="50" y="30" font-family="Arial" font-size="3.18" fill="#0F172A">OK</text>'
+            ).replace(
+                'xmlns="http://www.w3.org/2000/svg"',
+                'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"',
+            )
+            data_probe = sess.eval_svg_metrics(
+                safe_data_svg,
+                120.0,
+                60.0,
+                "({ imgHref: document.getElementById('ok_img').getAttribute('href') || '', "
+                "useHref: document.getElementById('ok_use').getAttribute('xlink:href') || document.getElementById('ok_use').getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '' })",
+            )
+            self.assertTrue(data_probe["imgHref"].startswith("data:image/png;base64,"))
+            self.assertEqual(data_probe["useHref"], "#dot_ref")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_cdp_failure_paths_double_timeout_and_js_error_must_fail(self) -> None:
+        """BLOCKING #6: double timeout and _JsEvalError return ERROR/FAIL, never silent SKIPPED/PASS."""
+        self._require_chrome()
+        clean_svg = _svg_wrap(
+            '<text id="ok" x="20" y="25" font-family="Arial" font-size="3.18" fill="#0F172A">Clean Label</text>'
+        )
+
+        with tempfile.TemporaryDirectory(prefix="scifig_cdp_fail_") as td:
+            svg_path = Path(td) / "clean.svg"
+            svg_path.write_text(clean_svg, encoding="utf-8")
+
+            # 1. Simulated double timeout on active Chrome session
+            with patch(
+                "sci_fig.export.chrome_session.PersistentChromePreview._eval_once_unlocked",
+                side_effect=TimeoutError("simulated CDP timeout"),
+            ):
+                rep_to = audit_svg_geometry(clean_svg)
+                self.assertTrue(rep_to["available"])
+                self.assertFalse(rep_to["checked"])
+                self.assertEqual(rep_to["status"], "ERROR")
+                self.assertIn("timeout", rep_to["reason"].lower())
+                self.assertTrue(
+                    any(f["code"] == "SVG_GEOMETRY_AUDIT_FAILED" and f["severity"] == "error" for f in rep_to["findings"]),
+                    rep_to["findings"],
+                )
+
+                ext_to = review_external_figure(svg_path, journal="nature_double", check_svg_geometry=True)
+                self.assertEqual(ext_to["status"], "FAIL", ext_to)
+                self.assertEqual(ext_to["metrics"]["svg_geometry_audit"]["status"], "ERROR")
+                self.assertTrue(
+                    any(f["code"] == "SVG_GEOMETRY_AUDIT_FAILED" and f["severity"] == "error" for f in ext_to["findings"]),
+                    ext_to["findings"],
+                )
+
+            # 2. Simulated _JsEvalError during CDP evaluation
+            with patch(
+                "sci_fig.export.chrome_session.PersistentChromePreview.eval_svg_metrics",
+                side_effect=_JsEvalError("ReferenceError: simulated js crash"),
+            ):
+                rep_js = audit_svg_geometry(clean_svg)
+                self.assertTrue(rep_js["available"])
+                self.assertFalse(rep_js["checked"])
+                self.assertEqual(rep_js["status"], "ERROR")
+                self.assertIn("simulated js crash", rep_js["reason"])
+                self.assertTrue(
+                    any(f["code"] == "SVG_GEOMETRY_AUDIT_FAILED" and f["severity"] == "error" for f in rep_js["findings"]),
+                    rep_js["findings"],
+                )
+
+                ext_js = review_external_figure(svg_path, journal="nature_double", check_svg_geometry=True)
+                self.assertEqual(ext_js["status"], "FAIL", ext_js)
+                self.assertEqual(ext_js["metrics"]["svg_geometry_audit"]["status"], "ERROR")
+                self.assertTrue(
+                    any(f["code"] == "SVG_GEOMETRY_AUDIT_FAILED" and f["severity"] == "error" for f in ext_js["findings"]),
+                    ext_js["findings"],
+                )
+
+            # 3. Uncaught exception directly from audit_svg_geometry inside external_review
+            with patch(
+                "sci_fig.validation.svg_bbox_guard.audit_svg_geometry",
+                side_effect=_JsEvalError("direct js boom"),
+            ):
+                ext_direct_err = review_external_figure(svg_path, journal="nature_double", check_svg_geometry=True)
+                self.assertEqual(ext_direct_err["status"], "FAIL", ext_direct_err)
+                self.assertEqual(ext_direct_err["metrics"]["svg_geometry_audit"]["status"], "ERROR")
+                self.assertTrue(
+                    any(
+                        f["code"] == "SVG_GEOMETRY_AUDIT_FAILED" and f["severity"] == "error"
+                        for f in ext_direct_err["findings"]
+                    ),
+                    ext_direct_err["findings"],
+                )
+
+    def test_circle_ellipse_and_rounded_rect_corner_containment(self) -> None:
+        """NON-BLOCKING #2a: catch text poking outside circular/elliptical/rounded-rect corners."""
+        self._require_chrome()
+        svg = _svg_wrap(
+            # 1. Circle corner overflow: circle (22, 30) r=5.0 -> outer square [17, 25, 27, 35].
+            #    Text stays strictly inside [17, 25, 27, 35] on all 4 edges, yet corners poke past r=5.0!
+            '<circle id="circ_ovf_bg" cx="22" cy="30" r="5.0" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="0.25"/>'
+            '<text id="circ_ovf" x="22" y="29.0" text-anchor="middle" font-family="Arial" font-size="3.4" fill="#0F172A">'
+            '<tspan x="22" y="29.0">MW</tspan><tspan x="22" y="33.0">MW</tspan>'
+            '</text>'
+            # 2. Ellipse corner overflow: ellipse (52, 30) rx=8.0 ry=5.0 -> outer box [44, 25, 60, 35].
+            #    Text stays inside [44, 25, 60, 35], yet corners poke outside the ellipse boundary!
+            '<ellipse id="ell_ovf_bg" cx="52" cy="30" rx="8.0" ry="5.0" fill="#F5F3FF" stroke="#7C3AED" stroke-width="0.25"/>'
+            '<text id="ell_ovf" x="52" y="29.0" text-anchor="middle" font-family="Arial" font-size="3.2" fill="#0F172A">'
+            '<tspan x="52" y="29.0">CATALYT</tspan><tspan x="52" y="33.2">SURFACE</tspan>'
+            '</text>'
+            # 3. Clean circle with generous radius (0 findings)
+            '<circle id="circ_ok_bg" cx="76" cy="30" r="6.5" fill="#ECFDF5" stroke="#059669" stroke-width="0.25"/>'
+            '<text id="circ_ok" x="76" y="31.0" text-anchor="middle" font-family="Arial" font-size="3.0" fill="#0F172A">Fe</text>'
+            # 4. Rounded-rect (pill) corner overflow: rect [92, 25, 108, 35], rx=5, ry=5.
+            #    Text spans ~[92.8, 26.0, 107.2, 34.0] (inside outer rect on all 4 sides, outside rx=5 corners!)
+            '<rect id="pill_ovf_bg" x="92" y="25" width="16" height="10" rx="5.0" ry="5.0" '
+            'fill="#FEF3C7" stroke="#D97706" stroke-width="0.25"/>'
+            '<text id="pill_ovf" x="100" y="29.0" text-anchor="middle" font-family="Arial" font-size="3.2" fill="#0F172A">'
+            '<tspan x="100" y="29.0">CATALYT</tspan><tspan x="100" y="33.2">SURFACE</tspan>'
+            '</text>',
+            w_mm=125.0,
+            h_mm=60.0,
+        )
+        meas = measure_svg_text_geometry(svg)
+        self.assertTrue(meas["available"])
+        by_id = {t["id"]: t for t in meas["texts"]}
+        # Confirm all 3 counterexamples lie strictly inside their outer axis-aligned bounding boxes!
+        for tid in ("circ_ovf", "ell_ovf", "pill_ovf"):
+            tr = by_id[tid]["rect"]
+            cr = by_id[tid]["container"]["rect"]
+            self.assertGreater(tr["x0"], cr["x0"], f"{tid} should be inside outer left edge")
+            self.assertLess(tr["x1"], cr["x1"], f"{tid} should be inside outer right edge")
+            self.assertGreater(tr["y0"], cr["y0"], f"{tid} should be inside outer top edge")
+            self.assertLess(tr["y1"], cr["y1"], f"{tid} should be inside outer bottom edge")
+
+        rep = audit_svg_geometry(svg)
+        ovf_ids = {f["target_id"] for f in rep["findings"] if f["code"] == "SVG_TEXT_OVERFLOWS_CONTAINER"}
+        self.assertEqual(ovf_ids, {"circ_ovf", "ell_ovf", "pill_ovf"}, rep["findings"])
+        self.assertNotIn("circ_ok", ovf_ids)
+
+    def test_multiline_per_line_overlap_no_false_positive_and_true_collision_caught(self) -> None:
+        """NON-BLOCKING #2b: staggered disjoint multiline captions -> 0 FP; colliding lines -> caught."""
+        self._require_chrome()
+        # 1. Staggered multiline captions: outer bboxes strongly overlap, individual visual lines are disjoint!
+        svg_staggered = _svg_wrap(
+            '<text id="cap_a" x="10" y="18" text-anchor="start" font-family="Arial" font-size="3.18" fill="#0F172A">'
+            '<tspan x="10" y="18">Long Top Header Caption Line</tspan>'
+            '<tspan x="10" y="23.5">End</tspan>'
+            '</text>'
+            '<text id="cap_b" x="26" y="23.5" text-anchor="start" font-family="Arial" font-size="3.18" fill="#0E7C7B">'
+            '<tspan x="26" y="23.5">Staggered Right Caption</tspan>'
+            '<tspan x="26" y="29.0">Second Bottom Line</tspan>'
+            '</text>',
+            w_mm=120.0,
+            h_mm=50.0,
+        )
+        meas = measure_svg_text_geometry(svg_staggered)
+        by_id = {t["id"]: t for t in meas["texts"]}
+        ra, rb = by_id["cap_a"]["rect"], by_id["cap_b"]["rect"]
+        # Confirm coarse outer bboxes truly intersect (>5mm x >2mm)
+        outer_ox = min(ra["x1"], rb["x1"]) - max(ra["x0"], rb["x0"])
+        outer_oy = min(ra["y1"], rb["y1"]) - max(ra["y0"], rb["y0"])
+        self.assertGreater(outer_ox, 5.0)
+        self.assertGreater(outer_oy, 2.0)
+
+        rep_ok = audit_svg_geometry(svg_staggered)
+        self.assertEqual(
+            [f for f in rep_ok["findings"] if f["code"] == "SVG_TEXT_OVERLAP"],
+            [],
+            rep_ok["findings"],
+        )
+
+        # 2. Move cap_b line 0 left to x="12" so cap_a line 1 ("End") actually collides with cap_b line 0!
+        svg_colliding = _svg_wrap(
+            '<text id="cap_a" x="10" y="18" text-anchor="start" font-family="Arial" font-size="3.18" fill="#0F172A">'
+            '<tspan x="10" y="18">Long Top Header Caption Line</tspan>'
+            '<tspan x="10" y="23.5">End Text</tspan>'
+            '</text>'
+            '<text id="cap_b" x="13" y="23.5" text-anchor="start" font-family="Arial" font-size="3.18" fill="#0E7C7B">'
+            '<tspan x="13" y="23.5">Colliding Right Caption</tspan>'
+            '<tspan x="13" y="29.0">Second Bottom Line</tspan>'
+            '</text>',
+            w_mm=120.0,
+            h_mm=50.0,
+        )
+        rep_bad = audit_svg_geometry(svg_colliding)
+        overlaps = [f for f in rep_bad["findings"] if f["code"] == "SVG_TEXT_OVERLAP"]
+        self.assertEqual(len(overlaps), 1, rep_bad["findings"])
+        self.assertEqual(
+            {overlaps[0]["details"]["target_a"], overlaps[0]["details"]["target_b"]},
+            {"cap_a", "cap_b"},
+        )
 
     # ------------------------------------------------------------------
     # Integration hooks: external_review.py & publication_audit.py
