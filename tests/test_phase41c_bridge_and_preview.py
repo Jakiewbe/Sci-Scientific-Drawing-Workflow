@@ -19,8 +19,9 @@ from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Mm, Pt
 
 import sci_fig
+from sci_fig.compositor.chem_text import add_pptx_rich_text, parse_rich_runs
 from sci_fig.flow_specs import build_flow, load_flow_spec
-from sci_fig.pptx_bridge import import_from_pptx, init_from_folder, sync_from_pptx
+from sci_fig.pptx_bridge import _extract_rich_text, import_from_pptx, init_from_folder, sync_from_pptx
 from sci_fig.preview_server import PreviewSession, serve_preview
 from sci_fig.yaml_roundtrip import HAS_RUAMEL, dump_yaml_rt, load_yaml_rt, patch_flow_yaml
 
@@ -684,6 +685,244 @@ class TestPhase41CBridgeAndPreview(unittest.TestCase):
             self.assertTrue(af_res["resized"])
             self.assertIn("# Autofix recovery test", flow_yaml.read_text(encoding="utf-8"))
             self.assertEqual(af_res["meta"]["critique"]["overall_status"], "PASS")
+
+    # ------------------------------------------------------------------
+    # 6. Round 1 review BLOCKING #2 & #5 regressions
+    # ------------------------------------------------------------------
+    def test_pptx_rich_text_readback_preserves_set_braces_literal_underscore_and_delimiters(self):
+        cases = [
+            "$x$ ∈ {$y$, $z$}",
+            "$x$ ∉ {$y$, $z$}",
+            "$x$_$y$",
+            "$x$^$y$",
+            "$x$, $y$; $z$: $w$",
+            "$x$($y$) [$z$]",
+            r"$x$\$y$",
+            "$k_B T$",
+            "$E_F = k_B T$",
+            "$a$ + $b$ − $c$ ≤ $d$",
+            "Li^+",
+            "CO_2",
+        ]
+        for expr in cases:
+            with self.subTest(expr=expr):
+                prs = Presentation()
+                slide = prs.slides.add_slide(prs.slide_layouts[6])
+                tb = slide.shapes.add_textbox(Mm(10), Mm(10), Mm(90), Mm(12))
+                add_pptx_rich_text(tb.text_frame, expr, 9.0, [], font_family="Arial")
+                extracted, sz, _, _, _ = _extract_rich_text(tb.text_frame)
+                self.assertAlmostEqual(sz, 9.0, places=1)
+                self.assertEqual(
+                    parse_rich_runs(extracted),
+                    parse_rich_runs(expr),
+                    f"Readback mutated {expr!r} -> {extracted!r}",
+                )
+
+        # Explicit guard on the two reported corruptions:
+        # (a) `{` must NOT be dropped on `$x$ ∈ {$y$, $z$}`
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        tb_set = slide.shapes.add_textbox(Mm(10), Mm(10), Mm(80), Mm(12))
+        add_pptx_rich_text(tb_set.text_frame, "$x$ ∈ {$y$, $z$}", 9.0, [], font_family="Arial")
+        ext_set, _, _, _, _ = _extract_rich_text(tb_set.text_frame)
+        self.assertEqual("".join(s for s, _, _ in parse_rich_runs(ext_set)), "x ∈ {y, z}")
+        self.assertEqual(ext_set, "$x$ ∈ {$y$, $z$}")
+
+        # (b) literal `_` in `$x$_$y$` must NOT turn `y` into a subscript
+        tb_us = slide.shapes.add_textbox(Mm(10), Mm(25), Mm(80), Mm(12))
+        add_pptx_rich_text(tb_us.text_frame, "$x$_$y$", 9.0, [], font_family="Arial")
+        ext_us, _, _, _, _ = _extract_rich_text(tb_us.text_frame)
+        self.assertEqual(
+            parse_rich_runs(ext_us),
+            [("x", "normal", True), ("_", "normal", False), ("y", "normal", True)],
+        )
+        self.assertEqual(ext_us, "$x$_$y$")
+
+    def test_sync_from_pptx_unedited_rich_expressions_zero_spurious_rewrites(self):
+        src = self.root / "sync_rich_noop"
+        src.mkdir()
+        self._make_png(src / "a.png", (600, 400), "#1D4ED8")
+
+        flow_yaml = src / "flow.yaml"
+        original_yaml = (
+            "layout: free_canvas\n"
+            "canvas: [183, 110]\n"
+            "style: flat\n"
+            "font_family: Arial\n"
+            "steps:\n"
+            "  - id: panel_a\n"
+            "    unit: mm\n"
+            "    x: 8.0\n"
+            "    y: 12.0\n"
+            "    w: 75.0\n"
+            "    h: 50.0\n"
+            "    asset:\n"
+            "      model: image\n"
+            "      image_file: a.png\n"
+            "overlays:\n"
+            "  - id: lbl_set\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [130.0, 14.0]\n"
+            "    text: '$x$ ∈ {$y$, $z$}'\n"
+            "    font_size_pt: 9.0\n"
+            "  - id: lbl_us\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [130.0, 26.0]\n"
+            "    text: '$x$_$y$'\n"
+            "    font_size_pt: 9.0\n"
+            "  - id: lbl_kbt\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [130.0, 38.0]\n"
+            "    text: '$k_B T$'\n"
+            "    font_size_pt: 9.0\n"
+            "  - id: lbl_chem\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [130.0, 50.0]\n"
+            "    text: 'Li^+ / CO_2'\n"
+            "    font_size_pt: 9.0\n"
+            "  - id: lbl_eg\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [130.0, 62.0]\n"
+            "    text: '$E_g = 1.72$ eV'\n"
+            "    font_size_pt: 9.0\n"
+            "  - id: lbl_alpha\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [130.0, 74.0]\n"
+            "    text: '$\\alpha$ = 0.5'\n"
+            "    font_size_pt: 9.0\n"
+        )
+        flow_yaml.write_text(original_yaml, encoding="utf-8")
+
+        proj = src / "figure.project"
+        build_res = build_flow(flow_yaml, proj, quality="preview")
+        pptx_path = Path(build_res["pptx_path"])
+
+        sync_res = sync_from_pptx(pptx_path, flow_yaml, backup=False)
+        self.assertEqual(sync_res["changes"], [], f"Unexpected spurious rewrites: {sync_res['changes']}")
+        self.assertEqual(sync_res["updated_overlays"], [])
+        self.assertEqual(sync_res["updated_steps"], [])
+        self.assertEqual(flow_yaml.read_text(encoding="utf-8"), original_yaml)
+
+        # Editing only `lbl_set` in PPTX (`z` -> `w`) must sync cleanly with zero dropped `{`
+        # and leave all other unedited rich expressions untouched!
+        prs = Presentation(str(pptx_path))
+        shapes = {sh.name: sh for sh in prs.slides[0].shapes}
+        for run in shapes["lbl_set"].text_frame.paragraphs[0].runs:
+            if run.text == "z":
+                run.text = "w"
+        edited_pptx = src / "edited_set.pptx"
+        prs.save(str(edited_pptx))
+
+        edit_res = sync_from_pptx(edited_pptx, flow_yaml, backup=False)
+        self.assertEqual(edit_res["updated_overlays"], ["lbl_set"])
+        updated = load_flow_spec(flow_yaml)
+        by_id = {ov["id"]: ov for ov in updated["overlays"]}
+        self.assertEqual(by_id["lbl_set"]["text"], "$x$ ∈ {$y$, $w$}")
+        self.assertEqual(by_id["lbl_us"]["text"], "$x$_$y$")
+        self.assertEqual(by_id["lbl_kbt"]["text"], "$k_B T$")
+        self.assertEqual(by_id["lbl_chem"]["text"], "Li^+ / CO_2")
+        self.assertEqual(by_id["lbl_eg"]["text"], "$E_g = 1.72$ eV")
+        self.assertEqual(by_id["lbl_alpha"]["text"], r"$\alpha$ = 0.5")
+
+    def test_sync_from_pptx_threads_figure_cjk_font_family_yahei_wrap_zero_drift(self):
+        src = self.root / "sync_cjk_yahei"
+        src.mkdir()
+        self._make_png(src / "a.png", (600, 400), "#0F766E")
+
+        flow_yaml = src / "flow.yaml"
+        original_yaml = (
+            "layout: free_canvas\n"
+            "canvas: [160, 100]\n"
+            "style: flat\n"
+            "font_family: Arial\n"
+            "cjk_font_family: Microsoft YaHei\n"
+            "steps:\n"
+            "  - id: panel_a\n"
+            "    unit: mm\n"
+            "    x: 6.0\n"
+            "    y: 10.0\n"
+            "    w: 60.0\n"
+            "    h: 40.0\n"
+            "    asset:\n"
+            "      model: image\n"
+            "      image_file: a.png\n"
+            "overlays:\n"
+            "  - id: cjk_9char\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [95.0, 20.0]\n"
+            "    w_mm: 13.0\n"
+            "    align: center\n"
+            "    text: 单原子催化中心位点\n"
+            "    font_size_pt: 9.0\n"
+            "    bold: true\n"
+            "  - id: cjk_8char\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [122.0, 20.0]\n"
+            "    w_mm: 13.0\n"
+            "    align: left\n"
+            "    text: 单原子催化中心位\n"
+            "    font_size_pt: 9.0\n"
+            "    bold: true\n"
+            "  - id: cjk_callout\n"
+            "    type: elbow_callout\n"
+            "    unit: mm\n"
+            "    target: [50.0, 40.0]\n"
+            "    end: [76.0, 62.0]\n"
+            "    text: 单原子催化中心位点\n"
+            "    font_size_pt: 9.0\n"
+            "    bold: true\n"
+            "  - id: cjk_box\n"
+            "    type: box\n"
+            "    unit: mm\n"
+            "    pos: [126.0, 56.0]\n"
+            "    w: 13.0\n"
+            "    h: 18.0\n"
+            "    text: 单原子催化中心位点\n"
+            "    font_size_pt: 9.0\n"
+            "    bold: true\n"
+        )
+        flow_yaml.write_text(original_yaml, encoding="utf-8")
+
+        proj = src / "figure.project"
+        build_res = build_flow(flow_yaml, proj, quality="preview")
+        pptx_path = Path(build_res["pptx_path"])
+
+        # Verify PPTX itself wrapped 9-char CJK under Microsoft YaHei 9pt bold @ 13mm as 4/4/1.
+        prs = Presentation(str(pptx_path))
+        shapes = {sh.name: sh for sh in prs.slides[0].shapes}
+        ext_9, _, _, _, _ = _extract_rich_text(shapes["cjk_9char"].text_frame)
+        self.assertEqual([len(ln) for ln in ext_9.split("\n")], [4, 4, 1], f"Unexpected wrap: {ext_9!r}")
+        ext_box, _, _, _, _ = _extract_rich_text(shapes["cjk_box_text"].text_frame)
+        self.assertEqual([len(ln) for ln in ext_box.split("\n")], [4, 4, 1], f"Unexpected box wrap: {ext_box!r}")
+
+        # Unedited PPTX sync must produce 0 spurious diff (neither pos nor text drift!).
+        sync_res = sync_from_pptx(pptx_path, flow_yaml, backup=False)
+        self.assertEqual(sync_res["changes"], [], f"Unexpected CJK sync drift: {sync_res['changes']}")
+        self.assertEqual(sync_res["updated_overlays"], [])
+        self.assertEqual(flow_yaml.read_text(encoding="utf-8"), original_yaml)
+
+        # Moving cjk_9char by (+5 mm, +3 mm) must sync ONLY `pos` and NOT rewrite unwrapped `text`!
+        shapes["cjk_9char"].left = int(shapes["cjk_9char"].left + Mm(5.0))
+        shapes["cjk_9char"].top = int(shapes["cjk_9char"].top + Mm(3.0))
+        moved_pptx = src / "moved.pptx"
+        prs.save(str(moved_pptx))
+
+        moved_res = sync_from_pptx(moved_pptx, flow_yaml, backup=False)
+        self.assertEqual(moved_res["updated_overlays"], ["cjk_9char"])
+        self.assertEqual(len(moved_res["changes"]), 1)
+        self.assertNotIn("text", moved_res["changes"][0]["updates"])
+        reloaded = load_flow_spec(flow_yaml)
+        self.assertAlmostEqual(reloaded["overlays"][0]["pos"][0], 100.0, places=1)
+        self.assertAlmostEqual(reloaded["overlays"][0]["pos"][1], 23.0, places=1)
+        self.assertEqual(reloaded["overlays"][0]["text"], "单原子催化中心位点")
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ from pptx.enum.text import PP_ALIGN
 from sci_fig.backends.external_svg import inspect_and_sanitize_external_svg
 from sci_fig.backends.open_assets import IMAGE_TYPES, MESH_TYPES
 from sci_fig.compositor.canvas_layout import canvas_marks, layer_rects
-from sci_fig.compositor.chem_text import parse_rich_runs
+from sci_fig.compositor.chem_text import _normalize_script_value, parse_rich_runs
 from sci_fig.compositor.layout_guard import boxes_overlap
 from sci_fig.compositor.open_canvas import _text_layout, mark_bounds
 from sci_fig.flow_specs import CANVAS_PRESETS, build_flow, flow_to_ir, load_flow_spec
@@ -42,6 +42,9 @@ _SUPPORTED_SVG_EXTS = frozenset({".svg"})
 _SUPPORTED_CIF_EXTS = frozenset({".cif"})
 _ALL_SUPPORTED_EXTS = _SUPPORTED_IMAGE_EXTS | _SUPPORTED_SVG_EXTS | _SUPPORTED_MESH_EXTS | _SUPPORTED_CIF_EXTS
 _A_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+# Pure ASCII whitespace and plain inline math operators safe to bridge inside `$...$`.
+# Explicitly excludes delimiters/special chars (`{`, `}`, `_`, `^`, `\`, `$`, `,`, `;`, `:`, `∈`, `∉`, `()`, `[]`, etc.).
+_SAFE_MATH_BRIDGE_CHARS = frozenset(" \t+-−=·/*×<>≤≥≈±≠∓∼")
 
 
 def _natural_sort_key(path: Path) -> list[Any]:
@@ -531,6 +534,30 @@ def _format_math_script(txt: str, mode: str) -> str:
     return f"{prefix}{{{txt}}}"
 
 
+def _coalesce_rich_runs(
+    runs: list[tuple[str, str, bool]],
+    *,
+    normalize_scripts: bool = False,
+) -> list[tuple[str, str, bool]]:
+    """Coalesce adjacent rich runs with identical (mode, italic) into a canonical visual sequence."""
+    out: list[tuple[str, str, bool]] = []
+    for seg, mode, italic in runs:
+        if not seg:
+            continue
+        eff_italic = bool(italic) if mode == "normal" else False
+        eff_seg = _normalize_script_value(seg, mode) if normalize_scripts and mode in ("sub", "super") else seg
+        if out and out[-1][1] == mode and out[-1][2] == eff_italic:
+            out[-1] = (out[-1][0] + eff_seg, mode, eff_italic)
+        else:
+            out.append((eff_seg, mode, eff_italic))
+    return out
+
+
+def _canonical_rich_lines(text: str) -> list[list[tuple[str, str, bool]]]:
+    """Parse multi-line rich text into canonical per-paragraph visual runs (matching add_pptx_rich_text)."""
+    return [_coalesce_rich_runs(parse_rich_runs(line), normalize_scripts=True) for line in str(text).split("\n")]
+
+
 def _format_paragraph_rich_runs(tokens: list[tuple[str, str, bool]]) -> str:
     """Reconstruct SciDrawing rich markup preserving `^{...}`, `_{...}`, and italic `$...$` math spans."""
     if not tokens:
@@ -567,10 +594,22 @@ def _format_paragraph_rich_runs(tokens: list[tuple[str, str, bool]]) -> str:
 
     def _is_safe_math_bridge(idx: int) -> bool:
         t, m, it = expanded[idx]
-        if m != "normal" or it or "$" in t:
+        if m != "normal" or it or not t:
             return False
-        # Must not contain ASCII letters (which parse_rich_runs could italicize inside $...$).
-        return not any(ch.isascii() and ch.isalpha() for ch in t) and len(t.strip()) <= 4
+        # Allow ONLY pure ASCII whitespace or plain inline math operators so delimiters/scripts never mutate.
+        return len(t.strip()) <= 4 and all(ch in _SAFE_MATH_BRIDGE_CHARS for ch in t)
+
+    def _format_plain_token(txt: str, mode: str) -> str:
+        if mode == "super":
+            return f"^{{{txt}}}"
+        if mode == "sub":
+            return f"_{{{txt}}}"
+        return txt
+
+    def _matches_expanded_slice(candidate: str, start: int, end: int) -> bool:
+        expected = _coalesce_rich_runs(expanded[start:end], normalize_scripts=True)
+        actual = _coalesce_rich_runs(parse_rich_runs(candidate), normalize_scripts=True)
+        return actual == expected
 
     out: list[str] = []
     n = len(expanded)
@@ -583,46 +622,67 @@ def _format_paragraph_rich_runs(tokens: list[tuple[str, str, bool]]) -> str:
             while j < n:
                 t_j, m_j, _ = expanded[j]
                 if m_j in ("sub", "super") and "$" not in t_j:
-                    math_buf.append(_format_math_script(t_j, m_j))
-                    prev_was_bare_var = False
-                    j += 1
-                    continue
+                    cand_buf = math_buf + [_format_math_script(t_j, m_j)]
+                    if _matches_expanded_slice("$" + "".join(cand_buf) + "$", i, j + 1):
+                        math_buf = cand_buf
+                        prev_was_bare_var = False
+                        j += 1
+                        continue
+                    break
                 if _is_math_var(j) and not prev_was_bare_var:
-                    math_buf.append(t_j)
-                    prev_was_bare_var = True
-                    j += 1
-                    continue
-                # Bridge across short non-letter operators/spaces only when another math var follows.
+                    cand_buf = math_buf + [t_j]
+                    if _matches_expanded_slice("$" + "".join(cand_buf) + "$", i, j + 1):
+                        math_buf = cand_buf
+                        prev_was_bare_var = True
+                        j += 1
+                        continue
+                    break
+                # Bridge across short safe whitespace/inline-operator runs only when another math var follows.
                 if _is_safe_math_bridge(j):
                     k = j + 1
                     while k < n and _is_safe_math_bridge(k):
                         k += 1
                     if k < n and _is_math_var(k):
-                        for b in range(j, k):
-                            math_buf.append(expanded[b][0])
-                        prev_was_bare_var = False
-                        j = k
-                        continue
+                        cand_buf = math_buf + [expanded[b][0] for b in range(j, k + 1)]
+                        if _matches_expanded_slice("$" + "".join(cand_buf) + "$", i, k + 1):
+                            math_buf = cand_buf
+                            prev_was_bare_var = True
+                            j = k + 1
+                            continue
                 break
             out.append("$" + "".join(math_buf) + "$")
             i = j
             continue
 
         txt, mode, _ = expanded[i]
-        if mode == "super":
-            out.append(f"^{{{txt}}}")
-        elif mode == "sub":
-            out.append(f"_{{{txt}}}")
-        else:
-            out.append(txt)
+        out.append(_format_plain_token(txt, mode))
         i += 1
-    return "".join(out)
+
+    merged_result = "".join(out)
+    expected_all = _coalesce_rich_runs(expanded, normalize_scripts=True)
+    if _coalesce_rich_runs(parse_rich_runs(merged_result), normalize_scripts=True) == expected_all:
+        return merged_result
+
+    # Roundtrip invariant fallback: emit every math variable as an isolated `$x$` token without bridging.
+    unmerged_result = "".join(
+        f"${txt}$" if _is_math_var(idx) else _format_plain_token(txt, mode)
+        for idx, (txt, mode, _it) in enumerate(expanded)
+    )
+    unmerged_runs = _coalesce_rich_runs(parse_rich_runs(unmerged_result), normalize_scripts=True)
+    if unmerged_runs == expected_all:
+        return unmerged_result
+    expected_visible = "".join(seg for seg, _, _ in expected_all)
+    if "".join(seg for seg, _, _ in unmerged_runs) == expected_visible:
+        return unmerged_result
+    return "".join(_format_plain_token(txt, mode) for txt, mode, _ in expanded)
 
 
-def _extract_rich_text(text_frame: Any) -> tuple[str, float | None, bool, str | None, str | None]:
-    """Extract SciDrawing rich markup (preserving `^{...}`, `_{...}`, italic `$...$` math),
-    non-script median font size, bold, color, and alignment."""
+def _extract_rich_text_with_runs(
+    text_frame: Any,
+) -> tuple[str, float | None, bool, str | None, str | None, list[list[tuple[str, str, bool]]]]:
+    """Extract SciDrawing rich markup, style metadata, and canonical per-paragraph PPTX runs."""
     para_texts: list[str] = []
+    para_runs: list[list[tuple[str, str, bool]]] = []
     font_sizes: list[float] = []
     non_script_sizes: list[float] = []
     non_script_ws_sizes: list[float] = []
@@ -693,9 +753,11 @@ def _extract_rich_text(text_frame: Any) -> tuple[str, float | None, bool, str | 
                 if col:
                     colors.append(col)
             para_texts.append(_format_paragraph_rich_runs(tokens))
+            para_runs.append(_coalesce_rich_runs(tokens, normalize_scripts=True))
         else:
             raw_ptxt = para.text or ""
             para_texts.append(raw_ptxt)
+            para_runs.append(_coalesce_rich_runs([(raw_ptxt, "normal", False)], normalize_scripts=True))
             if def_rpr is not None and def_rpr.get("sz"):
                 sz_pt = int(def_rpr.get("sz")) / 100.0
                 font_sizes.append(sz_pt)
@@ -704,8 +766,10 @@ def _extract_rich_text(text_frame: Any) -> tuple[str, float | None, bool, str | 
 
     while para_texts and not para_texts[-1].strip():
         para_texts.pop()
+        para_runs.pop()
     while para_texts and not para_texts[0].strip():
         para_texts.pop(0)
+        para_runs.pop(0)
 
     joined = "\n".join(para_texts)
     if non_script_sizes:
@@ -716,6 +780,13 @@ def _extract_rich_text(text_frame: Any) -> tuple[str, float | None, bool, str | 
         size_pt = font_sizes[0] if font_sizes else None
     is_bold = bool(bold_votes) and (sum(1 for b in bold_votes if b) >= len(bold_votes) / 2.0)
     color_hex = colors[0] if colors else None
+    return joined, size_pt, is_bold, color_hex, align, para_runs
+
+
+def _extract_rich_text(text_frame: Any) -> tuple[str, float | None, bool, str | None, str | None]:
+    """Extract SciDrawing rich markup (preserving `^{...}`, `_{...}`, italic `$...$` math),
+    non-script median font size, bold, color, and alignment."""
+    joined, size_pt, is_bold, color_hex, align, _ = _extract_rich_text_with_runs(text_frame)
     return joined, size_pt, is_bold, color_hex, align
 
 
@@ -764,7 +835,11 @@ def _iter_slide_shapes(
 
 
 def _clamp_text_overlay_in_canvas(
-    overlay: dict[str, Any], canvas_w: float, canvas_h: float, font_family: str = "Arial"
+    overlay: dict[str, Any],
+    canvas_w: float,
+    canvas_h: float,
+    font_family: str = "Arial",
+    cjk_font_family: str | None = None,
 ) -> None:
     """Nudge a text overlay's ``pos`` strictly inside canvas bounds if its bbox protrudes."""
     tmp = {
@@ -780,7 +855,11 @@ def _clamp_text_overlay_in_canvas(
         "border_color": overlay.get("border_color"),
         "pad_mm": overlay.get("pad_mm", 1.2),
     }
-    x0, y0, x1, y1 = mark_bounds(tmp, font_family)
+    if "w_mm" in overlay:
+        tmp["w_mm"] = overlay["w_mm"]
+    if "cjk_font_family" in overlay:
+        tmp["cjk_font_family"] = overlay["cjk_font_family"]
+    x0, y0, x1, y1 = mark_bounds(tmp, font_family, cjk_font=cjk_font_family)
     dx = 0.0
     dy = 0.0
     margin = 0.5
@@ -1110,7 +1189,9 @@ def import_from_pptx(
             if bd_col and bd_w:
                 ov_txt["border_color"] = bd_col
                 ov_txt["border_width_pt"] = bd_w
-            _clamp_text_overlay_in_canvas(ov_txt, canvas_w, canvas_h)
+            _clamp_text_overlay_in_canvas(
+                ov_txt, canvas_w, canvas_h, cjk_font_family=("SimSun" if cjk_detected else None)
+            )
             overlays.append(ov_txt)
             continue
 
@@ -1238,6 +1319,7 @@ def import_from_pptx(
 
     # Resolve accidental text-overlay overlaps (e.g. after clamping tiny PPTX fonts up to 7 pt)
     # so the imported flow.yaml always builds cleanly without HARD_CONSTRAINT_FAIL.
+    imp_cjk = "SimSun" if cjk_detected else None
     text_ovs = [ov for ov in overlays if ov.get("type") == "text"]
     for _ in range(4):
         shifted = False
@@ -1246,11 +1328,11 @@ def import_from_pptx(
                 a, b = text_ovs[i], text_ovs[j]
                 tmp_a = {**a, "x_mm": a["pos"][0], "y_mm": a["pos"][1]}
                 tmp_b = {**b, "x_mm": b["pos"][0], "y_mm": b["pos"][1]}
-                ba, bb = mark_bounds(tmp_a, "Arial"), mark_bounds(tmp_b, "Arial")
+                ba, bb = mark_bounds(tmp_a, "Arial", cjk_font=imp_cjk), mark_bounds(tmp_b, "Arial", cjk_font=imp_cjk)
                 if boxes_overlap(ba, bb, pad=0.25):
                     dy = (ba[3] + 0.4) - bb[1]
                     b["pos"] = [b["pos"][0], _r2(b["pos"][1] + dy)]
-                    _clamp_text_overlay_in_canvas(b, canvas_w, canvas_h)
+                    _clamp_text_overlay_in_canvas(b, canvas_w, canvas_h, cjk_font_family=imp_cjk)
                     shifted = True
         if not shifted:
             break
@@ -1328,10 +1410,27 @@ def _step_yaml_rect_mm(step: dict[str, Any], canvas_w: float, canvas_h: float) -
     return vals[0], vals[2], vals[1], vals[3]
 
 
-def _text_changed(old_text: str, new_rich_text: str) -> bool:
-    if old_text == new_rich_text:
+def _text_changed(
+    old_text: str,
+    new_rich_text: str,
+    *,
+    expected_wrapped: str | None = None,
+    pptx_runs: list[list[tuple[str, str, bool]]] | None = None,
+) -> bool:
+    """Return True only when PPTX text differs visually from the existing spec/wrapped text."""
+    candidates = [old_text]
+    if expected_wrapped is not None and expected_wrapped != old_text:
+        candidates.append(expected_wrapped)
+    if any(cand == new_rich_text for cand in candidates):
         return False
-    return parse_rich_runs(old_text) != parse_rich_runs(new_rich_text)
+    new_lines = _canonical_rich_lines(new_rich_text)
+    for cand in candidates:
+        cand_lines = _canonical_rich_lines(cand)
+        if cand_lines == new_lines:
+            return False
+        if pptx_runs is not None and cand_lines == pptx_runs:
+            return False
+    return True
 
 
 def sync_from_pptx(
@@ -1372,9 +1471,11 @@ def sync_from_pptx(
     expected_overlays_ir: dict[str, dict[str, Any]] = {}
     expected_parts_by_id: dict[str, dict[str, Any]] = {}
     fig_font = flow.get("font_family", "Arial")
+    fig_cjk = flow.get("cjk_font_family")
     try:
         ir = flow_to_ir(flow, yaml_path, data_dir=None)
         fig_font = ir["meta"].get("font_family", fig_font)
+        fig_cjk = ir["meta"].get("cjk_font_family", fig_cjk)
         rects = layer_rects(ir, yaml_path.parent)
         scene_nodes = [n for n in ir["layout"]["nodes"] if n["kind"] == "scene_group"]
         for idx, (step, node) in enumerate(zip(flow.get("steps", []), scene_nodes)):
@@ -1477,6 +1578,26 @@ def sync_from_pptx(
         )
 
     # 2. Match and sync overlays
+    def _sync_text_fields(
+        text_frame: Any,
+        orig_txt: str,
+        orig_pt: float,
+        patch_dict: dict[str, Any],
+        *,
+        expected_wrapped: str | None = None,
+        text_key: str = "text",
+    ) -> None:
+        new_txt, new_pt, _, _, _, pptx_runs = _extract_rich_text_with_runs(text_frame)
+        if new_txt.strip() and _text_changed(
+            orig_txt,
+            new_txt,
+            expected_wrapped=expected_wrapped,
+            pptx_runs=pptx_runs,
+        ):
+            patch_dict[text_key] = new_txt
+        if new_pt is not None and abs(new_pt - orig_pt) > 0.2:
+            patch_dict["font_size_pt"] = round(max(5.0, new_pt), 1)
+
     for idx, ov in enumerate(flow.get("overlays", [])):
         if not isinstance(ov, dict):
             continue
@@ -1492,7 +1613,7 @@ def sync_from_pptx(
                 nx = l_emu / EMU_PER_MM * sx
                 ny = t_emu / EMU_PER_MM * sy
                 nw = w_emu / EMU_PER_MM * sx
-                _, bounds, pad = _text_layout(ir_ov, fig_font)
+                expected_wrapped, bounds, pad = _text_layout(ir_ov, fig_font, cjk_font=fig_cjk)
                 exp_l, exp_t, exp_r, _ = bounds
                 exp_left = exp_l + pad
                 exp_top = exp_t + pad
@@ -1511,13 +1632,13 @@ def sync_from_pptx(
                     patch["unit"] = "mm"
                     patch["pos"] = [new_px, new_py]
                 if sh.has_text_frame:
-                    new_txt, new_pt, _, _, _ = _extract_rich_text(sh.text_frame)
-                    orig_txt = str(ov.get("text", ""))
-                    if new_txt.strip() and _text_changed(orig_txt, new_txt):
-                        patch["text"] = new_txt
-                    orig_pt = float(ov.get("font_size_pt", 9.0))
-                    if new_pt is not None and abs(new_pt - orig_pt) > 0.2:
-                        patch["font_size_pt"] = round(max(5.0, new_pt), 1)
+                    _sync_text_fields(
+                        sh.text_frame,
+                        str(ov.get("text", "")),
+                        float(ov.get("font_size_pt", 9.0)),
+                        patch,
+                        expected_wrapped=expected_wrapped,
+                    )
 
         elif otype == "elbow_callout":
             text_part = expected_parts_by_id.get(f"{oid}_text")
@@ -1527,7 +1648,7 @@ def sync_from_pptx(
                 nx = l_emu / EMU_PER_MM * sx
                 ny = t_emu / EMU_PER_MM * sy
                 nw = w_emu / EMU_PER_MM * sx
-                _, bounds, pad = _text_layout(text_part, fig_font)
+                expected_wrapped, bounds, pad = _text_layout(text_part, fig_font, cjk_font=fig_cjk)
                 exp_l, exp_t, exp_r, _ = bounds
                 exp_left = exp_l + pad
                 exp_top = exp_t + pad
@@ -1546,13 +1667,13 @@ def sync_from_pptx(
                     patch["unit"] = "mm"
                     patch["end"] = [new_ex, new_ey]
                 if sh.has_text_frame:
-                    new_txt, new_pt, _, _, _ = _extract_rich_text(sh.text_frame)
-                    orig_txt = str(ov.get("text", ""))
-                    if new_txt.strip() and _text_changed(orig_txt, new_txt):
-                        patch["text"] = new_txt
-                    orig_pt = float(ov.get("font_size_pt", 9.0))
-                    if new_pt is not None and abs(new_pt - orig_pt) > 0.2:
-                        patch["font_size_pt"] = round(max(5.0, new_pt), 1)
+                    _sync_text_fields(
+                        sh.text_frame,
+                        str(ov.get("text", "")),
+                        float(ov.get("font_size_pt", 9.0)),
+                        patch,
+                        expected_wrapped=expected_wrapped,
+                    )
 
         elif otype == "box":
             matched = shapes_by_name.get(oid) or shapes_by_name.get(f"{oid}_bg")
@@ -1576,13 +1697,18 @@ def sync_from_pptx(
                     patch["h"] = _r2(_clamp(nh, 0.5, canvas_h - cy))
             matched_txt = shapes_by_name.get(f"{oid}_text")
             if matched_txt is not None and matched_txt[0].has_text_frame:
-                new_txt, new_pt, _, _, _ = _extract_rich_text(matched_txt[0].text_frame)
-                orig_txt = str(ov.get("text", ov.get("label", "")))
-                if new_txt.strip() and _text_changed(orig_txt, new_txt):
-                    patch["text"] = new_txt
-                orig_pt = float(ov.get("font_size_pt", 9.0))
-                if new_pt is not None and abs(new_pt - orig_pt) > 0.2:
-                    patch["font_size_pt"] = round(max(5.0, new_pt), 1)
+                exp_w_txt = (
+                    _text_layout(ir_ov, fig_font, cjk_font=fig_cjk)[0]
+                    if ir_ov is not None and (ir_ov.get("text") or ir_ov.get("label"))
+                    else None
+                )
+                _sync_text_fields(
+                    matched_txt[0].text_frame,
+                    str(ov.get("text", ov.get("label", ""))),
+                    float(ov.get("font_size_pt", 9.0)),
+                    patch,
+                    expected_wrapped=exp_w_txt,
+                )
 
         elif otype == "ring":
             matched = shapes_by_name.get(oid)
@@ -1607,13 +1733,18 @@ def sync_from_pptx(
                         patch["ry"] = _r2(max(0.3, ry))
             matched_txt = shapes_by_name.get(f"{oid}_text")
             if matched_txt is not None and matched_txt[0].has_text_frame:
-                new_txt, new_pt, _, _, _ = _extract_rich_text(matched_txt[0].text_frame)
-                orig_txt = str(ov.get("text", ov.get("label", "")))
-                if new_txt.strip() and _text_changed(orig_txt, new_txt):
-                    patch["text"] = new_txt
-                orig_pt = float(ov.get("font_size_pt", 9.0))
-                if new_pt is not None and abs(new_pt - orig_pt) > 0.2:
-                    patch["font_size_pt"] = round(max(5.0, new_pt), 1)
+                exp_w_txt = (
+                    _text_layout(ir_ov, fig_font, cjk_font=fig_cjk)[0]
+                    if ir_ov is not None and (ir_ov.get("text") or ir_ov.get("label"))
+                    else None
+                )
+                _sync_text_fields(
+                    matched_txt[0].text_frame,
+                    str(ov.get("text", ov.get("label", ""))),
+                    float(ov.get("font_size_pt", 9.0)),
+                    patch,
+                    expected_wrapped=exp_w_txt,
+                )
 
         elif otype in ("arrow", "divider"):
             matched = shapes_by_name.get(oid)
@@ -1645,13 +1776,18 @@ def sync_from_pptx(
                         patch["to"] = [_r2(_clamp(ox2 + dx, 0.0, canvas_w)), _r2(_clamp(oy2 + dy, 0.0, canvas_h))]
             matched_txt = shapes_by_name.get(f"{oid}_text")
             if matched_txt is not None and matched_txt[0].has_text_frame:
-                new_txt, new_pt, _, _, _ = _extract_rich_text(matched_txt[0].text_frame)
-                orig_txt = str(ov.get("text", ov.get("label", "")))
-                if new_txt.strip() and _text_changed(orig_txt, new_txt):
-                    patch["text"] = new_txt
-                orig_pt = float(ov.get("font_size_pt", 9.0))
-                if new_pt is not None and abs(new_pt - orig_pt) > 0.2:
-                    patch["font_size_pt"] = round(max(5.0, new_pt), 1)
+                exp_w_txt = (
+                    _text_layout(ir_ov, fig_font, cjk_font=fig_cjk)[0]
+                    if ir_ov is not None and (ir_ov.get("text") or ir_ov.get("label"))
+                    else None
+                )
+                _sync_text_fields(
+                    matched_txt[0].text_frame,
+                    str(ov.get("text", ov.get("label", ""))),
+                    float(ov.get("font_size_pt", 9.0)),
+                    patch,
+                    expected_wrapped=exp_w_txt,
+                )
 
         elif otype == "scale_bar":
             matched = shapes_by_name.get(oid)
@@ -1668,13 +1804,19 @@ def sync_from_pptx(
                     patch["length_mm"] = _r2(new_len)
             matched_txt = shapes_by_name.get(f"{oid}_text")
             if matched_txt is not None and matched_txt[0].has_text_frame:
-                new_txt, new_pt, _, _, _ = _extract_rich_text(matched_txt[0].text_frame)
-                orig_lbl = str(ov.get("label", ""))
-                if new_txt.strip() and _text_changed(orig_lbl, new_txt):
-                    patch["label"] = new_txt
-                orig_pt = float(ov.get("font_size_pt", 9.0))
-                if new_pt is not None and abs(new_pt - orig_pt) > 0.2:
-                    patch["font_size_pt"] = round(max(5.0, new_pt), 1)
+                exp_w_txt = (
+                    _text_layout(ir_ov, fig_font, cjk_font=fig_cjk)[0]
+                    if ir_ov is not None and (ir_ov.get("text") or ir_ov.get("label"))
+                    else None
+                )
+                _sync_text_fields(
+                    matched_txt[0].text_frame,
+                    str(ov.get("label", "")),
+                    float(ov.get("font_size_pt", 9.0)),
+                    patch,
+                    expected_wrapped=exp_w_txt,
+                    text_key="label",
+                )
 
         elif otype in ("legend", "colorbar"):
             matched = shapes_by_name.get(f"{oid}_bg") if otype == "legend" else shapes_by_name.get(oid)
