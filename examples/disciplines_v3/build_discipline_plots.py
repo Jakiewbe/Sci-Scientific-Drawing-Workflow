@@ -10,7 +10,19 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 SVG_NS = "http://www.w3.org/2000/svg"
+XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 ET.register_namespace("", SVG_NS)
+
+_SUB_MAP = {
+    "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4",
+    "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9",
+    "₊": "+", "₋": "−",
+}
+_SUP_MAP = {
+    "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4",
+    "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+    "⁺": "+", "⁻": "−",
+}
 
 
 def _el(tag: str, attrib: dict | None = None, text: str | None = None) -> ET.Element:
@@ -18,6 +30,86 @@ def _el(tag: str, attrib: dict | None = None, text: str | None = None) -> ET.Ele
     if text is not None:
         e.text = text
     return e
+
+
+def _fmt_num(val: float) -> str:
+    s = f"{round(val, 2):.2f}".rstrip("0").rstrip(".")
+    return "0" if s in ("", "-0") else s
+
+
+def _split_script_runs(text: str) -> list[tuple[str, str]]:
+    runs: list[tuple[str, str]] = []
+    for ch in text:
+        if ch in _SUB_MAP:
+            mode, out = "sub", _SUB_MAP[ch]
+        elif ch in _SUP_MAP:
+            mode, out = "super", _SUP_MAP[ch]
+        else:
+            mode, out = "normal", ch
+        if runs and runs[-1][1] == mode:
+            runs[-1] = (runs[-1][0] + out, mode)
+        else:
+            runs.append((out, mode))
+    i = 0
+    while i < len(runs):
+        chunk, _mode = runs[i]
+        if chunk.strip() == "" and len(runs) > 1:
+            next_ok = i + 1 < len(runs) and runs[i + 1][0].strip() != ""
+            prev_ok = i - 1 >= 0 and runs[i - 1][0].strip() != ""
+            if next_ok and runs[i + 1][1] == "normal":
+                runs[i + 1] = (chunk + runs[i + 1][0], runs[i + 1][1])
+                runs.pop(i)
+                continue
+            if prev_ok and runs[i - 1][1] == "normal":
+                runs[i - 1] = (runs[i - 1][0] + chunk, runs[i - 1][1])
+                runs.pop(i)
+                continue
+            if next_ok:
+                runs[i + 1] = (chunk + runs[i + 1][0], runs[i + 1][1])
+                runs.pop(i)
+                continue
+            if prev_ok:
+                runs[i - 1] = (runs[i - 1][0] + chunk, runs[i - 1][1])
+                runs.pop(i)
+                continue
+        i += 1
+    return runs
+
+
+def _text(attrib: dict, value: object) -> ET.Element:
+    """Emit plain <text> or SVG 1.1 <tspan dy font-size data-script> runs with clean baseline reset."""
+    raw = str(value)
+    runs = _split_script_runs(raw)
+    if not any(mode != "normal" for _, mode in runs):
+        return _el("text", attrib, raw)
+    fs = float(attrib.get("font-size", 9.0))
+    script_fs = _fmt_num(fs * 0.72)
+    sub_dy = round(fs * 0.25, 2)
+    sup_dy = round(-fs * 0.34, 2)
+    el = _el("text", attrib)
+    cur_dy = 0.0
+    for chunk, mode in runs:
+        sp_attrib: dict[str, str] = {}
+        is_ws_only = chunk.strip() == ""
+        if mode == "sub":
+            target_dy = sub_dy
+            sp_attrib["font-size"] = script_fs
+            sp_attrib["data-script"] = "sub"
+        elif mode == "super":
+            target_dy = sup_dy
+            sp_attrib["font-size"] = script_fs
+            sp_attrib["data-script"] = "super"
+        else:
+            target_dy = 0.0
+        if not is_ws_only:
+            delta = round(target_dy - cur_dy, 2)
+            if abs(delta) > 1e-6:
+                sp_attrib["dy"] = _fmt_num(delta)
+            cur_dy = target_dy
+        if is_ws_only or "  " in chunk or chunk != chunk.strip():
+            sp_attrib[XML_SPACE] = "preserve"
+        el.append(_el("tspan", sp_attrib, chunk))
+    return el
 
 
 def _smooth_path(pts: list[tuple[float, float]]) -> str:
@@ -39,8 +131,8 @@ def _smooth_path(pts: list[tuple[float, float]]) -> str:
 
 
 def _axes(root: ET.Element, x0: float, y0: float, x1: float, y1: float) -> None:
-    root.append(_el("line", {"x1": x0, "y1": y1, "x2": x1, "y2": y1, "stroke": "#334155", "stroke-width": 1.1}))
-    root.append(_el("line", {"x1": x0, "y1": y0, "x2": x0, "y2": y1, "stroke": "#334155", "stroke-width": 1.1}))
+    root.append(_el("line", {"x1": x0, "y1": y1, "x2": x1, "y2": y1, "stroke": "#383D42", "stroke-width": 1.1}))
+    root.append(_el("line", {"x1": x0, "y1": y0, "x2": x0, "y2": y1, "stroke": "#383D42", "stroke-width": 1.1}))
 
 
 def build_lnp_kinetics(out_path: Path) -> None:
@@ -62,17 +154,17 @@ def build_lnp_kinetics(out_path: Path) -> None:
             root.append(_el("line", {"x1": x0, "y1": f"{yy:.2f}", "x2": x1, "y2": f"{yy:.2f}",
                                      "stroke": "#E2E8F0", "stroke-width": 0.7, "stroke-dasharray": "3 3"}))
         root.append(_el("line", {"x1": x0 - 3.0, "y1": f"{yy:.2f}", "x2": x0, "y2": f"{yy:.2f}",
-                                 "stroke": "#334155", "stroke-width": 0.9}))
+                                 "stroke": "#383D42", "stroke-width": 0.9}))
         root.append(_el("text", {"x": f"{x0 - 6:.1f}", "y": f"{yy + 3:.1f}", "text-anchor": "end",
-                                 "font-family": "Arial", "font-size": 8.2, "fill": "#475569"}, str(gv)))
+                                 "font-family": "Arial", "font-size": 8.2, "fill": "#4D5258"}, str(gv)))
 
     ticks = [0, 6, 12, 24, 36, 48]
     for t in ticks:
         xx = px(t)
         root.append(_el("line", {"x1": f"{xx:.2f}", "y1": y1, "x2": f"{xx:.2f}", "y2": y1 + 3.5,
-                                 "stroke": "#334155", "stroke-width": 0.9}))
+                                 "stroke": "#383D42", "stroke-width": 0.9}))
         root.append(_el("text", {"x": f"{xx:.1f}", "y": f"{y1 + 13:.1f}", "text-anchor": "middle",
-                                 "font-family": "Arial", "font-size": 8.2, "fill": "#334155"}, f"{t}"))
+                                 "font-family": "Arial", "font-size": 8.2, "fill": "#383D42"}, f"{t}"))
 
     # Lag phase 0-6 h -> endosomal escape onset at 6 h -> rapid rise 6-24 h -> plateau
     lnp_map = {0: 2.0, 3: 3.0, 6: 9.0, 12: 44.0, 18: 74.0, 24: 87.0, 36: 93.0, 48: 95.0}
@@ -87,7 +179,7 @@ def build_lnp_kinetics(out_path: Path) -> None:
 
     lnp_pts = [(px(t), py(lnp_map[t])) for t in ts]
     bare_pts = [(px(t), py(bare_map[t])) for t in ts]
-    root.append(_el("path", {"d": _smooth_path(bare_pts), "fill": "none", "stroke": "#64748B",
+    root.append(_el("path", {"d": _smooth_path(bare_pts), "fill": "none", "stroke": "#686C72",
                              "stroke-width": 1.6, "stroke-dasharray": "5 3"}))
     root.append(_el("path", {"d": _smooth_path(lnp_pts), "fill": "none", "stroke": "#C84B7A", "stroke-width": 2.2}))
 
@@ -96,7 +188,7 @@ def build_lnp_kinetics(out_path: Path) -> None:
         root.append(_el("circle", {"cx": f"{px(t):.2f}", "cy": f"{py(lnp_map[t]):.2f}", "r": 2.8,
                                    "fill": "#C84B7A", "stroke": "#FFFFFF", "stroke-width": 0.9}))
         root.append(_el("circle", {"cx": f"{px(t):.2f}", "cy": f"{py(bare_map[t]):.2f}", "r": 2.3,
-                                   "fill": "#FFFFFF", "stroke": "#64748B", "stroke-width": 1.2}))
+                                   "fill": "#FFFFFF", "stroke": "#686C72", "stroke-width": 1.2}))
 
     # Endosomal escape onset aligned cleanly with curve inflection at 6 h
     ex = px(6)
@@ -108,17 +200,17 @@ def build_lnp_kinetics(out_path: Path) -> None:
     # Legend centered in open middle-right whitespace (y ~ 35-55%, far from 95% curve)
     lx = 342.0
     root.append(_el("line", {"x1": lx, "y1": f"{py(50):.1f}", "x2": lx + 18, "y2": f"{py(50):.1f}", "stroke": "#C84B7A", "stroke-width": 2.2}))
-    root.append(_el("text", {"x": lx + 23, "y": f"{py(50) + 3:.1f}", "font-family": "Arial", "font-size": 8.4, "font-weight": "bold", "fill": "#1E293B"}, "Targeted LNP"))
-    root.append(_el("line", {"x1": lx, "y1": f"{py(34):.1f}", "x2": lx + 18, "y2": f"{py(34):.1f}", "stroke": "#64748B", "stroke-width": 1.6, "stroke-dasharray": "4 2.5"}))
-    root.append(_el("text", {"x": lx + 23, "y": f"{py(34) + 3:.1f}", "font-family": "Arial", "font-size": 8.4, "fill": "#475569"}, "Bare mRNA control"))
+    root.append(_el("text", {"x": lx + 23, "y": f"{py(50) + 3:.1f}", "font-family": "Arial", "font-size": 8.4, "font-weight": "bold", "fill": "#22262C"}, "Targeted LNP"))
+    root.append(_el("line", {"x1": lx, "y1": f"{py(34):.1f}", "x2": lx + 18, "y2": f"{py(34):.1f}", "stroke": "#686C72", "stroke-width": 1.6, "stroke-dasharray": "4 2.5"}))
+    root.append(_el("text", {"x": lx + 23, "y": f"{py(34) + 3:.1f}", "font-family": "Arial", "font-size": 8.4, "fill": "#4D5258"}, "Bare mRNA control"))
 
     _axes(root, x0, y0, x1, y1)
     root.append(_el("text", {"x": f"{(x0 + x1) * 0.5:.1f}", "y": f"{H - 6:.1f}", "text-anchor": "middle",
-                             "font-family": "Arial", "font-size": 8.6, "fill": "#334155"},
+                             "font-family": "Arial", "font-size": 8.6, "fill": "#383D42"},
                     "Incubation time (h)"))
     root.append(_el("text", {"x": 14, "y": f"{(y0 + y1) * 0.5:.1f}", "text-anchor": "middle",
                              "transform": f"rotate(-90 14 {(y0 + y1) * 0.5:.1f})",
-                             "font-family": "Arial", "font-size": 8.8, "fill": "#334155"},
+                             "font-family": "Arial", "font-size": 8.8, "fill": "#383D42"},
                     "Expression (%)"))
     out_path.write_text(ET.tostring(root, encoding="unicode"), encoding="utf-8")
 
@@ -126,7 +218,7 @@ def build_lnp_kinetics(out_path: Path) -> None:
 def build_membrane_bars(out_path: Path) -> None:
     """05 environmental: Science-style grouped rejection bar chart with clean headroom."""
     W, H = 264.0, 142.0
-    x0, y0, x1, y1 = 42.0, 22.0, 250.0, 110.0
+    x0, y0, x1, y1 = 42.0, 22.0, 250.0, 108.0
     root = _el("svg", {"viewBox": f"0 0 {W:g} {H:g}", "width": f"{W:g}px", "height": f"{H:g}px"})
 
     # y-axis headroom up to 120 so 97% label sits cleanly above 100 gridline & below legend
@@ -157,16 +249,16 @@ def build_membrane_bars(out_path: Path) -> None:
         root.append(_el("rect", {"x": f"{cx - bw - 1.2:.2f}", "y": f"{py(v_nf):.2f}", "width": bw, "height": f"{h1:.2f}",
                                  "rx": 1.6, "fill": "#2B8AB8"}))
         root.append(_el("text", {"x": f"{cx - bw * 0.5 - 1.2:.1f}", "y": f"{py(v_nf) - 3.2:.1f}", "text-anchor": "middle",
-                                 "font-family": "Arial", "font-size": 7.4, "font-weight": "bold", "fill": "#1E5F82"}, f"{v_nf}%"))
+                                 "font-family": "Arial", "font-size": 7.9, "font-weight": "bold", "fill": "#1E5F82"}, f"{v_nf}%"))
         h2 = y1 - py(v_ctrl)
         root.append(_el("rect", {"x": f"{cx + 1.2:.2f}", "y": f"{py(v_ctrl):.2f}", "width": bw, "height": f"{h2:.2f}",
                                  "rx": 1.6, "fill": "#94A3B8"}))
         root.append(_el("text", {"x": f"{cx + bw * 0.5 + 1.2:.1f}", "y": f"{py(v_ctrl) - 3.2:.1f}", "text-anchor": "middle",
-                                 "font-family": "Arial", "font-size": 7.3, "fill": "#475569"}, f"{v_ctrl}%"))
+                                 "font-family": "Arial", "font-size": 7.9, "fill": "#475569"}, f"{v_ctrl}%"))
         root.append(_el("line", {"x1": f"{cx:.2f}", "y1": y1, "x2": f"{cx:.2f}", "y2": y1 + 3.0,
                                  "stroke": "#334155", "stroke-width": 0.9}))
-        root.append(_el("text", {"x": f"{cx:.1f}", "y": f"{y1 + 12.5:.1f}", "text-anchor": "middle",
-                                 "font-family": "Arial", "font-size": 8.2, "fill": "#1E293B"}, label))
+        root.append(_text({"x": f"{cx:.1f}", "y": f"{y1 + 12.5:.1f}", "text-anchor": "middle",
+                           "font-family": "Arial", "font-size": 8.2, "fill": "#1E293B"}, label))
 
     # Top inline legend well above bar labels
     root.append(_el("rect", {"x": 54, "y": 5, "width": 9, "height": 7, "rx": 1.2, "fill": "#2B8AB8"}))
@@ -175,7 +267,7 @@ def build_membrane_bars(out_path: Path) -> None:
     root.append(_el("text", {"x": 147, "y": 11.5, "font-family": "Arial", "font-size": 7.9, "fill": "#475569"}, "Dense control"))
 
     _axes(root, x0, y0, x1, y1)
-    root.append(_el("text", {"x": f"{(x0 + x1) * 0.5:.1f}", "y": f"{H - 4:.1f}", "text-anchor": "middle",
+    root.append(_el("text", {"x": f"{(x0 + x1) * 0.5:.1f}", "y": f"{H - 5.5:.1f}", "text-anchor": "middle",
                              "font-family": "Arial", "font-size": 8.2, "fill": "#334155"},
                     "Solute class"))
     root.append(_el("text", {"x": 13, "y": f"{(y0 + y1) * 0.5:.1f}", "text-anchor": "middle",
@@ -256,10 +348,10 @@ def build_sensor_response(out_path: Path) -> None:
     root.append(_el("text", {"x": f"{(x0 + x1) * 0.5:.1f}", "y": f"{H - 8:.1f}", "text-anchor": "middle",
                              "font-family": "Arial", "font-size": 8.6, "fill": "#334155"},
                     "Time (s)"))
-    root.append(_el("text", {"x": 14, "y": f"{(y0 + y1) * 0.5:.1f}", "text-anchor": "middle",
-                             "transform": f"rotate(-90 14 {(y0 + y1) * 0.5:.1f})",
-                             "font-family": "Arial", "font-size": 8.8, "fill": "#334155"},
-                    "ΔR / R₀ (%)"))
+    root.append(_text({"x": 14, "y": f"{(y0 + y1) * 0.5:.1f}", "text-anchor": "middle",
+                       "transform": f"rotate(-90 14 {(y0 + y1) * 0.5:.1f})",
+                       "font-family": "Arial", "font-size": 8.8, "fill": "#334155"},
+                      "ΔR / R₀ (%)"))
     out_path.write_text(ET.tostring(root, encoding="unicode"), encoding="utf-8")
 
 
@@ -268,11 +360,11 @@ def build_discipline_plot(out_path, x_label, y_label, ticks, ymax, series, *, wi
     width, height = (490, 107) if wide else (195, 111)
     if "mof" in out_path.name:
         width, height = 232, 220
-    left, right, top, bottom = 35, width-9, 19, height-26
+    left, right, top, bottom = 38, width - 9, 19, height - 30
     root = _el("svg", {"viewBox": f"0 0 {width} {height}", "width": f"{width}pt", "height": f"{height}pt"})
     def text(x,y,value,anchor="middle",**props):
-        root.append(_el("text", {"x": x, "y": y, "font-family": "Arial", "font-size": 9,
-                                 "text-anchor": anchor, "fill": "#24384E", **props}, str(value)))
+        root.append(_text({"x": x, "y": y, "font-family": "Arial", "font-size": 9,
+                           "text-anchor": anchor, "fill": "#24384E", **props}, value))
     def line(a,b,c,d,col,weight):
         root.append(_el("line",dict(x1=a,y1=b,x2=c,y2=d,stroke=col,**{"stroke-width":weight})))
     xs = [left+(i+.5)*(right-left)/len(ticks) for i in range(len(ticks))]
@@ -305,9 +397,9 @@ def build_discipline_plot(out_path, x_label, y_label, ticks, ymax, series, *, wi
         text(x+14,11,name,"start")
     line(left,top,left,bottom,"#405069",.85)
     line(left,bottom,right,bottom,"#405069",.85)
-    text((left+right)/2,height-2,x_label)
+    text((left+right)/2,height-6,x_label)
     mid = (top+bottom)/2
-    text(9,mid,y_label,transform=f"rotate(-90 9 {mid})")
+    text(12,mid,y_label,transform=f"rotate(-90 12 {mid})")
     out_path.write_text(ET.tostring(root,encoding="unicode"),encoding="utf8")
 
 
@@ -321,7 +413,7 @@ def main() -> None:
                           [("CO₂RR   ·   schematic","#B56924",[.1,.62,.28,.05])],staircase=True)
     build_discipline_plot(root/"11_nanofluidic_ion_sieving/plot_ion_selectivity.svg",
                           "Ion radius (relative)","Rejection (%)",[1,2,3,4],100,
-                          [("Membrane","#177D96",[92,86,70,44]),("Control","#727F96",[68,62,55,48])])
+                          [("Membrane","#177D96",[92,86,70,44]),("Control","#6A6E74",[68,62,55,48])])
     build_discipline_plot(root/"12_flexible_wearable_sensor/plot_wearable_response.svg",
                           "Cycle","ΔR/R₀ (%)",range(1,7),24,
                           [("Nanostructured","#B46A20",[3,14,8,18,10,21]),("Control","#627589",[2,8,5,9,6,10])],wide=True)
@@ -331,7 +423,7 @@ def main() -> None:
     build_discipline_plot(root/"14_porous_mof_carbon_capture/plot_mof_uptake.svg",
                           "Time (relative)","Uptake (mmol g⁻¹)",range(1,6),2.8,
                           [("MOF model","#257D80",[2.6*(1-math.exp(-.65*t)) for t in range(1,6)]),
-                           ("Reference","#697892",[1.7*(1-math.exp(-.4*t)) for t in range(1,6)])])
+                           ("Reference","#6A6E74",[1.7*(1-math.exp(-.4*t)) for t in range(1,6)])])
     print("[ok] generated 8 polished discipline vector SVG plots")
 
 
