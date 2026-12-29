@@ -126,35 +126,77 @@ def text_position(item):
     return x+dx, y+dy
 
 
-def _text_layout(item, font):
-    from sci_fig.compositor.layout_guard import measure_text_width_mm
+def _text_layout_detail(item, font, cjk_font=None):
+    from sci_fig.compositor.layout_guard import measure_rich_text_metrics_mm, measure_text_width_mm
     import re
     x, y = text_position(item)
     pt = item.get("font_size_pt", 9)
-    spacing = item.get("line_spacing", 1.15)
-    step = pt * 25.4 / 72 * spacing
+    bold = bool(item.get("bold", False))
+    eff_cjk = item.get("cjk_font_family") or cjk_font
     width = item.get("w_mm")
+    align = item.get("align", "center")
+
     def measure(line):
-        return measure_text_width_mm(line, pt, font, item.get("bold", False))
+        return measure_text_width_mm(line, pt, font, bold, cjk_font_family=eff_cjk)
+
     lines = []
-    for paragraph in item.get("text", item.get("label", "")).split("\n"):
+    for paragraph in str(item.get("text", item.get("label", ""))).split("\n"):
         line = ""
         # Keep formulas and math spans intact when wrapping a constrained label.
         for word in re.findall(r"\$[^$]+\$|[\u3000-\u9fff]|[^\s\u3000-\u9fff$]+|\s+|\$", paragraph):
-            if width and line and not word.isspace() and measure(line+word) > width:
+            if width and line and not word.isspace() and measure(line + word) > width:
                 lines.append(line.rstrip())
                 line = ""
             line += word
         lines.append(line)
-    w = max(width or 0, max(map(measure, lines)) + 0.8)
-    left = x - w * {"left": 0, "right": 1, "center": .5}[item.get("align", "center")]
-    top = y - step/2
-    pad = item.get("pad_mm", 1.2) if item.get("bg_color") or item.get("border_color") else 0
-    return "\n".join(lines), (left-pad, top-pad, left+w+pad, top+len(lines)*step+pad), pad
+    wrapped = "\n".join(lines)
+
+    metrics = measure_rich_text_metrics_mm(
+        wrapped,
+        pt,
+        font_family=font,
+        bold=bold,
+        cjk_font_family=eff_cjk,
+        line_spacing=item.get("line_spacing"),
+    )
+    has_box = bool(item.get("bg_color") or item.get("border_color"))
+    pad = float(item.get("pad_mm", 1.2)) if has_box else 0.0
+    half_stroke = (
+        float(item.get("border_width_pt", 0.5)) * 25.4 / 72.0 * 0.5
+        if item.get("border_color")
+        else 0.0
+    )
+
+    # Guarantee inner clearance inside border strokes even when pad_mm=0.
+    inset_x = max(0.0, half_stroke + 0.35 - pad) if (has_box and align in ("left", "right")) else 0.0
+    min_extra_w = max(0.8, 2.0 * (half_stroke + 0.45)) if has_box else 0.8
+    w = max(float(width or 0.0), metrics["width_mm"] + min_extra_w + inset_x)
+    left = x - w * {"left": 0.0, "right": 1.0, "center": 0.5}[align]
+    x_svg = x + inset_x if align == "left" else (x - inset_x if align == "right" else x)
+
+    top_ascent = metrics["top_ascent_mm"]
+    step = metrics["line_step_mm"]
+    n_lines = metrics["line_count"]
+    ink_h = metrics["height_mm"]
+    inner_v = max(0.0, half_stroke + 0.28 - pad) if has_box else 0.0
+    box_h = max(n_lines * step, ink_h + 2.0 * inner_v)
+    if n_lines == 1:
+        top = y - box_h * 0.5
+    else:
+        top = y - max(step * 0.5, top_ascent + inner_v)
+    bottom = top + box_h
+    y_base = top + (box_h - ink_h) * 0.5 + top_ascent
+    bounds = (left - pad, top - pad, left + w + pad, bottom + pad)
+    return wrapped, bounds, pad, y_base, x_svg, metrics["effective_line_spacing"], inset_x
 
 
-def mark_bounds(item, font):
-    return _text_layout(item, font)[1]
+def _text_layout(item, font, cjk_font=None):
+    wrapped, bounds, pad, *_ = _text_layout_detail(item, font, cjk_font=cjk_font)
+    return wrapped, bounds, pad
+
+
+def mark_bounds(item, font, cjk_font=None):
+    return _text_layout(item, font, cjk_font=cjk_font)[1]
 
 
 def svg_mark(item, parent, defs, markers, font, sizes, boxes, cjk_font=None):
@@ -226,10 +268,9 @@ def svg_mark(item, parent, defs, markers, font, sizes, boxes, cjk_font=None):
             ET.SubElement(parent, "line", attrs, x1=str(x), y1=str(y), x2=str(item["x2_mm"]), y2=str(item["y2_mm"]))
     text = item.get("text", item.get("label"))
     if text:
-        x, y = text_position(item)
         pt = item.get("font_size_pt", 9)
-        text, bb, pad = _text_layout(item, font)
-        y += pt*.115
+        eff_cjk = item.get("cjk_font_family") or cjk_font
+        text, bb, pad, y_base, x_svg, eff_ls, _inset_x = _text_layout_detail(item, font, cjk_font=eff_cjk)
         align = item.get("align", "center")
         anchor = {"left": "start", "right": "end", "center": "middle"}.get(align, "middle")
         if item.get("bg_color") or item.get("border_color"):
@@ -238,9 +279,9 @@ def svg_mark(item, parent, defs, markers, font, sizes, boxes, cjk_font=None):
                 "fill-opacity": str(item.get("bg_opacity", 1.0))})
             if item.get("corner_radius_mm") is not None: bg.set("rx", str(item["corner_radius_mm"])); bg.set("ry", str(item["corner_radius_mm"]))
             if item.get("border_color"): bg.set("stroke", item["border_color"]); bg.set("stroke-width", str(item.get("border_width_pt", .5)*25.4/72))
-        label = append_svg_rich_text(parent, x, y, str(text), pt, sizes, fill=ink,
-                                     line_spacing=item.get("line_spacing", 1.15), anchor=anchor, weight="bold" if item.get("bold") else "normal", font_family=font,
-                                     cjk_font_family=item.get("cjk_font_family", cjk_font),
+        label = append_svg_rich_text(parent, x_svg, y_base, str(text), pt, sizes, fill=ink,
+                                     line_spacing=eff_ls, anchor=anchor, weight="bold" if item.get("bold") else "normal", font_family=font,
+                                     cjk_font_family=eff_cjk,
                                      halo_color="#FFFFFF" if item.get("halo") else None, halo_width=1.2 if item.get("halo") else 0)
         label.set("id", name if kind == "text" else name+"_text")
         boxes.append((name, bb))
@@ -343,7 +384,8 @@ def pptx_mark(item, slide, font, sizes, cjk_font=None):
                 head.attrib.update({"type": "triangle", "w": size, "len": size})
                 line.append(head)
     if item.get("text") or item.get("label"):
-        text, bounds, pad = _text_layout(item, font)
+        eff_cjk = item.get("cjk_font_family") or cjk_font
+        text, bounds, pad, _y_base, _x_svg, eff_ls, inset_x = _text_layout_detail(item, font, cjk_font=eff_cjk)
         l, t, r, b = bounds
         if item.get("bg_color") or item.get("border_color"):
             bg = _panel(slide, bounds, item.get("corner_radius_mm"), item.get("bg_color"),
@@ -352,12 +394,14 @@ def pptx_mark(item, slide, font, sizes, cjk_font=None):
         tb = slide.shapes.add_textbox(Mm(l+pad), Mm(t+pad), Mm(r-l-2*pad), Mm(b-t-2*pad))
         tb.name = name if kind == "text" else name+"_text"
         tf = tb.text_frame
-        tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+        tf.margin_left = Mm(inset_x) if (inset_x > 0 and item.get("align") == "left") else 0
+        tf.margin_right = Mm(inset_x) if (inset_x > 0 and item.get("align") == "right") else 0
+        tf.margin_top = tf.margin_bottom = 0
         tf.word_wrap = False
         tf.auto_size = None
         tf.vertical_anchor = MSO_ANCHOR.MIDDLE
         align = {"left": PP_ALIGN.LEFT, "right": PP_ALIGN.RIGHT, "center": PP_ALIGN.CENTER}[item.get("align", "center")]
         add_pptx_rich_text(tf, text, item.get("font_size_pt", 9), sizes, color_hex=ink,
                            bold=item.get("bold", False), align=align, font_family=font,
-                           cjk_font_family=item.get("cjk_font_family", cjk_font), halo=item.get("halo", False),
-                           line_spacing=item.get("line_spacing", 1.15))
+                           cjk_font_family=eff_cjk, halo=item.get("halo", False),
+                           line_spacing=eff_ls)

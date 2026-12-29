@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
 
+from sci_fig.compositor.chem_text import parse_rich_runs
+
 STYLE_PROFILES = ("legacy_card", "nature", "science", "minimal", "advanced_materials")
 CHROME_KINDS = ("card", "frame", "none", "underline", "loupe")
 NUMBERING_KINDS = ("step", "panel_letter", "none")
@@ -151,13 +153,28 @@ def resolve_node_chrome(
         pad_x = 1.6 if chrome in ("frame", "card") else 0.8
         top_pad = 1.2
         bot_pad = 1.2
+        lbl_txt = str(node.get("label") or "")
+        sub_txt = str(node.get("sublabel") or "")
+        lbl_runs = parse_rich_runs(lbl_txt) if lbl_txt else []
+        sub_runs = parse_rich_runs(sub_txt) if sub_txt else []
+        lbl_has_sub = any(m == "sub" and s for s, m, _ in lbl_runs)
+        sub_has_sub = any(m == "sub" and s for s, m, _ in sub_runs)
+        sub_has_super = any(m == "super" and s for s, m, _ in sub_runs)
+
+        sub_bottom_clear = 2.4 if sub_has_sub else 2.2
+        lbl_sub_gap = 3.7 if (lbl_has_sub or sub_has_super) else 3.4
+        single_lbl_clear = 2.4 if lbl_has_sub else 2.0
+
         if label_pos == "top" and has_label:
             if inline_top_header:
                 top_pad = 6.2
             else:
                 top_pad = 12.6 if node.get("sublabel") else 9.4
         elif label_pos == "bottom" and has_label:
-            bot_pad = 8.4 if node.get("sublabel") else 5.0
+            if node.get("sublabel"):
+                bot_pad = max(8.4, sub_bottom_clear + lbl_sub_gap + 3.0)
+            else:
+                bot_pad = max(5.0, single_lbl_clear + 3.0)
 
         if numbering == "panel_letter":
             top_pad = max(top_pad, 4.8)
@@ -255,8 +272,8 @@ def resolve_node_chrome(
             l_anchor = "middle"
         else:
             lx = x + w * 0.5
-            ly = y + h - 5.2 if node.get("sublabel") else y + h - 2.0
-            sy = y + h - 1.8
+            sy = y + h - sub_bottom_clear
+            ly = (sy - lbl_sub_gap) if node.get("sublabel") else (y + h - single_lbl_clear)
             l_anchor = "middle"
 
     if image_params is not None:

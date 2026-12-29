@@ -74,6 +74,7 @@ from sci_fig.compositor.chem_text import (
     append_svg_rich_text,
     hex_to_rgb,
     normalize_font_family,
+    parse_rich_runs,
 )
 from sci_fig.compositor.chrome import EVIDENCE_CHIP_TEXT, resolve_node_chrome, resolve_node_style
 from sci_fig.compositor.layout_guard import (
@@ -297,6 +298,24 @@ def _add_pptx_connector(slide, name, endpoints, *, dashed=False, arrow=True, elb
     return shape
 
 
+def _formula_box_baselines(node: Dict[str, Any], ftxt: str) -> Tuple[float, float]:
+    """Compute formula and sublabel baselines with >= 2.2 mm bottom clearance when subscripts exist."""
+    y = float(node["y_mm"])
+    h = float(node["h_mm"])
+    sub_txt = str(node.get("sublabel") or "")
+    sub_has_sub = bool(sub_txt) and any(m == "sub" and s for s, m, _ in parse_rich_runs(sub_txt))
+    ftxt_has_sub = bool(ftxt) and any(m == "sub" and s for s, m, _ in parse_rich_runs(str(ftxt)))
+    if sub_txt:
+        sub_clear = 2.4 if sub_has_sub else 2.2
+        sy = y + h - sub_clear
+        fy = min(y + h * 0.40, sy - 3.6) if h >= 7.5 else y + h * 0.40
+        return fy, sy
+    fy = y + h * 0.56
+    if ftxt_has_sub and h >= 5.0:
+        fy = min(fy, y + h - 2.4)
+    return fy, y + h - 2.2
+
+
 def _compute_legend_items_layout(
     x: float,
     y: float,
@@ -305,6 +324,7 @@ def _compute_legend_items_layout(
     colors: Dict[str, str],
     style_profile: str,
     font_family: str,
+    cjk_font_family: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     items = list(colors.items())
     if not items:
@@ -332,7 +352,9 @@ def _compute_legend_items_layout(
     swatch_text_gap = 1.3
     labels = [_format_legend_label(k, style_profile) for k, _ in items]
     text_ws = [
-        estimate_text_bbox_mm(0.0, 0.0, lbl, 7.0, anchor="start", font_family=font_family)[2]
+        estimate_text_bbox_mm(
+            0.0, 0.0, lbl, 7.0, anchor="start", font_family=font_family, cjk_font_family=cjk_font_family
+        )[2]
         for lbl in labels
     ]
     item_ws = [swatch_sz + swatch_text_gap + tw for tw in text_ws]
@@ -1275,19 +1297,19 @@ def check_effective_ir_layout_hard_constraints(
             fs = float((node.get("style") or {}).get("font_size_pt", 7.5))
             ent = entity_map.get(node.get("entity_id", ""), {})
             ftxt = node.get("label") or ent.get("formula") or ent.get("name") or ""
-            fy = y + (h * 0.40 if node.get("sublabel") else h * 0.56)
+            fy, fsy = _formula_box_baselines(node, ftxt)
             if ftxt:
-                text_bboxes.append((f"{nid}_formula", estimate_text_bbox_mm(x + w * 0.5, fy, ftxt, fs, font_family=nfont)))
+                text_bboxes.append((f"{nid}_formula", estimate_text_bbox_mm(x + w * 0.5, fy, ftxt, fs, font_family=nfont, bold=True)))
                 font_sizes_seen.append(fs)
             if node.get("sublabel"):
-                text_bboxes.append((f"{nid}_fsub", estimate_text_bbox_mm(x + w * 0.5, y + h - 1.8, node["sublabel"], 7.0, font_family=nfont)))
+                text_bboxes.append((f"{nid}_fsub", estimate_text_bbox_mm(x + w * 0.5, fsy, node["sublabel"], 7.0, font_family=nfont)))
                 font_sizes_seen.append(7.0)
         elif node["kind"] == "panel":
             if node.get("label"):
                 text_bboxes.append((f"{nid}_panel_lbl", estimate_text_bbox_mm(x + 2.0, y + 4.0, node["label"], 7.5, anchor="start", font_family=nfont)))
                 font_sizes_seen.append(7.5)
         elif node["kind"] == "legend":
-            for it in _compute_legend_items_layout(x, y, w, h, colors, style_profile, nfont):
+            for it in _compute_legend_items_layout(x, y, w, h, colors, style_profile, nfont, eff["meta"].get("cjk_font_family")):
                 text_bboxes.append((f"legend_{it['key']}", estimate_text_bbox_mm(it["text_x"], it["text_y"], it["label"], 7.0, anchor="start", font_family=nfont)))
                 font_sizes_seen.append(7.0)
 
@@ -1313,9 +1335,10 @@ def check_effective_ir_layout_hard_constraints(
         _annotation_label(tx, ty, ox, ann, fig_font, eff["meta"]["canvas_mm"], text_bboxes, bounds_errors)
         font_sizes_seen.append(7.0)
 
+    fig_cjk = eff["meta"].get("cjk_font_family")
     for item in canvas_marks(eff, base_dir, chrome_map):
         if item.get("text") or item.get("label"):
-            text_bboxes.append((item["id"], mark_bounds(item, fig_font)))
+            text_bboxes.append((item["id"], mark_bounds(item, fig_font, fig_cjk)))
             font_sizes_seen.append(item.get("font_size_pt", 9))
     min_font_req = float(eff["constraints"]["hard"].get("min_font_pt", 7.0))
     has_internal_vector_text = any(
@@ -1947,13 +1970,13 @@ def compile_figure_v1(
                     g_panels, "rect",
                     {"id": f"formula_{nid}", "x": f"{x:.2f}", "y": f"{y:.2f}", "width": f"{w:.2f}", "height": f"{h:.2f}", "fill": bg_c, "stroke": "none"},
                 )
-            fy = y + (h * 0.40 if node.get("sublabel") else h * 0.56)
+            fy, fsy = _formula_box_baselines(node, ftxt)
             if ftxt:
                 append_svg_rich_text(g_labels, x + w * 0.5, fy, ftxt, fs, font_sizes_seen, weight="bold", font_family=nfont)
-                text_bboxes.append((f"{nid}_formula", estimate_text_bbox_mm(x + w * 0.5, fy, ftxt, fs, font_family=nfont)))
+                text_bboxes.append((f"{nid}_formula", estimate_text_bbox_mm(x + w * 0.5, fy, ftxt, fs, font_family=nfont, bold=True)))
             if node.get("sublabel"):
-                append_svg_rich_text(g_labels, x + w * 0.5, y + h - 1.8, node["sublabel"], 7.0, font_sizes_seen, fill="#475569", font_family=nfont)
-                text_bboxes.append((f"{nid}_fsub", estimate_text_bbox_mm(x + w * 0.5, y + h - 1.8, node["sublabel"], 7.0, font_family=nfont)))
+                append_svg_rich_text(g_labels, x + w * 0.5, fsy, node["sublabel"], 7.0, font_sizes_seen, fill="#475569", font_family=nfont)
+                text_bboxes.append((f"{nid}_fsub", estimate_text_bbox_mm(x + w * 0.5, fsy, node["sublabel"], 7.0, font_family=nfont)))
 
         elif node["kind"] == "legend":
             if style_profile == "legacy_card":
@@ -1971,7 +1994,7 @@ def compile_figure_v1(
                     g_legend, "line",
                     {"id": f"box_{nid}", "x1": f"{x:.2f}", "y1": f"{y + 0.5:.2f}", "x2": f"{x + w:.2f}", "y2": f"{y + 0.5:.2f}", "stroke": "#CBD5E1", "stroke-width": "0.22"},
                 )
-            for it in _compute_legend_items_layout(x, y, w, h, colors, style_profile, nfont):
+            for it in _compute_legend_items_layout(x, y, w, h, colors, style_profile, nfont, eff["meta"].get("cjk_font_family")):
                 sw_sz = it["swatch_size"]
                 ET.SubElement(
                     g_legend,
@@ -2471,8 +2494,15 @@ def compile_figure_v1(
                     ltb.text_frame.margin_left = ltb.text_frame.margin_top = ltb.text_frame.margin_bottom = Mm(0.2)
                     add_pptx_rich_text(ltb.text_frame, node["label"], 7.5, font_sizes_seen, bold=True, align=PP_ALIGN.LEFT, first_para=True, font_family=nfont)
                 else:
-                    ltb_y = (y + 4.4) if ch["label_position"] == "top" else (y + h - (9.2 if node.get("sublabel") else 5.2))
-                    ltb_h = 8.8 if node.get("sublabel") else 5.0
+                    if ch["label_position"] == "top":
+                        ltb_y = y + 4.4
+                        ltb_h = 8.8 if node.get("sublabel") else 5.0
+                    elif ch["is_legacy_geom"]:
+                        ltb_y = y + h - (9.2 if node.get("sublabel") else 5.2)
+                        ltb_h = 8.8 if node.get("sublabel") else 5.0
+                    else:
+                        ltb_h = 9.2 if node.get("sublabel") else 5.2
+                        ltb_y = y + h - (ltb_h + 0.6)
                     ltb = slide.shapes.add_textbox(Mm(x + 0.5), Mm(ltb_y), Mm(w - 1.0), Mm(ltb_h))
                     ltb.name = f"label_{nid}"
                     ltb.text_frame.word_wrap = True
@@ -2538,7 +2568,7 @@ def compile_figure_v1(
                 strip_pptx_shadow(lline)
                 lline.line.color.rgb = RGBColor(0xCB, 0xD5, 0xE1)
                 lline.line.width = Pt(0.5)
-            for it in _compute_legend_items_layout(x, y, w, h, colors, style_profile, nfont):
+            for it in _compute_legend_items_layout(x, y, w, h, colors, style_profile, nfont, eff["meta"].get("cjk_font_family")):
                 sw_sz = it["swatch_size"]
                 sw = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Mm(it["swatch_x"]), Mm(it["swatch_y"]), Mm(sw_sz), Mm(sw_sz))
                 sw.name = f"swatch_{it['key']}"

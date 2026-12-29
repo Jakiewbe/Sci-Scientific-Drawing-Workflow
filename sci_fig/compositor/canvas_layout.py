@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from PIL import ImageDraw, ImageFont
 
-from sci_fig.compositor.layout_guard import measure_text_width_mm
+from sci_fig.compositor.layout_guard import measure_rich_text_metrics_mm, measure_text_width_mm
 
 
 def layer_rects(ir, base, chrome=None, wanted=None):
@@ -84,10 +84,11 @@ def _zoom_lines(box, dest, circle):
         yield (px,py), max(candidates, key=lambda q: side*q[int(horizontal)])
 
 
-def _parts(m, font, rects):
+def _parts(m, font, rects, cjk_font=None):
     kind = m["type"]
     x,y = m["x_mm"],m["y_mm"]
     ink,pt = m.get("color","#22344B"),m.get("font_size_pt",9)
+    eff_cjk = m.get("cjk_font_family") or cjk_font
     line = {k:m[k] for k in ("width_pt","dashed") if k in m}
     text = {k:m[k] for k in ("font_size_pt","bold","halo","line_spacing","cjk_font_family") if k in m}
     def part(suffix, shape, a,b, **kw):
@@ -127,17 +128,26 @@ def _parts(m, font, rects):
         cells = [divmod(i,rows)[::-1] if vertical else divmod(i,cols) for i in range(len(entries))]
         widths = [0.]*cols
         heights = [0.]*rows
-        step = pt*25.4/72*m.get("line_spacing",1.15)
+        row_steps = [pt * 25.4 / 72 * m.get("line_spacing", 1.15)] * rows
         for (row,col),e in zip(cells,entries):
-            lines = e["label"].split("\n")
-            widths[col] = max(widths[col],10+max(measure_text_width_mm(t,pt,font,m.get("bold",False)) for t in lines))
-            heights[row] = max(heights[row],step*len(lines)+2)
+            metrics = measure_rich_text_metrics_mm(
+                e["label"],
+                pt,
+                font_family=font,
+                bold=m.get("bold", False),
+                cjk_font_family=eff_cjk,
+                line_spacing=m.get("line_spacing"),
+            )
+            widths[col] = max(widths[col], 10.0 + metrics["width_mm"])
+            entry_h = max(metrics["line_step_mm"] * metrics["line_count"], metrics["height_mm"]) + 2.0
+            heights[row] = max(heights[row], entry_h)
+            row_steps[row] = max(row_steps[row], metrics["line_step_mm"])
         if "bg_color" in m or "border_color" in m:
             yield part("_bg","box",x,y,w_mm=sum(widths)+1,h_mm=sum(heights)+1,
                        color=m.get("border_color",m.get("bg_color")),width_pt=m.get("border_width_pt",.5) if "border_color" in m else 0,
                        fill=m.get("bg_color"),fill_opacity=m.get("bg_opacity",1),corner_radius_mm=m.get("corner_radius_mm",0))
         for i,((row,col),e) in enumerate(zip(cells,entries)):
-            a,b = x+2+sum(widths[:col]),y+1.5+step/2+sum(heights[:row])
+            a,b = x+2+sum(widths[:col]),y+1.5+row_steps[row]/2+sum(heights[:row])
             key,c = f"_key{i}",e["color"]
             if e["kind"] in ("circle","swatch"):
                 fill = dict(fill=e.get("fill",c),fill_opacity=1,color=c,width_pt=.65)
@@ -174,10 +184,11 @@ def canvas_marks(ir, base, chrome=None):
     needed.update(m["source_uv"]["ref"] for m in items if "source_uv" in m)
     rects = layer_rects(ir,base,chrome,needed) if needed else {}
     font = ir["meta"].get("font_family","Arial")
+    cjk_font = ir["meta"].get("cjk_font_family")
     size = ir["meta"]["canvas_mm"]
     ids = set()
     for item in items:
-        for m in _parts(resolve_mark(item,rects),font,rects):
+        for m in _parts(resolve_mark(item,rects),font,rects,cjk_font=cjk_font):
             if m["id"] in ids:
                 raise ValueError(f"Duplicate expanded overlay id {m['id']}")
             ids.add(m["id"])

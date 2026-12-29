@@ -89,9 +89,42 @@ def normalize_font_family(font_family: Optional[str]) -> str:
         )
     return cleaned
 
+_UNICODE_SUB_MAP: dict[str, str] = {
+    "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4",
+    "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9",
+    "₊": "+", "₋": "−", "₌": "=", "₍": "(", "₎": ")",
+    "ₐ": "a", "ₑ": "e", "ₒ": "o", "ₓ": "x", "ₔ": "ə",
+    "ₕ": "h", "ₖ": "k", "ₗ": "l", "ₘ": "m", "ₙ": "n",
+    "ₚ": "p", "ₛ": "s", "ₜ": "t",
+    "ᵢ": "i", "ᵣ": "r", "ᵤ": "u", "ᵥ": "v", "ⱼ": "j",
+}
+_UNICODE_SUPER_MAP: dict[str, str] = {
+    "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4",
+    "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+    "⁺": "+", "⁻": "−", "⁼": "=", "⁽": "(", "⁾": ")",
+    "ⁿ": "n", "ⁱ": "i",
+}
+_UNICODE_SUB_CHARS = "".join(re.escape(c) for c in _UNICODE_SUB_MAP)
+_UNICODE_SUPER_CHARS = "".join(re.escape(c) for c in _UNICODE_SUPER_MAP)
+_SUB_MINUS_RE = re.compile(r"(?:(?<=^)|(?<=\d)|(?<=[(\s]))-|-(?:(?=$)|(?=\d)|(?=[)\s]))")
+
 # Unbraced subscripts match digits ONLY (Fe_3O_4 -> Fe + sub(3) + O + sub(4));
 # unbraced superscripts match ion charges (Li^+, Fe^3+, SO_4^2-) or digits; braces allow arbitrary text.
-_TOKEN_RE = re.compile(r"(_\{[^}]+\}|_[0-9]+|\^\{[^}]+\}|\^[0-9]*[+\-\u2212]|\^[0-9]+)")
+# Raw Unicode sub/superscripts (₂, ³⁺, ⁻, ₚ, etc.) normalize to the same structured runs.
+_TOKEN_RE = re.compile(
+    rf"(_\{{[^}}]+\}}|_[0-9]+|\^\{{[^}}]+\}}|\^[0-9]*[+\-\u2212]|\^[0-9]+|[{_UNICODE_SUB_CHARS}]+|[{_UNICODE_SUPER_CHARS}]+)"
+)
+
+
+def _normalize_script_value(val: str, mode: str) -> str:
+    """Normalize nested Unicode script glyphs and typographic minus signs inside script runs."""
+    if mode == "super":
+        val = "".join(_UNICODE_SUPER_MAP.get(ch, ch) for ch in val)
+        return val.replace("-", "−")
+    if mode == "sub":
+        val = "".join(_UNICODE_SUB_MAP.get(ch, ch) for ch in val)
+        return _SUB_MINUS_RE.sub("−", val)
+    return val
 
 
 def parse_chem_runs(text: str) -> List[Tuple[str, str]]:
@@ -101,16 +134,36 @@ def parse_chem_runs(text: str) -> List[Tuple[str, str]]:
     pos = 0
     for m in _TOKEN_RE.finditer(text):
         if m.start() > pos:
-            runs.append((text[pos : m.start()], "normal"))
+            seg = text[pos : m.start()]
+            if runs and runs[-1][1] == "normal":
+                runs[-1] = (runs[-1][0] + seg, "normal")
+            else:
+                runs.append((seg, "normal"))
         tok = m.group(0)
-        mode = "sub" if tok.startswith("_") else "super"
-        val = tok[1:]
-        if val.startswith("{") and val.endswith("}"):
-            val = val[1:-1]
-        runs.append((val, mode))
+        if tok.startswith("_"):
+            mode = "sub"
+            val = tok[2:-1] if tok.startswith("_{") and tok.endswith("}") else tok[1:]
+        elif tok.startswith("^"):
+            mode = "super"
+            val = tok[2:-1] if tok.startswith("^{") and tok.endswith("}") else tok[1:]
+        elif tok[0] in _UNICODE_SUB_MAP:
+            mode = "sub"
+            val = "".join(_UNICODE_SUB_MAP[c] for c in tok)
+        else:
+            mode = "super"
+            val = "".join(_UNICODE_SUPER_MAP[c] for c in tok)
+        val = _normalize_script_value(val, mode)
+        if runs and runs[-1][1] == mode:
+            runs[-1] = (runs[-1][0] + val, mode)
+        else:
+            runs.append((val, mode))
         pos = m.end()
     if pos < len(text):
-        runs.append((text[pos:], "normal"))
+        tail = text[pos:]
+        if runs and runs[-1][1] == "normal":
+            runs[-1] = (runs[-1][0] + tail, "normal")
+        else:
+            runs.append((tail, "normal"))
     return runs or [(text, "normal")]
 
 
@@ -143,7 +196,8 @@ def normalize_scientific_symbols(text: str) -> str:
     """Convert whole TeX-like scientific commands to stable Unicode glyphs without prefix collisions."""
     return _SYMBOL_CMD_RE.sub(lambda m: _SYMBOLS.get("\\" + m.group(1), m.group(0)), str(text))
 _MATH_TOKEN = re.compile(
-    r"(?P<script>[_^])(?P<value>\{(?:\\mathrm\{[^{}]*\}|[^{}])+\}|\\[A-Za-z]+|[^{}])"
+    rf"(?P<script>[_^])(?P<value>\{{(?:\\mathrm\{{[^{{}}]*\}}|[^{{}}])+\}}|\\[A-Za-z]+|[^{{}}])"
+    rf"|(?P<usub>[{_UNICODE_SUB_CHARS}]+)|(?P<usuper>[{_UNICODE_SUPER_CHARS}]+)"
     r"|\\mathrm\{(?P<roman>[^{}]*)\}|\\[A-Za-z]+|[A-Za-z]+|.", re.DOTALL
 )
 
@@ -166,6 +220,13 @@ def parse_rich_runs(text: str) -> List[Tuple[str, str, bool]]:
                     value = value[1:-1]
                 value = re.sub(r"\\mathrm\{([^{}]*)\}", r"\1", value)
                 value = re.sub(r"\\[A-Za-z]+", lambda m: _SYMBOLS.get(m[0], m[0]), value)
+                value = _normalize_script_value(value, mode)
+            elif token["usub"]:
+                mode = "sub"
+                value = _normalize_script_value(token["usub"], "sub")
+            elif token["usuper"]:
+                mode = "super"
+                value = _normalize_script_value(token["usuper"], "super")
             elif token["roman"] is not None:
                 value = token["roman"]
             elif value in ("{", "}"):
@@ -257,6 +318,88 @@ def _split_script_runs(seg: str, latin_ff: str, cjk_ff: Optional[str]) -> List[T
     return merged or [(seg, latin_ff)]
 
 
+SCRIPT_MULTILINE_LINE_SPACING: float = 1.35
+
+
+def effective_line_spacing(
+    text: str,
+    line_spacing: Optional[float] = None,
+    *,
+    default: float = 1.15,
+) -> float:
+    """Resolve script-safe multiline line pitch.
+
+    Plain text keeps `default` (1.15). Multiline text lifts automatically to
+    >= 1.35 when `line_spacing` is omitted and scripts exist, or whenever
+    adjacent lines have a subscript on line `i` above a superscript or CJK
+    glyph on line `i + 1`.
+    """
+    lines = str(text).split("\n")
+    if len(lines) <= 1:
+        return float(default if line_spacing is None else line_spacing)
+    parsed = [parse_rich_runs(ln) for ln in lines]
+    has_sub = [any(mode == "sub" and seg for seg, mode, _ in runs) for runs in parsed]
+    has_super = [any(mode == "super" and seg for seg, mode, _ in runs) for runs in parsed]
+    has_cjk = [any(_has_cjk(seg) for seg, _, _ in runs) for runs in parsed]
+    has_sub_to_upper = any(
+        has_sub[i] and (has_super[i + 1] or has_cjk[i + 1])
+        for i in range(len(lines) - 1)
+    )
+    if line_spacing is None:
+        if has_sub_to_upper or any(has_sub) or any(has_super):
+            return max(float(default), SCRIPT_MULTILINE_LINE_SPACING)
+        return float(default)
+    eff = float(line_spacing)
+    if has_sub_to_upper:
+        eff = max(eff, SCRIPT_MULTILINE_LINE_SPACING)
+    return eff
+
+
+def _fold_whitespace_spans(
+    spans: List[Tuple[str, str, bool, str]],
+) -> List[Tuple[str, str, bool, str]]:
+    """Fold whitespace-only spans onto adjacent visible spans so `dy` never lands on whitespace."""
+    if len(spans) <= 1:
+        return spans
+    # First coalesce consecutive whitespace-only spans so neighbor checks always see visible glyphs.
+    work: List[Tuple[str, str, bool, str]] = []
+    for sp in spans:
+        if work and work[-1][0].strip() == "" and sp[0].strip() == "":
+            prev = work[-1]
+            work[-1] = (prev[0] + sp[0], prev[1], prev[2], prev[3])
+        else:
+            work.append(sp)
+
+    i = 0
+    while i < len(work):
+        chunk, _mode, _italic, _ff = work[i]
+        if chunk.strip() == "" and len(work) > 1:
+            next_ok = i + 1 < len(work) and work[i + 1][0].strip() != ""
+            prev_ok = i - 1 >= 0 and work[i - 1][0].strip() != ""
+            if next_ok and work[i + 1][1] == "normal":
+                nc, nm, ni, nff = work[i + 1]
+                work[i + 1] = (chunk + nc, nm, ni, nff)
+                work.pop(i)
+                continue
+            if prev_ok and work[i - 1][1] == "normal":
+                pc, pm, pi, pff = work[i - 1]
+                work[i - 1] = (pc + chunk, pm, pi, pff)
+                work.pop(i)
+                continue
+            if next_ok:
+                nc, nm, ni, nff = work[i + 1]
+                work[i + 1] = (chunk + nc, nm, ni, nff)
+                work.pop(i)
+                continue
+            if prev_ok:
+                pc, pm, pi, pff = work[i - 1]
+                work[i - 1] = (pc + chunk, pm, pi, pff)
+                work.pop(i)
+                continue
+        i += 1
+    return work
+
+
 def append_svg_rich_text(
     parent: ET.Element,
     x: float,
@@ -272,7 +415,7 @@ def append_svg_rich_text(
     halo_color: Optional[str] = None,
     halo_width: float = 0.0,
     cjk_font_family: Optional[str] = None,
-    line_spacing: float = 1.15,
+    line_spacing: Optional[float] = None,
 ) -> ET.Element:
     ff = normalize_font_family(font_family)
     cjk_font_family = cjk_font_family or _figure_cjk.get()
@@ -286,6 +429,7 @@ def append_svg_rich_text(
     sub_fs = fs * 0.72
     sub_dy = round(fs * 0.25, 2)
     super_dy = round(-fs * 0.34, 2)
+    eff_line_spacing = effective_line_spacing(raw_text, line_spacing)
 
     # Pre-split all lines into script-tagged runs so both halo and foreground <text> match 1:1.
     lines = raw_text.split("\n")
@@ -296,7 +440,9 @@ def append_svg_rich_text(
         for seg, mode, italic in parse_rich_runs(line):
             for chunk, span_ff in _split_script_runs(seg, ff, cjk):
                 spans.append((chunk, mode, italic, span_ff))
-                observed_span_fonts.add(span_ff)
+        spans = _fold_whitespace_spans(spans)
+        for _chunk, _mode, _italic, span_ff in spans:
+            observed_span_fonts.add(span_ff)
         line_spans.append(spans)
 
     # Single clean Illustrator-native font name (no inner quotes, no comma CSS fallback stack)
@@ -310,7 +456,8 @@ def append_svg_rich_text(
                 attrs: dict[str, str] = {"font-family": span_ff} if multi_script else {}
                 if line_i and span_i == 0:
                     attrs["x"] = f"{x:.2f}"
-                    attrs["y"] = f"{y + line_i * font_pt * 25.4 / 72 * line_spacing:.2f}"
+                    attrs["y"] = f"{y + line_i * font_pt * 25.4 / 72 * eff_line_spacing:.2f}"
+                is_ws_only = chunk.strip() == ""
                 if mode == "sub":
                     target_dy = sub_dy
                     attrs["font-size"] = f"{sub_fs:.2f}"
@@ -321,13 +468,14 @@ def append_svg_rich_text(
                     attrs["data-script"] = "super"
                 else:
                     target_dy = 0.0
-                delta_dy = round(target_dy - cur_dy, 2)
-                if abs(delta_dy) > 1e-6:
-                    attrs["dy"] = f"{delta_dy:.2f}"
-                cur_dy = target_dy
+                if not is_ws_only:
+                    delta_dy = round(target_dy - cur_dy, 2)
+                    if abs(delta_dy) > 1e-6:
+                        attrs["dy"] = f"{delta_dy:.2f}"
+                    cur_dy = target_dy
                 if italic:
                     attrs["font-style"] = "italic"
-                if chunk.strip() == "":
+                if is_ws_only or "  " in chunk or chunk != chunk.strip():
                     attrs["{http://www.w3.org/XML/1998/namespace}space"] = "preserve"
                 sp = ET.SubElement(text_el, "tspan", attrs)
                 sp.text = chunk
@@ -395,8 +543,12 @@ def add_pptx_rich_text(
     ff = normalize_font_family(font_family)
     cjk_font_family = cjk_font_family or _figure_cjk.get()
     cjk = normalize_cjk_font_family(cjk_font_family) if cjk_font_family else None
+    raw_text = str(text)
+    if cjk is None and ff not in CJK_FONT_FAMILIES and _has_cjk(raw_text):
+        cjk = DEFAULT_CJK_FONT_FAMILY
     font_tracker.append(float(font_pt))
-    lines = str(text).split("\n")
+    lines = raw_text.split("\n")
+    eff_line_spacing = effective_line_spacing(raw_text, line_spacing)
     p = text_frame.paragraphs[0] if first_para else text_frame.add_paragraph()
     p.alignment = align
     rgb = RGBColor(*hex_to_rgb(color_hex))
@@ -404,8 +556,8 @@ def add_pptx_rich_text(
         if line_i:
             p = text_frame.add_paragraph()
             p.alignment = align
-        if line_spacing is not None:
-            p.line_spacing = Pt(font_pt * line_spacing)
+        if line_spacing is not None or len(lines) > 1:
+            p.line_spacing = float(eff_line_spacing)
             p.space_before = p.space_after = Pt(0)
         for seg, mode, italic in parse_rich_runs(line):
             run = p.add_run()
