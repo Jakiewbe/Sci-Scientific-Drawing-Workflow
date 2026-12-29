@@ -730,11 +730,12 @@ def _format_paragraph_rich_runs(tokens: list[tuple[str, str, bool]]) -> str:
                         j += 1
                         continue
                     break
-                # Merge hazardous upright tokens (e.g. literal `_1` in `$x\mathrm{_1}y$`) inside `\mathrm{...}`
-                # only when roundtrip slice equivalence is verified.
+                # Merge single-word hazardous upright tokens (e.g. literal `_1` in `$x\mathrm{_1}y$`)
+                # inside `\mathrm{...}` only when no whitespace is swallowed and roundtrip equivalence holds.
                 if (
                     m_j == "normal"
                     and not it_j
+                    and not re.search(r"\s", t_j)
                     and not _is_plain_normal_safe(t_j)
                     and _can_embed_in_mathrm(t_j)
                 ):

@@ -1134,6 +1134,22 @@ class SubscriptTypographyGuardTests(unittest.TestCase):
                 issues_mixed,
             )
 
+            # R4 BLOCKING #3: Script-shifted small tspan must measure with its OWN sp_fs=3 (not parent fs=8 -> ~96.98mm <= 100mm)
+            _inject_ann(
+                '<text id="tspan_script_own_fs_ok" x="80" y="30" font-family="Arial" font-size="8" fill="#0F172A">'
+                '<tspan font-size="3">W</tspan><tspan font-size="3" dy="2">WWW</tspan><tspan y="40" font-size="3">WW</tspan></text>'
+            )
+            issues_script_fs, _ = audit_publication_compliance(ir, proj, journal_preset="custom")
+            self.assertEqual(
+                [
+                    i
+                    for i in issues_script_fs
+                    if i["code"] == "ANNOTATION_OUT_OF_CANVAS" and i["target_id"] == "tspan_script_own_fs_ok"
+                ],
+                [],
+                issues_script_fs,
+            )
+
     def test_r3_blocker1_script_classification_line_start_dy_native_multiline_mixed_font_and_wrapper(self) -> None:
         """R3 BLOCKING #1: verify line-start dy leak, native A\\n^{13}C & A_{x中}, and wrapper-merged dy script."""
         import copy
@@ -1246,6 +1262,72 @@ class SubscriptTypographyGuardTests(unittest.TestCase):
                 any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in issues_leak),
                 issues_leak,
             )
+
+    def test_r4_blocker1_and_blocker4_inherited_body_dy_hidden_reset_and_css_comment_apostrophe(self) -> None:
+        """R4 BLOCKING #1 & #4: inherited body dy, display:none reset sibling, and CSS comment apostrophe."""
+        import copy
+        from sci_fig.backends.external_svg import inspect_and_sanitize_external_svg
+        from sci_fig.validation.external_review import review_external_figure
+        from sci_fig.validation.publication_audit import audit_publication_compliance
+
+        with tempfile.TemporaryDirectory(prefix="r4_b1_b4_") as td:
+            td_p = Path(td)
+            cases = [
+                (
+                    "inherited_body_dy_no_script",
+                    '<text x="10" y="20" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                    '<tspan y="20" dy="1">B</tspan><tspan font-size="1.4">caption</tspan></text>',
+                ),
+                (
+                    "hidden_display_none_reset_sibling",
+                    '<text x="10" y="20" font-family="Arial" font-size="3.5" fill="#0F172A">'
+                    '<tspan x="10" dy="10" font-size="1.4">caption</tspan>'
+                    '<tspan dy="-1" display="none">X</tspan></text>',
+                ),
+                (
+                    "css_comment_apostrophe_hides_font_size",
+                    '<text x="10" y="20" font-family="Arial" font-size="3.5" '
+                    'style="fill:#000 /* don\'t scale */;font-size:1.4px">caption</text>',
+                ),
+            ]
+
+            ir = copy.deepcopy(build_chrome_verification_ir())
+            ir["layout"]["nodes"][0]["style"]["label_position"] = "none"
+            proj = td_p / "r4_audit.project"
+            compile_figure_v1(ir, proj, backend_tag="vector2d")
+            svg_p = proj / "figure_editable.svg"
+            base_svg = svg_p.read_text(encoding="utf-8")
+
+            for name, snippet in cases:
+                with self.subTest(case=name):
+                    case_svg = (
+                        '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60">'
+                        f'{snippet}</svg>'
+                    )
+                    p = td_p / f"{name}.svg"
+                    p.write_text(case_svg, encoding="utf-8")
+
+                    # 1. external_svg (for non-comment cases or all cases)
+                    insp = inspect_and_sanitize_external_svg(p, f"r4_{name}")
+                    cap = [t for t in insp.texts if "caption" in t.content]
+                    self.assertEqual(len(cap), 1, insp.texts)
+                    self.assertFalse(cap[0].is_script, f"{name}: external_svg marked caption as script: {cap}")
+                    self.assertLess(cap[0].font_size_user, 2.0, f"{name}: external_svg missed 1.4 font size: {cap}")
+
+                    # 2. external_review
+                    rep = review_external_figure(p, journal="acs_double", check_svg_geometry=False)
+                    self.assertLess(rep["metrics"]["min_font_pt"], 5.0, f"{name}: {rep['metrics']}")
+
+                    # 3. publication_audit
+                    svg_p.write_text(
+                        base_svg.replace("</svg>", f'<g id="r4_{name}">{snippet}</g></svg>', 1),
+                        encoding="utf-8",
+                    )
+                    issues, metrics = audit_publication_compliance(ir, proj, journal_preset="acs_double")
+                    self.assertTrue(
+                        any(i["code"] == "FONT_SIZE_BELOW_JOURNAL_FLOOR" for i in issues),
+                        f"{name}: publication_audit missed 3.97pt caption (min={metrics.get('min_rendered_font_pt')}): {issues}",
+                    )
 
 
 if __name__ == "__main__":

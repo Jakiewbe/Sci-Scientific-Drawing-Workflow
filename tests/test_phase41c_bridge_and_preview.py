@@ -1354,6 +1354,30 @@ class TestPhase41CBridgeAndPreview(unittest.TestCase):
         self.assertGreaterEqual(x0, 9.5, f"Wrapped bounds overflowed left: {(x0, x1)} for {readback!r}")
         self.assertLessEqual(x1, 30.5, f"Wrapped bounds overflowed right: {(x0, x1)} for {readback!r}")
 
+        # R4 BLOCKING #2: Mixed italic `x` followed by normal ` Sample A_1 after thermal treatment`
+        # MUST NOT swallow the prose into `$x\mathrm{ Sample A_1 ...}$` and destroy word wrapping!
+        tb2 = slide.shapes.add_textbox(Mm(10), Mm(32), Mm(20), Mm(20))
+        p2 = tb2.text_frame.paragraphs[0]
+        r_it = p2.add_run()
+        r_it.text = "x"
+        r_it.font.italic = True
+        r_norm = p2.add_run()
+        r_norm.text = " Sample A_1 after thermal treatment"
+        r_norm.font.italic = False
+
+        readback2, *_ = _extract_rich_text_with_runs(tb2.text_frame)
+        self.assertEqual(
+            _coalesce_rich_runs(parse_rich_runs(readback2), normalize_scripts=True),
+            [("x", "normal", True), (" Sample A_1 after thermal treatment", "normal", False)],
+            f"Mixed-italic readback mutated runs: {readback2!r}",
+        )
+        item2 = {**item, "id": "wrap_mixed_italic_a1", "text": readback2}
+        wrapped2, _, _ = _text_layout(item2, "Arial")
+        self.assertGreaterEqual(len(wrapped2.split("\n")), 3, f"Mixed-italic readback {readback2!r} collapsed wrap: {wrapped2!r}")
+        mx0, _my0, mx1, _my1 = mark_bounds(item2, "Arial")
+        self.assertGreaterEqual(mx0, 9.5, f"Mixed-italic bounds overflowed left: {(mx0, mx1)} for {readback2!r}")
+        self.assertLessEqual(mx1, 30.5, f"Mixed-italic bounds overflowed right: {(mx0, mx1)} for {readback2!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

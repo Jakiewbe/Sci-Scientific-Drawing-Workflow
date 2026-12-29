@@ -64,7 +64,7 @@ def _local_tag(tag: str) -> str:
 
 
 def _split_css_declarations(style_str: str) -> List[str]:
-    """Split CSS inline declarations on top-level `;` without breaking `url(data:...;base64,...)` or quotes."""
+    """Split CSS inline declarations on top-level `;` respecting CSS comments, quotes, and `url(...)` parens."""
     parts: List[str] = []
     buf: List[str] = []
     depth = 0
@@ -73,6 +73,12 @@ def _split_css_declarations(style_str: str) -> List[str]:
     n = len(style_str)
     while i < n:
         ch = style_str[i]
+        if quote is None and ch == "/" and i + 1 < n and style_str[i + 1] == "*":
+            end_comment = style_str.find("*/", i + 2)
+            if end_comment < 0:
+                break
+            i = end_comment + 2
+            continue
         if ch == "\\" and i + 1 < n:
             buf.append(ch)
             buf.append(style_str[i + 1])
@@ -602,7 +608,8 @@ def _walk_svg_text_nodes(
     collected_families: Optional[List[str]] = None,
     vb_h: Optional[float] = None,
     dy_state: Optional[Dict[str, float]] = None,
-    following_siblings: Tuple[ET.Element, ...] = (),
+    following_siblings: List[ET.Element] | Tuple[ET.Element, ...] = (),
+    sibling_start_idx: int = 0,
 ) -> None:
     """Recursively traverse `<text>` and nested `<tspan>` children respecting visibility, paint, and CSS cascade."""
     if _is_svg_element_hidden(el):
@@ -631,6 +638,7 @@ def _walk_svg_text_nodes(
         baseline_shift=bs,
         allow_trusted_data_script=False,
         following_siblings=following_siblings,
+        sibling_start_idx=sibling_start_idx,
     )
     eff_pt = eff_user * mm_per_user_unit * (72.0 / 25.4)
     own_ff = _get_svg_prop(el, "font-family")
@@ -660,7 +668,8 @@ def _walk_svg_text_nodes(
                 collected_families=collected_families,
                 vb_h=vb_h,
                 dy_state=child_dy_state,
-                following_siblings=tuple(children[idx + 1 :]),
+                following_siblings=children,
+                sibling_start_idx=idx + 1,
             )
         if painted and (child.tail or "").strip():
             visible_chunks.append(child.tail.strip())
@@ -963,7 +972,7 @@ def _estimate_svg_text_canvas_bbox(
                         cur_line = _new_line(cur_x_u, cur_y_u, line_fs, sp_anchor, sp_latin, sp_cjk, sp_bold)
 
                 if ch.text:
-                    _append_chunk(ch.text, p_fs if is_script_span else sp_fs, sp_anchor, sp_latin, sp_cjk, sp_bold)
+                    _append_chunk(ch.text, sp_fs, sp_anchor, sp_latin, sp_cjk, sp_bold)
                 if len(ch):
                     _walk_spans(ch, sp_fs, sp_anchor, sp_latin, sp_cjk, sp_bold)
             if ch.tail:

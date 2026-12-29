@@ -338,7 +338,7 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
     if external:
         findings.append(_finding("SVG_EXTERNAL_LINK", "External reference detected.", "Embed the asset or use a local fragment.", "error"))
 
-    def visit(el, parent_size, family, matrix, group_id="", cur_vb_h=vb[3], dy_state=None, in_script=False, following_siblings=()):
+    def visit(el, parent_size, family, matrix, group_id="", cur_vb_h=vb[3], dy_state=None, in_script=False, following_siblings=(), sibling_start_idx=0):
         tag = el.tag.rsplit("}", 1)[-1]
         if (
             tag in ("defs", "metadata", "script", "style", "linearGradient", "radialGradient", "stop")
@@ -403,6 +403,7 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
             baseline_shift=bs,
             allow_trusted_data_script=False,
             following_siblings=following_siblings,
+            sibling_start_idx=sibling_start_idx,
         )
         if tag in ("text", "tspan") and ((el.text or "").strip() or any((c.tail or "").strip() for c in el)):
             if not is_script:
@@ -412,9 +413,20 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
         first = len(sizes)
         next_gid = el.get("id", "") if (tag == "g" and el.get("data-text-halo") == "true") else group_id
         children = list(el)
+        is_text_ctx = tag in ("text", "tspan")
         for idx, child in enumerate(children):
-            sibs = tuple(children[idx + 1 :]) if tag in ("text", "tspan") else ()
-            visit(child, size, family, matrix, next_gid, cur_vb_h, child_dy_state, is_script, sibs)
+            visit(
+                child,
+                size,
+                family,
+                matrix,
+                next_gid,
+                cur_vb_h,
+                child_dy_state,
+                is_script,
+                children if is_text_ctx else (),
+                (idx + 1) if is_text_ctx else 0,
+            )
         if tag=="text":
             points = sizes[first:] or [size*mm*72/25.4*min(math.hypot(*matrix[:2]),math.hypot(*matrix[2:]))]
             labels.append((el.get("id","") or (group_id if el.get("data-halo-fg") == "true" else ""), "".join(el.itertext()), max(points)))

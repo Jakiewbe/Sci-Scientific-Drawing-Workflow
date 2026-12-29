@@ -1323,6 +1323,20 @@ class SvgBboxGuardTests(unittest.TestCase):
                     ],
                 },
             ),
+            (
+                "span_line_is_none",
+                {
+                    "svg_rect_px": {"width": 400.0, "height": 200.0},
+                    "texts": [
+                        {
+                            "id": "ok",
+                            "text": "Label",
+                            "rect": {"x0": 10.0, "y0": 10.0, "x1": 30.0, "y1": 20.0},
+                            "spans": [{"rect": {"x0": 10.0, "y0": 10.0, "x1": 20.0, "y1": 20.0}, "line": None}],
+                        }
+                    ],
+                },
+            ),
         ]
         for name, payload in bad_payloads:
             with self.subTest(case=name):
