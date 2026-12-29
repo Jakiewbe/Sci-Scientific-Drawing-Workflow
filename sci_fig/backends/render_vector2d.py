@@ -62,6 +62,7 @@ from sci_fig.compositor.chem_text import (
     DEFAULT_FONT_FAMILY,
     add_pptx_rich_text,
     append_svg_rich_text,
+    effective_line_spacing,
     normalize_font_family,
     parse_rich_runs,
 )
@@ -960,8 +961,7 @@ def _text_callout_layout(item: Dict[str, Any], ix: float, iy: float, iw: float, 
     font_pt = float(item.get("font_pt", 7.0))
     fs = font_pt * 0.3528
     flags = [_text_script_flags(ln) for ln in lines]
-    has_adjacent_script = any(flags[i][0] or flags[i + 1][1] for i in range(n_lines - 1))
-    line_spacing = 1.32 if (n_lines > 1 and has_adjacent_script) else 1.15
+    line_spacing = effective_line_spacing(raw, item.get("line_spacing"), default=1.15)
     line_step = font_pt * 25.4 / 72.0 * line_spacing
     top_asc = fs * (0.86 if flags[0][1] else 0.72)
     bot_desc = fs * (0.34 if flags[-1][0] else 0.22)
@@ -1088,9 +1088,11 @@ def _molecule_shapes(params, colors, x, y, w, h, font_family=DEFAULT_FONT_FAMILY
             orig_font = font
             est_w = _estimate_mol_label_width_mm(label, font, font_family)
             fs = font * 0.3528
+            has_sub, has_sup = _text_script_flags(label)
+            vh = fs * (0.48 if (has_sup and not has_sub) else 0.52 if has_sub else 0.40)
             if stroke is not None:
                 # Expand stroked atom circle when space along bonds permits so formal charges
-                # (e.g. C⁻≡O⁺) sit strictly inside the outline without border slicing.
+                # (e.g. C⁻≡O⁺, N⁺, O⁻) sit strictly inside the outline without border slicing.
                 r_fit = math.hypot(est_w * 0.5, fs * 0.58) + 0.42
                 max_r = min(2.65, limit * 1.05) if math.isfinite(limit) else 2.65
                 if r_fit > max_r and orig_font >= 6.0:
@@ -1098,14 +1100,25 @@ def _molecule_shapes(params, colors, x, y, w, h, font_family=DEFAULT_FONT_FAMILY
                     font = max(6.0, min(orig_font, round(font * max(0.5, max_r - 0.42) / denom, 2)))
                     est_w = _estimate_mol_label_width_mm(label, font, font_family)
                     fs = font * 0.3528
+                    vh = fs * (0.48 if (has_sup and not has_sub) else 0.52 if has_sub else 0.40)
                     r_fit = math.hypot(est_w * 0.5, fs * 0.58) + 0.42
                 if r_fit <= max_r:
                     pad = max(pad, r_fit)
                     rx_pad, ry_pad = pad, pad
                 else:
-                    pad = max(pad, min(max_r, pad * 1.15))
-                    rx_pad = max(pad, est_w * 0.5 + 0.48)
-                    ry_pad = max(pad, fs * 0.68 + 0.32)
+                    # Compact stroked atom: size a single crisp stroked body (never paint an
+                    # unstroked mask over the outline). Stay circular when a tighter circle
+                    # clears neighboring atoms; otherwise widen into a horizontal stadium pill.
+                    r_compact = math.hypot(est_w * 0.5, vh) + 0.25
+                    max_r_compact = min(2.65, limit * 1.18) if math.isfinite(limit) else 2.65
+                    if r_compact <= max_r_compact and est_w * 0.5 <= vh * 1.35:
+                        pad = max(pad, r_compact)
+                        rx_pad, ry_pad = pad, pad
+                    else:
+                        ry_pad = max(pad, vh + 0.42)
+                        end_inset = ry_pad - math.sqrt(max(0.0, ry_pad * ry_pad - min(ry_pad * 0.92, vh) ** 2))
+                        rx_pad = max(ry_pad, est_w * 0.5 + end_inset + 0.30)
+                        pad = ry_pad
             else:
                 # Skeletal white mask expands into a pill matching atom + charge width so
                 # diagonal/horizontal bonds never slice through formal charges or CH₄/OH.
@@ -1118,6 +1131,79 @@ def _molecule_shapes(params, colors, x, y, w, h, font_family=DEFAULT_FONT_FAMILY
                 ry_pad = max(pad, fs * 0.68 + 0.32)
         labels.append((symbol, label, px, py, pad, font, ink, fill, stroke, rx_pad, ry_pad))
     return lines, labels
+
+
+def _append_svg_mol_atom_body(
+    g: ET.Element,
+    symbol: str,
+    px: float,
+    py: float,
+    pad: float,
+    fill: str,
+    stroke: Optional[str],
+    rx_pad: float,
+    ry_pad: float,
+    stroke_width_mm: str,
+) -> None:
+    """Append SVG backing body for one molecule atom.
+
+    Stroked atoms (ball_stick or highlighted skeletal) ALWAYS render as a single
+    stroked circle or stadium pill so no unstroked mask ever covers the outline.
+    Unhighlighted skeletal atoms keep a white strokeless circle plus an expanded
+    white bond-clearance pill mask when needed for charges / multi-char labels.
+    """
+    expanded = rx_pad > pad + 0.05 or ry_pad > pad + 0.05
+    if stroke is not None:
+        if expanded:
+            rx_s = max(pad, rx_pad)
+            ry_s = max(pad, ry_pad)
+            corner_r = min(rx_s, ry_s)
+            g.append(_el("rect", {
+                "data-element": symbol,
+                "x": f"{px - rx_s:.2f}",
+                "y": f"{py - ry_s:.2f}",
+                "width": f"{2.0 * rx_s:.2f}",
+                "height": f"{2.0 * ry_s:.2f}",
+                "rx": f"{corner_r:.2f}",
+                "ry": f"{corner_r:.2f}",
+                "fill": fill,
+                "stroke": stroke,
+                "stroke-width": stroke_width_mm,
+            }))
+        else:
+            g.append(_el("circle", {
+                "cx": f"{px:.2f}",
+                "cy": f"{py:.2f}",
+                "r": f"{pad:.2f}",
+                "data-element": symbol,
+                "fill": fill,
+                "stroke": stroke,
+                "stroke-width": stroke_width_mm,
+            }))
+        return
+
+    g.append(_el("circle", {
+        "cx": f"{px:.2f}",
+        "cy": f"{py:.2f}",
+        "r": f"{pad:.2f}",
+        "data-element": symbol,
+        "fill": fill,
+        "stroke": "none",
+        "stroke-width": "0",
+    }))
+    if expanded:
+        corner_r = min(rx_pad, ry_pad)
+        g.append(_el("rect", {
+            "data-charge-mask": "true",
+            "x": f"{px - rx_pad:.2f}",
+            "y": f"{py - ry_pad:.2f}",
+            "width": f"{2.0 * rx_pad:.2f}",
+            "height": f"{2.0 * ry_pad:.2f}",
+            "rx": f"{corner_r:.2f}",
+            "ry": f"{corner_r:.2f}",
+            "fill": fill,
+            "stroke": "none",
+        }))
 
 
 def _ext_color_resolve(key: Optional[str], colors: Dict[str, str], default: str = "none") -> str:
@@ -1451,13 +1537,7 @@ def _render_svg_single_member(
                                   "y2": f"{y2:.2f}", "stroke": ink, "stroke-width": f"{width:.2f}",
                                   "stroke-linecap": "round"}))
         for symbol, label, px, py, pad, font, ink, fill, stroke, rx_pad, ry_pad in atoms:
-            g.append(_el("circle", {"cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{pad:.2f}",
-                                    "data-element": symbol, "fill": fill, "stroke": stroke or "none",
-                                    "stroke-width": "0.32" if stroke else "0"}))
-            if rx_pad > pad + 0.05 or ry_pad > pad + 0.05:
-                g.append(_el("rect", {"data-charge-mask": "true", "x": f"{px - rx_pad:.2f}", "y": f"{py - ry_pad:.2f}",
-                                      "width": f"{2.0 * rx_pad:.2f}", "height": f"{2.0 * ry_pad:.2f}",
-                                      "rx": f"{ry_pad:.2f}", "ry": f"{ry_pad:.2f}", "fill": fill, "stroke": "none"}))
+            _append_svg_mol_atom_body(g, symbol, px, py, pad, fill, stroke, rx_pad, ry_pad, "0.32")
             ty = _centered_baseline_y(py, label, font)
             if "display" not in p0 and label == symbol:
                 text = _el("text", {"x": f"{px:.2f}", "y": f"{py + font*.12:.2f}", "font-family": ff,
@@ -2745,9 +2825,7 @@ def _render_svg_schematic_scene(g: ET.Element, p: Dict[str, Any], x: float, y: f
             for x1, y1, x2, y2, ink, sw in lines:
                 g.append(_el("line", {"x1": f"{x1:.2f}", "y1": f"{y1:.2f}", "x2": f"{x2:.2f}", "y2": f"{y2:.2f}", "stroke": ink, "stroke-width": f"{sw:.2f}", "stroke-linecap": "round"}))
             for _sym, label, px, py, pad, font, ink, fill, outline, rx_pad, ry_pad in labels:
-                g.append(_el("circle", {"data-element": _sym, "cx": f"{px:.2f}", "cy": f"{py:.2f}", "r": f"{pad:.2f}", "fill": fill, "stroke": outline or "none", "stroke-width": "0.24"}))
-                if rx_pad > pad + 0.05 or ry_pad > pad + 0.05:
-                    g.append(_el("rect", {"data-charge-mask": "true", "x": f"{px - rx_pad:.2f}", "y": f"{py - ry_pad:.2f}", "width": f"{2.0 * rx_pad:.2f}", "height": f"{2.0 * ry_pad:.2f}", "rx": f"{ry_pad:.2f}", "ry": f"{ry_pad:.2f}", "fill": fill, "stroke": "none"}))
+                _append_svg_mol_atom_body(g, _sym, px, py, pad, fill, outline, rx_pad, ry_pad, "0.24")
                 append_svg_rich_text(g, px, _centered_baseline_y(py, label, font), label, font, font_tracker, fill=ink, anchor="middle", weight="bold", font_family=font_family)
 
 
@@ -2974,6 +3052,34 @@ def render_pptx_vector2d(
             sh.line.width = Pt(sw)
         else:
             sh.line.fill.background()
+
+    def _mol_atom_body(px, py, pad, fill, stroke, rx_pad, ry_pad, sw_pt, name):
+        expanded = rx_pad > pad + 0.05 or ry_pad > pad + 0.05
+        if stroke is not None:
+            if expanded:
+                rx_s = max(pad, rx_pad)
+                ry_s = max(pad, ry_pad)
+                sh = slide.shapes.add_shape(
+                    MSO_SHAPE.ROUNDED_RECTANGLE,
+                    Mm(px - rx_s), Mm(py - ry_s), Mm(2.0 * rx_s), Mm(2.0 * ry_s),
+                )
+                sh.name = name
+                try:
+                    sh.adjustments[0] = 0.5
+                except Exception:
+                    pass
+                strip_pptx_shadow(sh)
+                sh.fill.solid()
+                sh.fill.fore_color.rgb = RGBColor(*_hex_rgb(fill))
+                sh.line.color.rgb = RGBColor(*_hex_rgb(stroke))
+                sh.line.width = Pt(sw_pt)
+            else:
+                _oval(px, py, pad, fill, stroke=stroke, sw=sw_pt, name=name)
+        else:
+            if expanded:
+                _ellipse(px, py, rx_pad, ry_pad, fill, stroke=None, sw=0.0, name=name)
+            else:
+                _oval(px, py, pad, fill, stroke=None, sw=0.0, name=name)
 
     def _poly(points, fill, stroke=None, alpha=1.0, sw=0.6, name=None):
         # `build_freeform` rounds local coordinates to integers, so use 0.01 mm local units
@@ -3243,12 +3349,7 @@ def render_pptx_vector2d(
                         _line(x1, y1, x2, y2, ink, sw=sw/0.3528, round_cap=True, name=f"schematic_{node['object_id']}_mol_bond")
                     for _sym, label, px, py, pad, font, ink, fill, outline, rx_pad, ry_pad in labels:
                         pad_name = f"schematic_{node['object_id']}_mol_{_sym}_pad"
-                        if outline is None and (rx_pad > pad + 0.05 or ry_pad > pad + 0.05):
-                            _ellipse(px, py, rx_pad, ry_pad, fill, stroke=None, sw=0.0, name=pad_name)
-                        else:
-                            _oval(px, py, pad, fill, stroke=outline, sw=0.5, name=pad_name)
-                            if rx_pad > pad + 0.05 or ry_pad > pad + 0.05:
-                                _ellipse(px, py, rx_pad, ry_pad, fill, stroke=None, sw=0.0, name=f"{pad_name}_mask")
+                        _mol_atom_body(px, py, pad, fill, outline, rx_pad, ry_pad, 0.5, pad_name)
                         tb_w = max(pad * 4.0, rx_pad * 2.6)
                         tb_h = max(pad * 1.9, ry_pad * 2.2)
                         tb = slide.shapes.add_textbox(Mm(px - tb_w * 0.5), Mm(py - tb_h * 0.5), Mm(tb_w), Mm(tb_h))
@@ -3490,12 +3591,7 @@ def render_pptx_vector2d(
                 strip_pptx_shadow(line)
             for symbol, label, px, py, pad, font, ink, fill, stroke, rx_pad, ry_pad in atoms:
                 atom_name = f"mol_atom_{node['object_id']}_{symbol}"
-                if stroke is None and (rx_pad > pad + 0.05 or ry_pad > pad + 0.05):
-                    _ellipse(px, py, rx_pad, ry_pad, fill, stroke=None, sw=0.0, name=atom_name)
-                else:
-                    _oval(px, py, pad, fill, stroke, sw=0.9, name=atom_name)
-                    if rx_pad > pad + 0.05 or ry_pad > pad + 0.05:
-                        _ellipse(px, py, rx_pad, ry_pad, fill, stroke=None, sw=0.0, name=f"{atom_name}_mask")
+                _mol_atom_body(px, py, pad, fill, stroke, rx_pad, ry_pad, 0.9, atom_name)
                 if "display" in p0:
                     tb_w = max(pad * 4.0, rx_pad * 2.6)
                     tb_h = max(pad * 2.0, ry_pad * 2.2)

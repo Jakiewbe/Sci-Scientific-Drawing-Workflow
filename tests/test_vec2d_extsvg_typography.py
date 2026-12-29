@@ -30,10 +30,15 @@ from sci_fig.backends.physics_plots import (
 from sci_fig.backends.render_vector2d import (
     _editorial_geometry,
     _molecule_shapes,
+    _text_callout_layout,
     render_pptx_vector2d,
     render_svg_vector2d,
 )
-from sci_fig.compositor.chem_text import add_pptx_rich_text, parse_rich_runs
+from sci_fig.compositor.chem_text import (
+    add_pptx_rich_text,
+    effective_line_spacing,
+    parse_rich_runs,
+)
 from sci_fig.compositor.compiler import compile_figure_v1
 from sci_fig.compositor.layout_guard import boxes_overlap, estimate_text_bbox_mm
 from sci_fig.export.publication import _run_chrome_raster
@@ -230,6 +235,219 @@ class TestVec2dPrimitivesTypography(unittest.TestCase):
         # PPTX shapes present with expanded oval pads
         pptx_names = [sh.name for sh in prs.slides[0].shapes]
         self.assertTrue(any("mol_O_pad" in n for n in pptx_names))
+
+    def test_ball_stick_nitrate_compact_atom_outline_not_covered_by_mask(self):
+        """BLOCKING #7 regression: [O-][N+](=O)[O-] in ball_stick at 15x10 mm must keep
+        crisp stroked outlines visible on N+ and O- in BOTH SVG and PPTX (no opaque
+        unstroked mask drawn on top of / larger than the stroked atom outline)."""
+        box_x, box_y, box_w, box_h = 10.0, 10.0, 15.0, 10.0
+        smiles = "[O-][N+](=O)[O-]"
+
+        def _svg_shape_bbox(el: ET.Element) -> tuple[float, float, float, float]:
+            tag = _local(el.tag)
+            if tag == "circle":
+                cx, cy, r = float(el.get("cx")), float(el.get("cy")), float(el.get("r"))
+                return (cx - r, cy - r, cx + r, cy + r)
+            if tag == "ellipse":
+                cx, cy, rx, ry = float(el.get("cx")), float(el.get("cy")), float(el.get("rx")), float(el.get("ry"))
+                return (cx - rx, cy - ry, cx + rx, cy + ry)
+            if tag == "rect":
+                x, y, w, h = float(el.get("x")), float(el.get("y")), float(el.get("width")), float(el.get("height"))
+                return (x, y, x + w, y + h)
+            raise AssertionError(f"Unexpected SVG shape tag: {tag}")
+
+        def _assert_svg_ball_stick_nitrate_clean(container: ET.Element, label_ctx: str) -> None:
+            # Must NOT emit any unstroked charge mask rect in ball_stick mode
+            masks = [el for el in container.iter() if el.get("data-charge-mask") == "true"]
+            self.assertEqual(masks, [], f"{label_ctx}: unexpected unstroked charge mask(s) in ball_stick")
+
+            children = list(container)
+            atom_shapes = [
+                (idx, el) for idx, el in enumerate(children)
+                if el.get("data-element") in ("N", "O")
+            ]
+            self.assertEqual(len(atom_shapes), 4, f"{label_ctx}: expected 4 atom shapes")
+            n_idx, n_el = next((idx, el) for idx, el in atom_shapes if el.get("data-element") == "N")
+            n_stroke = n_el.get("stroke")
+            self.assertNotIn(n_stroke, (None, "", "none"), f"{label_ctx}: N+ shape missing outline stroke")
+            self.assertEqual(n_stroke.upper(), "#2563EB")
+            self.assertGreater(float(n_el.get("stroke-width") or 0.0), 0.1)
+
+            nx0, ny0, nx1, ny1 = _svg_shape_bbox(n_el)
+            ncx, ncy = (nx0 + nx1) * 0.5, (ny0 + ny1) * 0.5
+            # Outer visible shape covering N+ must enclose N+ label cleanly (diameter > 3.0 mm)
+            self.assertGreaterEqual(nx1 - nx0, 3.0, f"{label_ctx}: N+ stroked outline too narrow ({nx1 - nx0:.2f} mm)")
+            self.assertGreaterEqual(ny1 - ny0, 2.8, f"{label_ctx}: N+ stroked outline too short ({ny1 - ny0:.2f} mm)")
+
+            # No opaque unstroked shape drawn AFTER n_el may cover N+ center
+            for later in children[n_idx + 1:]:
+                if _local(later.tag) not in ("circle", "ellipse", "rect"):
+                    continue
+                if later.get("fill") in (None, "", "none"):
+                    continue
+                lx0, ly0, lx1, ly1 = _svg_shape_bbox(later)
+                if lx0 <= ncx <= lx1 and ly0 <= ncy <= ly1:
+                    self.assertNotIn(
+                        later.get("stroke"),
+                        (None, "", "none"),
+                        f"{label_ctx}: opaque unstroked shape {ET.tostring(later, encoding='unicode')} covers N+ outline",
+                    )
+
+            # All 3 O atoms must also carry visible red outline strokes
+            for _o_idx, o_el in atom_shapes:
+                if o_el.get("data-element") == "O":
+                    self.assertEqual((o_el.get("stroke") or "").upper(), "#DC2626")
+                    self.assertGreater(float(o_el.get("stroke-width") or 0.0), 0.1)
+
+        def _assert_pptx_ball_stick_nitrate_clean(shapes, n_center: tuple[float, float], label_ctx: str) -> None:
+            ncx, ncy = n_center
+            # Must NOT emit any *_mask shape in ball_stick mode
+            mask_shapes = [sh for sh in shapes if sh.name.endswith("_mask")]
+            self.assertEqual(mask_shapes, [], f"{label_ctx}: unexpected PPTX *_mask shape(s) {[s.name for s in mask_shapes]}")
+
+            # Inspect all non-connector, non-textbox auto shapes covering N+ center
+            a_ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+            p_ns = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+            covering = []
+            for z_idx, sh in enumerate(shapes):
+                if sh.shape_type != 1:  # MSO_SHAPE_TYPE.AUTO_SHAPE == 1
+                    continue
+                x0 = sh.left / 36000.0
+                y0 = sh.top / 36000.0
+                w_mm = sh.width / 36000.0
+                h_mm = sh.height / 36000.0
+                if x0 <= ncx <= x0 + w_mm and y0 <= ncy <= y0 + h_mm:
+                    ln = sh._element.find(f"{p_ns}spPr/{a_ns}ln")
+                    has_no_fill = ln is None or ln.find(f"{a_ns}noFill") is not None
+                    srgb = None if ln is None else ln.find(f"{a_ns}solidFill/{a_ns}srgbClr")
+                    stroke_hex = None if (has_no_fill or srgb is None) else f"#{srgb.get('val').upper()}"
+                    covering.append((z_idx, sh.name, w_mm, h_mm, stroke_hex))
+
+            self.assertEqual(len(covering), 1, f"{label_ctx}: expected exactly 1 atom shape covering N+, got {covering}")
+            _, sh_name, w_mm, h_mm, stroke_hex = covering[0]
+            self.assertEqual(stroke_hex, "#2563EB", f"{label_ctx}: outer PPTX shape {sh_name} lost N+ stroke")
+            self.assertGreaterEqual(w_mm, 3.0, f"{label_ctx}: PPTX N+ stroked shape too narrow ({w_mm:.2f} mm)")
+            self.assertGreaterEqual(h_mm, 2.8, f"{label_ctx}: PPTX N+ stroked shape too short ({h_mm:.2f} mm)")
+
+        # 1. Direct molecule_2d renderer at 15x10 mm (SVG + PPTX)
+        node = {"object_id": "no3_bs", "generator": "molecule_2d", "params": {"smiles": smiles, "display": "ball_stick"}}
+        group = {"group_id": "g_no3", "member_object_ids": ["no3_bs"], "camera": {}}
+        svg_g = render_svg_vector2d(group, {"no3_bs": node}, {}, box_x, box_y, box_w, box_h)
+        member_g = svg_g.find(".//g[@id='member_no3_bs']")
+        self.assertIsNotNone(member_g)
+        _assert_svg_ball_stick_nitrate_clean(member_g, "molecule_2d SVG")
+
+        _, atoms_meta = _molecule_shapes({"smiles": smiles, "display": "ball_stick"}, {}, box_x, box_y, box_w, box_h)
+        n_meta = next(a for a in atoms_meta if a[0] == "N")
+        n_center = (n_meta[2], n_meta[3])
+
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        render_pptx_vector2d(slide, group, {"no3_bs": node}, {}, box_x, box_y, box_w, box_h)
+        _assert_pptx_ball_stick_nitrate_clean(slide.shapes, n_center, "molecule_2d PPTX")
+
+        # 2. schematic_scene molecule_inline at 15x10 mm (SVG + PPTX)
+        inline_node = {
+            "object_id": "sc_no3",
+            "generator": "schematic_scene",
+            "params": {"items": [{"kind": "molecule_inline", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0, "smiles": smiles, "display": "ball_stick"}]},
+        }
+        inline_group = {"group_id": "g_sc", "member_object_ids": ["sc_no3"], "camera": {}}
+        svg_in = render_svg_vector2d(inline_group, {"sc_no3": inline_node}, {}, box_x, box_y, box_w, box_h)
+        in_member = svg_in.find(".//g[@id='member_sc_no3']")
+        self.assertIsNotNone(in_member)
+        _assert_svg_ball_stick_nitrate_clean(in_member, "molecule_inline SVG")
+
+        prs_in = Presentation()
+        slide_in = prs_in.slides.add_slide(prs_in.slide_layouts[6])
+        render_pptx_vector2d(slide_in, inline_group, {"sc_no3": inline_node}, {}, box_x, box_y, box_w, box_h)
+        _assert_pptx_ball_stick_nitrate_clean(slide_in.shapes, n_center, "molecule_inline PPTX")
+
+        # 3. Ultra-compact pill fallback (PF6- in ball_stick at 14x10 mm): single stroked pill
+        # on P- in BOTH SVG (<rect data-element="P">) and PPTX (ROUNDED_RECTANGLE), zero masks.
+        pf6_node = {"object_id": "pf6_bs", "generator": "molecule_2d", "params": {"smiles": "F[P-](F)(F)(F)(F)F", "display": "ball_stick"}}
+        pf6_group = {"group_id": "g_pf6", "member_object_ids": ["pf6_bs"], "camera": {}}
+        pf6_svg = render_svg_vector2d(pf6_group, {"pf6_bs": pf6_node}, {}, 10.0, 10.0, 14.0, 10.0)
+        self.assertEqual([el for el in pf6_svg.iter() if el.get("data-charge-mask") == "true"], [])
+        p_el = next(el for el in pf6_svg.iter() if el.get("data-element") == "P")
+        self.assertEqual(_local(p_el.tag), "rect")
+        self.assertEqual((p_el.get("stroke") or "").upper(), "#EA580C")
+        self.assertGreaterEqual(float(p_el.get("width")), float(p_el.get("height")))
+
+        prs_pf6 = Presentation()
+        slide_pf6 = prs_pf6.slides.add_slide(prs_pf6.slide_layouts[6])
+        render_pptx_vector2d(slide_pf6, pf6_group, {"pf6_bs": pf6_node}, {}, 10.0, 10.0, 14.0, 10.0)
+        self.assertEqual([sh for sh in slide_pf6.shapes if sh.name.endswith("_mask")], [])
+        p_shapes = [sh for sh in slide_pf6.shapes if sh.name == "mol_atom_pf6_bs_P"]
+        self.assertEqual(len(p_shapes), 1)
+        a_ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+        p_ns = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+        p_ln = p_shapes[0]._element.find(f"{p_ns}spPr/{a_ns}ln")
+        self.assertIsNotNone(p_ln)
+        self.assertIsNone(p_ln.find(f"{a_ns}noFill"))
+        self.assertEqual(p_ln.find(f"{a_ns}solidFill/{a_ns}srgbClr").get("val").upper(), "EA580C")
+        self.assertGreaterEqual(p_shapes[0].width, p_shapes[0].height)
+
+        # 4. Skeletal nitrate at 15x10 mm STILL keeps white bond-clearance masks
+        sk_node = {"object_id": "no3_sk", "generator": "molecule_2d", "params": {"smiles": smiles, "display": "skeletal"}}
+        sk_svg = render_svg_vector2d({"group_id": "g_sk", "member_object_ids": ["no3_sk"], "camera": {}}, {"no3_sk": sk_node}, {}, box_x, box_y, box_w, box_h)
+        sk_masks = [el for el in sk_svg.iter() if el.get("data-charge-mask") == "true"]
+        self.assertEqual(len(sk_masks), 3)  # N+ and 2x O-
+        self.assertTrue(all(m.get("stroke") == "none" and m.get("fill") == "#FFFFFF" for m in sk_masks))
+
+    def test_text_callout_uses_ssot_effective_line_spacing_zero_drift(self):
+        """NON-BLOCKING #1 regression: _text_callout_layout must delegate to
+        chem_text.effective_line_spacing so layout draw_h and SVG/PPTX line pitch match with zero drift."""
+        script_multiline = "H_{2}O + CO_{2}\n+ H^{+} + e^{-}"
+        font_pt = 7.0
+        expected_ls = effective_line_spacing(script_multiline, None, default=1.15)
+        self.assertAlmostEqual(expected_ls, 1.35, places=6)
+
+        # Tight box ih=3.0 forces draw_h = block_h + 1.2 (directly exposing any spacing drift)
+        item = {
+            "kind": "text_callout",
+            "x": 0.10, "y": 0.15, "w": 0.50, "h": 0.04,
+            "text": script_multiline,
+            "font_pt": font_pt,
+            "color": "#1E293B",
+            "bg_color": "#F8FAFC",
+            "border_color": "#334155",
+        }
+        tc = _text_callout_layout(item, 10.0, 10.0, 50.0, 3.0)
+        self.assertAlmostEqual(tc["line_spacing"], expected_ls, places=6)
+
+        # Explicit line_spacing: below 1.35 with adjacent sub->super lifts to 1.35; above 1.35 is honored
+        tc_lifted = _text_callout_layout({**item, "line_spacing": 1.20}, 10.0, 10.0, 50.0, 3.0)
+        self.assertAlmostEqual(tc_lifted["line_spacing"], effective_line_spacing(script_multiline, 1.20, default=1.15), places=6)
+        tc_custom = _text_callout_layout({**item, "line_spacing": 1.50}, 10.0, 10.0, 50.0, 3.0)
+        self.assertAlmostEqual(tc_custom["line_spacing"], 1.50, places=6)
+
+        # Plain multiline stays at 1.15
+        tc_plain = _text_callout_layout({**item, "text": "Line 1\nLine 2"}, 10.0, 10.0, 50.0, 3.0)
+        self.assertAlmostEqual(tc_plain["line_spacing"], 1.15, places=6)
+
+        # Compiled SVG & PPTX match layout draw_h and line pitch with zero drift
+        svg_root, prs, _ = self._compile_scene([item], canvas=(100.0, 70.0))
+        vec_g = svg_root.find(".//s:g[@data-kind='schematic_scene']", NS)
+        rect = vec_g.find(".//s:rect", NS)
+        txt = vec_g.find(".//s:text", NS)
+        self.assertIsNotNone(rect)
+        self.assertIsNotNone(txt)
+
+        line_ys = [float(txt.get("y"))] + [float(sp.get("y")) for sp in txt if sp.get("y") is not None]
+        self.assertEqual(len(line_ys), 2)
+        rendered_step = line_ys[1] - line_ys[0]
+        expected_step = font_pt * 25.4 / 72.0 * expected_ls
+        self.assertAlmostEqual(rendered_step, expected_step, delta=0.02)
+
+        fs = font_pt * 0.3528
+        expected_block_h = rendered_step + fs * 0.72 + fs * 0.22  # line0 has sub (not super), line1 has super (not sub)
+        self.assertAlmostEqual(float(rect.get("height")), expected_block_h + 1.2, delta=0.04)
+
+        callout_sh = next(sh for sh in prs.slides[0].shapes if sh.name.endswith("_text_callout"))
+        self.assertAlmostEqual(callout_sh.height / 36000.0, expected_block_h + 1.2, delta=0.05)
+        for para in callout_sh.text_frame.paragraphs:
+            self.assertAlmostEqual(float(para.line_spacing), expected_ls, places=3)
 
 
 class TestPhysicsPlotsTypography(unittest.TestCase):
