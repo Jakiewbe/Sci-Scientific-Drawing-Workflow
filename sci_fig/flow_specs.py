@@ -8,6 +8,12 @@ from pathlib import Path
 
 from PIL import Image
 
+from sci_fig.anchors import (
+    load_anchors_sidecar,
+    resolve_anchors_path,
+    sha256_bytes,
+    validate_step_anchor_transform,
+)
 from sci_fig.asset_specs import (
     STYLE_PRESETS, allowed, asset_to_ir, choice_hint, color, load_asset_spec, load_spec_document, number, resolve_spec_path,
 )
@@ -81,11 +87,17 @@ def load_flow_spec(path: Path) -> dict:
     if not isinstance(flow.get("steps"), list) or not flow["steps"]:
         raise ValueError("FLOW_SPEC_INVALID requires a non-empty steps list")
     for step in flow["steps"]:
-        allowed(step, "unit z_index id asset name condition arrow set callouts subtitle chrome label_position zoom_box bg_color border_color row col row_span col_span right_of left_of below above gap_mm align match_height match_width aspect panel_label x y w h numbering panel_letter stage_color panel_aspect")
+        allowed(step, "unit z_index id asset anchors_file anchors_sha256 name condition arrow set callouts subtitle chrome label_position zoom_box bg_color border_color row col row_span col_span right_of left_of below above gap_mm align match_height match_width aspect panel_label x y w h numbering panel_letter stage_color panel_aspect")
         if type(step.get("z_index", 0)) is not int:
             raise ValueError("z_index must be an integer")
         if not isinstance(step.get("asset"), (str, dict)):
             raise ValueError("Each step requires an asset path or inline mapping")
+        if "anchors_file" in step and (not isinstance(step["anchors_file"], str) or not step["anchors_file"].strip()):
+            raise ValueError("anchors_file must be a non-empty relative path string")
+        if "anchors_sha256" in step:
+            ash = step["anchors_sha256"]
+            if not isinstance(ash, str) or len(ash) != 64 or any(c not in "0123456789abcdefABCDEF" for c in ash):
+                raise ValueError("anchors_sha256 must be a 64-character hex SHA-256 digest")
         if step.get("arrow", "solid") not in ("solid", "dashed", "none"):
             raise ValueError("Use solid, dashed or none for outgoing arrows")
         if "chrome" in step and step["chrome"] not in ("none", "frame", "card", "underline", "loupe"):
@@ -126,6 +138,11 @@ def load_flow_spec(path: Path) -> dict:
     step_ids = [step.get("id", str(i + 1)) for i, step in enumerate(flow["steps"])]
     if len(set(step_ids)) != len(step_ids):
         raise ValueError("Each flow step id must be unique")
+    steps_with_anchors = {
+        step.get("id", str(i + 1))
+        for i, step in enumerate(flow["steps"])
+        if "anchors_file" in step
+    }
     for overlay in flow.get("overlays", []):
         if not isinstance(overlay, dict):
             raise ValueError("Each overlay must be a mapping")
@@ -135,6 +152,21 @@ def load_flow_spec(path: Path) -> dict:
                 ref = value.get("ref") if isinstance(value, dict) else value
                 if not isinstance(ref, str) or ref not in step_ids:
                     raise ValueError(f"OVERLAY_INVALID {key} references unknown step.id {ref!r}. Use one of {step_ids!r}.")
+                if isinstance(value, dict) and key in ("pos", "from", "to", "target", "end", "elbow"):
+                    has_at = "at" in value
+                    has_anchor = "anchor" in value
+                    if has_at == has_anchor:
+                        raise ValueError(
+                            f"OVERLAY_INVALID {key} binding must specify exactly one of 'at' or 'anchor' (mutually exclusive)."
+                        )
+                    if has_anchor:
+                        if not isinstance(value["anchor"], str) or not value["anchor"].strip():
+                            raise ValueError(f"OVERLAY_INVALID {key}.anchor must be a non-empty string.")
+                        if ref not in steps_with_anchors:
+                            raise ValueError(
+                                f"OVERLAY_INVALID {key} references named anchor {value['anchor']!r} on step {ref!r}, "
+                                "which does not declare 'anchors_file'."
+                            )
     if "connections" in flow:
         if not isinstance(flow["connections"], list):
             raise ValueError("connections must be a list")
@@ -181,7 +213,7 @@ def _check_callout(callout):
         raise ValueError("leader must be boolean")
 
 
-def _canvas_element(raw, canvas, index, default_z, refs, rects, *, auto_ids=None, locked_ids=None):
+def _canvas_element(raw, canvas, index, default_z, refs, rects, *, auto_ids=None, locked_ids=None, step_anchors=None):
     from sci_fig.compositor.canvas_layout import anchored, resolve_mark
     raw = dict(raw)
     def node_id(ref):
@@ -193,14 +225,43 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects, *, auto_ids=None
         binding = raw.get(key)
         if not isinstance(binding,dict):
             continue
-        allowed(binding,"ref at offset_mm")
-        for field, pair in (("at",binding.get("at")), ("offset_mm",binding.get("offset_mm",[0,0]))):
-            if not isinstance(pair,list) or len(pair)!=2 or any(type(v) not in (int,float) or not math.isfinite(v) for v in pair):
-                raise ValueError(f"{key}.{field} requires two finite numbers")
-        if not all(0<=v<=1 for v in binding["at"]):
-            raise ValueError(f"{key}.at must be normalized to [0,1]")
-        bindings[key] = dict(binding, ref=node_id(binding.get("ref")))
-        raw[key] = list(anchored(bindings[key],rects))
+        allowed(binding,"ref at anchor offset_mm allow_occluded")
+        has_at = "at" in binding
+        has_anchor = "anchor" in binding
+        if has_at == has_anchor:
+            raise ValueError(
+                f"OVERLAY_INVALID {key} binding must specify exactly one of 'at' or 'anchor' (mutually exclusive)."
+            )
+        offset = binding.get("offset_mm", [0, 0])
+        if not isinstance(offset, list) or len(offset) != 2 or any(type(v) not in (int, float) or not math.isfinite(v) for v in offset):
+            raise ValueError(f"{key}.offset_mm requires two finite numbers")
+        ref_step = binding.get("ref")
+        nid = node_id(ref_step)
+        if has_anchor:
+            anchor_name = binding.get("anchor")
+            if not isinstance(anchor_name, str) or not anchor_name.strip():
+                raise ValueError(f"OVERLAY_INVALID {key}.anchor must be a non-empty string.")
+            allow_occluded = binding.get("allow_occluded", False)
+            if type(allow_occluded) is not bool:
+                raise ValueError(f"OVERLAY_INVALID {key}.allow_occluded must be boolean.")
+            if step_anchors is None or ref_step not in step_anchors:
+                raise ValueError(
+                    f"OVERLAY_INVALID {key} references named anchor {anchor_name!r} on step {ref_step!r}, "
+                    "which does not declare 'anchors_file'."
+                )
+            resolved_anchor = step_anchors[ref_step].resolve(anchor_name, allow_occluded=allow_occluded)
+            uv = [resolved_anchor.uv[0], resolved_anchor.uv[1]]
+        else:
+            uv = binding.get("at")
+            if not isinstance(uv, list) or len(uv) != 2 or any(type(v) not in (int, float) or not math.isfinite(v) for v in uv):
+                raise ValueError(f"{key}.at requires two finite numbers")
+            if not all(0 <= v <= 1 for v in uv):
+                raise ValueError(f"{key}.at must be normalized to [0,1]")
+        canon_binding = {"ref": nid, "at": list(uv)}
+        if "offset_mm" in binding:
+            canon_binding["offset_mm"] = list(offset)
+        bindings[key] = canon_binding
+        raw[key] = list(anchored(bindings[key], rects))
     allowed(raw, "type kind id z_index unit units pos x y w h from to x1 y1 x2 y2 color fill width_pt text font_size_pt bold align line_spacing w_mm bg_color bg_opacity border_color border_width_pt corner_radius_mm pad_mm halo dashed bidirectional bend_mm head_size label_offset_mm r rx ry fill_opacity length_mm label bar_height_mm position cjk_font_family target elbow end side dot arrow direction cols entries h_mm orientation stops ticks title from_box to_ref box_color display_unit locked")
     is_locked = raw.pop("locked", False)
     if type(is_locked) is not bool:
@@ -437,12 +498,54 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None, autofix=F
 
     ir_profile = {"editorial_card": "advanced_materials", "jacs": "nature",
                   "joule": "advanced_materials"}.get(journal_style, journal_style)
+    step_anchors = {}
+    anchor_provenance = {}
     for index, step in enumerate(steps):
         i = index + 1
+        step_id = step.get("id", str(i))
         src, spec = _asset(step, flow_path, flow, i, data_dir)
+        resolved_anchors_file = None
+        resolved_anchors_sha = None
+        if "anchors_file" in step:
+            node0 = src["geometry_nodes"][0]
+            gen0 = node0["generator"]
+            params0 = node0["params"]
+            validate_step_anchor_transform(gen0, params0, step_id=step_id)
+            expected_asset_sha = params0.get("image_sha256") if gen0 == "external_image" else params0.get("svg_sha256")
+            anchors_abs = resolve_anchors_path(step["anchors_file"], flow_path.parent)
+            raw_anchors_bytes = anchors_abs.read_bytes()
+            resolved_anchors_sha = sha256_bytes(raw_anchors_bytes)
+            if "anchors_sha256" in step and str(step["anchors_sha256"]).lower() != resolved_anchors_sha:
+                raise ValueError(
+                    f"ANCHOR_SIDECAR_HASH_MISMATCH: step {step_id!r} anchors_sha256 mismatch for {step['anchors_file']!r}."
+                )
+            sidecar = load_anchors_sidecar(
+                anchors_abs,
+                base_dir=flow_path.parent,
+                expected_asset_sha256=expected_asset_sha,
+            )
+            step_anchors[step_id] = sidecar
+            if data_dir is not None:
+                pinned_rel = f"data/{resolved_anchors_sha}.anchors.json"
+                dest = Path(data_dir) / pinned_rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if not dest.exists():
+                    dest.write_bytes(raw_anchors_bytes)
+                resolved_anchors_file = pinned_rel
+            else:
+                resolved_anchors_file = step["anchors_file"]
+            anchor_provenance[step_id] = {
+                "anchors_file": resolved_anchors_file,
+                "anchors_sha256": resolved_anchors_sha,
+                "asset_sha256": sidecar.asset_sha256,
+            }
         if resolved_steps is not None:
-            resolved_steps.append({**step, "asset": spec})
-            resolved_steps[-1].pop("set", None)
+            rstep = {**step, "asset": spec}
+            rstep.pop("set", None)
+            if resolved_anchors_file is not None:
+                rstep["anchors_file"] = resolved_anchors_file
+                rstep["anchors_sha256"] = resolved_anchors_sha
+            resolved_steps.append(rstep)
         if index == 0:
             ir = copy.deepcopy(src)
             ir["meta"].update(figure_id="materials_flow", canvas_mm=canvas,
@@ -795,11 +898,23 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None, autofix=F
     wanted = {refs[v["ref"]] for m in overlays for v in m.values()
               if isinstance(v,dict) and isinstance(v.get("ref"),str) and v["ref"] in refs}
     rects = layer_rects(ir,data_dir or flow_path.parent,wanted=wanted) if wanted else {}
+    if anchor_provenance:
+        ir.setdefault("provenance", {})["anchor_sidecars"] = anchor_provenance
     auto_ids = set()
     locked_ids = set()
     for i, item in enumerate(overlays):
         ir["layout"].setdefault("overlays", []).append(
-            _canvas_element(item, canvas, i, top+i, refs, rects, auto_ids=auto_ids, locked_ids=locked_ids)
+            _canvas_element(
+                item,
+                canvas,
+                i,
+                top + i,
+                refs,
+                rects,
+                auto_ids=auto_ids,
+                locked_ids=locked_ids,
+                step_anchors=step_anchors,
+            )
         )
     if auto_ids or autofix:
         from sci_fig.compositor.auto_layout import solve_canvas_overlays
