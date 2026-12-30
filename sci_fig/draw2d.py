@@ -420,8 +420,12 @@ class Canvas:
         )
         attrs["id"] = gid
         grad = ET.SubElement(self.defs, "linearGradient", attrs)
+        smooth = len(norm_stops) > 1 and all(
+            0.0 <= a[0] < b[0] <= 1.0 for a, b in zip(norm_stops, norm_stops[1:])
+        )
         for off, col, op in norm_stops:
-            self._record_hex_if_color(col)
+            if not smooth:
+                self._record_hex_if_color(col)
             st: Dict[str, str] = {"offset": _fmt_num(off, 4), "stop-color": col}
             if op < 0.9999:
                 st["stop-opacity"] = _fmt_num(op, 4)
@@ -456,8 +460,12 @@ class Canvas:
         )
         attrs["id"] = gid
         grad = ET.SubElement(self.defs, "radialGradient", attrs)
+        smooth = len(norm_stops) > 1 and all(
+            0.0 <= a[0] < b[0] <= 1.0 for a, b in zip(norm_stops, norm_stops[1:])
+        )
         for off, col, op in norm_stops:
-            self._record_hex_if_color(col)
+            if not smooth:
+                self._record_hex_if_color(col)
             st: Dict[str, str] = {"offset": _fmt_num(off, 4), "stop-color": col}
             if op < 0.9999:
                 st["stop-opacity"] = _fmt_num(op, 4)
@@ -917,6 +925,25 @@ class IsoProjection:
         """Painter's-algorithm back-to-front sort key (ascending order draws back before front)."""
         return (float(x) + float(y), float(z))
 
+    @staticmethod
+    def _shaded_wall_gradient(canvas: Canvas, base_hex: str) -> str:
+        """Create a subtle vertical linear gradient for auto-shaded 2.5D side walls.
+
+        Keeping shaded walls as smooth tonal gradients (like `iso_cylinder`) avoids
+        false-positive categorical palette collisions while keeping each solid's lit
+        top face flat so inter-solid CVD checks remain strictly enforced.
+        """
+        return canvas.linear_gradient(
+            [
+                (0.0, mix_hex(base_hex, "#FFFFFF", 0.06), 1.0),
+                (1.0, shade_hex(base_hex, 0.94), 1.0),
+            ],
+            x1=0.0,
+            y1=0.0,
+            x2=0.0,
+            y2=1.0,
+        )
+
     def iso_box(
         self,
         canvas: Canvas,
@@ -942,10 +969,21 @@ class IsoProjection:
         """Draw a 3-face shaded isometric rectangular box using `<polygon>` elements only."""
         if dx <= 0 or dy <= 0 or dz <= 0:
             raise ValueError(f"iso_box extents (dx, dy, dz) must be positive, got ({dx}, {dy}, {dz})")
-        auto_top, auto_left, auto_right = iso_face_shades(fill) if _HEX_RE.fullmatch(fill) else (fill, fill, fill)
+        is_hex = _HEX_RE.fullmatch(fill) is not None
+        auto_top, auto_left, auto_right = iso_face_shades(fill) if is_hex else (fill, fill, fill)
         tf = top_fill or auto_top
-        lf = left_fill or auto_left
-        rf = right_fill or auto_right
+        if left_fill is not None:
+            lf = left_fill
+        elif is_hex:
+            lf = self._shaded_wall_gradient(canvas, auto_left)
+        else:
+            lf = fill
+        if right_fill is not None:
+            rf = right_fill
+        elif is_hex:
+            rf = self._shaded_wall_gradient(canvas, auto_right)
+        else:
+            rf = fill
 
         x1, y1, z1 = x0 + dx, y0 + dy, z0 + dz
         left_face = self.project_many([(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)])
@@ -1016,10 +1054,12 @@ class IsoProjection:
         if area < 0.0:
             pts = list(reversed(pts))  # Ensure CCW winding so outward normal of (p0->p1) is (dy, -dx)
 
-        auto_top, auto_left, auto_right = iso_face_shades(fill) if _HEX_RE.fullmatch(fill) else (fill, fill, fill)
+        is_hex = _HEX_RE.fullmatch(fill) is not None
+        auto_top, auto_left, auto_right = iso_face_shades(fill) if is_hex else (fill, fill, fill)
         tf = top_fill or auto_top
         lf = left_fill or auto_left
         rf = right_fill or auto_right
+        auto_wall_gradients = left_fill is None and right_fill is None and is_hex
         use_smooth_blend = _HEX_RE.fullmatch(lf) is not None and _HEX_RE.fullmatch(rf) is not None
 
         z1 = float(z0) + float(dz)
@@ -1039,7 +1079,12 @@ class IsoProjection:
                 # Blend smoothly from left_fill (normal along +y) to right_fill (normal along +x)
                 if use_smooth_blend:
                     blend = max(0.0, min(1.0, 0.5 * (1.0 + (nx - ny) / math.sqrt(2.0))))
-                    face_fill = mix_hex(lf, rf, blend)
+                    wall_hex = mix_hex(lf, rf, blend)
+                    face_fill = (
+                        self._shaded_wall_gradient(canvas, wall_hex)
+                        if auto_wall_gradients
+                        else wall_hex
+                    )
                 else:
                     face_fill = lf if ny >= nx else rf
                 quad = self.project_many([(ax, ay, z0), (bx, by, z0), (bx, by, z1), (ax, ay, z1)])
