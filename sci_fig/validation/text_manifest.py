@@ -340,6 +340,10 @@ def _extract_step_asset_refs(step: Mapping[str, Any]) -> List[str]:
 def _emitted_panel_names(idx: int, sid: str) -> List[str]:
     return [
         sid,
+        f"image_{sid}",
+        f"asset_{sid}",
+        f"crop_{sid}",
+        f"external_svg:{sid}:whole_panel_movable",
         f"image_s{idx}_view",
         f"asset_s{idx}_scene",
         f"crop_s{idx}_view",
@@ -347,6 +351,22 @@ def _emitted_panel_names(idx: int, sid: str) -> List[str]:
         f"s{idx}_object",
         f"s{idx}_view",
     ]
+
+
+def _panel_name_matches(candidate: str, actual: str) -> bool:
+    """Match a declared panel asset candidate against an emitted PPTX/SVG panel identifier.
+
+    Uses exact equality or colon-delimited segment equality (e.g.
+    `external_svg:<oid>:whole_panel_movable`) to avoid loose substring false
+    positives such as `'a'` matching `'panel_a'` or `'s1'` matching `'image_s10_view'`.
+    """
+    if not candidate or not actual:
+        return False
+    if candidate == actual:
+        return True
+    if ":" in actual and candidate in actual.split(":"):
+        return True
+    return False
 
 
 def _load_step_id_map(
@@ -654,11 +674,11 @@ def verify_text_manifest(
             if not cands:
                 cands.add(asset_ref)
             found_pptx = any(
-                (c in pptx_pics) or any(c in pic for pic in pptx_pics)
+                any(_panel_name_matches(c, pic) for pic in pptx_pics)
                 for c in cands
             )
             found_svg = any(
-                (c in svg_panels) or any(c in sp for sp in svg_panels)
+                any(_panel_name_matches(c, sp) for sp in svg_panels)
                 for c in cands
             )
             if not (found_pptx or found_svg):

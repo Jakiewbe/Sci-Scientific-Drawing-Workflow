@@ -1644,10 +1644,37 @@ class McpServer:
                 entry["region_mm"] = region
             compact_issues.append(entry)
 
+        # Validate inspect_crops strictly inside workspace and block any symlink writes/escapes
+        raw_crops_dir = out_dir / "inspect_crops"
+        if raw_crops_dir.is_symlink():
+            raise SandboxError(
+                "SYMLINK_WRITE_FORBIDDEN",
+                "Refusing write through symlink 'inspect_crops' inside figure output directory",
+            )
+        rel_out_posix = self.sandbox.to_rel_posix(out_dir)
+        crops_rel = "inspect_crops" if rel_out_posix in ("", ".") else f"{rel_out_posix}/inspect_crops"
+        crops_dir = self.sandbox.resolve_path(
+            crops_rel,
+            must_exist=False,
+            expect_dir=True,
+            allow_write=True,
+            forbid_root=True,
+        )
+        if crops_dir.is_symlink():
+            raise SandboxError(
+                "SYMLINK_WRITE_FORBIDDEN",
+                "Refusing write through symlink 'inspect_crops' inside figure output directory",
+            )
+
         # Clean previous crops and render up to 3 zoomed crops for colliding/clipping regions
-        crops_dir = out_dir / "inspect_crops"
         if crops_dir.is_dir():
+            crops_root = crops_dir.resolve()
             for old_f in crops_dir.glob("*.png"):
+                if old_f.is_symlink() or not old_f.resolve(strict=False).is_relative_to(crops_root):
+                    raise SandboxError(
+                        "SYMLINK_WRITE_FORBIDDEN",
+                        f"Refusing to remove symlink or escaping file '{old_f.name}' inside inspect_crops",
+                    )
                 try:
                     old_f.unlink()
                 except OSError:
@@ -1657,6 +1684,12 @@ class McpServer:
         crop_candidates = [e for e in compact_issues if "region_mm" in e][:3]
         if crop_candidates and preview_png.is_file() and canvas_w > 0 and canvas_h > 0:
             crops_dir.mkdir(parents=True, exist_ok=True)
+            if crops_dir.is_symlink():
+                raise SandboxError(
+                    "SYMLINK_WRITE_FORBIDDEN",
+                    "Refusing write through symlink 'inspect_crops' inside figure output directory",
+                )
+            crops_root = crops_dir.resolve()
             with Image.open(preview_png) as im_src:
                 im_rgb = im_src.convert("RGB")
                 iw, ih = im_rgb.size
@@ -1687,6 +1720,11 @@ class McpServer:
                         continue
                     safe_code = re.sub(r"[^a-z0-9_]+", "_", entry["code"].lower()).strip("_") or "issue"
                     crop_path = crops_dir / f"crop_{c_idx:02d}_{safe_code}.png"
+                    if crop_path.is_symlink() or not crop_path.resolve(strict=False).is_relative_to(crops_root):
+                        raise SandboxError(
+                            "SYMLINK_WRITE_FORBIDDEN",
+                            f"Refusing to write crop through symlink or escaping path '{crop_path.name}'",
+                        )
                     im_rgb.crop((px0, py0, px1, py1)).save(crop_path, format="PNG")
                     rel_crop = self.sandbox.to_rel_posix(crop_path)
                     entry["crop_png"] = rel_crop
@@ -1875,12 +1913,12 @@ class McpServer:
         verify_only = bool(args.get("verify_only", False))
         if has_sync and not has_flow:
             raise SandboxError("INVALID_ARGUMENTS", "'sync_pptx' requires 'flow_yaml'")
-        if verify_only and has_flow:
-            raise SandboxError("INVALID_ARGUMENTS", "'verify_only' cannot be combined with 'flow_yaml'")
+        if verify_only and has_sync:
+            raise SandboxError("INVALID_ARGUMENTS", "'verify_only' cannot be combined with 'sync_pptx'")
 
         project_dir = self.sandbox.resolve_path(
             args["project_dir"],
-            must_exist=not has_flow,
+            must_exist=(not has_flow) or verify_only,
             expect_dir=True,
             allow_write=not verify_only,
             forbid_root=True,
@@ -1924,7 +1962,7 @@ class McpServer:
 
         owner = self.sandbox.owner_root(project_dir)
         with restrict_data_file_root(owner):
-            if has_flow:
+            if has_flow and not verify_only:
                 self._require_workspace_relative(args["flow_yaml"], "flow_yaml")
                 flow_path = self.sandbox.resolve_path(
                     args["flow_yaml"],
@@ -1955,6 +1993,15 @@ class McpServer:
                     lock_timeout_sec=self.lock_timeout_sec,
                 )
             else:
+                verify_flow_path: Optional[Path] = None
+                if has_flow:
+                    self._require_workspace_relative(args["flow_yaml"], "flow_yaml")
+                    verify_flow_path = self.sandbox.resolve_path(
+                        args["flow_yaml"],
+                        must_exist=True,
+                        expect_dir=False,
+                        allow_write=False,
+                    )
                 res = deliver_project(
                     project_dir,
                     journal=journal,
@@ -1966,6 +2013,7 @@ class McpServer:
                     export_dir=target_export_dir,
                     allow_draft=allow_draft,
                     verify_only=verify_only,
+                    flow_yaml=verify_flow_path,
                     lock_timeout_sec=self.lock_timeout_sec,
                     base_dir=project_dir,
                 )

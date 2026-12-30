@@ -924,3 +924,28 @@ def test_sync_from_pptx_preserves_named_anchor_and_updates_offset_mm(tmp_path: P
     noop_sync = sync_from_pptx(Path(res2["pptx_path"]), flow_yaml, backup=False)
     assert noop_sync["updated_overlays"] == []
     assert noop_sync["changes"] == []
+
+
+def test_draw2d_save_validates_temp_before_atomic_write(tmp_path: Path):
+    """Failed SVG validation must never leave an unverified SVG or clobber a prior valid SVG."""
+    bad = Canvas(40.0, 30.0)
+    # Inject a disallowed <script> element so external_svg sanitizer fails
+    bad.add("script", id="evil_js")
+
+    fresh_target = tmp_path / "never_written.svg"
+    with pytest.raises(Exception):
+        bad.save(fresh_target, validate_svg=True)
+    assert not fresh_target.exists(), "Failed validation must not create target SVG"
+    assert not list(tmp_path.glob("*.svg.tmp")), "Temp validation file must be cleaned up"
+
+    # Existing valid SVG must stay byte-for-byte intact if an overwrite fails validation
+    good = Canvas(40.0, 30.0)
+    good.rect(2.0, 2.0, 36.0, 26.0, fill="#0072B2", stroke="#222222", stroke_width=0.3)
+    existing_target = tmp_path / "existing.svg"
+    good.save(existing_target, validate_svg=True)
+    orig_bytes = existing_target.read_bytes()
+
+    with pytest.raises(Exception):
+        bad.save(existing_target, validate_svg=True)
+    assert existing_target.read_bytes() == orig_bytes, "Failed validation must preserve existing valid SVG"
+    assert not list(tmp_path.glob("*.svg.tmp")), "Temp validation file must be cleaned up"

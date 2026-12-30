@@ -12,8 +12,10 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import math
+import os
 from pathlib import Path
 import re
+import tempfile
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 import xml.etree.ElementTree as ET
 
@@ -816,14 +818,29 @@ class Canvas:
         svg_p = Path(svg_path)
         svg_p.parent.mkdir(parents=True, exist_ok=True)
         svg_text = self.to_svg()
-        svg_p.write_text(svg_text, encoding="utf-8")
 
-        if validate_svg:
-            from sci_fig.backends.external_svg import inspect_and_sanitize_external_svg
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{svg_p.stem}.",
+            suffix=".svg.tmp",
+            dir=str(svg_p.parent),
+        )
+        tmp_svg = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(svg_text.encode("utf-8"))
+            if validate_svg:
+                from sci_fig.backends.external_svg import inspect_and_sanitize_external_svg
 
-            inspect_and_sanitize_external_svg(svg_p, "draw2d")
-
-        svg_sha = sha256_file(svg_p)
+                inspect_and_sanitize_external_svg(tmp_svg, "draw2d")
+            svg_sha = sha256_file(tmp_svg)
+            os.replace(str(tmp_svg), str(svg_p))
+        except Exception:
+            if tmp_svg.exists():
+                try:
+                    tmp_svg.unlink()
+                except OSError:
+                    pass
+            raise
 
         written_anchors: Optional[Path] = None
         target_anchors: Optional[Path] = None

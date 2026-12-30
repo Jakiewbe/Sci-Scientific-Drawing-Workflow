@@ -1131,6 +1131,53 @@ class TestPhase41ECliMcpFacade(unittest.TestCase):
                 )
                 _assert_no_host_paths(err_payload, ws)
 
+    def test_setup_mcp_codex_preserves_unrelated_user_keys_in_scidrawing_table(self) -> None:
+        import tomllib
+        from sci_fig.setup_mcp import setup_mcp_client
+
+        ws = self.root / "codex_preserve_ws"
+        ws.mkdir()
+        cfg = self.root / "codex_config.toml"
+        cfg.write_text(
+            '# Global Codex settings\n'
+            'model = "o3"\n'
+            '\n'
+            '[mcp_servers.scidrawing]  # keep header comment\n'
+            'startup_timeout_sec = 45  # slow startup allowed\n'
+            'enabled = true\n'
+            'command = "old-scidrawing-mcp"\n'
+            'args = [\n'
+            '  "--workspace",\n'
+            '  "/old/workspace",\n'
+            ']\n'
+            '\n'
+            '[mcp_servers.other]\n'
+            'command = "other-mcp"\n'
+            'args = ["--flag"]\n',
+            encoding="utf-8",
+        )
+        res = setup_mcp_client(
+            client="codex",
+            workspace=ws,
+            profile="core",
+            config_path=cfg,
+            write=True,
+        )
+        self.assertTrue(res["written"], res)
+        self.assertEqual(res["preserved_servers"], ["other"])
+        text = cfg.read_text(encoding="utf-8")
+        self.assertIn("# Global Codex settings", text)
+        self.assertIn("# slow startup allowed", text)
+        parsed = tomllib.loads(text)
+        self.assertEqual(parsed["model"], "o3")
+        self.assertEqual(parsed["mcp_servers"]["other"], {"command": "other-mcp", "args": ["--flag"]})
+        entry = parsed["mcp_servers"]["scidrawing"]
+        self.assertEqual(entry["startup_timeout_sec"], 45)
+        self.assertIs(entry["enabled"], True)
+        self.assertIn("--workspace", entry["args"])
+        self.assertIn(str(ws.resolve()), entry["args"])
+        self.assertNotIn("/old/workspace", entry["args"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -604,7 +604,17 @@ def _review_pdf(path, spec, width, findings):
     return dict(format="pdf",page_count=len(pages),size_mm=pages[0],images=images,color_modes=sorted(colors))
 
 
-def _review_directory(path, journal, width, findings, *, check_svg_geometry=False, export_dir=None, expected_dpi=None):
+def _review_directory(
+    path,
+    journal,
+    width,
+    findings,
+    *,
+    check_svg_geometry=False,
+    export_dir=None,
+    expected_dpi=None,
+    require_pptx_hash=False,
+):
     if export_dir is not None:
         exp_root = Path(export_dir).resolve()
         proj_root = path.resolve()
@@ -693,7 +703,13 @@ def _review_directory(path, journal, width, findings, *, check_svg_geometry=Fals
             if not svg_sha or receipt.get("source_svg_sha256") != svg_sha:
                 findings.append(_finding("EXPORT_MISMATCH", "Export manifest source_svg_sha256 does not match current figure_editable.svg.",
                                          "Re-run scidrawing deliver to rebuild and re-export all formats.", "error"))
-            if receipt.get("source_pptx_sha256") and (not pptx_sha or receipt.get("source_pptx_sha256") != pptx_sha):
+            rec_pptx_sha = receipt.get("source_pptx_sha256")
+            has_rec_pptx = isinstance(rec_pptx_sha, str) and bool(rec_pptx_sha.strip())
+            if require_pptx_hash:
+                if not has_rec_pptx or not pptx_sha or rec_pptx_sha != pptx_sha:
+                    findings.append(_finding("EXPORT_MISMATCH", "Export manifest source_pptx_sha256 is missing or does not match current figure_editable.pptx.",
+                                             "Re-run scidrawing deliver to rebuild and re-export all formats.", "error"))
+            elif has_rec_pptx and (not pptx_sha or rec_pptx_sha != pptx_sha):
                 findings.append(_finding("EXPORT_MISMATCH", "Export manifest source_pptx_sha256 does not match current figure_editable.pptx.",
                                          "Re-run scidrawing deliver to rebuild and re-export all formats.", "error"))
 
@@ -826,6 +842,7 @@ def review_external_figure(
     check_svg_geometry: bool = False,
     export_dir: Path | None = None,
     expected_dpi: int | None = None,
+    require_pptx_hash: bool = False,
     _standalone: bool = True,
 ) -> dict:
     path = Path(path)
@@ -852,6 +869,7 @@ def review_external_figure(
             check_svg_geometry=check_svg_geometry,
             export_dir=export_dir,
             expected_dpi=expected_dpi,
+            require_pptx_hash=require_pptx_hash,
         )
     elif not path.exists():
         findings.append(_finding("FILE_NOT_FOUND", f"Figure not found: {path.name!r}.",

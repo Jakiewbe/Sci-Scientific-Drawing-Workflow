@@ -1040,6 +1040,375 @@ class TestM1DeliverAndTruth(unittest.TestCase):
         leftovers = [p.name for p in pa_dir.iterdir() if p.name.startswith(".deliver_exp_")]
         self.assertEqual(leftovers, [], f"Leftover deliver_project staging dirs: {leftovers}")
 
+    # ------------------------------------------------------------------
+    # 7. Independent review regressions (Blockers 1-3 + Suggestions 4 & 7)
+    # ------------------------------------------------------------------
+    def test_review_blocker1_missing_or_empty_pptx_hash_blocks_stale_pptx_bypass(self) -> None:
+        from sci_fig.validation.external_review import review_external_figure
+
+        case_dir = self.root / "b1_pptx_hash"
+        flow_yaml = _write_clean_flow(
+            case_dir,
+            title_text="Rev A Title (schematic)",
+            formula_text="H_2O",
+        )
+        out_dir = case_dir / "out"
+        exp_dir = case_dir / "exports"
+        rev_a = deliver_figure(
+            flow_yaml,
+            out_dir,
+            export_dir=exp_dir,
+            journal="nature_double",
+            dpi=600,
+            strict=True,
+            check_svg_geometry=True,
+        )
+        self.assertTrue(rev_a["delivery_ready"], rev_a)
+        rev_a_pptx_bytes = (out_dir / "figure_editable.pptx").read_bytes()
+
+        # Produce rev B so figure_editable.pptx differs from rev A
+        flow_yaml.write_text(
+            flow_yaml.read_text(encoding="utf-8").replace("Rev A Title", "Rev B Title"),
+            encoding="utf-8",
+        )
+        rev_b = deliver_figure(
+            flow_yaml,
+            out_dir,
+            export_dir=exp_dir,
+            journal="nature_double",
+            dpi=600,
+            strict=True,
+            check_svg_geometry=True,
+        )
+        self.assertTrue(rev_b["delivery_ready"], rev_b)
+        manifest_file = exp_dir / "export_manifest.json"
+        orig_manifest_text = manifest_file.read_text(encoding="utf-8")
+
+        # Swap figure_editable.pptx back to stale rev-A AND strip / empty source_pptx_sha256
+        (out_dir / "figure_editable.pptx").write_bytes(rev_a_pptx_bytes)
+        for mode in ("missing", "empty"):
+            with self.subTest(source_pptx_sha256=mode):
+                doc = json.loads(orig_manifest_text)
+                if mode == "missing":
+                    doc.pop("source_pptx_sha256", None)
+                else:
+                    doc["source_pptx_sha256"] = ""
+                manifest_file.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+                vb = verify_delivery_bundle(
+                    out_dir,
+                    export_dir=exp_dir,
+                    journal="nature_double",
+                    dpi=600,
+                    strict=True,
+                    check_svg_geometry=True,
+                )
+                self.assertFalse(vb["delivery_ready"], f"mode={mode} MUST fail delivery_ready")
+                self.assertFalse(vb["hash_parity"]["ok"])
+                codes = {f["code"] for f in vb["findings"]}
+                self.assertIn("DELIVERABLE_HASH_MISMATCH", codes)
+                self.assertIn("EXPORT_MISMATCH", codes)
+
+                dp = deliver_project(
+                    out_dir,
+                    export_dir=exp_dir,
+                    journal="nature_double",
+                    dpi=600,
+                    strict=True,
+                    check_svg_geometry=True,
+                    verify_only=True,
+                )
+                self.assertFalse(dp["delivery_ready"], f"deliver_project verify_only mode={mode} MUST fail")
+
+                strict_rev = review_external_figure(
+                    out_dir,
+                    journal="nature_double",
+                    export_dir=exp_dir,
+                    expected_dpi=600,
+                    require_pptx_hash=True,
+                )
+                self.assertEqual(strict_rev["status"], "FAIL")
+
+                # Standalone export compatibility (require_pptx_hash=False) remains intact when SVG matches
+                compat_rev = review_external_figure(
+                    out_dir,
+                    journal="nature_double",
+                    export_dir=exp_dir,
+                    expected_dpi=600,
+                    require_pptx_hash=False,
+                )
+                self.assertNotIn(
+                    "EXPORT_MISMATCH",
+                    {f["code"] for f in compat_rev["findings"]},
+                )
+
+    def test_review_blocker2_locked_stale_tiff_and_deliver_project_root_atomicity(self) -> None:
+        # 2a. Locked stale TIFF PermissionError during _atomic_commit_with_removals must leave
+        #     ZERO staged files committed and preserve both out_dir and export_dir byte-for-byte.
+        case_dir = self.root / "b2_locked_tiff"
+        flow_yaml = _write_clean_flow(
+            case_dir,
+            title_text="Atomic Lock Rev A (schematic)",
+            formula_text="H_2O",
+        )
+        out_dir = case_dir / "out"
+        exp_dir = case_dir / "exports"
+        rev_a = deliver_figure(
+            flow_yaml,
+            out_dir,
+            export_dir=exp_dir,
+            journal="nature_double",
+            dpi=600,
+            strict=True,
+            check_svg_geometry=True,
+        )
+        self.assertTrue(rev_a["delivery_ready"], rev_a)
+
+        # Plant a competing stale TIFF that will simulate a Windows file lock
+        locked_stale = exp_dir / "figure_600dpi.tiff"
+        locked_stale.write_bytes(b"LOCKED_STALE_TIFF_BYTES")
+        snap_out_before = _snapshot_tree(out_dir)
+        snap_exp_before = _snapshot_tree(exp_dir)
+
+        # Update flow.yaml to rev B
+        flow_yaml.write_text(
+            flow_yaml.read_text(encoding="utf-8").replace("Rev A", "Rev B"),
+            encoding="utf-8",
+        )
+
+        real_replace = os.replace
+
+        def _fail_locked_tiff(src: Any, dst: Any) -> None:
+            if Path(src).name == locked_stale.name:
+                raise PermissionError("Simulated Windows lock on stale TIFF")
+            return real_replace(src, dst)
+
+        with mock.patch("sci_fig.deliver.os.replace", side_effect=_fail_locked_tiff):
+            with self.assertRaisesRegex(RuntimeError, "DELIVER_STALE_CLEANUP_FAILED"):
+                deliver_figure(
+                    flow_yaml,
+                    out_dir,
+                    export_dir=exp_dir,
+                    journal="nature_double",
+                    dpi=600,
+                    strict=True,
+                    check_svg_geometry=True,
+                )
+
+        self.assertEqual(_snapshot_tree(out_dir), snap_out_before, "out_dir must be untouched after locked stale TIFF")
+        self.assertEqual(_snapshot_tree(exp_dir), snap_exp_before, "export_dir must be untouched after locked stale TIFF")
+        self.assertIn("Rev A", (out_dir / "figure_editable.svg").read_text(encoding="utf-8"))
+
+        # 2b. deliver_project with export_dir=None and missing root figure.pdf/figure_300dpi.png:
+        #     if atomic commit fails, NO stray figure.pdf or figure_300dpi.png may be written to proj!
+        dp_case = self.root / "b2_dp_root_atomic"
+        dp_yaml = _write_clean_flow(dp_case, title_text="Root Atomic (schematic)", formula_text="CO_2")
+        dp_proj = dp_case / "proj"
+        from sci_fig.flow_specs import build_flow
+
+        build_flow(dp_yaml, dp_proj, quality="final", journal="nature_double")
+        # Remove root PDF/PNG + root export_manifest.json to simulate a raw IR project lacking root exports
+        for fname in ("figure.pdf", "figure_300dpi.png", "export_manifest.json"):
+            p = dp_proj / fname
+            if p.exists():
+                p.unlink()
+        (dp_proj / "exports").mkdir(exist_ok=True)
+        locked_dp_stale = dp_proj / "exports" / "figure_600dpi.tiff"
+        locked_dp_stale.write_bytes(b"LOCKED_DP_STALE")
+        snap_dp_before = _snapshot_tree(dp_proj)
+
+        def _fail_dp_locked(src: Any, dst: Any) -> None:
+            if Path(src).name == locked_dp_stale.name:
+                raise PermissionError("Simulated Windows lock on deliver_project stale TIFF")
+            return real_replace(src, dst)
+
+        with mock.patch("sci_fig.deliver.os.replace", side_effect=_fail_dp_locked):
+            with self.assertRaisesRegex(RuntimeError, "DELIVER_STALE_CLEANUP_FAILED"):
+                deliver_project(
+                    dp_proj,
+                    journal="nature_double",
+                    dpi=600,
+                    strict=True,
+                    check_svg_geometry=True,
+                )
+
+        self.assertFalse((dp_proj / "figure.pdf").exists(), "No stray figure.pdf on failed deliver_project")
+        self.assertFalse((dp_proj / "figure_300dpi.png").exists(), "No stray figure_300dpi.png on failed deliver_project")
+        self.assertEqual(_snapshot_tree(dp_proj), snap_dp_before, "proj must be byte-for-byte unchanged on rollback")
+
+        # Cleanup lock simulation and confirm clean deliver_project now commits root PDF/PNG + exports atomically
+        ok_dp = deliver_project(
+            dp_proj,
+            journal="nature_double",
+            dpi=600,
+            strict=True,
+            check_svg_geometry=True,
+        )
+        self.assertTrue(ok_dp["delivery_ready"], ok_dp)
+        self.assertTrue((dp_proj / "figure.pdf").is_file())
+        self.assertTrue((dp_proj / "figure_300dpi.png").is_file())
+        self.assertFalse(locked_dp_stale.exists())
+
+    def test_review_blocker3_mcp_figure_compose_inspect_crops_symlink_forbidden(self) -> None:
+        ws = self.root / "b3_symlink_ws"
+        ws.mkdir()
+        outside = self.root / "b3_outside_target"
+        outside.mkdir()
+        sentinel = outside / "do_not_touch.png"
+        sentinel.write_bytes(b"KEEP_ME_SAFE")
+
+        flow_yaml = _write_clean_flow(
+            ws / "fig",
+            title_text="Symlink Guard (schematic)",
+            formula_text="H_2O",
+        )
+        self.assertTrue(flow_yaml.is_file())
+        out_dir = ws / "fig" / "out"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        crops_link = out_dir / "inspect_crops"
+
+        server = McpServer(ws, profile="core")
+        used_real_symlink = False
+        try:
+            crops_link.symlink_to(outside, target_is_directory=True)
+            used_real_symlink = True
+        except OSError:
+            crops_link.mkdir(exist_ok=True)
+
+        if used_real_symlink:
+            payload, is_err = server._call_tool_payload(
+                "figure_compose",
+                {
+                    "spec_file": "fig/flow.yaml",
+                    "out_dir": "fig/out",
+                    "quality": "preview",
+                    "autofix": False,
+                },
+            )
+        else:
+            orig_is_symlink = Path.is_symlink
+
+            def _fake_is_symlink(path_self: Path) -> bool:
+                if path_self.name == "inspect_crops" and path_self.parent.resolve(strict=False) == out_dir.resolve(strict=False):
+                    return True
+                return orig_is_symlink(path_self)
+
+            with mock.patch.object(Path, "is_symlink", autospec=True, side_effect=_fake_is_symlink):
+                payload, is_err = server._call_tool_payload(
+                    "figure_compose",
+                    {
+                        "spec_file": "fig/flow.yaml",
+                        "out_dir": "fig/out",
+                        "quality": "preview",
+                        "autofix": False,
+                    },
+                )
+
+        self.assertTrue(is_err, payload)
+        self.assertEqual(payload["error_code"], "SYMLINK_WRITE_FORBIDDEN", payload)
+        self.assertTrue(sentinel.is_file() and sentinel.read_bytes() == b"KEEP_ME_SAFE")
+        self.assertEqual(sorted(p.name for p in outside.iterdir()), ["do_not_touch.png"])
+        _assert_no_host_paths(payload, ws)
+
+    def test_review_suggestions_4_and_7_panel_assets_strict_match_and_yml_backup_unification(self) -> None:
+        from sci_fig.yaml_roundtrip import _backup_path_for
+
+        # Suggestion 4: short IDs like "a" or "s1" MUST NOT substring-match "panel_a" / "image_s10_view"
+        case_dir = self.root / "s4_s7_case"
+        case_dir.mkdir()
+        _make_clean_png(case_dir / "sample.png", (1260, 930), fg="#246788")
+        flow_yml = case_dir / "flow.yml"
+        flow_yml.write_text(
+            "layout: free_canvas\n"
+            "canvas: [183, 90]\n"
+            "style: flat\n"
+            "font_family: Arial\n"
+            "steps:\n"
+            "  - id: panel_a\n"
+            "    unit: mm\n"
+            "    x: 50\n"
+            "    y: 20\n"
+            "    w: 82\n"
+            "    h: 60\n"
+            "    asset: {model: image, image_file: sample.png}\n"
+            "overlays:\n"
+            "  - id: lbl_title\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [91, 9]\n"
+            "    text: \"Panel Match Test (schematic)\"\n"
+            "    font_size_pt: 10.0\n",
+            encoding="utf-8",
+        )
+        out_dir = case_dir / "out"
+        res = deliver_figure(
+            flow_yml,
+            out_dir,
+            journal="nature_double",
+            strict=True,
+            check_svg_geometry=True,
+        )
+        self.assertTrue(res["delivery_ready"], res)
+
+        # Positive: exact step id ("panel_a") and original filename ("sample.png") pass
+        ok_tm = verify_text_manifest(
+            out_dir,
+            {"version": 1, "editability": {"panel_assets": ["panel_a", "sample.png"]}},
+        )
+        self.assertTrue(ok_tm["ok"], ok_tm)
+
+        # Negative: short substrings ("a", "panel", "s1", "view", "image") MUST NOT false-match!
+        bad_tm = verify_text_manifest(
+            out_dir,
+            {"version": 1, "editability": {"panel_assets": ["a", "panel", "s1", "view", "image"]}},
+        )
+        self.assertFalse(bad_tm["ok"], bad_tm)
+        self.assertEqual(
+            sorted(bad_tm["missing_panel_assets"]),
+            ["a", "image", "panel", "s1", "view"],
+        )
+
+        # Also explicitly verify "s1" does NOT match a PPTX picture named "image_s10_view"
+        prs = Presentation(str(out_dir / "figure_editable.pptx"))
+        for sh in prs.slides[0].shapes:
+            if sh.name == "image_s1_view":
+                sh.name = "image_s10_view"
+        s10_dir = case_dir / "s10_proj"
+        s10_dir.mkdir()
+        (s10_dir / "figure_editable.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="183mm" height="90mm" viewBox="0 0 183 90">'
+            '<image id="image_s10_view" x="10" y="10" width="50" height="40"/>'
+            "</svg>",
+            encoding="utf-8",
+        )
+        prs.save(str(s10_dir / "figure_editable.pptx"))
+        s1_neg = verify_text_manifest(s10_dir, {"version": 1, "editability": {"panel_assets": ["s1"]}})
+        self.assertFalse(s1_neg["ok"], "Short id 's1' must NOT match 'image_s10_view'")
+        self.assertEqual(s1_neg["missing_panel_assets"], ["s1"])
+
+        # Suggestion 7: deliver_figure sync backup path on `.yml` matches `_backup_path_for(flow_yml)`
+        prs_edit = Presentation(str(out_dir / "figure_editable.pptx"))
+        for sh in prs_edit.slides[0].shapes:
+            if sh.name == "lbl_title" and sh.has_text_frame:
+                sh.text_frame.clear()
+                sh.text_frame.paragraphs[0].add_run().text = "Updated YML Title (schematic)"
+        edited_pptx = case_dir / "edited_yml.pptx"
+        prs_edit.save(str(edited_pptx))
+        sync_res = deliver_figure(
+            flow_yml,
+            out_dir,
+            sync_pptx=edited_pptx,
+            journal="nature_double",
+            strict=True,
+            check_svg_geometry=True,
+        )
+        self.assertTrue(sync_res["delivery_ready"], sync_res)
+        self.assertEqual(
+            Path(sync_res["sync"]["backup_path"]).resolve(),
+            _backup_path_for(flow_yml).resolve(),
+        )
+        self.assertTrue(_backup_path_for(flow_yml).is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

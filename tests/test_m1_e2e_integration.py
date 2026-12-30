@@ -430,6 +430,80 @@ class TestM1CrossBranchE2E(unittest.TestCase):
         self.assertTrue(dp_verify["ok"])
         self.assertFalse(dp_verify["delivery_ready"])
 
+        # 7. Restore rev-B TIFF and verify optional flow_yaml checks source_flow_sha256 & anchor_files_sha256
+        (custom_export_dir / "figure_600dpi.tif").write_bytes(rev_b_tiff)
+        clean_src_verify = deliver_project(
+            out_dir,
+            export_dir=custom_export_dir,
+            journal="nature_double",
+            dpi=600,
+            strict=True,
+            check_svg_geometry=True,
+            manifest_path=manifest_b,
+            verify_only=True,
+            flow_yaml=flow_yaml,
+        )
+        self.assertTrue(clean_src_verify["delivery_ready"], clean_src_verify)
+
+        # Also check MCP figure_deliver(verify_only=True, flow_yaml="flow.yaml")
+        mcp_clean, is_err = server._call_tool_payload(
+            "figure_deliver",
+            {
+                "project_dir": "fig_out",
+                "export_dir": "custom_exports",
+                "flow_yaml": "flow.yaml",
+                "manifest_file": "text_manifest.json",
+                "journal": "nature_double",
+                "dpi": 600,
+                "strict": True,
+                "verify_only": True,
+            },
+        )
+        self.assertFalse(is_err, mcp_clean)
+        self.assertTrue(mcp_clean["delivery_ready"], mcp_clean)
+        _assert_no_host_paths(mcp_clean, ws)
+
+        # Mutate flow.yaml on disk -> verify_only with flow_yaml MUST detect SOURCE_FLOW_HASH_MISMATCH
+        orig_flow_bytes = flow_yaml.read_bytes()
+        try:
+            flow_yaml.write_text(flow_yaml.read_text(encoding="utf-8") + "\n# mutated after delivery\n", encoding="utf-8")
+            drift_flow = verify_delivery_bundle(
+                out_dir,
+                export_dir=custom_export_dir,
+                journal="nature_double",
+                dpi=600,
+                strict=True,
+                check_svg_geometry=True,
+                manifest_path=manifest_b,
+                flow_yaml=flow_yaml,
+            )
+            self.assertFalse(drift_flow["delivery_ready"])
+            self.assertIn("SOURCE_FLOW_HASH_MISMATCH", {f["code"] for f in drift_flow["findings"]})
+        finally:
+            flow_yaml.write_bytes(orig_flow_bytes)
+
+        # Mutate stack_25d.anchors.json on disk -> verify_only with flow_yaml MUST detect ANCHOR_HASH_MISMATCH
+        orig_anc_bytes = anc_path.read_bytes()
+        try:
+            anc_doc = json.loads(anc_path.read_text(encoding="utf-8"))
+            anc_doc["anchors"]["cathode_top"]["uv"] = [0.51, 0.25]
+            anc_path.write_text(json.dumps(anc_doc, indent=2), encoding="utf-8")
+            drift_anc = deliver_project(
+                out_dir,
+                export_dir=custom_export_dir,
+                journal="nature_double",
+                dpi=600,
+                strict=True,
+                check_svg_geometry=True,
+                manifest_path=manifest_b,
+                verify_only=True,
+                flow_yaml=flow_yaml,
+            )
+            self.assertFalse(drift_anc["delivery_ready"])
+            self.assertIn("ANCHOR_HASH_MISMATCH", {f["code"] for f in drift_anc["findings"]})
+        finally:
+            anc_path.write_bytes(orig_anc_bytes)
+
     def test_draw2d_iso_shading_preserves_inter_solid_cvd_detection(self) -> None:
         """Auto-shaded 2.5D walls must not self-collide, while red/green solids must still fail CVD audit."""
         from sci_fig.validation.color_audit import audit_color_semantics

@@ -227,6 +227,139 @@ def _toml_header_is_target(header_line: str) -> bool:
     return parsed == {"mcp_servers": {SERVER_KEY: {}}}
 
 
+def _update_toml_section_body(
+    body_lines: Sequence[str],
+    command: str,
+    args: Sequence[str],
+) -> list[str]:
+    """Update only `command` and `args` within an existing TOML table body, preserving other keys/comments."""
+    cmd_line = f"command = {_toml_quote(command)}"
+    quoted_args = ", ".join(_toml_quote(a) for a in args)
+    args_line = f"args = [{quoted_args}]"
+
+    # Partition body_lines into logical top-level statements (respecting multiline strings/arrays/inline tables)
+    spans: list[tuple[int, int, str]] = []
+    state = "NORMAL"
+    bracket_depth = 0
+    brace_depth = 0
+    stmt_start: int | None = None
+
+    for idx, line in enumerate(body_lines):
+        at_top = state == "NORMAL" and bracket_depth == 0 and brace_depth == 0
+        if at_top and stmt_start is None:
+            stripped = line.lstrip(" \t")
+            if not stripped or stripped.startswith("#"):
+                spans.append((idx, idx, "trivia"))
+                continue
+            stmt_start = idx
+
+        i = 0
+        n = len(line)
+        while i < n:
+            if state == "NORMAL":
+                ch = line[i]
+                if ch == "#":
+                    break
+                if line.startswith('"""', i):
+                    state = "ML_BASIC"
+                    i += 3
+                    continue
+                if line.startswith("'''", i):
+                    state = "ML_LITERAL"
+                    i += 3
+                    continue
+                if ch == '"':
+                    i += 1
+                    while i < n:
+                        if line[i] == "\\":
+                            i += 2
+                            continue
+                        if line[i] == '"':
+                            i += 1
+                            break
+                        i += 1
+                    continue
+                if ch == "'":
+                    i += 1
+                    while i < n and line[i] != "'":
+                        i += 1
+                    if i < n:
+                        i += 1
+                    continue
+                if ch == "[":
+                    bracket_depth += 1
+                elif ch == "]":
+                    bracket_depth = max(0, bracket_depth - 1)
+                elif ch == "{":
+                    brace_depth += 1
+                elif ch == "}":
+                    brace_depth = max(0, brace_depth - 1)
+                i += 1
+            elif state == "ML_BASIC":
+                if line[i] == "\\":
+                    i += 2
+                    continue
+                if line.startswith('"""', i):
+                    end = i + 3
+                    while end < n and line[end] == '"':
+                        end += 1
+                    state = "NORMAL"
+                    i = end
+                    continue
+                i += 1
+            else:  # ML_LITERAL
+                if line.startswith("'''", i):
+                    end = i + 3
+                    while end < n and line[end] == "'":
+                        end += 1
+                    state = "NORMAL"
+                    i = end
+                    continue
+                i += 1
+
+        if stmt_start is not None and state == "NORMAL" and bracket_depth == 0 and brace_depth == 0:
+            spans.append((stmt_start, idx, "stmt"))
+            stmt_start = None
+
+    if stmt_start is not None:
+        spans.append((stmt_start, len(body_lines) - 1, "stmt"))
+
+    out: list[str] = []
+    replaced_cmd = False
+    replaced_args = False
+    for s0, s1, kind in spans:
+        chunk = list(body_lines[s0 : s1 + 1])
+        if kind == "trivia":
+            out.extend(chunk)
+            continue
+        parsed_chunk: dict[str, Any] | None = None
+        if tomllib is not None:
+            try:
+                parsed_chunk = tomllib.loads("\n".join(chunk) + "\n")
+            except Exception:
+                parsed_chunk = None
+        if isinstance(parsed_chunk, dict) and len(parsed_chunk) == 1:
+            k, v = next(iter(parsed_chunk.items()))
+            if k == "command" and not isinstance(v, dict):
+                out.append(cmd_line)
+                replaced_cmd = True
+                continue
+            if k == "args" and not isinstance(v, dict):
+                out.append(args_line)
+                replaced_args = True
+                continue
+        out.extend(chunk)
+
+    if not replaced_cmd or not replaced_args:
+        missing_lines: list[str] = []
+        if not replaced_cmd:
+            missing_lines.append(cmd_line)
+        if not replaced_args:
+            missing_lines.append(args_line)
+        out.extend(missing_lines)
+    return out
+
+
 def _merge_codex_toml(
     raw: str,
     command: str,
@@ -299,7 +432,9 @@ def _merge_codex_toml(
             else:
                 break
 
-        new_lines = lines[:start_line] + snippet.splitlines() + lines[end_line:]
+        body_lines = lines[start_line + 1 : end_line]
+        updated_body = _update_toml_section_body(body_lines, command, args)
+        new_lines = lines[: start_line + 1] + updated_body + lines[end_line:]
         merged_text = "\n".join(new_lines) + "\n"
     else:
         prefix = raw.rstrip("\r\n")
@@ -318,6 +453,15 @@ def _merge_codex_toml(
     after_entry = after_servers[SERVER_KEY]
     if not isinstance(after_entry, dict) or after_entry.get("command") != command or after_entry.get("args") != list(args):
         _fail(f"merged [mcp_servers.{SERVER_KEY}] entry did not round-trip cleanly")
+
+    if SERVER_KEY in existing_servers:
+        for entry_key, before_entry_val in existing_servers[SERVER_KEY].items():
+            if entry_key in ("command", "args"):
+                continue
+            if entry_key not in after_entry or after_entry[entry_key] != before_entry_val:
+                _fail(
+                    f"post-merge check detected unexpected change to mcp_servers.{SERVER_KEY}.{entry_key!r}"
+                )
 
     for key, before_val in parsed_before.items():
         if key == "mcp_servers":

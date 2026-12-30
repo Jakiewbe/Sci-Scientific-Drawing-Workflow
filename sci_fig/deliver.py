@@ -33,6 +33,7 @@ from sci_fig.validation.critique import audit_figure_project
 from sci_fig.validation.external_review import review_external_figure
 from sci_fig.validation.publication_audit import JOURNAL_PRESETS, _iter_pptx_shapes
 from sci_fig.validation.text_manifest import load_text_manifest, verify_text_manifest
+from sci_fig.yaml_roundtrip import _backup_path_for
 
 _ALL_JOURNAL_PRESETS = frozenset(JOURNAL_PRESETS.keys()) | frozenset(CANVAS_PRESETS.keys())
 _FIVE_FORMATS = ("svg", "pptx", "pdf", "png", "tiff")
@@ -215,6 +216,7 @@ def _verify_five_format_parity(
     export_dir: Path,
     *,
     ignore_project_root_tiffs: bool = False,
+    flow_yaml: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Cryptographically verify all 5 publication formats match a single revision with zero stale siblings."""
     proj = project_dir.resolve()
@@ -271,12 +273,74 @@ def _verify_five_format_parity(
                 "figure_editable.svg",
                 "export_manifest.json source_svg_sha256 does not match current figure_editable.svg.",
             )
-        if pptx_sha and receipt.get("source_pptx_sha256") and receipt.get("source_pptx_sha256") != pptx_sha:
-            _err(
-                "DELIVERABLE_HASH_MISMATCH",
-                "figure_editable.pptx",
-                "export_manifest.json source_pptx_sha256 does not match current figure_editable.pptx.",
-            )
+        if pptx_sha:
+            rec_pptx_sha = receipt.get("source_pptx_sha256")
+            if not isinstance(rec_pptx_sha, str) or not rec_pptx_sha.strip():
+                _err(
+                    "DELIVERABLE_HASH_MISMATCH",
+                    "figure_editable.pptx",
+                    "export_manifest.json is missing required source_pptx_sha256.",
+                )
+            elif rec_pptx_sha != pptx_sha:
+                _err(
+                    "DELIVERABLE_HASH_MISMATCH",
+                    "figure_editable.pptx",
+                    "export_manifest.json source_pptx_sha256 does not match current figure_editable.pptx.",
+                )
+        if flow_yaml is not None:
+            fp = Path(flow_yaml)
+            if not fp.is_file():
+                _err(
+                    "FLOW_SPEC_NOT_FOUND",
+                    fp.name,
+                    f"Source flow file '{fp.name}' not found on disk.",
+                )
+            else:
+                live_flow_sha = file_sha256(fp)
+                rec_flow_sha = receipt.get("source_flow_sha256")
+                if not isinstance(rec_flow_sha, str) or not rec_flow_sha.strip() or rec_flow_sha != live_flow_sha:
+                    _err(
+                        "SOURCE_FLOW_HASH_MISMATCH",
+                        fp.name,
+                        f"export_manifest.json source_flow_sha256 does not match live '{fp.name}'.",
+                    )
+                try:
+                    live_spec = load_flow_spec(fp)
+                except Exception as exc:
+                    _err(
+                        "FLOW_SPEC_INVALID",
+                        fp.name,
+                        f"Failed to load source flow '{fp.name}': {exc}",
+                    )
+                else:
+                    # Verify every declared anchors_file exists and matches recorded hashes
+                    root_flow = fp.parent.resolve()
+                    missing_anchor = False
+                    for step in live_spec.get("steps", []) or []:
+                        if not isinstance(step, Mapping):
+                            continue
+                        af = step.get("anchors_file")
+                        if isinstance(af, str) and af.strip():
+                            cand = (root_flow / af).resolve(strict=False)
+                            if not (cand.is_file() and cand.is_relative_to(root_flow)):
+                                missing_anchor = True
+                                _err(
+                                    "ANCHOR_HASH_MISMATCH",
+                                    af,
+                                    f"Declared anchors_file '{af}' is missing or outside flow directory.",
+                                )
+                    live_anchors = _collect_anchor_file_hashes(live_spec, fp.parent)
+                    raw_rec_anchors = receipt.get("anchor_files_sha256")
+                    rec_anchors = raw_rec_anchors if isinstance(raw_rec_anchors, dict) else {}
+                    if not missing_anchor and (
+                        (raw_rec_anchors is not None and not isinstance(raw_rec_anchors, dict))
+                        or dict(sorted(rec_anchors.items())) != dict(sorted(live_anchors.items()))
+                    ):
+                        _err(
+                            "ANCHOR_HASH_MISMATCH",
+                            "anchors_file",
+                            "export_manifest.json anchor_files_sha256 does not match live anchor sidecar(s) on disk.",
+                        )
 
     outputs = receipt.get("outputs") if (isinstance(receipt, dict) and isinstance(receipt.get("outputs"), dict)) else {}
     proj_outputs = (
@@ -399,7 +463,12 @@ def _atomic_commit_with_removals(
     lock_dir: Path,
     lock_timeout_sec: float = 15.0,
 ) -> None:
-    """Atomically commit staged files and unlink stale competing files with full rollback."""
+    """Atomically stage stale removals, commit staged files, and finalize unlinks with full rollback.
+
+    Moves every existing file in `remove_paths` to a same-directory `.stale_bak` path
+    BEFORE mutating any target via `atomic_commit_files`, so a locked file (e.g. Windows
+    `PermissionError`) aborts cleanly before any deliverable changes.
+    """
     staged_resolved = {p.resolve(strict=False) for p in staged_files}
     to_remove: List[Path] = []
     seen_remove: set[Path] = set()
@@ -411,27 +480,43 @@ def _atomic_commit_with_removals(
             seen_remove.add(rp)
             to_remove.append(p)
     with project_exclusive_lock(lock_dir, timeout_sec=lock_timeout_sec):
-        removed_backups: Dict[Path, bytes] = {}
-        for rp in to_remove:
-            removed_backups[rp] = rp.read_bytes()
-
-        atomic_commit_files(staged_files, lock_dir=lock_dir, _already_locked=True)
-
-        unlinked: List[Path] = []
+        moved_backups: List[Tuple[Path, Path]] = []
         try:
-            for rp in to_remove:
-                if rp.exists():
-                    rp.unlink()
-                    unlinked.append(rp)
+            # Phase 1: move stale files aside atomically BEFORE committing any target files
+            for idx, rp in enumerate(to_remove):
+                if not rp.exists():
+                    continue
+                bak_path = rp.parent / f".{rp.name}.{os.getpid()}.{idx}.stale_bak"
+                os.replace(str(rp), str(bak_path))
+                moved_backups.append((rp, bak_path))
         except Exception as exc:
-            for rp in reversed(unlinked):
-                orig = removed_backups.get(rp)
-                if orig is not None:
-                    try:
-                        rp.write_bytes(orig)
-                    except OSError:
-                        pass
+            for orig_p, bak_p in reversed(moved_backups):
+                try:
+                    if bak_p.exists():
+                        os.replace(str(bak_p), str(orig_p))
+                except OSError:
+                    pass
             raise RuntimeError(f"DELIVER_STALE_CLEANUP_FAILED {exc}") from exc
+
+        # Phase 2: atomically commit staged target files; restore stale backups on any failure
+        try:
+            atomic_commit_files(staged_files, lock_dir=lock_dir, _already_locked=True)
+        except Exception:
+            for orig_p, bak_p in reversed(moved_backups):
+                try:
+                    if bak_p.exists():
+                        os.replace(str(bak_p), str(orig_p))
+                except OSError:
+                    pass
+            raise
+
+        # Phase 3: target commit succeeded; remove staged stale backup files
+        for _orig_p, bak_p in moved_backups:
+            try:
+                if bak_p.exists():
+                    bak_p.unlink()
+            except OSError:
+                pass
 
 
 def _build_findings_bundle(
@@ -484,6 +569,7 @@ def verify_delivery_bundle(
     audit_report: Optional[Dict[str, Any]] = None,
     text_manifest_report: Optional[Dict[str, Any]] = None,
     source_flow: Optional[Mapping[str, Any]] = None,
+    flow_yaml: Optional[Path] = None,
     ignore_project_root_tiffs: bool = False,
     base_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
@@ -517,11 +603,17 @@ def verify_delivery_bundle(
                     extra_panel_assets = loaded_em["source_panel_assets"]
             except Exception:
                 extra_panel_assets = None
+        eff_source_flow = source_flow
+        if eff_source_flow is None and flow_yaml is not None and Path(flow_yaml).is_file():
+            try:
+                eff_source_flow = load_flow_spec(Path(flow_yaml))
+            except Exception:
+                eff_source_flow = None
         text_manifest_report = verify_text_manifest(
             proj,
             manifest_path,
             slide_index=slide_index,
-            source_flow=source_flow,
+            source_flow=eff_source_flow,
             extra_panel_assets=extra_panel_assets,
         )
 
@@ -536,11 +628,13 @@ def verify_delivery_bundle(
         export_dir=target_export_dir,
         expected_dpi=dpi,
         check_svg_geometry=False,
+        require_pptx_hash=True,
     )
     parity = _verify_five_format_parity(
         proj,
         target_export_dir,
         ignore_project_root_tiffs=ignore_project_root_tiffs,
+        flow_yaml=flow_yaml,
     )
 
     audit_status = str(audit_report.get("overall_status", "FAIL"))
@@ -625,6 +719,7 @@ def deliver_project(
     export_dir: Optional[Path] = None,
     allow_draft: bool = False,
     verify_only: bool = False,
+    flow_yaml: Optional[Path] = None,
     lock_timeout_sec: float = 15.0,
     base_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
@@ -657,6 +752,7 @@ def deliver_project(
             strict=strict,
             check_svg_geometry=eff_geom,
             manifest_path=manifest_path,
+            flow_yaml=flow_yaml,
             base_dir=base_dir or proj,
         )
         result["formats"] = norm_formats
@@ -678,17 +774,30 @@ def deliver_project(
             allow_draft=allow_draft,
             fast_preview=False,
         )
-        # Preserve existing source_panel_assets metadata if previously recorded in target_export_dir
+        # Preserve existing provenance metadata if previously recorded in target_export_dir
         prev_panel_assets: Optional[Dict[str, Sequence[str]]] = None
+        prev_flow_sha: Optional[str] = None
+        prev_anchor_hashes: Optional[Dict[str, str]] = None
         prev_manifest = target_export_dir / "export_manifest.json"
         if prev_manifest.is_file():
             try:
                 loaded_pm = json.loads(prev_manifest.read_text(encoding="utf-8"))
-                if isinstance(loaded_pm, dict) and isinstance(loaded_pm.get("source_panel_assets"), dict):
-                    prev_panel_assets = loaded_pm["source_panel_assets"]
+                if isinstance(loaded_pm, dict):
+                    if isinstance(loaded_pm.get("source_panel_assets"), dict):
+                        prev_panel_assets = loaded_pm["source_panel_assets"]
+                    if isinstance(loaded_pm.get("source_flow_sha256"), str):
+                        prev_flow_sha = loaded_pm["source_flow_sha256"]
+                    if isinstance(loaded_pm.get("anchor_files_sha256"), dict):
+                        prev_anchor_hashes = loaded_pm["anchor_files_sha256"]
             except Exception:
-                prev_panel_assets = None
-        _enrich_export_manifest(proj, stage_exp, source_panel_assets=prev_panel_assets)
+                pass
+        _enrich_export_manifest(
+            proj,
+            stage_exp,
+            source_flow_sha256=prev_flow_sha,
+            anchor_files_sha256=prev_anchor_hashes,
+            source_panel_assets=prev_panel_assets,
+        )
 
         verified = verify_delivery_bundle(
             proj,
@@ -698,6 +807,7 @@ def deliver_project(
             strict=strict,
             check_svg_geometry=eff_geom,
             manifest_path=manifest_path,
+            flow_yaml=flow_yaml,
             ignore_project_root_tiffs=True,
             base_dir=base_dir or proj,
         )
@@ -713,7 +823,10 @@ def deliver_project(
 
         committed = False
         if verified["delivery_ready"]:
-            # Ensure standard root PDF & 300 DPI PNG exist for raw IR projects when using default exports/
+            staged_files = _collect_dir_files(stage_exp, target_export_dir)
+
+            # Stage missing standard root PDF / 300 DPI PNG inside a temporary dir so they commit
+            # atomically with target_export_dir (zero partial mutations to proj on failure).
             if export_dir is None:
                 missing_root = [
                     fmt
@@ -721,17 +834,46 @@ def deliver_project(
                     if not (proj / fname).is_file()
                 ]
                 if missing_root:
-                    export_figure_project(
-                        proj,
-                        formats=missing_root,
-                        dpi=300,
-                        out_dir=proj,
-                        lock_timeout_sec=lock_timeout_sec,
-                        allow_draft=allow_draft,
-                        fast_preview=False,
+                    stage_root_exp = Path(
+                        tempfile.mkdtemp(prefix=f".deliver_root_{proj.name}_", dir=str(proj.parent))
                     )
-
-            staged_files = _collect_dir_files(stage_exp, target_export_dir)
+                    try:
+                        export_figure_project(
+                            proj,
+                            formats=missing_root,
+                            dpi=300,
+                            out_dir=stage_root_exp,
+                            lock_timeout_sec=lock_timeout_sec,
+                            allow_draft=allow_draft,
+                            fast_preview=False,
+                        )
+                        for fmt, fname in (("pdf", "figure.pdf"), ("png", "figure_300dpi.png")):
+                            if fmt in missing_root and (stage_root_exp / fname).is_file():
+                                staged_files[proj / fname] = (stage_root_exp / fname).read_bytes()
+                        # Reconcile root export_manifest.json atomically if generated
+                        stage_root_manifest = stage_root_exp / "export_manifest.json"
+                        if stage_root_manifest.is_file():
+                            new_rm = json.loads(stage_root_manifest.read_text(encoding="utf-8"))
+                            existing_rm_path = proj / "export_manifest.json"
+                            if existing_rm_path.is_file():
+                                try:
+                                    cur_rm = json.loads(existing_rm_path.read_text(encoding="utf-8"))
+                                    if (
+                                        isinstance(cur_rm, dict)
+                                        and cur_rm.get("source_svg_sha256") == new_rm.get("source_svg_sha256")
+                                        and isinstance(cur_rm.get("outputs"), dict)
+                                    ):
+                                        merged_outputs = dict(cur_rm["outputs"])
+                                        merged_outputs.update(new_rm.get("outputs") or {})
+                                        cur_rm["outputs"] = merged_outputs
+                                        new_rm = cur_rm
+                                except Exception:
+                                    pass
+                            staged_files[existing_rm_path] = (
+                                json.dumps(new_rm, indent=2, ensure_ascii=False) + "\n"
+                            ).encode("utf-8")
+                    finally:
+                        shutil.rmtree(stage_root_exp, ignore_errors=True)
             staged_resolved = {p.resolve(strict=False) for p in staged_files}
             stale_remove: List[Path] = []
             seen_remove: set[Path] = set()
@@ -1007,7 +1149,7 @@ def deliver_figure(
                 staged_files.update(_collect_dir_files(stage_export_dir, target_export_dir))
 
             if sync_info is not None and staged_yaml is not None and sync_info["changes"]:
-                bak_path = flow_path.with_suffix(flow_path.suffix + ".bak")
+                bak_path = _backup_path_for(flow_path)
                 staged_files[bak_path] = flow_path.read_bytes()
                 staged_files[flow_path] = staged_yaml.read_bytes()
                 sync_info["yaml_written"] = True
