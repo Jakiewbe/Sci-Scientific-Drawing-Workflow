@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -227,12 +228,31 @@ def _toml_header_is_target(header_line: str) -> bool:
     return parsed == {"mcp_servers": {SERVER_KEY: {}}}
 
 
+def _toml_values_equal(a: Any, b: Any) -> bool:
+    """Deep equality for parsed TOML values that handles NaN floats and bool/int distinction."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    if isinstance(a, float) and isinstance(b, float):
+        if math.isnan(a) and math.isnan(b):
+            return True
+        return a == b
+    if isinstance(a, dict) and isinstance(b, dict):
+        if set(a.keys()) != set(b.keys()):
+            return False
+        return all(_toml_values_equal(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_toml_values_equal(x, y) for x, y in zip(a, b))
+    return type(a) is type(b) and a == b
+
+
 def _update_toml_section_body(
     body_lines: Sequence[str],
     command: str,
     args: Sequence[str],
 ) -> list[str]:
     """Update only `command` and `args` within an existing TOML table body, preserving other keys/comments."""
+    if tomllib is None:
+        raise RuntimeError("Python 3.11+ 'tomllib' (or 'tomli') is required to update TOML section body")
     cmd_line = f"command = {_toml_quote(command)}"
     quoted_args = ", ".join(_toml_quote(a) for a in args)
     args_line = f"args = [{quoted_args}]"
@@ -458,7 +478,7 @@ def _merge_codex_toml(
         for entry_key, before_entry_val in existing_servers[SERVER_KEY].items():
             if entry_key in ("command", "args"):
                 continue
-            if entry_key not in after_entry or after_entry[entry_key] != before_entry_val:
+            if entry_key not in after_entry or not _toml_values_equal(after_entry[entry_key], before_entry_val):
                 _fail(
                     f"post-merge check detected unexpected change to mcp_servers.{SERVER_KEY}.{entry_key!r}"
                 )
@@ -466,13 +486,13 @@ def _merge_codex_toml(
     for key, before_val in parsed_before.items():
         if key == "mcp_servers":
             continue
-        if key not in parsed_after or parsed_after[key] != before_val:
+        if key not in parsed_after or not _toml_values_equal(parsed_after[key], before_val):
             _fail(f"post-merge check detected unexpected change to top-level TOML key {key!r}")
 
     for srv_key, before_srv in existing_servers.items():
         if srv_key == SERVER_KEY:
             continue
-        if srv_key not in after_servers or after_servers[srv_key] != before_srv:
+        if srv_key not in after_servers or not _toml_values_equal(after_servers[srv_key], before_srv):
             _fail(f"post-merge check detected unexpected change to [mcp_servers.{srv_key}]")
 
     return merged_text, preserved_servers

@@ -1409,6 +1409,140 @@ class TestM1DeliverAndTruth(unittest.TestCase):
         )
         self.assertTrue(_backup_path_for(flow_yml).is_file())
 
+    # ------------------------------------------------------------------
+    # 8. Round-2 surgical regressions (Multi-root inspect_crops,
+    #    deliver_project provenance gating, external_svg segment guard)
+    # ------------------------------------------------------------------
+    def test_review_r2_blocker1_multiroot_figure_compose_inspect_crops_path(self) -> None:
+        primary_ws = self.root / "r2_primary_ws"
+        extra_root = self.root / "r2_extra_root"
+        primary_ws.mkdir()
+        extra_root.mkdir()
+
+        # Author a flow inside extra_root with an edge-clipping warning so inspect_crops actually writes a PNG
+        flow_yaml = _write_clean_flow(
+            extra_root / "fig_src",
+            title_text="Multiroot Compose (schematic)",
+            formula_text="H_2O",
+            extra_overlays=(
+                "  - id: lbl_edge\n"
+                "    type: text\n"
+                "    unit: mm\n"
+                "    pos: [182.0, 88.5]\n"
+                "    text: \"Edge\"\n"
+                "    font_size_pt: 8.5\n"
+            ),
+        )
+        self.assertTrue(flow_yaml.is_file())
+
+        extra_out = extra_root / "fig_out"
+        server = McpServer(primary_ws, profile="core", allowed_roots=[extra_root])
+        res, is_err = server._call_tool_payload(
+            "figure_compose",
+            {
+                "spec_file": str(flow_yaml),
+                "out_dir": str(extra_out),
+                "quality": "preview",
+                "autofix": False,
+            },
+        )
+        self.assertFalse(is_err, res)
+        self.assertTrue(res["ok"], res)
+        # Zero "<root1>" or stray directory created inside primary_ws
+        self.assertEqual(list(primary_ws.iterdir()), [], f"Unexpected dirs in primary_ws: {list(primary_ws.iterdir())}")
+        # Crops written strictly inside extra_root / "fig_out" / "inspect_crops"
+        crops_dir = extra_out / "inspect_crops"
+        self.assertTrue(crops_dir.is_dir(), f"Expected inspect_crops inside extra_out, got res={res}")
+        self.assertTrue(list(crops_dir.glob("*.png")), f"Expected crop PNGs inside {crops_dir}")
+        self.assertTrue(res["inspect_crops"], res)
+        self.assertTrue(all(p.startswith("<root1>/fig_out/inspect_crops/") for p in res["inspect_crops"]), res)
+        _assert_no_host_paths(res, primary_ws)
+
+    def test_review_r2_blocker2_deliver_project_does_not_inherit_provenance_after_tamper(self) -> None:
+        for tamper_kind in ("svg", "pptx"):
+            with self.subTest(tamper=tamper_kind):
+                case_dir = self.root / f"r2_b2_{tamper_kind}"
+                flow_yaml = _write_clean_flow(
+                    case_dir,
+                    title_text="Provenance Gate (schematic)",
+                    formula_text="H_2O",
+                )
+                out_dir = case_dir / "out"
+                exp_dir = case_dir / "custom_exports" if tamper_kind == "svg" else None
+                rev_a = deliver_figure(
+                    flow_yaml,
+                    out_dir,
+                    export_dir=exp_dir,
+                    journal="nature_double",
+                    dpi=600,
+                    strict=True,
+                    check_svg_geometry=True,
+                )
+                self.assertTrue(rev_a["delivery_ready"], rev_a)
+
+                # Tamper figure_editable.svg or figure_editable.pptx directly on disk without touching flow.yaml
+                # (keeping audit clean so deliver_project genuinely commits a new export_manifest.json!)
+                if tamper_kind == "svg":
+                    svg_p = out_dir / "figure_editable.svg"
+                    svg_p.write_text(svg_p.read_text(encoding="utf-8") + "\n<!-- tampered -->\n", encoding="utf-8")
+                    # Remove prior root export_manifest.json so deliver_project re-exports cleanly and commits
+                    for stale_root in ("figure.pdf", "figure_300dpi.png", "export_manifest.json"):
+                        sp = out_dir / stale_root
+                        if sp.exists():
+                            sp.unlink()
+                else:
+                    pptx_p = out_dir / "figure_editable.pptx"
+                    prs = Presentation(str(pptx_p))
+                    prs.core_properties.comments = "tampered-directly-on-disk"
+                    prs.save(str(pptx_p))
+
+                # Re-deliver project without flow_yaml -> commits fresh exports WITHOUT inheriting stale source_flow_sha256!
+                re_dp = deliver_project(
+                    out_dir,
+                    export_dir=exp_dir,
+                    journal="nature_double",
+                    dpi=600,
+                    strict=True,
+                    check_svg_geometry=True,
+                )
+                self.assertTrue(re_dp["ok"], re_dp)
+                self.assertTrue(re_dp["committed"], re_dp)
+                target_exp = exp_dir if exp_dir is not None else (out_dir / "exports")
+                committed_manifest = json.loads((target_exp / "export_manifest.json").read_text(encoding="utf-8"))
+                self.assertNotIn("source_flow_sha256", committed_manifest)
+
+                # Verifying against original untouched flow.yaml MUST now fail (never false-positive PASS)!
+                ver = deliver_project(
+                    out_dir,
+                    export_dir=exp_dir,
+                    journal="nature_double",
+                    dpi=600,
+                    strict=True,
+                    check_svg_geometry=True,
+                    verify_only=True,
+                    flow_yaml=flow_yaml,
+                )
+                self.assertFalse(ver["delivery_ready"], f"Tampered {tamper_kind} must NEVER false-pass flow_yaml verify")
+                self.assertIn("SOURCE_FLOW_HASH_MISMATCH", {f["code"] for f in ver["findings"]})
+
+    def test_review_r2_hygiene_external_svg_segment_and_unsafe_anchor_path(self) -> None:
+        # Hygiene 3: "external_svg" and "whole_panel_movable" MUST NOT match external_svg:<oid>:whole_panel_movable
+        from sci_fig.validation.text_manifest import _panel_name_matches
+
+        self.assertTrue(_panel_name_matches("external_svg:s1_object:whole_panel_movable", "external_svg:s1_object:whole_panel_movable"))
+        self.assertTrue(_panel_name_matches("s1_object", "external_svg:s1_object:whole_panel_movable"))
+        self.assertFalse(_panel_name_matches("external_svg", "external_svg:s1_object:whole_panel_movable"))
+        self.assertFalse(_panel_name_matches("whole_panel_movable", "external_svg:s1_object:whole_panel_movable"))
+
+        # Hygiene 4: UNC / drive-relative anchors_file rejected cleanly in _verify_five_format_parity
+        from sci_fig.deliver import _is_unsafe_rel_path
+
+        self.assertTrue(_is_unsafe_rel_path(r"\\server\share\a.anchors.json"))
+        self.assertTrue(_is_unsafe_rel_path("//server/share/a.anchors.json"))
+        self.assertTrue(_is_unsafe_rel_path("C:relative.anchors.json"))
+        self.assertTrue(_is_unsafe_rel_path(r"C:\abs\a.anchors.json"))
+        self.assertFalse(_is_unsafe_rel_path("assets/panel.anchors.json"))
+
 
 if __name__ == "__main__":
     unittest.main()

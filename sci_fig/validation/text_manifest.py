@@ -356,16 +356,18 @@ def _emitted_panel_names(idx: int, sid: str) -> List[str]:
 def _panel_name_matches(candidate: str, actual: str) -> bool:
     """Match a declared panel asset candidate against an emitted PPTX/SVG panel identifier.
 
-    Uses exact equality or colon-delimited segment equality (e.g.
-    `external_svg:<oid>:whole_panel_movable`) to avoid loose substring false
-    positives such as `'a'` matching `'panel_a'` or `'s1'` matching `'image_s10_view'`.
+    Uses exact equality or the `<oid>` middle segment of
+    `external_svg:<oid>:whole_panel_movable` so generic tokens (`external_svg`,
+    `whole_panel_movable`) or short substrings (`a`, `s1`) never false-match.
     """
     if not candidate or not actual:
         return False
     if candidate == actual:
         return True
-    if ":" in actual and candidate in actual.split(":"):
-        return True
+    if actual.startswith("external_svg:") and actual.endswith(":whole_panel_movable"):
+        parts = actual.split(":")
+        if len(parts) == 3 and candidate == parts[1]:
+            return True
     return False
 
 

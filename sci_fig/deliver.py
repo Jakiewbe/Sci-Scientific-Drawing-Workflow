@@ -9,9 +9,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import tempfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from pptx import Presentation
@@ -56,6 +57,14 @@ def _compute_version_hash(
     return hashlib.sha256(raw).hexdigest()
 
 
+def _is_unsafe_rel_path(raw: str) -> bool:
+    if raw.startswith(("//", "\\\\")):
+        return True
+    if bool(PureWindowsPath(raw).drive) or Path(raw).is_absolute():
+        return True
+    return False
+
+
 def _collect_anchor_file_hashes(flow_spec: Mapping[str, Any], base_dir: Path) -> Dict[str, str]:
     """Collect SHA-256 hashes of any `anchors_file` sidecars declared on steps."""
     out: Dict[str, str] = {}
@@ -65,6 +74,8 @@ def _collect_anchor_file_hashes(flow_spec: Mapping[str, Any], base_dir: Path) ->
             continue
         af = step.get("anchors_file")
         if isinstance(af, str) and af.strip():
+            if _is_unsafe_rel_path(af.strip()):
+                continue
             cand = (root / af).resolve(strict=False)
             if cand.is_file() and cand.is_relative_to(root):
                 sha = file_sha256(cand)
@@ -321,6 +332,14 @@ def _verify_five_format_parity(
                             continue
                         af = step.get("anchors_file")
                         if isinstance(af, str) and af.strip():
+                            if _is_unsafe_rel_path(af.strip()):
+                                missing_anchor = True
+                                _err(
+                                    "ANCHOR_HASH_MISMATCH",
+                                    af,
+                                    f"Declared anchors_file '{af}' uses an absolute, drive-relative, or UNC path.",
+                                )
+                                continue
                             cand = (root_flow / af).resolve(strict=False)
                             if not (cand.is_file() and cand.is_relative_to(root_flow)):
                                 missing_anchor = True
@@ -486,7 +505,7 @@ def _atomic_commit_with_removals(
             for idx, rp in enumerate(to_remove):
                 if not rp.exists():
                     continue
-                bak_path = rp.parent / f".{rp.name}.{os.getpid()}.{idx}.stale_bak"
+                bak_path = rp.parent / f".{rp.name}.{os.getpid()}.{idx}.{secrets.token_hex(4)}.stale_bak"
                 os.replace(str(rp), str(bak_path))
                 moved_backups.append((rp, bak_path))
         except Exception as exc:
@@ -774,7 +793,9 @@ def deliver_project(
             allow_draft=allow_draft,
             fast_preview=False,
         )
-        # Preserve existing provenance metadata if previously recorded in target_export_dir
+        # Preserve prior source_flow / anchor provenance ONLY when live SVG & PPTX match previous manifest
+        cur_svg_sha = file_sha256(proj / "figure_editable.svg")
+        cur_pptx_sha = file_sha256(proj / "figure_editable.pptx")
         prev_panel_assets: Optional[Dict[str, Sequence[str]]] = None
         prev_flow_sha: Optional[str] = None
         prev_anchor_hashes: Optional[Dict[str, str]] = None
@@ -785,10 +806,16 @@ def deliver_project(
                 if isinstance(loaded_pm, dict):
                     if isinstance(loaded_pm.get("source_panel_assets"), dict):
                         prev_panel_assets = loaded_pm["source_panel_assets"]
-                    if isinstance(loaded_pm.get("source_flow_sha256"), str):
-                        prev_flow_sha = loaded_pm["source_flow_sha256"]
-                    if isinstance(loaded_pm.get("anchor_files_sha256"), dict):
-                        prev_anchor_hashes = loaded_pm["anchor_files_sha256"]
+                    if (
+                        cur_svg_sha
+                        and cur_pptx_sha
+                        and loaded_pm.get("source_svg_sha256") == cur_svg_sha
+                        and loaded_pm.get("source_pptx_sha256") == cur_pptx_sha
+                    ):
+                        if isinstance(loaded_pm.get("source_flow_sha256"), str):
+                            prev_flow_sha = loaded_pm["source_flow_sha256"]
+                        if isinstance(loaded_pm.get("anchor_files_sha256"), dict):
+                            prev_anchor_hashes = loaded_pm["anchor_files_sha256"]
             except Exception:
                 pass
         _enrich_export_manifest(
@@ -866,6 +893,11 @@ def deliver_project(
                                         merged_outputs = dict(cur_rm["outputs"])
                                         merged_outputs.update(new_rm.get("outputs") or {})
                                         cur_rm["outputs"] = merged_outputs
+                                        cur_fmts = cur_rm.get("formats") if isinstance(cur_rm.get("formats"), list) else []
+                                        new_fmts = new_rm.get("formats") if isinstance(new_rm.get("formats"), list) else []
+                                        cur_rm["formats"] = list(
+                                            dict.fromkeys([*cur_fmts, *new_fmts, *merged_outputs.keys()])
+                                        )
                                         new_rm = cur_rm
                                 except Exception:
                                     pass

@@ -1178,6 +1178,31 @@ class TestPhase41ECliMcpFacade(unittest.TestCase):
         self.assertIn(str(ws.resolve()), entry["args"])
         self.assertNotIn("/old/workspace", entry["args"])
 
+        # Hygiene 6: NaN float values in preserved keys & missing tomllib fail cleanly
+        import math
+        import sci_fig.setup_mcp as setup_mcp_mod
+
+        nan_cfg = self.root / "codex_nan.toml"
+        nan_cfg.write_text(
+            'threshold = nan\n'
+            '[mcp_servers.scidrawing]\n'
+            'custom_nan = nan\n'
+            'command = "old"\n'
+            'args = []\n',
+            encoding="utf-8",
+        )
+        nan_res = setup_mcp_client(client="codex", workspace=ws, profile="core", config_path=nan_cfg, write=True)
+        self.assertTrue(nan_res["written"], nan_res)
+        nan_parsed = tomllib.loads(nan_cfg.read_text(encoding="utf-8"))
+        self.assertTrue(math.isnan(nan_parsed["threshold"]))
+        self.assertTrue(math.isnan(nan_parsed["mcp_servers"]["scidrawing"]["custom_nan"]))
+
+        with mock.patch.object(setup_mcp_mod, "tomllib", None):
+            with self.assertRaisesRegex(ValueError, "tomllib"):
+                setup_mcp_client(client="codex", workspace=ws, profile="core", config_path=nan_cfg, write=True)
+            with self.assertRaises(RuntimeError):
+                setup_mcp_mod._update_toml_section_body(['command = "old"'], "scidrawing-mcp", [])
+
 
 if __name__ == "__main__":
     unittest.main()

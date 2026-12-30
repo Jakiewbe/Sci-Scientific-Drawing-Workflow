@@ -1241,8 +1241,7 @@ class McpServer:
                 image = self.sandbox.resolve_path(raw_img, must_exist=True, expect_dir=False)
             except SandboxError as exc:
                 if exc.code == "FILE_NOT_FOUND" and not Path(raw_img).is_absolute():
-                    rel_out = self.sandbox.to_rel_posix(out_dir)
-                    image = self.sandbox.resolve_path(f"{rel_out}/{raw_img}", must_exist=True, expect_dir=False)
+                    image = self.sandbox.resolve_path(str(out_dir / raw_img), must_exist=True, expect_dir=False)
                 else:
                     raise
             if not (image == out_dir or image.is_relative_to(out_dir)):
@@ -1250,9 +1249,8 @@ class McpServer:
         else:
             candidates = ("figure_300dpi.png", "asset.png", "figure.png", "asset_preview.png", "figure_preview.png")
             image = None
-            rel_out = self.sandbox.to_rel_posix(out_dir)
             for name in candidates:
-                candidate = self.sandbox.resolve_path(f"{rel_out}/{name}", expect_dir=False)
+                candidate = self.sandbox.resolve_path(str(out_dir / name), expect_dir=False)
                 if candidate.is_file():
                     image = candidate
                     break
@@ -1263,7 +1261,7 @@ class McpServer:
         rel_out = self.sandbox.to_rel_posix(out_dir)
         destinations = {}
         for key, name in (("inspection_image", "inspect_render.jpg"), ("report_path", "inspect_render.json")):
-            destination = self.sandbox.resolve_path(f"{rel_out}/{name}", expect_dir=False, allow_write=True)
+            destination = self.sandbox.resolve_path(str(out_dir / name), expect_dir=False, allow_write=True)
             self.sandbox.check_audit_out_not_protected(destination, out_dir)
             if destination.parent != out_dir or destination.name != name or destination == image:
                 raise SandboxError("PROTECTED_OUTPUT_PATH", "Inspection output overlaps the input or leaves out_dir")
@@ -1644,26 +1642,25 @@ class McpServer:
                 entry["region_mm"] = region
             compact_issues.append(entry)
 
-        # Validate inspect_crops strictly inside workspace and block any symlink writes/escapes
+        # Validate inspect_crops strictly inside its owner root and block symlinks/NTFS junctions
         raw_crops_dir = out_dir / "inspect_crops"
-        if raw_crops_dir.is_symlink():
+        expected_crops_dir = out_dir.resolve() / "inspect_crops"
+        if raw_crops_dir.is_symlink() or raw_crops_dir.resolve(strict=False) != expected_crops_dir:
             raise SandboxError(
                 "SYMLINK_WRITE_FORBIDDEN",
-                "Refusing write through symlink 'inspect_crops' inside figure output directory",
+                "Refusing write through symlink or junction 'inspect_crops' inside figure output directory",
             )
-        rel_out_posix = self.sandbox.to_rel_posix(out_dir)
-        crops_rel = "inspect_crops" if rel_out_posix in ("", ".") else f"{rel_out_posix}/inspect_crops"
         crops_dir = self.sandbox.resolve_path(
-            crops_rel,
+            str(raw_crops_dir),
             must_exist=False,
             expect_dir=True,
             allow_write=True,
             forbid_root=True,
         )
-        if crops_dir.is_symlink():
+        if crops_dir.is_symlink() or crops_dir.resolve(strict=False) != expected_crops_dir:
             raise SandboxError(
                 "SYMLINK_WRITE_FORBIDDEN",
-                "Refusing write through symlink 'inspect_crops' inside figure output directory",
+                "Refusing write through symlink or junction 'inspect_crops' inside figure output directory",
             )
 
         # Clean previous crops and render up to 3 zoomed crops for colliding/clipping regions
@@ -1684,10 +1681,10 @@ class McpServer:
         crop_candidates = [e for e in compact_issues if "region_mm" in e][:3]
         if crop_candidates and preview_png.is_file() and canvas_w > 0 and canvas_h > 0:
             crops_dir.mkdir(parents=True, exist_ok=True)
-            if crops_dir.is_symlink():
+            if crops_dir.is_symlink() or crops_dir.resolve(strict=False) != expected_crops_dir:
                 raise SandboxError(
                     "SYMLINK_WRITE_FORBIDDEN",
-                    "Refusing write through symlink 'inspect_crops' inside figure output directory",
+                    "Refusing write through symlink or junction 'inspect_crops' inside figure output directory",
                 )
             crops_root = crops_dir.resolve()
             with Image.open(preview_png) as im_src:
