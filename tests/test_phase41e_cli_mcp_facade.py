@@ -10,6 +10,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
+    import tomli as tomllib  # type: ignore[no-redef]
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from unittest import mock
@@ -32,7 +37,12 @@ from sci_fig.mcp.server import (
     _build_tool_specs,
     run_mcp_server,
 )
-from sci_fig.setup_mcp import SUPPORTED_MCP_CLIENTS, detect_mcp_command, setup_mcp_client
+from sci_fig.setup_mcp import (
+    SUPPORTED_MCP_CLIENTS,
+    default_client_config_path,
+    detect_mcp_command,
+    setup_mcp_client,
+)
 
 _LEAK_PATTERNS = [
     re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:(?:\\|/(?!\s))"),
@@ -203,14 +213,29 @@ class TestPhase41ECliMcpFacade(unittest.TestCase):
         )
 
     # ------------------------------------------------------------------
-    # 2. setup_mcp_client (dry-run, atomic merge, fallback, CLI)
+    # 2. setup_mcp_client (client schemas, dry-run, atomic merge, TOML/OpenCode, fallback)
     # ------------------------------------------------------------------
     def test_setup_mcp_dry_run_atomic_merge_and_fallback(self) -> None:
         ws = self.root / "my_ws"
         ws.mkdir()
 
-        # Dry-run across all 7 clients never touches disk
-        cfg_file = self.root / "nested" / "client_mcp.json"
+        # Verify default config paths for all clients
+        home = Path.home()
+        self.assertEqual(default_client_config_path("claude-code"), home / ".claude.json")
+        self.assertEqual(default_client_config_path("cursor"), home / ".cursor" / "mcp.json")
+        self.assertEqual(
+            default_client_config_path("antigravity"),
+            home / ".gemini" / "antigravity" / "mcp_config.json",
+        )
+        self.assertEqual(default_client_config_path("codex"), home / ".codex" / "config.toml")
+        self.assertEqual(
+            default_client_config_path("opencode"),
+            home / ".config" / "opencode" / "opencode.json",
+        )
+        self.assertIsNone(default_client_config_path("generic"))
+
+        # Dry-run across all 7 clients never touches disk and emits exact client-specific schema
+        cfg_file = self.root / "nested" / "client_mcp.cfg"
         for client_name in SUPPORTED_MCP_CLIENTS:
             res = setup_mcp_client(client_name, ws, profile="core", write=False, config_path=cfg_file)
             self.assertTrue(res["ok"])
@@ -219,7 +244,33 @@ class TestPhase41ECliMcpFacade(unittest.TestCase):
             self.assertIn("--workspace", res["args"])
             self.assertIn("--profile", res["args"])
             self.assertEqual(res["args"][-1], "core")
-            self.assertIn("scidrawing", res["config"]["mcpServers"])
+            if client_name == "codex":
+                self.assertEqual(res["format"], "toml")
+                self.assertIn("mcp_servers", res["config"])
+                self.assertNotIn("mcpServers", res["config"])
+                self.assertIn("scidrawing", res["config"]["mcp_servers"])
+                self.assertIn("[mcp_servers.scidrawing]", res["config_text"])
+                parsed_toml = tomllib.loads(res["config_text"])
+                self.assertEqual(parsed_toml, res["config"])
+                self.assertEqual(
+                    parsed_toml["mcp_servers"]["scidrawing"],
+                    {"command": res["command"], "args": res["args"]},
+                )
+            elif client_name == "opencode":
+                self.assertEqual(res["format"], "json")
+                self.assertNotIn("mcpServers", res["config"])
+                expected_entry = {"type": "local", "command": [res["command"], *res["args"]]}
+                self.assertEqual(res["entry"], expected_entry)
+                self.assertEqual(res["config"], {"mcp": {"servers": {"scidrawing": expected_entry}}})
+                self.assertEqual(json.loads(res["config_text"]), res["config"])
+            else:
+                self.assertEqual(res["format"], "json")
+                self.assertIn("scidrawing", res["config"]["mcpServers"])
+                self.assertEqual(
+                    res["config"]["mcpServers"]["scidrawing"],
+                    {"command": res["command"], "args": res["args"]},
+                )
+                self.assertEqual(json.loads(res["config_text"]), res["config"])
         self.assertFalse(cfg_file.exists(), "dry-run must not write config file")
 
         # generic + write=True without config_path raises cleanly
@@ -227,31 +278,259 @@ class TestPhase41ECliMcpFacade(unittest.TestCase):
             setup_mcp_client("generic", ws, write=True)
 
         # Atomic merge into existing JSON preserves unrelated top-level keys and other mcpServers!
-        cfg_file.parent.mkdir(parents=True, exist_ok=True)
-        cfg_file.write_text(
+        for json_client in ("claude-code", "cursor", "antigravity"):
+            client_cfg = self.root / "nested" / f"{json_client}_mcp.json"
+            client_cfg.parent.mkdir(parents=True, exist_ok=True)
+            client_cfg.write_text(
+                json.dumps(
+                    {
+                        "theme": "dark",
+                        "mcpServers": {
+                            "other_tool": {"command": "other-mcp", "args": ["--flag"]},
+                        },
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            rc, stdout, stderr = _run_cli_capture(
+                [
+                    "setup-mcp",
+                    "--client",
+                    json_client,
+                    "--workspace",
+                    str(ws),
+                    "--profile",
+                    "full",
+                    "--write",
+                    "--config-path",
+                    str(client_cfg),
+                ]
+            )
+            self.assertEqual(rc, 0, stderr)
+            cli_payload = json.loads(stdout)
+            self.assertTrue(cli_payload["written"])
+            self.assertEqual(cli_payload["format"], "json")
+            self.assertEqual(cli_payload["preserved_servers"], ["other_tool"])
+
+            merged = json.loads(client_cfg.read_text(encoding="utf-8"))
+            self.assertEqual(merged["theme"], "dark")
+            self.assertIn("other_tool", merged["mcpServers"])
+            self.assertEqual(merged["mcpServers"]["other_tool"], {"command": "other-mcp", "args": ["--flag"]})
+            self.assertIn("scidrawing", merged["mcpServers"])
+            self.assertEqual(merged["mcpServers"]["scidrawing"]["args"][-2:], ["--profile", "full"])
+
+        # Fallback to `[sys.executable, "-m", "sci_fig.mcp"]` when console script is absent
+        with mock.patch.object(Path, "is_file", return_value=False):
+            cmd, prefix = detect_mcp_command()
+            self.assertEqual(Path(cmd).resolve(), Path(sys.executable).resolve())
+            self.assertEqual(prefix, ["-m", "sci_fig.mcp"])
+
+    def test_setup_mcp_codex_toml_merge_comment_preservation_and_safe_failure(self) -> None:
+        ws = self.root / "codex_ws"
+        ws.mkdir()
+        extra_root = self.root / "codex_extra"
+        extra_root.mkdir()
+
+        # 1. Fresh config.toml creation via CLI
+        fresh_toml = self.root / "codex_fresh" / "config.toml"
+        rc, stdout, stderr = _run_cli_capture(
+            [
+                "setup-mcp",
+                "--client",
+                "codex",
+                "--workspace",
+                str(ws),
+                "--profile",
+                "core",
+                "--write",
+                "--config-path",
+                str(fresh_toml),
+            ]
+        )
+        self.assertEqual(rc, 0, stderr)
+        payload = json.loads(stdout)
+        self.assertTrue(payload["written"])
+        self.assertEqual(payload["format"], "toml")
+        self.assertEqual(payload["preserved_servers"], [])
+        parsed_fresh = tomllib.loads(fresh_toml.read_text(encoding="utf-8"))
+        self.assertEqual(
+            parsed_fresh["mcp_servers"]["scidrawing"],
+            {"command": payload["command"], "args": payload["args"]},
+        )
+
+        # 2. Append into existing TOML preserving comments, unrelated tables, multiline strings, and nested arrays
+        existing_toml = self.root / "codex_existing" / "config.toml"
+        existing_toml.parent.mkdir(parents=True, exist_ok=True)
+        existing_toml.write_text(
+            '# Top-level user comment\n'
+            'model = "gpt-5"\n'
+            'matrix = [\n'
+            '  [1, 2],\n'
+            '  [3, 4],\n'
+            ']\n'
+            '\n'
+            '# Keep other MCP server untouched\n'
+            '[mcp_servers.other]\n'
+            'command = "other-mcp"\n'
+            'args = ["--flag", "value"]\n'
+            '\n'
+            '[notes]\n'
+            'example = """\n'
+            '[mcp_servers.scidrawing]\n'
+            'command = "fake-inside-multiline-string"\n'
+            '"""\n'
+            '\n'
+            '# Profile comment\n'
+            '[profiles.dev]\n'
+            'approval_policy = "on-request"\n',
+            encoding="utf-8",
+        )
+        res_append = setup_mcp_client(
+            "codex", ws, profile="core", write=True, config_path=existing_toml
+        )
+        self.assertTrue(res_append["written"])
+        self.assertEqual(res_append["preserved_servers"], ["other"])
+        text_after_append = existing_toml.read_text(encoding="utf-8")
+        for kept in ("# Top-level user comment", "# Keep other MCP server untouched", "# Profile comment"):
+            self.assertIn(kept, text_after_append)
+        parsed_append = tomllib.loads(text_after_append)
+        self.assertEqual(parsed_append["model"], "gpt-5")
+        self.assertEqual(parsed_append["matrix"], [[1, 2], [3, 4]])
+        self.assertEqual(
+            parsed_append["mcp_servers"]["other"],
+            {"command": "other-mcp", "args": ["--flag", "value"]},
+        )
+        self.assertIn('command = "fake-inside-multiline-string"', parsed_append["notes"]["example"])
+        self.assertEqual(parsed_append["profiles"]["dev"]["approval_policy"], "on-request")
+        self.assertEqual(
+            parsed_append["mcp_servers"]["scidrawing"],
+            {"command": res_append["command"], "args": res_append["args"]},
+        )
+
+        # 3. Update an existing [mcp_servers.scidrawing] section in-place while preserving surrounding comments & sub-tables
+        inplace_toml = self.root / "codex_inplace" / "config.toml"
+        inplace_toml.parent.mkdir(parents=True, exist_ok=True)
+        inplace_toml.write_text(
+            '# Header comment\n'
+            'model = "gpt-5"\n'
+            '\n'
+            '[mcp_servers.other]\n'
+            'command = "other-mcp"\n'
+            'args = ["--keep"]\n'
+            '\n'
+            '# Comment directly above scidrawing\n'
+            '[mcp_servers.scidrawing]\n'
+            'command = "old-scidrawing"\n'
+            'args = [\n'
+            '  "--workspace",\n'
+            '  "old",\n'
+            ']\n'
+            '\n'
+            '# Comment directly above scidrawing env subtable\n'
+            '[mcp_servers.scidrawing.env]\n'
+            'CUSTOM_FLAG = "1"\n'
+            '\n'
+            '# Comment directly above profiles\n'
+            '[profiles.fast]\n'
+            'model = "o4-mini"\n',
+            encoding="utf-8",
+        )
+        res_update = setup_mcp_client(
+            "codex",
+            ws,
+            profile="full",
+            allow_roots=[extra_root],
+            prefer_python_module=True,
+            write=True,
+            config_path=inplace_toml,
+        )
+        self.assertEqual(res_update["preserved_servers"], ["other"])
+        text_after_update = inplace_toml.read_text(encoding="utf-8")
+        for kept in (
+            "# Header comment",
+            "# Comment directly above scidrawing",
+            "# Comment directly above scidrawing env subtable",
+            "# Comment directly above profiles",
+        ):
+            self.assertIn(kept, text_after_update)
+        self.assertNotIn("old-scidrawing", text_after_update)
+        parsed_update = tomllib.loads(text_after_update)
+        self.assertEqual(parsed_update["mcp_servers"]["other"], {"command": "other-mcp", "args": ["--keep"]})
+        self.assertEqual(parsed_update["mcp_servers"]["scidrawing"]["command"], res_update["command"])
+        self.assertEqual(parsed_update["mcp_servers"]["scidrawing"]["args"], res_update["args"])
+        self.assertEqual(parsed_update["mcp_servers"]["scidrawing"]["env"], {"CUSTOM_FLAG": "1"})
+        self.assertEqual(parsed_update["profiles"]["fast"], {"model": "o4-mini"})
+
+        # 4. Unsafe / unparseable TOML configs fail cleanly WITH manual TOML snippet and leave file untouched
+        unsafe_cases = [
+            ("invalid_syntax", "[mcp_servers.broken\ncommand = 123\n"),
+            ("inline_mcp_servers", 'mcp_servers = { other = { command = "x", args = [] } }\n'),
+            ("inline_scidrawing", '[mcp_servers]\nscidrawing = { command = "old", args = [] }\n'),
+            ("dotted_scidrawing", 'mcp_servers.scidrawing.command = "old"\n'),
+            ("non_table_mcp_servers", 'mcp_servers = "disabled"\n'),
+        ]
+        for label, bad_content in unsafe_cases:
+            with self.subTest(case=label):
+                bad_path = self.root / f"codex_bad_{label}.toml"
+                bad_path.write_text(bad_content, encoding="utf-8")
+                with self.assertRaises(ValueError) as ctx:
+                    setup_mcp_client("codex", ws, profile="core", write=True, config_path=bad_path)
+                msg = str(ctx.exception)
+                self.assertIn("[mcp_servers.scidrawing]", msg)
+                self.assertIn("command =", msg)
+                self.assertIn("args =", msg)
+                self.assertEqual(bad_path.read_text(encoding="utf-8"), bad_content)
+
+    def test_setup_mcp_opencode_v2_schema_and_round_trip_merge(self) -> None:
+        ws = self.root / "oc_ws"
+        ws.mkdir()
+        extra_root = self.root / "oc_extra"
+        extra_root.mkdir()
+        oc_cfg = self.root / "opencode" / "opencode.json"
+        oc_cfg.parent.mkdir(parents=True, exist_ok=True)
+        oc_cfg.write_text(
             json.dumps(
                 {
-                    "theme": "dark",
-                    "mcpServers": {
-                        "other_tool": {"command": "other-mcp", "args": ["--flag"]},
+                    "$schema": "https://opencode.ai/config.json",
+                    "theme": "system",
+                    "mcp": {
+                        "enabled": True,
+                        "servers": {
+                            "other_tool": {
+                                "type": "local",
+                                "command": ["other-mcp", "--stdio"],
+                            }
+                        },
                     },
                 },
                 indent=2,
             ),
             encoding="utf-8",
         )
+
+        # Dry-run inspects existing mcp.servers without modifying file
+        before_raw = oc_cfg.read_text(encoding="utf-8")
+        dry = setup_mcp_client("opencode", ws, profile="core", write=False, config_path=oc_cfg)
+        self.assertTrue(dry["dry_run"])
+        self.assertEqual(dry["preserved_servers"], ["other_tool"])
+        self.assertEqual(oc_cfg.read_text(encoding="utf-8"), before_raw)
+
+        # CLI --write merges under mcp.servers.scidrawing per OpenCode V2 spec
         rc, stdout, stderr = _run_cli_capture(
             [
                 "setup-mcp",
                 "--client",
-                "claude-code",
+                "opencode",
                 "--workspace",
                 str(ws),
+                "--allow-roots",
+                str(extra_root),
                 "--profile",
                 "full",
                 "--write",
                 "--config-path",
-                str(cfg_file),
+                str(oc_cfg),
             ]
         )
         self.assertEqual(rc, 0, stderr)
@@ -259,18 +538,35 @@ class TestPhase41ECliMcpFacade(unittest.TestCase):
         self.assertTrue(cli_payload["written"])
         self.assertEqual(cli_payload["preserved_servers"], ["other_tool"])
 
-        merged = json.loads(cfg_file.read_text(encoding="utf-8"))
-        self.assertEqual(merged["theme"], "dark")
-        self.assertIn("other_tool", merged["mcpServers"])
-        self.assertEqual(merged["mcpServers"]["other_tool"], {"command": "other-mcp", "args": ["--flag"]})
-        self.assertIn("scidrawing", merged["mcpServers"])
-        self.assertEqual(merged["mcpServers"]["scidrawing"]["args"][-2:], ["--profile", "full"])
+        merged = json.loads(oc_cfg.read_text(encoding="utf-8"))
+        self.assertEqual(merged["$schema"], "https://opencode.ai/config.json")
+        self.assertEqual(merged["theme"], "system")
+        self.assertTrue(merged["mcp"]["enabled"])
+        self.assertNotIn("mcpServers", merged)
+        self.assertEqual(
+            merged["mcp"]["servers"]["other_tool"],
+            {"type": "local", "command": ["other-mcp", "--stdio"]},
+        )
+        sci_entry = merged["mcp"]["servers"]["scidrawing"]
+        self.assertEqual(sci_entry["type"], "local")
+        self.assertIsInstance(sci_entry["command"], list)
+        self.assertEqual(sci_entry["command"], [cli_payload["command"], *cli_payload["args"]])
+        self.assertEqual(sci_entry["command"][-2:], ["--profile", "full"])
+        self.assertIn(str(extra_root.resolve()), sci_entry["command"])
 
-        # Fallback to `[sys.executable, "-m", "sci_fig.mcp"]` when console script is absent
-        with mock.patch.object(Path, "is_file", return_value=False):
-            cmd, prefix = detect_mcp_command()
-            self.assertEqual(Path(cmd).resolve(), Path(sys.executable).resolve())
-            self.assertEqual(prefix, ["-m", "sci_fig.mcp"])
+        # Non-object mcp or mcp.servers fails cleanly without touching disk
+        for bad_label, bad_doc in (
+            ("non_dict_mcp", {"mcp": "invalid"}),
+            ("non_dict_servers", {"mcp": {"servers": ["not-a-dict"]}}),
+        ):
+            with self.subTest(case=bad_label):
+                bad_oc = self.root / f"bad_oc_{bad_label}.json"
+                raw_bad = json.dumps(bad_doc)
+                bad_oc.write_text(raw_bad, encoding="utf-8")
+                with self.assertRaises(ValueError) as ctx:
+                    setup_mcp_client("opencode", ws, write=True, config_path=bad_oc)
+                self.assertIn("scidrawing", str(ctx.exception))
+                self.assertEqual(bad_oc.read_text(encoding="utf-8"), raw_bad)
 
     # ------------------------------------------------------------------
     # 3. Unified CLI subcommands: init, import, sync, preview, mesh shoot, analyze-ref, flow build

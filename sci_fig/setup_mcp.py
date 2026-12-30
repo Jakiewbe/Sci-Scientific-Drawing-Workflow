@@ -1,11 +1,19 @@
-"""One-command MCP client configuration generator and safe atomic JSON merger."""
+"""One-command MCP client configuration generator and safe atomic JSON/TOML merger."""
 from __future__ import annotations
 
 import json
 import os
 import sys
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, NoReturn, Sequence
+
+try:
+    import tomllib  # Python 3.11+
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
+    try:
+        import tomli as tomllib  # type: ignore[no-redef]
+    except ModuleNotFoundError:
+        tomllib = None  # type: ignore[assignment]
 
 from sci_fig.compositor.atomic import atomic_write_text
 
@@ -20,6 +28,16 @@ SUPPORTED_MCP_CLIENTS: tuple[str, ...] = (
 )
 SUPPORTED_MCP_PROFILES: tuple[str, ...] = ("core", "full")
 SERVER_KEY = "scidrawing"
+
+_TOML_SIMPLE_ESCAPES: dict[str, str] = {
+    "\\": "\\\\",
+    '"': '\\"',
+    "\b": "\\b",
+    "\t": "\\t",
+    "\n": "\\n",
+    "\f": "\\f",
+    "\r": "\\r",
+}
 
 
 def detect_mcp_command(*, prefer_python_module: bool = False) -> tuple[str, list[str]]:
@@ -41,7 +59,7 @@ def detect_mcp_command(*, prefer_python_module: bool = False) -> tuple[str, list
 
 
 def default_client_config_path(client: str) -> Path | None:
-    """Return the conventional user config JSON path for a supported MCP client."""
+    """Return the conventional user config path (JSON or TOML) for a supported MCP client."""
     home = Path.home()
     if client == "claude-code":
         return home / ".claude.json"
@@ -57,7 +75,7 @@ def default_client_config_path(client: str) -> Path | None:
     if client == "antigravity":
         return home / ".gemini" / "antigravity" / "mcp_config.json"
     if client == "codex":
-        return home / ".codex" / "mcp.json"
+        return home / ".codex" / "config.toml"
     if client == "opencode":
         return home / ".config" / "opencode" / "opencode.json"
     if client == "generic":
@@ -65,7 +83,7 @@ def default_client_config_path(client: str) -> Path | None:
     raise ValueError(f"Unsupported MCP client {client!r}; choose from {SUPPORTED_MCP_CLIENTS}")
 
 
-def _read_existing_config(path: Path) -> dict[str, Any]:
+def _read_existing_json_config(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
     raw = path.read_text(encoding="utf-8-sig").strip()
@@ -80,6 +98,309 @@ def _read_existing_config(path: Path) -> dict[str, Any]:
     return parsed
 
 
+def _toml_quote(value: str) -> str:
+    """Serialize a Python string as a valid TOML 1.0 basic string."""
+    out: list[str] = ['"']
+    for ch in value:
+        esc = _TOML_SIMPLE_ESCAPES.get(ch)
+        if esc is not None:
+            out.append(esc)
+        else:
+            code = ord(ch)
+            if code < 0x20 or code == 0x7F:
+                out.append(f"\\u{code:04x}")
+            else:
+                out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def _render_codex_toml_section(command: str, args: Sequence[str]) -> str:
+    quoted_args = ", ".join(_toml_quote(a) for a in args)
+    return (
+        f"[mcp_servers.{SERVER_KEY}]\n"
+        f"command = {_toml_quote(command)}\n"
+        f"args = [{quoted_args}]\n"
+    )
+
+
+def _scan_toml_headers(lines: list[str]) -> tuple[list[tuple[int, str, str]], list[bool]]:
+    """Lexically scan TOML lines to locate real table (`[...]`) and AOT (`[[...]]`) headers.
+
+    Tracks single-line and multi-line basic/literal strings plus bracket/brace nesting so
+    strings like `\"\"\"\\n[mcp_servers.scidrawing]\\n\"\"\"` or nested arrays are never
+    misidentified as section headers.
+    """
+    headers: list[tuple[int, str, str]] = []
+    starts_normal: list[bool] = []
+    state = "NORMAL"  # NORMAL | ML_BASIC | ML_LITERAL
+    bracket_depth = 0
+    brace_depth = 0
+
+    for line_no, line in enumerate(lines):
+        is_normal_start = state == "NORMAL" and bracket_depth == 0 and brace_depth == 0
+        starts_normal.append(is_normal_start)
+
+        if is_normal_start:
+            stripped = line.lstrip(" \t")
+            if stripped.startswith("[["):
+                headers.append((line_no, "aot", line))
+            elif stripped.startswith("["):
+                headers.append((line_no, "table", line))
+
+        i = 0
+        n = len(line)
+        while i < n:
+            if state == "NORMAL":
+                ch = line[i]
+                if ch == "#":
+                    break
+                if line.startswith('"""', i):
+                    state = "ML_BASIC"
+                    i += 3
+                    continue
+                if line.startswith("'''", i):
+                    state = "ML_LITERAL"
+                    i += 3
+                    continue
+                if ch == '"':
+                    i += 1
+                    while i < n:
+                        if line[i] == "\\":
+                            i += 2
+                            continue
+                        if line[i] == '"':
+                            i += 1
+                            break
+                        i += 1
+                    continue
+                if ch == "'":
+                    i += 1
+                    while i < n and line[i] != "'":
+                        i += 1
+                    if i < n:
+                        i += 1
+                    continue
+                if ch == "[":
+                    bracket_depth += 1
+                elif ch == "]":
+                    bracket_depth = max(0, bracket_depth - 1)
+                elif ch == "{":
+                    brace_depth += 1
+                elif ch == "}":
+                    brace_depth = max(0, brace_depth - 1)
+                i += 1
+            elif state == "ML_BASIC":
+                if line[i] == "\\":
+                    i += 2
+                    continue
+                if line.startswith('"""', i):
+                    # In TOML, up to 2 trailing quotes can precede the closing delimiter.
+                    end = i + 3
+                    while end < n and line[end] == '"':
+                        end += 1
+                    state = "NORMAL"
+                    i = end
+                    continue
+                i += 1
+            else:  # ML_LITERAL
+                if line.startswith("'''", i):
+                    end = i + 3
+                    while end < n and line[end] == "'":
+                        end += 1
+                    state = "NORMAL"
+                    i = end
+                    continue
+                i += 1
+
+    return headers, starts_normal
+
+
+def _toml_header_is_target(header_line: str) -> bool:
+    """Return True iff `header_line` is a standard table header for `[mcp_servers.scidrawing]`."""
+    if tomllib is None:
+        return False
+    try:
+        parsed = tomllib.loads(header_line + "\n")
+    except Exception:
+        return False
+    return parsed == {"mcp_servers": {SERVER_KEY: {}}}
+
+
+def _merge_codex_toml(
+    raw: str,
+    command: str,
+    args: Sequence[str],
+    *,
+    path: Path,
+) -> tuple[str, list[str]]:
+    """Safely merge `[mcp_servers.scidrawing]` into a Codex TOML config, preserving comments/sections.
+
+    Raises ValueError with the exact TOML snippet whenever the existing file cannot be parsed
+    or safely merged without risking corruption to user-authored TOML structures.
+    """
+    snippet = _render_codex_toml_section(command, args)
+
+    def _fail(reason: str) -> NoReturn:
+        raise ValueError(
+            f"Cannot safely update Codex TOML config '{path}': {reason}.\n"
+            f"Existing file was left untouched. Add or update this TOML snippet manually:\n\n"
+            f"{snippet}"
+        )
+
+    if not raw.strip():
+        return snippet, []
+
+    if tomllib is None:
+        _fail("Python 3.11+ 'tomllib' (or 'tomli') is required to merge existing TOML safely")
+
+    try:
+        parsed_before = tomllib.loads(raw)
+    except Exception as exc:
+        _fail(f"existing file contains invalid TOML ({exc})")
+
+    existing_servers_raw = parsed_before.get("mcp_servers")
+    if existing_servers_raw is None:
+        existing_servers: dict[str, Any] = {}
+    elif isinstance(existing_servers_raw, dict):
+        existing_servers = existing_servers_raw
+    else:
+        _fail("'mcp_servers' is not a TOML table")
+
+    if SERVER_KEY in existing_servers and not isinstance(existing_servers[SERVER_KEY], dict):
+        _fail(f"'mcp_servers.{SERVER_KEY}' is not a TOML table")
+
+    preserved_servers = sorted(k for k in existing_servers if k != SERVER_KEY)
+
+    lines = raw.splitlines()
+    headers, starts_normal = _scan_toml_headers(lines)
+    matching = [
+        idx
+        for idx, (_line_no, kind, raw_line) in enumerate(headers)
+        if kind == "table" and _toml_header_is_target(raw_line)
+    ]
+
+    if SERVER_KEY in existing_servers:
+        if len(matching) != 1:
+            _fail(
+                f"'mcp_servers.{SERVER_KEY}' is defined via inline table, dotted key, or implicit "
+                f"sub-table rather than a standalone [mcp_servers.{SERVER_KEY}] section"
+            )
+        hdr_idx = matching[0]
+        start_line = headers[hdr_idx][0]
+        next_header_line = headers[hdr_idx + 1][0] if hdr_idx + 1 < len(headers) else len(lines)
+
+        # Preserve any blank lines and leading comments belonging to the following section (or EOF).
+        end_line = next_header_line
+        while end_line > start_line + 1 and starts_normal[end_line - 1]:
+            candidate = lines[end_line - 1]
+            if candidate.strip() == "" or candidate.lstrip(" \t").startswith("#"):
+                end_line -= 1
+            else:
+                break
+
+        new_lines = lines[:start_line] + snippet.splitlines() + lines[end_line:]
+        merged_text = "\n".join(new_lines) + "\n"
+    else:
+        prefix = raw.rstrip("\r\n")
+        merged_text = f"{prefix}\n\n{snippet}"
+
+    try:
+        parsed_after = tomllib.loads(merged_text)
+    except Exception as exc:
+        _fail(
+            f"merged TOML failed validation ({exc}); existing 'mcp_servers' may be an inline table"
+        )
+
+    after_servers = parsed_after.get("mcp_servers")
+    if not isinstance(after_servers, dict) or SERVER_KEY not in after_servers:
+        _fail(f"merged TOML missing [mcp_servers.{SERVER_KEY}] table")
+    after_entry = after_servers[SERVER_KEY]
+    if not isinstance(after_entry, dict) or after_entry.get("command") != command or after_entry.get("args") != list(args):
+        _fail(f"merged [mcp_servers.{SERVER_KEY}] entry did not round-trip cleanly")
+
+    for key, before_val in parsed_before.items():
+        if key == "mcp_servers":
+            continue
+        if key not in parsed_after or parsed_after[key] != before_val:
+            _fail(f"post-merge check detected unexpected change to top-level TOML key {key!r}")
+
+    for srv_key, before_srv in existing_servers.items():
+        if srv_key == SERVER_KEY:
+            continue
+        if srv_key not in after_servers or after_servers[srv_key] != before_srv:
+            _fail(f"post-merge check detected unexpected change to [mcp_servers.{srv_key}]")
+
+    return merged_text, preserved_servers
+
+
+def _merge_opencode_json(
+    existing: dict[str, Any],
+    entry: dict[str, Any],
+    *,
+    path: Path,
+    snippet_text: str,
+) -> tuple[dict[str, Any], list[str]]:
+    mcp_raw = existing.get("mcp")
+    if mcp_raw is None:
+        mcp_obj: dict[str, Any] = {}
+    elif isinstance(mcp_raw, dict):
+        mcp_obj = dict(mcp_raw)
+    else:
+        raise ValueError(
+            f"Existing OpenCode MCP config '{path}' has non-object 'mcp'; refusing to overwrite.\n"
+            f"Add this snippet manually:\n\n{snippet_text}"
+        )
+
+    servers_raw = mcp_obj.get("servers")
+    if servers_raw is None:
+        servers: dict[str, Any] = {}
+    elif isinstance(servers_raw, dict):
+        servers = dict(servers_raw)
+    else:
+        raise ValueError(
+            f"Existing OpenCode MCP config '{path}' has non-object 'mcp.servers'; refusing to overwrite.\n"
+            f"Add this snippet manually:\n\n{snippet_text}"
+        )
+
+    preserved_servers = sorted(k for k in servers if k != SERVER_KEY)
+    servers[SERVER_KEY] = entry
+    mcp_obj["servers"] = servers
+    merged = dict(existing)
+    merged["mcp"] = mcp_obj
+    return merged, preserved_servers
+
+
+def _inspect_preserved_servers(client: str, target_path: Path) -> list[str]:
+    """Best-effort inspection of other configured MCP servers during dry-run."""
+    try:
+        if client == "codex":
+            if tomllib is None:
+                return []
+            raw = target_path.read_text(encoding="utf-8-sig")
+            if not raw.strip():
+                return []
+            parsed = tomllib.loads(raw)
+            servers_raw = parsed.get("mcp_servers")
+            if isinstance(servers_raw, dict):
+                return sorted(k for k in servers_raw if k != SERVER_KEY)
+            return []
+        existing = _read_existing_json_config(target_path)
+        if client == "opencode":
+            mcp_raw = existing.get("mcp")
+            if isinstance(mcp_raw, dict):
+                servers_raw = mcp_raw.get("servers")
+                if isinstance(servers_raw, dict):
+                    return sorted(k for k in servers_raw if k != SERVER_KEY)
+            return []
+        servers_raw = existing.get("mcpServers")
+        if isinstance(servers_raw, dict):
+            return sorted(k for k in servers_raw if k != SERVER_KEY)
+        return []
+    except Exception:
+        return []
+
+
 def setup_mcp_client(
     client: str,
     workspace: Path,
@@ -92,10 +413,17 @@ def setup_mcp_client(
 ) -> dict[str, Any]:
     """Build (and optionally atomically merge) an MCP server entry for `scidrawing`.
 
-    By default (`write=False`), performs a pure dry-run returning the JSON snippet and
+    Client schemas:
+    - `codex`: TOML `[mcp_servers.scidrawing]` in `~/.codex/config.toml` (comment-preserving merge;
+      fails cleanly with snippet if existing TOML is unsafe or unparseable).
+    - `opencode`: OpenCode V2 JSON `mcp.servers.scidrawing` with `type: "local"` and
+      `command: [exe, ...args]` in `~/.config/opencode/opencode.json`.
+    - `claude-code`, `claude-desktop`, `cursor`, `antigravity`, `generic`:
+      standard JSON `mcpServers.scidrawing` with `command` and `args`.
+
+    By default (`write=False`), performs a pure dry-run returning the formatted config snippet and
     resolved target config path without modifying any file on disk. When `write=True`,
-    merges cleanly into existing JSON preserving all other top-level keys and unrelated
-    `mcpServers` entries via atomic replacement.
+    merges cleanly preserving unrelated keys/sections/servers via atomic replacement.
     """
     if client not in SUPPORTED_MCP_CLIENTS:
         raise ValueError(f"Unsupported MCP client {client!r}; choose from {SUPPORTED_MCP_CLIENTS}")
@@ -116,8 +444,22 @@ def setup_mcp_client(
         args.extend(["--allow-roots", str(rp)])
         extra_roots.append(str(rp))
     args.extend(["--profile", profile])
-    entry: dict[str, Any] = {"command": command, "args": args}
-    snippet: dict[str, Any] = {"mcpServers": {SERVER_KEY: entry}}
+
+    if client == "codex":
+        config_format = "toml"
+        entry: dict[str, Any] = {"command": command, "args": args}
+        snippet: dict[str, Any] = {"mcp_servers": {SERVER_KEY: entry}}
+        snippet_text = _render_codex_toml_section(command, args)
+    elif client == "opencode":
+        config_format = "json"
+        entry = {"type": "local", "command": [command, *args]}
+        snippet = {"mcp": {"servers": {SERVER_KEY: entry}}}
+        snippet_text = json.dumps(snippet, indent=2, ensure_ascii=False) + "\n"
+    else:
+        config_format = "json"
+        entry = {"command": command, "args": args}
+        snippet = {"mcpServers": {SERVER_KEY: entry}}
+        snippet_text = json.dumps(snippet, indent=2, ensure_ascii=False) + "\n"
 
     target_path = Path(config_path).resolve() if config_path is not None else default_client_config_path(client)
     preserved_servers: list[str] = []
@@ -127,34 +469,44 @@ def setup_mcp_client(
             raise ValueError(
                 "client='generic' with write=True requires an explicit --config-path destination"
             )
-        existing = _read_existing_config(target_path)
-        servers_raw = existing.get("mcpServers")
-        if servers_raw is None:
-            servers: dict[str, Any] = {}
-        elif isinstance(servers_raw, dict):
-            servers = dict(servers_raw)
-        else:
-            raise ValueError(
-                f"Existing MCP config '{target_path}' has non-object 'mcpServers'; refusing to overwrite"
+        if client == "codex":
+            existing_raw = target_path.read_text(encoding="utf-8-sig") if target_path.exists() else ""
+            merged_text, preserved_servers = _merge_codex_toml(
+                existing_raw, command, args, path=target_path
             )
-        preserved_servers = sorted(k for k in servers if k != SERVER_KEY)
-        servers[SERVER_KEY] = entry
-        merged = dict(existing)
-        merged["mcpServers"] = servers
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(target_path, json.dumps(merged, indent=2, ensure_ascii=False) + "\n")
-    elif target_path is not None and target_path.is_file():
-        try:
-            existing = _read_existing_config(target_path)
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(target_path, merged_text)
+        elif client == "opencode":
+            existing = _read_existing_json_config(target_path)
+            merged, preserved_servers = _merge_opencode_json(
+                existing, entry, path=target_path, snippet_text=snippet_text
+            )
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(target_path, json.dumps(merged, indent=2, ensure_ascii=False) + "\n")
+        else:
+            existing = _read_existing_json_config(target_path)
             servers_raw = existing.get("mcpServers")
-            if isinstance(servers_raw, dict):
-                preserved_servers = sorted(k for k in servers_raw if k != SERVER_KEY)
-        except (OSError, ValueError):
-            preserved_servers = []
+            if servers_raw is None:
+                servers: dict[str, Any] = {}
+            elif isinstance(servers_raw, dict):
+                servers = dict(servers_raw)
+            else:
+                raise ValueError(
+                    f"Existing MCP config '{target_path}' has non-object 'mcpServers'; refusing to overwrite"
+                )
+            preserved_servers = sorted(k for k in servers if k != SERVER_KEY)
+            servers[SERVER_KEY] = entry
+            merged = dict(existing)
+            merged["mcpServers"] = servers
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(target_path, json.dumps(merged, indent=2, ensure_ascii=False) + "\n")
+    elif target_path is not None and target_path.is_file():
+        preserved_servers = _inspect_preserved_servers(client, target_path)
 
     return {
         "ok": True,
         "client": client,
+        "format": config_format,
         "profile": profile,
         "server_name": SERVER_KEY,
         "workspace": str(ws),
@@ -163,6 +515,7 @@ def setup_mcp_client(
         "args": args,
         "entry": entry,
         "config": snippet,
+        "config_text": snippet_text,
         "config_path": str(target_path) if target_path is not None else None,
         "written": bool(write),
         "dry_run": not bool(write),

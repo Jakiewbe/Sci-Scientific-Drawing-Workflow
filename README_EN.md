@@ -53,21 +53,23 @@ py -3.12 -m venv .venv
 
 ### Three-step low-barrier workflow (from a folder or PPTX draft)
 
-Already have plots, photos, meshes, or a PowerPoint draft? Skip writing YAML from scratch:
+Already have plots, photos, meshes, or a PowerPoint draft? Skip writing YAML from scratch (choose one starting path):
 
 ```powershell
-# 1. Start fast: scaffold from an asset folder or import an existing PPTX draft
+# 1a. Start from an asset folder -> generates my_figures/flow.yaml
 .venv/Scripts/scidrawing.exe init my_figures/ --journal nature_double --out my_figures/flow.yaml
+
+# 1b. Or import an existing PPTX draft -> generates build/imported/flow.yaml (use that path in steps 2–3)
 .venv/Scripts/scidrawing.exe import draft.pptx --out build/imported --journal nature_double
 
-# 2. Iterate interactively: live SVG inspector, deterministic autofix + write-back, or PPTX sync
+# 2. Iterate interactively: live SVG inspector or deterministic autofix + write-back
+#    (replace my_figures/flow.yaml with build/imported/flow.yaml if you started from 1b)
 .venv/Scripts/scidrawing.exe preview my_figures/flow.yaml
 .venv/Scripts/scidrawing.exe flow build my_figures/flow.yaml --out build/fig1 --autofix --write-back --journal nature_double
-.venv/Scripts/scidrawing.exe sync edited.pptx --to my_figures/flow.yaml
 
-# 3. Deliver cleanly: 600 DPI TIFF export + five-format review
-.venv/Scripts/scidrawing.exe export build/fig1 --formats tiff --dpi 600
-.venv/Scripts/scidrawing.exe review build/fig1 --journal nature_double
+# 3. Atomic delivery: sync PPTX edits, rebuild at final quality, strictly audit, export 600 DPI, and review all 5 formats
+#    (omit `--sync edited.pptx` if you did not edit PPTX; `sync` alone only updates YAML and requires a rebuild before export)
+.venv/Scripts/scidrawing.exe deliver my_figures/flow.yaml --sync edited.pptx --out build/fig1 --journal nature_double --strict
 ```
 
 You can also shoot multi-view transparent Cycles studio PNGs from any workspace 3D mesh via `scidrawing mesh shoot model.glb --out build/shots`, or extract a zero-pixel-copy `free_canvas` layout skeleton from a reference figure via `scidrawing analyze-ref ref.png --skeleton-out skeleton.yaml`.

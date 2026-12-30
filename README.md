@@ -53,21 +53,22 @@ py -3.12 -m venv .venv
 
 ### 三步低门槛出图（从文件夹或 PPT 草稿起手）
 
-手头已有实验图、SVG、3D 模型或 PowerPoint 草稿时，不必从零手写 YAML：
+手头已有实验图、SVG、3D 模型或 PowerPoint 草稿时，不必从零手写 YAML（二选一起手）：
 
 ```powershell
-# 1. 一键起手：扫描素材文件夹，或直接导入 PPTX 草稿
+# 1a. 从素材文件夹起手 -> 生成 my_figures/flow.yaml
 .venv/Scripts/scidrawing.exe init my_figures/ --journal nature_double --out my_figures/flow.yaml
+
+# 1b. 或从已有 PPTX 草稿起手 -> 生成 build/imported/flow.yaml（后续步骤将路径替换为该文件）
 .venv/Scripts/scidrawing.exe import draft.pptx --out build/imported --journal nature_double
 
-# 2. 可视化微调：本地实时预览拖拽 / 自动避让回写 / 把 PPT 改好的位置同步回 YAML
+# 2. 可视化微调：本地实时预览拖拽 / 自动避让并回写 YAML（若走 1b，请改为 build/imported/flow.yaml）
 .venv/Scripts/scidrawing.exe preview my_figures/flow.yaml
 .venv/Scripts/scidrawing.exe flow build my_figures/flow.yaml --out build/fig1 --autofix --write-back --journal nature_double
-.venv/Scripts/scidrawing.exe sync edited.pptx --to my_figures/flow.yaml
 
-# 3. 交付检查：一站式审计、导出 600 DPI TIFF 与五格式体检
-.venv/Scripts/scidrawing.exe export build/fig1 --formats tiff --dpi 600
-.venv/Scripts/scidrawing.exe review build/fig1 --journal nature_double
+# 3. 原子交付：同步 PPTX 改动后自动以 final 质量重建、严格审计、导出 600 DPI 并复检五格式（避免旧版导出残留）
+#    若未改动 PPTX，省略 `--sync edited.pptx` 即可；单独 `sync` 仅回写 YAML，导出前必须重建
+.venv/Scripts/scidrawing.exe deliver my_figures/flow.yaml --sync edited.pptx --out build/fig1 --journal nature_double --strict
 ```
 
 此外，对外部 3D 模型可用 `scidrawing mesh shoot model.glb --out build/shots` 批量拍摄多视角透明棚拍图，对参考顶刊图可用 `scidrawing analyze-ref ref.png --skeleton-out skeleton.yaml` 提取无像素拷贝的 `free_canvas` 布局骨架。
