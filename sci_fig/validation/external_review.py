@@ -124,7 +124,7 @@ def _palette(colors, findings):
     return {"palette": palette, "cvd_min_delta_e": cvd}
 
 
-def _review_image(path, spec, width, findings, *, check_text_residue=True):
+def _review_image(path, spec, width, findings, *, check_text_residue=True, expected_dpi=None):
     with Image.open(path) as source:
         dpi = source.info.get("dpi")
         if dpi:
@@ -132,7 +132,7 @@ def _review_image(path, spec, width, findings, *, check_text_residue=True):
         mode = source.mode
         if mode not in ("RGB","RGBA"):
             findings.append(_finding("RASTER_COLOR_MODE",f"Raster mode is {mode}.","Supply an RGB or RGBA master."))
-        expected = 600 if path.suffix.lower() in (".tiff",".tif") else 300
+        expected = expected_dpi if expected_dpi is not None else (600 if path.suffix.lower() in (".tiff",".tif") else 300)
         if path.suffix.lower() in (".tiff",".tif",".png"):
             if not dpi or len(dpi)!=2 or any(not math.isfinite(v) or abs(v-expected)>1 for v in dpi):
                 findings.append(_finding("DPI_METADATA_MISMATCH",f"Expected {expected} DPI, found {dpi}.",
@@ -604,7 +604,162 @@ def _review_pdf(path, spec, width, findings):
     return dict(format="pdf",page_count=len(pages),size_mm=pages[0],images=images,color_modes=sorted(colors))
 
 
-def _review_directory(path, journal, width, findings, *, check_svg_geometry=False):
+def _review_directory(path, journal, width, findings, *, check_svg_geometry=False, export_dir=None, expected_dpi=None):
+    if export_dir is not None:
+        exp_root = Path(export_dir).resolve()
+        proj_root = path.resolve()
+        svg_path = path / "figure_editable.svg"
+        pptx_path = path / "figure_editable.pptx"
+        manifest_path = exp_root / "export_manifest.json"
+        receipt = None
+        if manifest_path.is_file() and manifest_path.resolve().is_relative_to(exp_root):
+            try:
+                loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    receipt = loaded
+            except (OSError, ValueError, TypeError, RecursionError):
+                receipt = None
+
+        manifest_dpi = None
+        if isinstance(receipt, dict):
+            raw_dpi = receipt.get("dpi")
+            if isinstance(raw_dpi, int) and not isinstance(raw_dpi, bool) and raw_dpi > 0:
+                manifest_dpi = raw_dpi
+        eff_export_dpi = expected_dpi or manifest_dpi or 600
+
+        outputs = receipt.get("outputs") if isinstance(receipt, dict) and isinstance(receipt.get("outputs"), dict) else {}
+        proj_manifest_path = proj_root / "export_manifest.json"
+        proj_receipt = None
+        if proj_manifest_path.is_file() and proj_manifest_path.resolve().is_relative_to(proj_root):
+            try:
+                loaded_pr = json.loads(proj_manifest_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_pr, dict):
+                    proj_receipt = loaded_pr
+            except (OSError, ValueError, TypeError, RecursionError):
+                proj_receipt = None
+        proj_outputs = (
+            proj_receipt.get("outputs")
+            if isinstance(proj_receipt, dict) and isinstance(proj_receipt.get("outputs"), dict)
+            else {}
+        )
+
+        # Check root SVG/PPTX and manifest source hash consistency first
+        svg_sha = hashlib.sha256(svg_path.read_bytes()).hexdigest() if (svg_path.is_file() and svg_path.resolve().is_relative_to(proj_root)) else None
+        pptx_sha = hashlib.sha256(pptx_path.read_bytes()).hexdigest() if (pptx_path.is_file() and pptx_path.resolve().is_relative_to(proj_root)) else None
+        proj_receipt_fresh = bool(
+            isinstance(proj_receipt, dict)
+            and svg_sha
+            and proj_receipt.get("source_svg_sha256") == svg_sha
+        )
+
+        def _safe_export_file(fmt_key, fallbacks, *, allow_proj_fallback=False):
+            entry = outputs.get(fmt_key)
+            if isinstance(entry, dict) and isinstance(entry.get("filename"), str):
+                fname = entry["filename"]
+                if Path(fname).name == fname and ":" not in fname:
+                    cand = exp_root / fname
+                    if cand.resolve().is_relative_to(exp_root):
+                        return cand, exp_root, entry, eff_export_dpi
+            if allow_proj_fallback and proj_receipt_fresh:
+                p_entry = proj_outputs.get(fmt_key)
+                if isinstance(p_entry, dict) and isinstance(p_entry.get("filename"), str):
+                    fname = p_entry["filename"]
+                    if Path(fname).name == fname and ":" not in fname:
+                        cand = proj_root / fname
+                        if cand.is_file() and cand.resolve().is_relative_to(proj_root):
+                            p_dpi = proj_receipt.get("dpi")
+                            eff_p_dpi = p_dpi if (isinstance(p_dpi, int) and not isinstance(p_dpi, bool) and p_dpi > 0) else 300
+                            return cand, proj_root, p_entry, eff_p_dpi
+            for fb in fallbacks:
+                cand = exp_root / fb
+                if cand.is_file() and cand.resolve().is_relative_to(exp_root):
+                    return cand, exp_root, entry if isinstance(entry, dict) else None, eff_export_dpi
+            return exp_root / fallbacks[0], exp_root, entry if isinstance(entry, dict) else None, eff_export_dpi
+
+        pdf_file, pdf_bound, pdf_entry, _ = _safe_export_file("pdf", ("figure.pdf",), allow_proj_fallback=True)
+        png_file, png_bound, png_entry, png_dpi = _safe_export_file(
+            "png", (f"figure_{eff_export_dpi}dpi.png", "figure_300dpi.png"), allow_proj_fallback=True
+        )
+        tiff_file, tiff_bound, tiff_entry, tiff_dpi = _safe_export_file(
+            "tiff",
+            (f"figure_{eff_export_dpi}dpi.tif", f"figure_{eff_export_dpi}dpi.tiff", "figure_600dpi.tif", "figure_600dpi.tiff"),
+            allow_proj_fallback=False,
+        )
+
+        if receipt is None:
+            findings.append(_finding("EXPORT_MISMATCH", f"Missing or unreadable export_manifest.json in {exp_root.name}.",
+                                     "Re-run scidrawing deliver to regenerate consistent 5-format exports.", "error"))
+        else:
+            if not svg_sha or receipt.get("source_svg_sha256") != svg_sha:
+                findings.append(_finding("EXPORT_MISMATCH", "Export manifest source_svg_sha256 does not match current figure_editable.svg.",
+                                         "Re-run scidrawing deliver to rebuild and re-export all formats.", "error"))
+            if receipt.get("source_pptx_sha256") and (not pptx_sha or receipt.get("source_pptx_sha256") != pptx_sha):
+                findings.append(_finding("EXPORT_MISMATCH", "Export manifest source_pptx_sha256 does not match current figure_editable.pptx.",
+                                         "Re-run scidrawing deliver to rebuild and re-export all formats.", "error"))
+
+        # Detect any competing/untracked stale TIFF files in export_dir
+        manifest_tiff_name = tiff_entry.get("filename") if isinstance(tiff_entry, dict) else None
+        if exp_root.is_dir():
+            for stale_cand in sorted(exp_root.iterdir()):
+                if not stale_cand.is_file():
+                    continue
+                if stale_cand.suffix.lower() in (".tif", ".tiff") and stale_cand.name.startswith("figure"):
+                    if manifest_tiff_name is None or stale_cand.name != manifest_tiff_name:
+                        findings.append(_finding(
+                            "EXPORT_MISMATCH",
+                            f"Untracked or stale TIFF deliverable '{stale_cand.name}' found in {exp_root.name}.",
+                            "Remove stale exports and re-run scidrawing deliver.",
+                            "error",
+                        ))
+
+        items = [
+            ("svg", svg_path, proj_root, None, None),
+            ("pptx", pptx_path, proj_root, None, None),
+            ("pdf", pdf_file, pdf_bound, pdf_entry, None),
+            ("png", png_file, png_bound, png_entry, png_dpi),
+            ("tiff", tiff_file, tiff_bound, tiff_entry, tiff_dpi),
+        ]
+        reports = {}
+        reviewed_files = {}
+        physical = None
+        for kind, f, root_bound, entry, fmt_dpi in items:
+            if not f.is_file() or not f.resolve().is_relative_to(root_bound):
+                findings.append(_finding("MISSING_DELIVERABLE", f.name, "Supply the missing file via scidrawing deliver.", "error"))
+                continue
+            if kind in ("pdf", "png", "tiff"):
+                expected_sha = entry.get("sha256") if isinstance(entry, dict) else None
+                actual_sha = hashlib.sha256(f.read_bytes()).hexdigest()
+                if not expected_sha or actual_sha != expected_sha:
+                    findings.append(_finding(
+                        "EXPORT_MISMATCH",
+                        f"Exported {kind.upper()} '{f.name}' hash does not match export_manifest.json (stale or tampered deliverable).",
+                        "Re-run scidrawing deliver to regenerate synchronized deliverables.",
+                        "error",
+                    ))
+            reviewed_files[kind] = str(f)
+            report = review_external_figure(
+                f,
+                journal=journal,
+                target_width_mm=width or (physical[0] if physical else None),
+                check_svg_geometry=check_svg_geometry if kind == "svg" else False,
+                expected_dpi=fmt_dpi,
+                _standalone=False,
+            )
+            metrics = report["metrics"]
+            reports[kind] = report
+            if kind == "svg" and metrics.get("size_mm") and all(metrics["size_mm"]):
+                physical = metrics["size_mm"]
+            if physical and (metrics.get("pixels") or metrics.get("size_mm") and all(metrics["size_mm"])):
+                if "pixels" in metrics:
+                    check_dpi = fmt_dpi or (600 if kind == "tiff" else 300)
+                    mismatch = any(abs(v - mm * check_dpi / 25.4) > 1.1 for v, mm in zip(metrics["pixels"], physical))
+                else:
+                    mismatch = any(abs(v - mm) > (1 if kind == "pdf" else .1) for v, mm in zip(metrics["size_mm"], physical))
+                if mismatch:
+                    findings.append(_finding("DELIVERY_SIZE_MISMATCH", f.name, "Match the physical SVG dimensions.", "error"))
+            findings.extend(dict(item, file=f.name) for item in report["findings"])
+        return dict(format="project", export_dir=str(exp_root), reviewed_files=reviewed_files, files=reports)
+
     files = {"svg":"figure_editable.svg","pptx":"figure_editable.pptx","pdf":"figure.pdf",
              "png":"figure_300dpi.png","tiff":"figure_600dpi.tiff"}
     # Prefer an explicitly assembled delivery. The CLI exports into exports/
@@ -669,12 +824,14 @@ def review_external_figure(
     journal: str = "nature_double",
     target_width_mm: float | None = None,
     check_svg_geometry: bool = False,
+    export_dir: Path | None = None,
+    expected_dpi: int | None = None,
     _standalone: bool = True,
 ) -> dict:
     path = Path(path)
     suffix = path.suffix.lower()
     inspect = (
-        (lambda p, s, w, f: _review_image(p, s, w, f, check_text_residue=_standalone))
+        (lambda p, s, w, f: _review_image(p, s, w, f, check_text_residue=_standalone, expected_dpi=expected_dpi))
         if suffix in RASTERS
         else {
             ".svg": (lambda p, s, w, f: _review_svg(p, s, w, f, check_svg_geometry=check_svg_geometry)),
@@ -687,7 +844,15 @@ def review_external_figure(
                                   (not math.isfinite(target_width_mm) or target_width_mm <= 0)):
         findings.append(_finding("INVALID_TARGET", "Invalid review target.", "Choose a preset and a positive width.", "error"))
     elif path.is_dir():
-        metrics = _review_directory(path, journal, target_width_mm, findings, check_svg_geometry=check_svg_geometry)
+        metrics = _review_directory(
+            path,
+            journal,
+            target_width_mm,
+            findings,
+            check_svg_geometry=check_svg_geometry,
+            export_dir=export_dir,
+            expected_dpi=expected_dpi,
+        )
     elif not path.exists():
         findings.append(_finding("FILE_NOT_FOUND", f"Figure not found: {path.name!r}.",
                                  "Check the input path relative to the current directory.", "error"))

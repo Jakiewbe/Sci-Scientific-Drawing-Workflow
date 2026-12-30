@@ -243,6 +243,7 @@ def audit_figure_project(
     journal_preset: str = "custom",
     base_dir: Optional[Path] = None,
     strict_aesthetic: bool = False,
+    check_svg_geometry: bool = False,
 ) -> Dict[str, Any]:
     """Run complete L1-L5 deterministic audit on a compiled figure.project/ directory.
 
@@ -387,7 +388,12 @@ def audit_figure_project(
 
         # L5: Publication compliance, ACTUAL deliverable effective PPI, rendered font floor & SVG/PPTX integrity
         pub_issues, pub_metrics = audit_publication_compliance(
-            eff_ir, project_dir, journal_preset=journal_preset, render_metrics=render_metrics, base_dir=resolve_base
+            eff_ir,
+            project_dir,
+            journal_preset=journal_preset,
+            render_metrics=render_metrics,
+            base_dir=resolve_base,
+            check_svg_geometry=check_svg_geometry,
         )
         issues.extend(pub_issues)
 

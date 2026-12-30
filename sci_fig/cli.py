@@ -356,6 +356,21 @@ def main(argv=None) -> int:
     p_exp.add_argument("--out-dir", type=Path, default=None, help="Output directory (default: <project_dir>/exports)")
     p_exp.add_argument("--allow-draft", action="store_true", help="Explicitly permit exporting a draft-quality preview project")
 
+    p_del = sub.add_parser("deliver", help="Atomic strict publication delivery (optional PPTX sync + final rebuild + audit + text truth + 5-format export & review)")
+    p_del.add_argument("flow_yaml", type=Path, help="Source flow.yaml specification")
+    p_del.add_argument("--out", type=Path, required=True, help="Target figure.project output directory")
+    p_del.add_argument("--sync", dest="sync_pptx", type=Path, default=None, help="Optional edited PPTX to sync before final rebuild")
+    p_del.add_argument("--slide", type=int, default=0, help="0-based slide index for --sync PPTX (default: 0)")
+    p_del.add_argument("--journal", default="nature_double", choices=_ALL_JOURNAL_CHOICES, help="Journal compliance preset (default: nature_double)")
+    p_del.add_argument("--formats", default="pdf,png,tiff", help="Comma-separated export formats: pdf,png,tiff (default: pdf,png,tiff)")
+    p_del.add_argument("--dpi", type=int, default=600, help="Publication raster export DPI in [150, 1200] (default: 600)")
+    p_del.add_argument("--manifest", dest="manifest_path", type=Path, default=None, help="Optional scientific text truth manifest JSON")
+    p_del.add_argument("--export-dir", type=Path, default=None, help="Optional custom export directory (default: <out>/exports)")
+    p_del.add_argument("--paper-style", default=None, help="Optional built-in paper style name or local YAML/JSON")
+    p_del.add_argument("--strict", action="store_true", help="Fail delivery on warnings as well as errors")
+    p_del.add_argument("--no-svg-geometry", action="store_true", help="Skip headless Chrome CDP SVG glyph geometry QA")
+    p_del.add_argument("--allow-draft", action="store_true", help="Explicitly permit exporting a draft-quality project")
+
     p_lay = sub.add_parser("layout", help="Generate deterministic physical-mm layout coordinates for a narrative preset")
     p_lay.add_argument("--preset", required=True, choices=list(LAYOUT_PRESETS))
     p_lay.add_argument("--width-mm", type=float, default=183.0)
@@ -623,6 +638,32 @@ def main(argv=None) -> int:
             )
             print(json.dumps(res, indent=2, ensure_ascii=False))
             return 0
+        except Exception as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    if args.cmd == "deliver":
+        try:
+            from sci_fig.deliver import deliver_figure
+
+            fmts = [f.strip() for f in args.formats.split(",") if f.strip()]
+            res = deliver_figure(
+                args.flow_yaml,
+                args.out,
+                sync_pptx=args.sync_pptx,
+                slide_index=args.slide,
+                journal=args.journal,
+                formats=fmts,
+                dpi=args.dpi,
+                strict=bool(args.strict),
+                check_svg_geometry=not bool(args.no_svg_geometry),
+                manifest_path=args.manifest_path,
+                export_dir=args.export_dir,
+                allow_draft=bool(args.allow_draft),
+                paper_style=args.paper_style,
+            )
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+            return 0 if res.get("delivery_ready") else 1
         except Exception as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1

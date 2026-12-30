@@ -171,6 +171,14 @@ def _classify_error_code(exc: Exception) -> str:
         "MESH_SHOOT_RENDER_FAILED",
         "BACKEND_UNAVAILABLE",
         "IMAGE_PREP_",
+        "TEXT_MANIFEST_INVALID",
+        "TEXT_MANIFEST_NOT_FOUND",
+        "SYNC_PROVENANCE_MISMATCH",
+        "SYNC_PPTX_NOT_FOUND",
+        "SYNC_INVALID_SLIDE",
+        "FLOW_SPEC_NOT_FOUND",
+        "EXPORT_PATH_INVALID",
+        "DELIVER_STALE_CLEANUP_FAILED",
     )
     for pref in prefixes:
         if msg.startswith(pref) or pref in msg:
@@ -235,8 +243,9 @@ def _build_facade_tool_specs() -> List[Dict[str, Any]]:
         {
             "name": "figure_sync",
             "description": (
-                "Synchronize edited PPTX geometry/text back into flow.yaml (mode='pptx_sync') "
-                "or shoot multi-view transparent studio PNGs from a 3D mesh/CIF (mode='mesh_shoot')."
+                "Synchronize edited PPTX geometry/text back into flow.yaml (mode='pptx_sync', with optional "
+                "rebuild_out_dir or explicit rebuild_required flag) or shoot multi-view transparent studio "
+                "PNGs from a 3D mesh/CIF (mode='mesh_shoot')."
             ),
             "inputSchema": {
                 "type": "object",
@@ -247,6 +256,9 @@ def _build_facade_tool_specs() -> List[Dict[str, Any]]:
                     "slide_index": {"type": "integer", "minimum": 0},
                     "dry_run": {"type": "boolean"},
                     "backup": {"type": "boolean"},
+                    "rebuild_out_dir": _path_schema(),
+                    "quality": {"type": "string", "enum": ["preview", "final"]},
+                    "journal": {"type": "string", "enum": _ALL_JOURNAL_CHOICES},
                     "mesh_file": _path_schema(),
                     "out_dir": _path_schema(),
                     "preset": {"type": "string", "enum": list(LOOKDEV_PRESETS)},
@@ -301,14 +313,19 @@ def _build_facade_tool_specs() -> List[Dict[str, Any]]:
         {
             "name": "figure_deliver",
             "description": (
-                "One-shot strict publication delivery: audit project against a journal preset, "
-                "export publication formats (PDF/PNG/TIFF via isolated Chrome), and verify all "
-                "five deliverables with review_external_figure."
+                "Atomic strict publication delivery: optionally sync edited PPTX & rebuild quality='final' "
+                "from flow_yaml, run L1-L5 audit + Chrome CDP SVG geometry + optional text_manifest truth "
+                "check, export publication formats (PDF/PNG/TIFF via isolated Chrome), and verify all "
+                "five actual deliverables with unified hash parity."
             ),
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "project_dir": _path_schema(),
+                    "flow_yaml": _path_schema(),
+                    "sync_pptx": _path_schema(),
+                    "slide_index": {"type": "integer", "minimum": 0},
+                    "manifest_file": _path_schema(),
                     "journal": {"type": "string", "enum": _ALL_JOURNAL_CHOICES},
                     "formats": {
                         "type": "array",
@@ -317,8 +334,12 @@ def _build_facade_tool_specs() -> List[Dict[str, Any]]:
                     },
                     "dpi": {"type": "integer", "minimum": 150, "maximum": 1200},
                     "out_dir": _path_schema(),
+                    "export_dir": _path_schema(),
+                    "paper_style": {"type": "string", "minLength": 1},
                     "allow_draft": {"type": "boolean"},
                     "strict": {"type": "boolean"},
+                    "check_svg_geometry": {"type": "boolean"},
+                    "verify_only": {"type": "boolean"},
                 },
                 "required": ["project_dir"],
                 "additionalProperties": False,
@@ -1165,6 +1186,7 @@ class McpServer:
                     "preview": "scidrawing preview flow.yaml starts a localhost live-reload SVG inspector, anchor picker, and drag-to-edit editor.",
                     "mesh_shoot": "scidrawing mesh shoot <mesh> --out <dir> (MCP: figure_sync mode='mesh_shoot') renders multi-view transparent Cycles studio PNGs and contact sheets.",
                     "autofix": "scidrawing flow build --autofix [--write-back] (MCP: figure_compose) deterministically resolves overlay collisions, bounds, and minimum font floors.",
+                    "deliver": "scidrawing deliver <flow.yaml> --out <dir> [--sync edited.pptx] [--manifest text_manifest.json] --strict (MCP: figure_deliver) executes atomic rebuild, audit, SVG geometry QA, text truth verification, and 5-format hash-verified export.",
                     "image_prep": "image/photo assets support auto_trim, remove_bg, background_color, and text-residue screening via sci_fig.backends.image_prep.",
                 },
                 "review_external_figure": {"figure_file": "workspace-relative project directory, PNG/JPEG/TIFF/WebP, PDF, SVG or PPTX",
@@ -1257,7 +1279,7 @@ class McpServer:
         report.update({key: self.sandbox.to_rel_posix(path) for key, path in destinations.items()})
         return self.sandbox.sanitize_value({"ok": True, **report})
 
-    def _tool_critique_figure(self, args: Dict[str, Any]) -> Dict[str, Any]:
+    def _tool_critique_figure(self, args: Dict[str, Any], *, _check_svg_geometry: bool = False) -> Dict[str, Any]:
         for key in ("out_dir", "image"):
             if key in args:
                 self._require_workspace_relative(args[key], key)
@@ -1272,7 +1294,11 @@ class McpServer:
             for filename in (".locks.json", "figure_editable.svg", "figure_editable.pptx", "exports/export_manifest.json", "export_manifest.json"):
                 self.sandbox.resolve_path(str(project / filename), expect_dir=False)
             with restrict_data_file_root(owner):
-                audit = audit_figure_project(project, journal_preset=args.get("journal", "custom"))
+                audit = audit_figure_project(
+                    project,
+                    journal_preset=args.get("journal", "custom"),
+                    check_svg_geometry=_check_svg_geometry,
+                )
         inspection = self._tool_inspect_render({key: args[key] for key in ("out_dir", "image") if key in args})
         actions = []
         for issue in inspection["issues"] + (audit["issues"] if audit else []):
@@ -1469,6 +1495,205 @@ class McpServer:
             }
         )
 
+    def _build_compact_visual_critique(
+        self,
+        out_dir: Path,
+        preview_png: Path,
+        audit_report: Optional[Dict[str, Any]],
+        inspection_report: Optional[Dict[str, Any]],
+    ) -> Tuple[List[Dict[str, Any]], List[str]]:
+        """Extract top-5 highest-severity compact issues with optional `region_mm` and up to 3 crop PNGs."""
+        from PIL import Image
+        from sci_fig.compositor.open_canvas import mark_bounds
+
+        raw_issues: List[Dict[str, Any]] = []
+        if isinstance(audit_report, dict):
+            raw_issues.extend(
+                i for i in audit_report.get("issues", [])
+                if isinstance(i, dict) and i.get("severity") in ("error", "warning")
+            )
+        if isinstance(inspection_report, dict):
+            raw_issues.extend(
+                i for i in inspection_report.get("issues", [])
+                if isinstance(i, dict) and i.get("severity") in ("error", "warning")
+            )
+
+        canvas_w, canvas_h = 0.0, 0.0
+        target_regions: Dict[str, List[float]] = {}
+        ir_path = out_dir / "figure_ir.json"
+        if ir_path.is_file():
+            try:
+                ir = json.loads(ir_path.read_text(encoding="utf-8"))
+                meta = ir.get("meta") if isinstance(ir, dict) else {}
+                cm = meta.get("canvas_mm") if isinstance(meta, dict) else {}
+                canvas_w = float(cm.get("width", 0.0) or 0.0)
+                canvas_h = float(cm.get("height", 0.0) or 0.0)
+                fig_font = meta.get("font_family", "Arial") if isinstance(meta, dict) else "Arial"
+                fig_cjk = meta.get("cjk_font_family") if isinstance(meta, dict) else None
+                for node in ir.get("layout", {}).get("nodes", []):
+                    if not isinstance(node, dict) or not node.get("node_id"):
+                        continue
+                    try:
+                        nx, ny, nw, nh = (
+                            float(node["x_mm"]),
+                            float(node["y_mm"]),
+                            float(node["w_mm"]),
+                            float(node["h_mm"]),
+                        )
+                        target_regions[str(node["node_id"])] = [nx, ny, nx + nw, ny + nh]
+                    except (KeyError, TypeError, ValueError):
+                        pass
+                for ov in ir.get("layout", {}).get("overlays", []):
+                    if not isinstance(ov, dict) or not ov.get("id"):
+                        continue
+                    oid = str(ov["id"])
+                    try:
+                        if ov.get("text") or ov.get("label"):
+                            bb = mark_bounds(ov, fig_font, cjk_font=fig_cjk)
+                            target_regions[oid] = [float(v) for v in bb]
+                            target_regions[f"{oid}_text"] = [float(v) for v in bb]
+                        elif all(k in ov for k in ("x_mm", "y_mm", "w_mm", "h_mm")):
+                            x0, y0 = float(ov["x_mm"]), float(ov["y_mm"])
+                            target_regions[oid] = [x0, y0, x0 + float(ov["w_mm"]), y0 + float(ov["h_mm"])]
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+
+        def _rect_dict_to_list(rd: Any) -> Optional[List[float]]:
+            if not isinstance(rd, dict):
+                return None
+            if not all(k in rd for k in ("x0", "y0", "x1", "y1")):
+                return None
+            try:
+                vals = [float(rd["x0"]), float(rd["y0"]), float(rd["x1"]), float(rd["y1"])]
+            except (TypeError, ValueError):
+                return None
+            return vals if all(math.isfinite(v) for v in vals) else None
+
+        def _union_boxes(boxes: List[List[float]]) -> Optional[List[float]]:
+            if not boxes:
+                return None
+            return [
+                round(min(b[0] for b in boxes), 2),
+                round(min(b[1] for b in boxes), 2),
+                round(max(b[2] for b in boxes), 2),
+                round(max(b[3] for b in boxes), 2),
+            ]
+
+        def _extract_region(item: Dict[str, Any]) -> Optional[List[float]]:
+            patch = item.get("suggested_patch") if isinstance(item.get("suggested_patch"), dict) else {}
+            boxes: List[List[float]] = []
+            for key in ("bbox_mm", "bbox_a_mm", "bbox_b_mm", "container_bbox_mm", "line_bbox_a_mm", "line_bbox_b_mm"):
+                b = _rect_dict_to_list(patch.get(key))
+                if b is not None:
+                    boxes.append(b)
+            for span_key in ("span_a", "span_b"):
+                sp = patch.get(span_key)
+                if isinstance(sp, dict):
+                    b = _rect_dict_to_list(sp.get("bbox_mm"))
+                    if b is not None:
+                        boxes.append(b)
+            if boxes:
+                return _union_boxes(boxes)
+            tid = str(item.get("target_id") or "")
+            if tid in target_regions:
+                return [round(v, 2) for v in target_regions[tid]]
+            if "<->" in tid:
+                parts = [p.strip() for p in tid.split("<->") if p.strip()]
+                found = [target_regions[p] for p in parts if p in target_regions]
+                if found:
+                    return _union_boxes(found)
+            return None
+
+        spatial_codes = {
+            "SVG_TEXT_CLIPPED_CANVAS",
+            "SVG_TEXT_OVERLAP",
+            "SVG_TEXT_OVERFLOWS_CONTAINER",
+            "SVG_SCRIPT_LINE_COLLISION",
+            "OVERLAY_TEXT_OUT_OF_CANVAS",
+            "ANNOTATION_OUT_OF_CANVAS",
+            "NODE_OUT_OF_CANVAS",
+            "TEXT_BOX_OVERLAP",
+            "CONNECTOR_CROSSES_NODE",
+            "LABEL_TEXT_DENSE",
+            "EDGE_CLIPPED",
+        }
+
+        ranked: List[Tuple[int, int, int, Dict[str, Any], Optional[List[float]]]] = []
+        for idx, item in enumerate(raw_issues):
+            sev = str(item.get("severity", "warning"))
+            code = str(item.get("code", "ISSUE"))
+            region = _extract_region(item)
+            sev_rank = 0 if sev == "error" else (1 if sev == "warning" else 2)
+            spatial_rank = 0 if (code in spatial_codes or region is not None) else 1
+            ranked.append((sev_rank, spatial_rank, idx, item, region))
+        ranked.sort(key=lambda t: (t[0], t[1], t[2]))
+
+        top_items = ranked[:5]
+        compact_issues: List[Dict[str, Any]] = []
+        for rank_i, (_sr, _sp, _orig_i, item, region) in enumerate(top_items, start=1):
+            entry: Dict[str, Any] = {
+                "id": f"issue_{rank_i}",
+                "code": str(item.get("code", "ISSUE")),
+                "severity": str(item.get("severity", "warning")),
+                "target": str(item.get("target_id") or item.get("target") or "figure"),
+                "message": str(item.get("message", "")),
+            }
+            if region is not None:
+                entry["region_mm"] = region
+            compact_issues.append(entry)
+
+        # Clean previous crops and render up to 3 zoomed crops for colliding/clipping regions
+        crops_dir = out_dir / "inspect_crops"
+        if crops_dir.is_dir():
+            for old_f in crops_dir.glob("*.png"):
+                try:
+                    old_f.unlink()
+                except OSError:
+                    pass
+
+        crop_rel_paths: List[str] = []
+        crop_candidates = [e for e in compact_issues if "region_mm" in e][:3]
+        if crop_candidates and preview_png.is_file() and canvas_w > 0 and canvas_h > 0:
+            crops_dir.mkdir(parents=True, exist_ok=True)
+            with Image.open(preview_png) as im_src:
+                im_rgb = im_src.convert("RGB")
+                iw, ih = im_rgb.size
+                sx = iw / canvas_w
+                sy = ih / canvas_h
+                pad_mm = 4.0
+                for c_idx, entry in enumerate(crop_candidates, start=1):
+                    rx0, ry0, rx1, ry1 = entry["region_mm"]
+                    cx0 = max(0.0, min(canvas_w, rx0 - pad_mm))
+                    cy0 = max(0.0, min(canvas_h, ry0 - pad_mm))
+                    cx1 = max(0.0, min(canvas_w, rx1 + pad_mm))
+                    cy1 = max(0.0, min(canvas_h, ry1 + pad_mm))
+                    px0 = max(0, int(math.floor(cx0 * sx)))
+                    py0 = max(0, int(math.floor(cy0 * sy)))
+                    px1 = min(iw, int(math.ceil(cx1 * sx)))
+                    py1 = min(ih, int(math.ceil(cy1 * sy)))
+                    # Guarantee a legible minimum crop window (>= 48 px)
+                    min_px = min(48, iw, ih)
+                    if px1 - px0 < min_px:
+                        mid_x = (px0 + px1) // 2
+                        px0 = max(0, min(iw - min_px, mid_x - min_px // 2))
+                        px1 = min(iw, px0 + min_px)
+                    if py1 - py0 < min_px:
+                        mid_y = (py0 + py1) // 2
+                        py0 = max(0, min(ih - min_px, mid_y - min_px // 2))
+                        py1 = min(ih, py0 + min_px)
+                    if px1 <= px0 or py1 <= py0:
+                        continue
+                    safe_code = re.sub(r"[^a-z0-9_]+", "_", entry["code"].lower()).strip("_") or "issue"
+                    crop_path = crops_dir / f"crop_{c_idx:02d}_{safe_code}.png"
+                    im_rgb.crop((px0, py0, px1, py1)).save(crop_path, format="PNG")
+                    rel_crop = self.sandbox.to_rel_posix(crop_path)
+                    entry["crop_png"] = rel_crop
+                    crop_rel_paths.append(rel_crop)
+
+        return compact_issues, crop_rel_paths
+
     def _tool_figure_compose(self, args: Dict[str, Any]) -> Dict[str, Any]:
         self._require_workspace_relative(args["spec_file"], "spec_file")
         self._require_workspace_relative(args["out_dir"], "out_dir")
@@ -1508,7 +1733,10 @@ class McpServer:
 
         audit_journal = journal if journal in JOURNAL_PRESETS else "custom"
         rel_out = self.sandbox.to_rel_posix(out_dir)
-        critique = self._tool_critique_figure({"out_dir": args["out_dir"], "journal": audit_journal})
+        critique = self._tool_critique_figure(
+            {"out_dir": args["out_dir"], "journal": audit_journal},
+            _check_svg_geometry=True,
+        )
         actions = list(critique.get("recommended_actions", []))
         autofix_summary = self._relativize_value(
             build_res.get(
@@ -1516,19 +1744,31 @@ class McpServer:
                 {"moved": [], "resized": [], "remaining_violations": [], "solved_count": 0},
             )
         )
+        preview_path = Path(build_res["png"])
+        compact_issues, inspect_crops = self._build_compact_visual_critique(
+            out_dir,
+            preview_path,
+            critique.get("audit"),
+            critique.get("inspection"),
+        )
+        rel_preview = self.sandbox.to_rel_posix(preview_path)
 
         payload: Dict[str, Any] = {
             "ok": True,
             "out_dir": rel_out,
+            "revision": build_res.get("rev"),
+            "preview": rel_preview,
             "verdict": critique.get("verdict", "PASS"),
             "quality": quality,
             "journal": journal,
-            "png": self.sandbox.to_rel_posix(Path(build_res["png"])),
+            "png": rel_preview,
             "pdf": self.sandbox.to_rel_posix(Path(build_res["pdf"])),
             "svg_path": self.sandbox.to_rel_posix(Path(build_res["svg_path"])),
             "pptx_path": self.sandbox.to_rel_posix(Path(build_res["pptx_path"])),
             "autofix": autofix_summary,
             "issue_count": len(actions),
+            "issues": compact_issues,
+            "inspect_crops": inspect_crops,
             "top_actions": actions[:5],
         }
         if "debug_grid" in build_res:
@@ -1557,6 +1797,11 @@ class McpServer:
                 allow_write=not dry_run,
                 forbid_root=not dry_run,
             )
+            rebuild_dir: Optional[Path] = None
+            if "rebuild_out_dir" in args:
+                self._require_workspace_relative(args["rebuild_out_dir"], "rebuild_out_dir")
+                rebuild_dir = self._resolve_output_dir(args["rebuild_out_dir"])
+
             with restrict_data_file_root(self.sandbox.root):
                 from sci_fig.pptx_bridge import sync_from_pptx
 
@@ -1567,7 +1812,27 @@ class McpServer:
                     dry_run=dry_run,
                     backup=backup,
                 )
-            return {"ok": True, "mode": "pptx_sync", **self._relativize_value(res)}
+                extra: Dict[str, Any] = {}
+                if rebuild_dir is not None and not dry_run:
+                    from sci_fig.flow_specs import build_flow
+
+                    rebuild_quality = str(args.get("quality", "final"))
+                    rebuild_journal = str(args.get("journal", "nature_double"))
+                    build_res = build_flow(
+                        flow_path,
+                        rebuild_dir,
+                        quality=rebuild_quality,
+                        journal=rebuild_journal,
+                        fast_preview=(rebuild_quality == "preview"),
+                    )
+                    extra["rebuild_required"] = False
+                    extra["rebuilt"] = True
+                    extra["rebuild_out_dir"] = self.sandbox.to_rel_posix(rebuild_dir)
+                    extra["build_result"] = self._relativize_value(build_res)
+                else:
+                    extra["rebuild_required"] = True
+                    extra["rebuilt"] = False
+            return {"ok": True, "mode": "pptx_sync", **self._relativize_value(res), **extra}
 
         # mode == "mesh_shoot"
         if "mesh_file" not in args or "out_dir" not in args:
@@ -1602,118 +1867,110 @@ class McpServer:
         return {"ok": True, "mode": "mesh_shoot", **self._relativize_value(res)}
 
     def _tool_figure_deliver(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        from sci_fig.deliver import deliver_figure, deliver_project
+
         self._require_workspace_relative(args["project_dir"], "project_dir")
+        has_flow = "flow_yaml" in args
+        has_sync = "sync_pptx" in args
+        verify_only = bool(args.get("verify_only", False))
+        if has_sync and not has_flow:
+            raise SandboxError("INVALID_ARGUMENTS", "'sync_pptx' requires 'flow_yaml'")
+        if verify_only and has_flow:
+            raise SandboxError("INVALID_ARGUMENTS", "'verify_only' cannot be combined with 'flow_yaml'")
+
         project_dir = self.sandbox.resolve_path(
             args["project_dir"],
-            must_exist=True,
+            must_exist=not has_flow,
             expect_dir=True,
-            allow_write=True,
+            allow_write=not verify_only,
             forbid_root=True,
         )
-        out_dir: Optional[Path] = None
-        if "out_dir" in args:
-            self._require_workspace_relative(args["out_dir"], "out_dir")
-            out_dir = self.sandbox.resolve_path(
-                args["out_dir"],
-                must_exist=False,
+
+        raw_export = args.get("export_dir")
+        raw_out = args.get("out_dir")
+        if raw_export is not None and raw_out is not None and raw_export != raw_out:
+            raise SandboxError("INVALID_ARGUMENTS", "Provide only one of 'out_dir' or 'export_dir' (or identical paths)")
+        raw_target_export = raw_export if raw_export is not None else raw_out
+
+        target_export_dir: Optional[Path] = None
+        if raw_target_export is not None:
+            self._require_workspace_relative(raw_target_export, "export_dir" if raw_export is not None else "out_dir")
+            target_export_dir = self.sandbox.resolve_path(
+                raw_target_export,
+                must_exist=verify_only,
                 expect_dir=True,
-                allow_write=True,
+                allow_write=not verify_only,
                 forbid_root=True,
             )
-            assets_res = (project_dir / "assets").resolve()
-            if out_dir == assets_res or out_dir.is_relative_to(assets_res):
+            assets_res = (project_dir / "assets").resolve(strict=False)
+            if target_export_dir == assets_res or target_export_dir.is_relative_to(assets_res):
                 raise SandboxError("SANDBOX_VIOLATION", "export out_dir cannot target project assets/")
 
+        manifest_path: Optional[Path] = None
+        if "manifest_file" in args:
+            self._require_workspace_relative(args["manifest_file"], "manifest_file")
+            manifest_path = self.sandbox.resolve_path(args["manifest_file"], must_exist=True, expect_dir=False)
+
         journal = str(args.get("journal", "nature_double"))
-        audit_journal = journal if journal in JOURNAL_PRESETS else "custom"
         formats = list(args.get("formats") or ["pdf", "png", "tiff"])
         dpi = int(args.get("dpi", 600))
         allow_draft = bool(args.get("allow_draft", False))
         strict = bool(args.get("strict", False))
+        check_svg_geometry = (
+            bool(args["check_svg_geometry"])
+            if "check_svg_geometry" in args
+            else bool(strict or has_flow)
+        )
 
         owner = self.sandbox.owner_root(project_dir)
         with restrict_data_file_root(owner):
-            audit_report = audit_figure_project(
-                project_dir,
-                journal_preset=audit_journal,
-                base_dir=project_dir,
-            )
-
-        # Ensure standard root PDF & 300 DPI PNG exist when delivering a raw IR project
-        if out_dir is None:
-            missing_root = [
-                fmt
-                for fmt, fname in (("pdf", "figure.pdf"), ("png", "figure_300dpi.png"))
-                if not (project_dir / fname).is_file()
-            ]
-            if missing_root:
-                export_figure_project(
+            if has_flow:
+                self._require_workspace_relative(args["flow_yaml"], "flow_yaml")
+                flow_path = self.sandbox.resolve_path(
+                    args["flow_yaml"],
+                    must_exist=True,
+                    expect_dir=False,
+                    allow_write=has_sync,
+                    forbid_root=has_sync,
+                )
+                sync_path: Optional[Path] = None
+                if has_sync:
+                    self._require_workspace_relative(args["sync_pptx"], "sync_pptx")
+                    sync_path = self.sandbox.resolve_path(args["sync_pptx"], must_exist=True, expect_dir=False)
+                paper_style = self._resolve_paper_style_arg(args.get("paper_style"))
+                res = deliver_figure(
+                    flow_path,
                     project_dir,
-                    formats=missing_root,
-                    dpi=300,
-                    out_dir=project_dir,
-                    lock_timeout_sec=self.lock_timeout_sec,
+                    sync_pptx=sync_path,
+                    slide_index=int(args.get("slide_index", 0)),
+                    journal=journal,
+                    formats=formats,
+                    dpi=dpi,
+                    strict=strict,
+                    check_svg_geometry=check_svg_geometry,
+                    manifest_path=manifest_path,
+                    export_dir=target_export_dir,
                     allow_draft=allow_draft,
-                    fast_preview=False,
+                    paper_style=paper_style,
+                    lock_timeout_sec=self.lock_timeout_sec,
+                )
+            else:
+                res = deliver_project(
+                    project_dir,
+                    journal=journal,
+                    formats=formats,
+                    dpi=dpi,
+                    strict=strict,
+                    check_svg_geometry=check_svg_geometry,
+                    manifest_path=manifest_path,
+                    export_dir=target_export_dir,
+                    allow_draft=allow_draft,
+                    verify_only=verify_only,
+                    lock_timeout_sec=self.lock_timeout_sec,
+                    base_dir=project_dir,
                 )
 
-        export_res = export_figure_project(
-            project_dir,
-            formats=formats,
-            dpi=dpi,
-            out_dir=out_dir,
-            lock_timeout_sec=self.lock_timeout_sec,
-            allow_draft=allow_draft,
-            fast_preview=False,
-        )
-        review_report = review_external_figure(project_dir, journal=journal)
-
-        target_export_dir = Path(export_res["out_dir"])
-        exported_files: Dict[str, str] = {}
-        for key, fname in (("svg", "figure_editable.svg"), ("pptx", "figure_editable.pptx")):
-            cand = project_dir / fname
-            if cand.is_file():
-                exported_files[key] = self.sandbox.to_rel_posix(cand)
-        for fmt, info in export_res.get("outputs", {}).items():
-            exported_files[fmt] = self.sandbox.to_rel_posix(target_export_dir / info["filename"])
-        if export_res.get("manifest_path"):
-            exported_files["manifest"] = self.sandbox.to_rel_posix(Path(export_res["manifest_path"]))
-
-        audit_status = str(audit_report.get("overall_status", "FAIL"))
-        review_status = str(review_report.get("status", "FAIL"))
-        delivery_ready = (
-            (audit_status == "PASS" and review_status == "PASS")
-            if strict
-            else (audit_status != "FAIL" and review_status != "FAIL")
-        )
-
-        audit_issues = list(audit_report.get("issues", []))
-        review_findings = list(review_report.get("findings", []))
-        findings_summary = {
-            "audit_errors": int(audit_report.get("summary", {}).get("errors", 0)),
-            "audit_warnings": int(audit_report.get("summary", {}).get("warnings", 0)),
-            "review_errors": sum(1 for f in review_findings if f.get("severity") == "error"),
-            "review_warnings": sum(1 for f in review_findings if f.get("severity") == "warning"),
-            "audit_codes": [i.get("code") for i in audit_issues if i.get("severity") in ("error", "warning")],
-            "review_codes": [f.get("code") for f in review_findings if f.get("severity") in ("error", "warning")],
-            "findings": review_findings[:10],
-        }
-
-        return _critique_workspace_relative(
-            self.sandbox.sanitize_value(
-                {
-                    "ok": True,
-                    "delivery_ready": delivery_ready,
-                    "project_dir": self.sandbox.to_rel_posix(project_dir),
-                    "journal": journal,
-                    "dpi": dpi,
-                    "audit_status": audit_status,
-                    "review_status": review_status,
-                    "exported_files": exported_files,
-                    "findings_summary": findings_summary,
-                }
-            )
-        )
+        return _critique_workspace_relative(self.sandbox.sanitize_value(self._relativize_value(res)))
 
     def _tool_review_external_figure(self, args: Dict[str, Any]) -> Dict[str, Any]:
         if PureWindowsPath(args["figure_file"]).anchor:
