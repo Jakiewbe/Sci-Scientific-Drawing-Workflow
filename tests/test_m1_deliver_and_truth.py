@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from sci_fig.cli import main as cli_main
-from sci_fig.deliver import deliver_figure, verify_delivery_bundle
+from sci_fig.deliver import deliver_figure, deliver_project, verify_delivery_bundle
 from sci_fig.mcp.server import McpServer
 from sci_fig.validation.text_manifest import load_text_manifest, verify_text_manifest
 
@@ -871,6 +871,174 @@ class TestM1DeliverAndTruth(unittest.TestCase):
                 err_payload,
             )
             _assert_no_host_paths(err_payload, ws)
+
+    # ------------------------------------------------------------------
+    # 6. Verifier regressions: mixed rel/abs paths, panel_assets filenames,
+    #    and deliver_project atomic rollback on strict gate failure
+    # ------------------------------------------------------------------
+    def test_verifier_fixes_mixed_paths_panel_assets_and_deliver_project_atomicity(self) -> None:
+        # 6a. Mixed relative out_dir + absolute export_dir inside out_dir (and vice versa)
+        #     must NOT self-delete newly committed figure_600dpi.tif!
+        mix_dir = self.root / "mix_paths"
+        flow_yaml = _write_clean_flow(
+            mix_dir,
+            title_text="Mixed Path Check (schematic)",
+            formula_text="H_2O",
+        )
+        old_cwd = Path.cwd()
+        try:
+            os.chdir(mix_dir)
+            # Case 1: relative out_dir + absolute export_dir inside out_dir
+            abs_exp = (mix_dir / "rel_out" / "exports").resolve()
+            res_mix_1 = deliver_figure(
+                Path("flow.yaml"),
+                Path("rel_out"),
+                export_dir=abs_exp,
+                journal="nature_double",
+                dpi=600,
+                strict=True,
+                check_svg_geometry=True,
+            )
+            self.assertTrue(res_mix_1["delivery_ready"], res_mix_1)
+            self.assertTrue((abs_exp / "figure_600dpi.tif").is_file(), "TIFF must survive mixed rel/abs commit")
+            ver_1 = verify_delivery_bundle(
+                mix_dir / "rel_out",
+                export_dir=abs_exp,
+                journal="nature_double",
+                dpi=600,
+                strict=True,
+            )
+            self.assertTrue(ver_1["delivery_ready"], ver_1)
+
+            # Case 2: absolute out_dir + relative export_dir inside out_dir (re-deliver over existing)
+            res_mix_2 = deliver_figure(
+                flow_yaml.resolve(),
+                (mix_dir / "rel_out").resolve(),
+                export_dir=Path("rel_out/exports"),
+                journal="nature_double",
+                dpi=600,
+                strict=True,
+                check_svg_geometry=True,
+            )
+            self.assertTrue(res_mix_2["delivery_ready"], res_mix_2)
+            self.assertTrue((abs_exp / "figure_600dpi.tif").is_file(), "TIFF must survive mixed abs/rel re-commit")
+        finally:
+            os.chdir(old_cwd)
+
+        # 6b. editability.panel_assets matches original filenames ("panel.svg", "sample.png")
+        #     even after build_flow content-addresses assets to data/<sha256>.*
+        pa_dir = self.root / "panel_assets_case"
+        pa_dir.mkdir()
+        _make_clean_png(pa_dir / "sample.png", (1200, 900), fg="#246788")
+        (pa_dir / "panel.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="70mm" height="50mm" viewBox="0 0 70 50">'
+            '<rect x="2" y="2" width="66" height="46" fill="#F8FAFC" stroke="#0F172A" stroke-width="0.5"/>'
+            '<line x1="10" y1="35" x2="60" y2="15" stroke="#0072B2" stroke-width="1.2"/>'
+            '<text x="35" y="10" font-family="Arial" font-size="3.2" fill="#0F172A" text-anchor="middle">Spectrum</text>'
+            "</svg>\n",
+            encoding="utf-8",
+        )
+        pa_yaml = pa_dir / "flow.yaml"
+        pa_yaml.write_text(
+            "layout: free_canvas\n"
+            "canvas: [183, 85]\n"
+            "style: flat\n"
+            "font_family: Arial\n"
+            "steps:\n"
+            "  - id: left_svg\n"
+            "    unit: mm\n"
+            "    x: 10\n"
+            "    y: 20\n"
+            "    w: 70\n"
+            "    h: 50\n"
+            "    asset: {model: plot_svg, svg_file: panel.svg, plotting_tool: external}\n"
+            "  - id: right_img\n"
+            "    unit: mm\n"
+            "    x: 95\n"
+            "    y: 20\n"
+            "    w: 72\n"
+            "    h: 54\n"
+            "    asset: {model: image, image_file: sample.png}\n"
+            "overlays:\n"
+            "  - id: hdr\n"
+            "    type: text\n"
+            "    unit: mm\n"
+            "    pos: [91, 9]\n"
+            "    text: \"Panel Asset Test (schematic)\"\n"
+            "    font_size_pt: 9.5\n"
+            "    bold: true\n",
+            encoding="utf-8",
+        )
+        pa_out = pa_dir / "out"
+        pa_manifest = {
+            "version": 1,
+            "required_labels": ["Panel Asset Test"],
+            "required_disclosures": ["schematic"],
+            "editability": {
+                "native_overlays": ["hdr"],
+                "panel_assets": ["panel.svg", "sample.png"],
+            },
+        }
+        pa_res = deliver_figure(
+            pa_yaml,
+            pa_out,
+            journal="nature_double",
+            strict=True,
+            check_svg_geometry=True,
+            manifest_path=pa_manifest,
+        )
+        self.assertTrue(pa_res["delivery_ready"], pa_res)
+        self.assertEqual(pa_res["text_manifest"]["status"], "PASS")
+
+        # Standalone verify_text_manifest (no source_flow passed) still resolves panel.svg & sample.png
+        standalone_ok = verify_text_manifest(pa_out, pa_manifest)
+        self.assertTrue(standalone_ok["ok"], standalone_ok)
+
+        # Missing panel asset ("missing.svg") or wrong extension ("panel.png") MUST fail!
+        standalone_missing = verify_text_manifest(
+            pa_out,
+            {"version": 1, "editability": {"panel_assets": ["panel.svg", "missing.svg", "panel.png"]}},
+        )
+        self.assertFalse(standalone_missing["ok"])
+        self.assertEqual(sorted(standalone_missing["missing_panel_assets"]), ["missing.svg", "panel.png"])
+        self.assertTrue(any(f["code"] == "PANEL_ASSET_MISSING" for f in standalone_missing["findings"]))
+
+        # 6c. deliver_project atomicity: strict gate failure MUST NOT overwrite existing target_export_dir!
+        dp_exp = pa_dir / "dp_exports"
+        dp_good = deliver_project(
+            pa_out,
+            journal="nature_double",
+            dpi=600,
+            strict=True,
+            check_svg_geometry=True,
+            manifest_path=pa_manifest,
+            export_dir=dp_exp,
+        )
+        self.assertTrue(dp_good["delivery_ready"], dp_good)
+        self.assertTrue(dp_good["committed"])
+        self.assertFalse(dp_good["rolled_back"])
+        # Plant a sentinel marker in dp_exp/sentinel.txt AND snapshot exact export hashes
+        dp_snap_before = _snapshot_tree(dp_exp)
+
+        # Run deliver_project at a different DPI (300) with a FAILING text_manifest -> must roll back!
+        dp_fail = deliver_project(
+            pa_out,
+            journal="nature_double",
+            dpi=300,
+            strict=True,
+            check_svg_geometry=True,
+            manifest_path={"version": 1, "required_labels": ["NONEXISTENT_SPECIES"]},
+            export_dir=dp_exp,
+        )
+        self.assertTrue(dp_fail["ok"])
+        self.assertFalse(dp_fail["delivery_ready"])
+        self.assertFalse(dp_fail["committed"])
+        self.assertTrue(dp_fail["rolled_back"])
+        self.assertEqual(dp_fail["exported_files"], {})
+        self.assertEqual(_snapshot_tree(dp_exp), dp_snap_before, "Failed deliver_project must leave export_dir untouched!")
+        self.assertFalse((dp_exp / "figure_300dpi.tif").exists())
+        leftovers = [p.name for p in pa_dir.iterdir() if p.name.startswith(".deliver_exp_")]
+        self.assertEqual(leftovers, [], f"Leftover deliver_project staging dirs: {leftovers}")
 
 
 if __name__ == "__main__":

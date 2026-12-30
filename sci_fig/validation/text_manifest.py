@@ -319,38 +319,136 @@ def _id_matches_overlay_shape(overlay_ref: str, shape_id: str) -> bool:
     return False
 
 
-def _load_step_id_map(project_dir: Path) -> Dict[str, List[str]]:
-    """Map step IDs from `flow_spec.json` (if present) to candidate emitted PPTX/SVG panel names."""
-    mapping: Dict[str, List[str]] = {}
+def _extract_step_asset_refs(step: Mapping[str, Any]) -> List[str]:
+    """Extract asset file paths & basenames declared on a flow step."""
+    refs: List[str] = []
+    asset = step.get("asset")
+    if isinstance(asset, Mapping):
+        for k in ("image_file", "svg_file", "mesh_file", "cif"):
+            val = asset.get(k)
+            if isinstance(val, str) and val.strip():
+                v = val.strip()
+                refs.append(v)
+                refs.append(Path(v).name)
+    elif isinstance(asset, str) and asset.strip():
+        v = asset.strip()
+        refs.append(v)
+        refs.append(Path(v).name)
+    return refs
+
+
+def _emitted_panel_names(idx: int, sid: str) -> List[str]:
+    return [
+        sid,
+        f"image_s{idx}_view",
+        f"asset_s{idx}_scene",
+        f"crop_s{idx}_view",
+        f"external_svg:s{idx}_object:whole_panel_movable",
+        f"s{idx}_object",
+        f"s{idx}_view",
+    ]
+
+
+def _load_step_id_map(
+    project_dir: Path,
+    *,
+    source_flow: Optional[Mapping[str, Any]] = None,
+    extra_panel_assets: Optional[Mapping[str, Sequence[str]]] = None,
+) -> Tuple[Dict[str, List[str]], Dict[str, List[str]]]:
+    """Build `(id_to_emitted_names, id_to_aliases)` for every step in the project.
+
+    Combines `flow_spec.json`, optional original `source_flow` (before content-addressed
+    `data/<sha256>` rewriting), `figure_ir.json` `evidence[].source` fallback, and
+    optional `extra_panel_assets` metadata.
+    """
+    emitted: Dict[str, List[str]] = {}
+    aliases: Dict[str, List[str]] = {}
+    idx_to_sid: Dict[int, str] = {}
+
+    def _add(sid: str, idx: int, extra: Sequence[str]) -> None:
+        em = emitted.setdefault(sid, [])
+        for name in _emitted_panel_names(idx, sid):
+            if name not in em:
+                em.append(name)
+        al = aliases.setdefault(sid, [])
+        for item in (sid, *extra):
+            if isinstance(item, str) and item.strip() and item.strip() not in al:
+                al.append(item.strip())
+
     spec_path = project_dir / "flow_spec.json"
-    if not spec_path.is_file():
-        return mapping
-    try:
-        spec = json.loads(spec_path.read_text(encoding="utf-8"))
-    except Exception:
-        return mapping
-    for idx, step in enumerate(spec.get("steps", []), start=1):
-        if not isinstance(step, dict):
-            continue
-        sid = str(step.get("id") if step.get("id") is not None else idx)
-        cands = [
-            sid,
-            f"image_s{idx}_view",
-            f"asset_s{idx}_scene",
-            f"crop_s{idx}_view",
-            f"external_svg:s{idx}_object:whole_panel_movable",
-            f"s{idx}_object",
-            f"s{idx}_view",
-        ]
-        asset = step.get("asset")
-        if isinstance(asset, dict):
-            for k in ("image_file", "svg_file", "mesh_file", "cif"):
-                val = asset.get(k)
-                if isinstance(val, str) and val.strip():
-                    cands.append(Path(val).name)
-                    cands.append(Path(val).stem)
-        mapping[sid] = cands
-    return mapping
+    if spec_path.is_file():
+        try:
+            spec = json.loads(spec_path.read_text(encoding="utf-8"))
+        except Exception:
+            spec = None
+        if isinstance(spec, dict):
+            for idx, step in enumerate(spec.get("steps", []) or [], start=1):
+                if not isinstance(step, Mapping):
+                    continue
+                sid = str(step.get("id") if step.get("id") is not None else idx)
+                idx_to_sid[idx] = sid
+                _add(sid, idx, _extract_step_asset_refs(step))
+
+    if isinstance(source_flow, Mapping):
+        for idx, step in enumerate(source_flow.get("steps", []) or [], start=1):
+            if not isinstance(step, Mapping):
+                continue
+            sid = str(step.get("id") if step.get("id") is not None else idx_to_sid.get(idx, idx))
+            idx_to_sid.setdefault(idx, sid)
+            _add(sid, idx, _extract_step_asset_refs(step))
+
+    # Fallback: figure_ir.json evidence[].source & geometry_nodes[].params
+    ir_path = project_dir / "figure_ir.json"
+    if ir_path.is_file():
+        try:
+            ir = json.loads(ir_path.read_text(encoding="utf-8"))
+        except Exception:
+            ir = None
+        if isinstance(ir, dict):
+            for ev in ir.get("evidence", []) or []:
+                if not isinstance(ev, Mapping):
+                    continue
+                eid = str(ev.get("id") or "")
+                m = re.match(r"^s(\d+)_", eid)
+                if not m:
+                    continue
+                idx = int(m.group(1))
+                sid = idx_to_sid.get(idx, f"s{idx}")
+                ev_refs: List[str] = []
+                for k in ("source", "data_file"):
+                    val = ev.get(k)
+                    if isinstance(val, str) and val.strip():
+                        v = val.strip()
+                        ev_refs.append(v)
+                        ev_refs.append(Path(v).name)
+                _add(sid, idx, ev_refs)
+
+    # Optional extra_panel_assets (passed from delivery manifest or default project exports/)
+    panel_meta = extra_panel_assets
+    if panel_meta is None:
+        default_em = project_dir / "exports" / "export_manifest.json"
+        if default_em.is_file():
+            try:
+                loaded_em = json.loads(default_em.read_text(encoding="utf-8"))
+                if isinstance(loaded_em, dict) and isinstance(loaded_em.get("source_panel_assets"), dict):
+                    panel_meta = loaded_em["source_panel_assets"]
+            except Exception:
+                panel_meta = None
+    if isinstance(panel_meta, Mapping):
+        for sid_key, vals in panel_meta.items():
+            if not isinstance(vals, Sequence) or isinstance(vals, (str, bytes)):
+                continue
+            sid = str(sid_key)
+            if sid in aliases:
+                for v in vals:
+                    if isinstance(v, str) and v.strip() and v.strip() not in aliases[sid]:
+                        aliases[sid].append(v.strip())
+            else:
+                # Match by 1-based step index if step key isn't already known
+                idx_guess = len(emitted) + 1
+                _add(sid, idx_guess, [str(v) for v in vals if isinstance(v, str)])
+
+    return emitted, aliases
 
 
 def _finding(code: str, target_id: str, message: str, suggested_action: str) -> Dict[str, Any]:
@@ -369,6 +467,8 @@ def verify_text_manifest(
     manifest: Union[Path, str, Mapping[str, Any]],
     *,
     slide_index: int = 0,
+    source_flow: Optional[Mapping[str, Any]] = None,
+    extra_panel_assets: Optional[Mapping[str, Sequence[str]]] = None,
 ) -> Dict[str, Any]:
     """Verify scientific text, disclosure, forbidden-term, and native-editability truth on a compiled project."""
     proj = Path(project_dir)
@@ -525,15 +625,34 @@ def verify_text_manifest(
     missing_panel_assets: List[str] = []
     panel_assets = spec["editability"]["panel_assets"]
     if panel_assets:
-        step_map = _load_step_id_map(proj)
+        emitted_map, alias_map = _load_step_id_map(
+            proj,
+            source_flow=source_flow,
+            extra_panel_assets=extra_panel_assets,
+        )
         pptx_pics = set(pptx_data["picture_names"])
         svg_panels = set(svg_data["panel_ids"])
         for asset_ref in panel_assets:
-            cands = set(step_map.get(asset_ref, [asset_ref]))
-            # Also allow matching by asset filename/stem against any step mapping
-            for _sid, scands in step_map.items():
-                if asset_ref in scands or Path(asset_ref).stem in scands:
-                    cands.update(scands)
+            has_ext = bool(Path(asset_ref).suffix)
+            ref_name = Path(asset_ref).name
+            cands: set[str] = set()
+            if asset_ref in emitted_map:
+                cands.update(emitted_map[asset_ref])
+            for sid, als in alias_map.items():
+                if has_ext:
+                    matched_alias = any(
+                        a == asset_ref or Path(a).name == ref_name
+                        for a in als
+                    )
+                else:
+                    matched_alias = any(
+                        a == asset_ref or Path(a).stem == asset_ref
+                        for a in als
+                    )
+                if matched_alias:
+                    cands.update(emitted_map.get(sid, [sid]))
+            if not cands:
+                cands.add(asset_ref)
             found_pptx = any(
                 (c in pptx_pics) or any(c in pic for pic in pptx_pics)
                 for c in cands

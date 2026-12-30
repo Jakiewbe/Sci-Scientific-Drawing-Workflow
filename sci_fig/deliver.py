@@ -128,12 +128,43 @@ def _validate_sync_pptx_provenance(
     return sorted(set(matched))
 
 
+def _collect_source_panel_assets(flow_spec: Mapping[str, Any]) -> Dict[str, List[str]]:
+    """Collect original step asset paths/basenames before content-addressed rewriting."""
+    out: Dict[str, List[str]] = {}
+    for idx, step in enumerate(flow_spec.get("steps", []) or [], start=1):
+        if not isinstance(step, Mapping):
+            continue
+        sid = str(step.get("id") if step.get("id") is not None else idx)
+        refs: List[str] = []
+        asset = step.get("asset")
+        if isinstance(asset, Mapping):
+            for k in ("image_file", "svg_file", "mesh_file", "cif"):
+                val = asset.get(k)
+                if isinstance(val, str) and val.strip():
+                    v = val.strip()
+                    if v not in refs:
+                        refs.append(v)
+                    bn = Path(v).name
+                    if bn not in refs:
+                        refs.append(bn)
+        elif isinstance(asset, str) and asset.strip():
+            v = asset.strip()
+            refs.append(v)
+            bn = Path(v).name
+            if bn not in refs:
+                refs.append(bn)
+        if refs:
+            out[sid] = refs
+    return out
+
+
 def _enrich_export_manifest(
     project_dir: Path,
     export_dir: Path,
     *,
     source_flow_sha256: Optional[str] = None,
     anchor_files_sha256: Optional[Mapping[str, str]] = None,
+    source_panel_assets: Optional[Mapping[str, Sequence[str]]] = None,
 ) -> Dict[str, Any]:
     """Attach unified 5-format provenance (`source_pptx_sha256`, `version_hash`, etc.) to `export_manifest.json`."""
     manifest_path = export_dir / "export_manifest.json"
@@ -150,6 +181,8 @@ def _enrich_export_manifest(
         manifest["source_flow_sha256"] = source_flow_sha256
     if anchor_files_sha256:
         manifest["anchor_files_sha256"] = dict(sorted(anchor_files_sha256.items()))
+    if source_panel_assets:
+        manifest["source_panel_assets"] = {k: list(v) for k, v in source_panel_assets.items()}
     manifest["delivery_schema_version"] = "1.0.0"
 
     outputs = manifest.get("outputs") if isinstance(manifest.get("outputs"), dict) else {}
@@ -180,6 +213,8 @@ def _enrich_export_manifest(
 def _verify_five_format_parity(
     project_dir: Path,
     export_dir: Path,
+    *,
+    ignore_project_root_tiffs: bool = False,
 ) -> Dict[str, Any]:
     """Cryptographically verify all 5 publication formats match a single revision with zero stale siblings."""
     proj = project_dir.resolve()
@@ -316,7 +351,7 @@ def _verify_five_format_parity(
                         f"Untracked stale TIFF '{cand.name}' present in export directory '{exp.name}'.",
                     )
 
-    if proj.is_dir() and exp != proj:
+    if not ignore_project_root_tiffs and proj.is_dir() and exp != proj:
         for cand in sorted(proj.iterdir()):
             if not cand.is_file():
                 continue
@@ -365,7 +400,16 @@ def _atomic_commit_with_removals(
     lock_timeout_sec: float = 15.0,
 ) -> None:
     """Atomically commit staged files and unlink stale competing files with full rollback."""
-    to_remove = [p for p in remove_paths if p.is_file() and p not in staged_files]
+    staged_resolved = {p.resolve(strict=False) for p in staged_files}
+    to_remove: List[Path] = []
+    seen_remove: set[Path] = set()
+    for p in remove_paths:
+        rp = p.resolve(strict=False)
+        if rp in staged_resolved or rp in seen_remove:
+            continue
+        if p.is_file():
+            seen_remove.add(rp)
+            to_remove.append(p)
     with project_exclusive_lock(lock_dir, timeout_sec=lock_timeout_sec):
         removed_backups: Dict[Path, bytes] = {}
         for rp in to_remove:
@@ -439,6 +483,8 @@ def verify_delivery_bundle(
     slide_index: int = 0,
     audit_report: Optional[Dict[str, Any]] = None,
     text_manifest_report: Optional[Dict[str, Any]] = None,
+    source_flow: Optional[Mapping[str, Any]] = None,
+    ignore_project_root_tiffs: bool = False,
     base_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Read-only verification of a delivered project + export directory bundle.
@@ -462,7 +508,22 @@ def verify_delivery_bundle(
         )
 
     if text_manifest_report is None and manifest_path is not None:
-        text_manifest_report = verify_text_manifest(proj, manifest_path, slide_index=slide_index)
+        extra_panel_assets: Optional[Dict[str, Any]] = None
+        exp_manifest_file = target_export_dir / "export_manifest.json"
+        if exp_manifest_file.is_file():
+            try:
+                loaded_em = json.loads(exp_manifest_file.read_text(encoding="utf-8"))
+                if isinstance(loaded_em, dict) and isinstance(loaded_em.get("source_panel_assets"), dict):
+                    extra_panel_assets = loaded_em["source_panel_assets"]
+            except Exception:
+                extra_panel_assets = None
+        text_manifest_report = verify_text_manifest(
+            proj,
+            manifest_path,
+            slide_index=slide_index,
+            source_flow=source_flow,
+            extra_panel_assets=extra_panel_assets,
+        )
 
     pub_metrics = audit_report.get("metrics", {}).get("publication", {})
     svg_geom_meta = pub_metrics.get("svg_geometry_audit") or {}
@@ -476,7 +537,11 @@ def verify_delivery_bundle(
         expected_dpi=dpi,
         check_svg_geometry=False,
     )
-    parity = _verify_five_format_parity(proj, target_export_dir)
+    parity = _verify_five_format_parity(
+        proj,
+        target_export_dir,
+        ignore_project_root_tiffs=ignore_project_root_tiffs,
+    )
 
     audit_status = str(audit_report.get("overall_status", "FAIL"))
     review_status = str(review_report.get("status", "FAIL"))
@@ -583,74 +648,142 @@ def deliver_project(
     if exp_res == assets_res or exp_res.is_relative_to(assets_res):
         raise ValueError("EXPORT_PATH_INVALID export_dir cannot target project assets/")
 
-    if not verify_only:
-        # Ensure standard root PDF & 300 DPI PNG exist for raw IR projects when using default exports/
-        if export_dir is None:
-            missing_root = [
-                fmt
-                for fmt, fname in (("pdf", "figure.pdf"), ("png", "figure_300dpi.png"))
-                if not (proj / fname).is_file()
-            ]
-            if missing_root:
-                export_figure_project(
-                    proj,
-                    formats=missing_root,
-                    dpi=300,
-                    out_dir=proj,
-                    lock_timeout_sec=lock_timeout_sec,
-                    allow_draft=allow_draft,
-                    fast_preview=False,
-                )
-
-        # Stage exports into a temporary sibling directory so a failed export never corrupts target_export_dir
-        target_export_dir.parent.mkdir(parents=True, exist_ok=True)
-        stage_exp = Path(
-            tempfile.mkdtemp(prefix=f".deliver_exp_{target_export_dir.name}_", dir=str(target_export_dir.parent))
+    if verify_only:
+        result = verify_delivery_bundle(
+            proj,
+            export_dir=target_export_dir,
+            journal=journal,
+            dpi=dpi,
+            strict=strict,
+            check_svg_geometry=eff_geom,
+            manifest_path=manifest_path,
+            base_dir=base_dir or proj,
         )
-        try:
-            export_figure_project(
-                proj,
-                formats=norm_formats,
-                dpi=dpi,
-                out_dir=stage_exp,
-                lock_timeout_sec=lock_timeout_sec,
-                allow_draft=allow_draft,
-                fast_preview=False,
-            )
-            _enrich_export_manifest(proj, stage_exp)
+        result["formats"] = norm_formats
+        return result
+
+    # Stage exports into a temporary sibling directory and verify BEFORE committing so any
+    # strict audit/text_manifest/review failure leaves target_export_dir untouched.
+    target_export_dir.parent.mkdir(parents=True, exist_ok=True)
+    stage_exp = Path(
+        tempfile.mkdtemp(prefix=f".deliver_exp_{target_export_dir.name}_", dir=str(target_export_dir.parent))
+    )
+    try:
+        export_figure_project(
+            proj,
+            formats=norm_formats,
+            dpi=dpi,
+            out_dir=stage_exp,
+            lock_timeout_sec=lock_timeout_sec,
+            allow_draft=allow_draft,
+            fast_preview=False,
+        )
+        # Preserve existing source_panel_assets metadata if previously recorded in target_export_dir
+        prev_panel_assets: Optional[Dict[str, Sequence[str]]] = None
+        prev_manifest = target_export_dir / "export_manifest.json"
+        if prev_manifest.is_file():
+            try:
+                loaded_pm = json.loads(prev_manifest.read_text(encoding="utf-8"))
+                if isinstance(loaded_pm, dict) and isinstance(loaded_pm.get("source_panel_assets"), dict):
+                    prev_panel_assets = loaded_pm["source_panel_assets"]
+            except Exception:
+                prev_panel_assets = None
+        _enrich_export_manifest(proj, stage_exp, source_panel_assets=prev_panel_assets)
+
+        verified = verify_delivery_bundle(
+            proj,
+            export_dir=stage_exp,
+            journal=journal,
+            dpi=dpi,
+            strict=strict,
+            check_svg_geometry=eff_geom,
+            manifest_path=manifest_path,
+            ignore_project_root_tiffs=True,
+            base_dir=base_dir or proj,
+        )
+
+        def _map_exp_path(raw_p: Optional[str]) -> Optional[str]:
+            if not raw_p:
+                return None
+            sp = Path(raw_p).resolve(strict=False)
+            exp_s = stage_exp.resolve(strict=False)
+            if sp.is_relative_to(exp_s):
+                return str(target_export_dir / sp.relative_to(exp_s))
+            return raw_p
+
+        committed = False
+        if verified["delivery_ready"]:
+            # Ensure standard root PDF & 300 DPI PNG exist for raw IR projects when using default exports/
+            if export_dir is None:
+                missing_root = [
+                    fmt
+                    for fmt, fname in (("pdf", "figure.pdf"), ("png", "figure_300dpi.png"))
+                    if not (proj / fname).is_file()
+                ]
+                if missing_root:
+                    export_figure_project(
+                        proj,
+                        formats=missing_root,
+                        dpi=300,
+                        out_dir=proj,
+                        lock_timeout_sec=lock_timeout_sec,
+                        allow_draft=allow_draft,
+                        fast_preview=False,
+                    )
 
             staged_files = _collect_dir_files(stage_exp, target_export_dir)
+            staged_resolved = {p.resolve(strict=False) for p in staged_files}
             stale_remove: List[Path] = []
+            seen_remove: set[Path] = set()
             if target_export_dir.is_dir():
                 for cand in target_export_dir.iterdir():
                     if cand.is_file() and cand.suffix.lower() in (".tif", ".tiff") and cand.name.startswith("figure"):
-                        if cand not in staged_files:
+                        cr = cand.resolve(strict=False)
+                        if cr not in staged_resolved and cr not in seen_remove:
+                            seen_remove.add(cr)
                             stale_remove.append(cand)
             if proj.is_dir() and exp_res != proj.resolve():
                 for cand in proj.iterdir():
                     if cand.is_file() and cand.suffix.lower() in (".tif", ".tiff") and cand.name.startswith("figure"):
-                        stale_remove.append(cand)
+                        cr = cand.resolve(strict=False)
+                        if cr not in staged_resolved and cr not in seen_remove:
+                            seen_remove.add(cr)
+                            stale_remove.append(cand)
             _atomic_commit_with_removals(
                 staged_files,
                 stale_remove,
                 lock_dir=proj,
                 lock_timeout_sec=lock_timeout_sec,
             )
-        finally:
-            shutil.rmtree(stage_exp, ignore_errors=True)
+            committed = True
 
-    result = verify_delivery_bundle(
-        proj,
-        export_dir=target_export_dir,
-        journal=journal,
-        dpi=dpi,
-        strict=strict,
-        check_svg_geometry=eff_geom,
-        manifest_path=manifest_path,
-        base_dir=base_dir or proj,
-    )
-    result["formats"] = norm_formats
-    return result
+        mapped_parity = dict(verified["hash_parity"])
+        if committed:
+            verified["exported_files"] = {
+                k: str(_map_exp_path(v)) for k, v in verified["exported_files"].items() if _map_exp_path(v)
+            }
+            verified["reviewed_files"] = {
+                k: str(_map_exp_path(v)) for k, v in verified["reviewed_files"].items() if _map_exp_path(v)
+            }
+            mapped_parity["paths"] = {
+                k: _map_exp_path(v)
+                for k, v in (verified["hash_parity"].get("paths") or {}).items()
+            }
+            mapped_parity["manifest_path"] = _map_exp_path(verified["hash_parity"].get("manifest_path"))
+        else:
+            verified["exported_files"] = {}
+            verified["reviewed_files"] = {}
+            mapped_parity["paths"] = {k: None for k in (verified["hash_parity"].get("paths") or {})}
+            mapped_parity["manifest_path"] = None
+
+        verified["export_dir"] = str(target_export_dir)
+        verified["hash_parity"] = mapped_parity
+        verified["committed"] = committed
+        verified["rolled_back"] = not committed
+        verified["formats"] = norm_formats
+        return verified
+    finally:
+        shutil.rmtree(stage_exp, ignore_errors=True)
 
 
 def deliver_figure(
@@ -773,6 +906,7 @@ def deliver_figure(
 
         source_flow_sha = file_sha256(effective_yaml)
         anchor_hashes = _collect_anchor_file_hashes(effective_flow_spec, flow_path.parent)
+        source_panel_assets = _collect_source_panel_assets(effective_flow_spec)
 
         # Always rebuild quality="final" from the updated YAML
         build_res = build_flow(
@@ -793,7 +927,12 @@ def deliver_figure(
             check_svg_geometry=check_svg_geometry,
         )
         text_manifest_report = (
-            verify_text_manifest(stage_project_dir, manifest_path, slide_index=slide_index)
+            verify_text_manifest(
+                stage_project_dir,
+                manifest_path,
+                slide_index=slide_index,
+                source_flow=effective_flow_spec,
+            )
             if manifest_path is not None
             else None
         )
@@ -813,6 +952,7 @@ def deliver_figure(
             stage_export_dir,
             source_flow_sha256=source_flow_sha,
             anchor_files_sha256=anchor_hashes,
+            source_panel_assets=source_panel_assets,
         )
 
         # 6. Review ACTUAL delivery/export artifacts and enforce unified 5-format hash parity
@@ -874,12 +1014,16 @@ def deliver_figure(
                 sync_info["backup_path"] = str(bak_path)
 
             # Remove any stale competing TIFFs from previous revisions in out_path / target_export_dir
+            staged_resolved = {p.resolve(strict=False) for p in staged_files}
             stale_remove: List[Path] = []
+            seen_remove: set[Path] = set()
             for scan_dir in (out_path, target_export_dir, out_path / "exports"):
                 if scan_dir.is_dir():
                     for cand in scan_dir.iterdir():
                         if cand.is_file() and cand.suffix.lower() in (".tif", ".tiff") and cand.name.startswith("figure"):
-                            if cand not in staged_files:
+                            cr = cand.resolve(strict=False)
+                            if cr not in staged_resolved and cr not in seen_remove:
+                                seen_remove.add(cr)
                                 stale_remove.append(cand)
 
             _atomic_commit_with_removals(
