@@ -69,6 +69,8 @@ def test_master_creation_skill_budget_and_direction_a_coverage() -> None:
         "probe",
         "figure_compose",
         "figure_deliver",
+        "project_dir",
+        "export_dir",
         "region_mm",
     )
     for token in required_tokens:
@@ -103,7 +105,9 @@ def test_agent_contract_m1_parity_and_client_configs() -> None:
     # M1 parity, thin creation SDK, anchor/manifest contracts, 3-tier PPTX editability, client paths
     m1_tokens = (
         "scidrawing deliver",
-        "figure_deliver",
+        "figure_deliver({project_dir,",
+        "export_dir?",
+        "verify_only?",
         "delivery_ready",
         "anchors_file",
         "anchors.json",

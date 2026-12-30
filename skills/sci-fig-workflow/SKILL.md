@@ -59,7 +59,7 @@ overlays:
 scidrawing deliver flow.yaml --out figure.project --manifest text_manifest.json --journal nature_double --dpi 600 --strict
 scidrawing deliver flow.yaml --sync edited.pptx --out figure.project --manifest text_manifest.json --strict
 ```
-- Over MCP (`scidrawing-mcp --profile core` / `sci-fig-mcp`), call `figure_deliver` (`flow_yaml`, optional `sync_pptx`, `manifest_file`, `strict: true`). Never export after `sync` without rebuilding.
+- Over MCP (`scidrawing-mcp --profile core` / `sci-fig-mcp`), call `figure_deliver` (`project_dir` required; optional `flow_yaml`, `sync_pptx`, `manifest_file`, `export_dir`, `strict: true`). Never export after `sync` without rebuilding.
 - Verify **`delivery_ready == True`** (strict audit + SVG geometry + `text_manifest` + actual-export `review_external_figure` + 5-format SHA-256 parity; failure keeps prior good `out_dir` intact).
 - Report the **3-tier PPTX editability boundary**:
   1. **Tier 1 (Native editable in SVG & PPTX)**: all `overlays` (text, formulas, callouts, arrows, legends, colorbars, scale bars, rings, connectors) and native 2D primitives.
