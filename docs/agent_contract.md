@@ -1,20 +1,20 @@
-# `sci-fig` Cross-Agent Calling Contract (CLI + MCP + Skills)
+# `sci-fig` Cross-Agent Calling Contract (CLI + MCP + Skills + Creation SDK)
 
-`sci-fig` separates **Agent responsibility** (scientific semantics, abstraction modality, visual narrative, color/material direction, critique) from **Engine responsibility** (schema & evidence guards, deterministic 3D/2D compilation, atomic locking, pixel/publication auditing).
+`sci-fig` (`scidrawing`) separates **Agent responsibility** (scientific semantics, modality routing, domain 2D/3D script authoring, visual narrative, self-critique) from **Engine responsibility** (schema & evidence guards, deterministic compilation, named anchor binding, atomic delivery transactions, text truth & publication auditing).
 
-Choose the operation per panel. Route 1 combines images with editable overlays. Route 2 imports geometry or scientific data. Route 3 uses optional primitives. Route 4 reviews finished artwork directly. There is no mandatory build or preview loop.
+Choose the operation per panel. Route 1 combines images/photos with native editable overlays. Route 2 imports meshes, CIFs, or SVGs (including `draw2d` outputs). Route 3 uses optional frozen primitives. Route 4 reviews finished artwork directly (`scidrawing review` / `review_external_figure`) with zero YAML.
 
 ## 1. CLI ↔ MCP Parity Matrix
 
-The MCP server (`sci-fig-mcp --workspace <dir>` or `sci-fig mcp --workspace <dir>` or `python -m sci_fig.mcp --workspace <dir>`) runs over standard MCP stdio JSON-RPC 2.0 (`2025-06-18` / `2025-03-26` / `2024-11-05`) with zero external MCP SDK dependencies.
+The MCP server (`scidrawing-mcp --workspace <dir>`, `sci-fig-mcp --workspace <dir>`, or `python -m sci_fig.mcp --workspace <dir>`) runs over standard MCP stdio JSON-RPC 2.0 (`2025-06-18` / `2025-03-26` / `2024-11-05`) with zero external MCP SDK dependencies.
 
-| Tool / Command | CLI (`sci-fig ...`) | MCP (`tools/call`) | Mutation & Lock Behavior |
+| Tool / Command | CLI (`scidrawing ...` / `sci-fig ...`) | MCP (`tools/call`) | Mutation, Lock & Return Contract |
 |---|---|---|---|
-| `figure_init` | `scidrawing init <dir>` / `import <pptx> --out <dir>` / `analyze-ref <img> --skeleton-out <yaml>` | `figure_init({out_path, source_dir\|pptx_file\|ref_image, journal?, paper_style?, cols?, build_preview?})` | Creates/scaffolds `free_canvas` `flow.yaml` (+ extracted assets or `paper_style.yaml`) inside workspace |
-| `figure_compose` | `scidrawing flow build <spec> --out <dir> --autofix [--write-back] [--journal <preset>] [--fast-preview]` | `figure_compose({spec_file, out_dir, autofix?, write_back?, quality?, journal?, paper_style?, changes?, debug_grid?})` | Builds SVG/PPTX/PDF/PNG with deterministic autofix + lightweight critique summary |
-| `figure_sync` | `scidrawing sync <pptx> --to <flow.yaml>` / `scidrawing mesh shoot <mesh> --out <dir>` | `figure_sync({mode: "pptx_sync"\|"mesh_shoot", ...})` | Comment-preserving PPTX->YAML coordinate/text sync or multi-view transparent studio mesh shots |
-| `figure_deliver` | `scidrawing audit` + `export --dpi 600` + `review` | `figure_deliver({project_dir, journal?, formats?, dpi?, out_dir?, allow_draft?, strict?})` | One-shot strict audit, isolated publication export, and 5-format `review_external_figure` verification |
-| `probe` | `sci-fig probe [--redact-paths]` | `probe({})` | Read-only; MCP always redacts host binary paths |
+| `figure_init` | `scidrawing init <dir>` / `import <pptx> --out <dir>` / `analyze-ref <img> --skeleton-out <yaml>` | `figure_init({out_path, source_dir\|pptx_file\|ref_image, journal?, paper_style?, cols?, build_preview?})` | Scaffolds `free_canvas` `flow.yaml` (+ extracted assets or `paper_style.yaml`) inside workspace |
+| `figure_compose` | `scidrawing flow build <spec> --out <dir> --autofix [--write-back] [--journal <preset>] [--fast-preview] [--debug-grid]` | `figure_compose({spec_file, out_dir, autofix?, write_back?, quality?, journal?, paper_style?, changes?, debug_grid?})` | Builds SVG/PPTX/PDF/PNG with deterministic autofix; returns `revision`, `preview`, top-5 `issues` (`{code, severity, id, target, message, region_mm?}`), and `out_dir/inspect_crops/` crops |
+| `figure_sync` | `scidrawing sync <pptx> --to <flow.yaml>` / `scidrawing mesh shoot <mesh> --out <dir>` | `figure_sync({mode: "pptx_sync"\|"mesh_shoot", rebuild_out_dir?, ...})` | Comment-preserving PPTX->YAML sync (preserves `{ref, anchor}` via `offset_mm`; returns `rebuild_required: true` unless rebuilt) or studio mesh shots |
+| `figure_deliver` | `scidrawing deliver <flow.yaml> --out <dir> [--sync edited.pptx] [--journal nature_double] [--formats pdf,png,tiff] [--dpi 600] [--manifest text_manifest.json] [--export-dir <dir>] [--strict] [--no-svg-geometry] [--allow-draft]` | `figure_deliver({project_dir?, flow_yaml?, sync_pptx?, manifest_file?, journal?, formats?, dpi?, out_dir?, strict?, check_svg_geometry?, allow_draft?})` | Atomic staged delivery: optional PPTX sync -> final rebuild -> strict audit + SVG geometry + `text_manifest` -> multi-format export -> actual-export `review_external_figure` + 5-format SHA-256 parity. Returns `{ok, delivery_ready, version_hash, ...}` (previous good `out_dir` preserved on failure) |
+| `probe` | `scidrawing probe [--redact-paths]` | `probe({})` | Read-only capability probe (Blender/Chrome/RDKit/etc.); MCP always redacts host binary paths |
 | `validate` | `sci-fig validate <ir_file>` | `validate({ir_file\|ir, base_dir?})` | Read-only; returns `{ok, valid, errors}` |
 | `build` | `sci-fig build <ir_file> --out-dir <dir> [--backend auto\|blender\|ospray\|jolteon\|vector2d] [--quality publication\|draft]` | `build({ir_file\|ir, out_dir, backend?, samples?, quality?, modality?, base_dir?})` | Pre-validates IR, then acquires `project_exclusive_lock(out_dir)` |
 | `edit` | `sci-fig edit <project_dir> ... [--quality publication\|draft]` | `edit({project_dir, operations, backend?, samples?, quality?, base_dir?, recompile?, dry_run?})` | `dry_run=true` read-only; otherwise acquires `project_exclusive_lock` |
@@ -25,54 +25,78 @@ The MCP server (`sci-fig-mcp --workspace <dir>` or `sci-fig mcp --workspace <dir
 | `analyze-ref` | `sci-fig analyze-ref <image_path> [--skeleton-out <yaml>] [--canvas-preset <preset>]` | `analyze-ref({image_path, max_colors?, out?, skeleton_out?, canvas_preset?})` | Read-only on `image_path`; outputs cannot overwrite input image or each other |
 | `export` | `sci-fig export <project_dir> --formats pdf,png,tiff --dpi 300 [--allow-draft]` | `export({project_dir, formats?, dpi?, out_dir?, allow_draft?})` | Acquires `project_exclusive_lock`; blocks `draft` renders unless `allow_draft=true` |
 
-Additional local CLI helpers (not exposed over MCP by design): `scidrawing preview <flow.yaml>` (localhost live-reload SVG inspector & drag-to-edit server) and `scidrawing setup-mcp --client <client> --workspace <dir> [--profile core|full] [--write]` (atomic client config generator/merger).
+Additional local CLI helpers (not exposed over MCP by design): `scidrawing preview <flow.yaml>` (localhost live-reload SVG inspector & drag-to-edit server) and `scidrawing setup-mcp --client <client> --workspace <dir> [--profile core|full] [--write]` (dry-run by default; atomic client config generator/merger).
 
-The server exposes 28 tools (or 8 core tools via `--profile core`: `figure_init`, `figure_compose`, `figure_sync`, `figure_deliver`, `review_external_figure`, `critique_figure`, `list_models`, `probe`). The 4 Facade tools streamline low-token-overhead agent workflows while preserving 100% compatibility with the 24 granular tools (`asset_*`, `flow_*`, `paper_build`, `inspect_render`, and low-level Figure IR tools). Use `list_models` for open assets, open-workflow helpers, optional models, layouts and parameters.
+The server exposes 28 tools (or 8 core tools via `--profile core`: `figure_init`, `figure_compose`, `figure_sync`, `figure_deliver`, `review_external_figure`, `critique_figure`, `list_models`, `probe`). The 4 Facade tools streamline low-token-overhead agent workflows while preserving 100% compatibility with the 24 granular tools (`asset_*`, `flow_*`, `paper_build`, `inspect_render`, and low-level Figure IR tools).
 
-### Finished-art review
+## 2. Thin Creation SDK, Named Anchors & Text Truth Manifest
 
-`review_external_figure` accepts workspace-relative PNG, JPEG, TIFF, WebP, SVG, PDF or PPTX files and five-format project directories. Pass `journal` or a positive `target_width_mm`. The CLI also supports `--out report.json` and an optional raster `--board comparison.jpg`. A report contains `status` (PASS, WARN or FAIL), `metrics` and `findings` with suggested actions. Raster PPI uses the target column. PPTX uses physical placement after crop and group transforms. Color separation and margins are screening estimates. Inspect artwork at print size and check any inherited fonts, outlined text and source calibration manually.
+- **Domain-agnostic 2D / 2.5D SDK (`sci_fig.draw2d`)**: exposes `Canvas` (physical-mm SVG builder, gradients, affine transforms, `mark_anchor(name, x_mm, y_mm, visibility="visible")`, `save(svg_path, anchors_path=None)` emitting sanitizer-clean SVG + v1 `*.anchors.json` with exact SHA-256) and `IsoProjection` (`project(x, y, z)`, `iso_box`, `iso_prism`, `iso_cylinder`, shading helpers). Zero discipline-specific constructors; optional palette check delegates to `sci_fig.validation.color_audit`.
+- **Thin 3D Studio SDK (`sci_fig.studio3d`)**: exposes Blender-side `setup_studio`, `fit_camera`, `project_anchors` (zero top-level `bpy` or `PIL` imports to preserve the MIT/GPL-3.0 boundary and Blender's Pillow-free Python), plus host-side `run_blender_script(script_path, *, work_dir, out_png=None, anchors_out=None, tight_crop=False, timeout_sec=300)` (tight-crop + UV remap + SHA-256 finalization). If Blender is unavailable, raises structured `BACKEND_UNAVAILABLE` with install guidance — **never silent downgrade**; Agents must ask explicit user consent before switching to 2.5D.
+- **Named Anchor Sidecar v1 (`*.anchors.json`) & `flow.yaml` Binding**:
+  - Schema: `{"version": 1, "asset": "<rel>", "asset_sha256": "<64-hex>", "space": "asset_uv_top_left", "size_px"|"viewbox": [...], "anchors": {"<name>": {"uv": [u, v], "visibility": "visible"|"occluded"|"unknown"}}}`.
+  - Steps declare `anchors_file: panel.anchors.json`; overlay points (`pos`, `from`, `to`, `target`, `end`, `elbow`) bind `{ref: <step_id>, anchor: <name>, offset_mm?: [dx, dy]}` (`anchor` XOR `at`).
+  - M1 transform guard: steps using `anchors_file` require `fit: contain` with no `crop_uv` and no `auto_trim`/`remove_bg` (rejects `fit: cover`/`fill` or crop instead of silently mis-pointing). `sync_from_pptx` preserves `{ref, anchor}` and updates `offset_mm`.
+- **Scientific Text Truth Manifest (`text_manifest.json`)**:
+  - Optional v1 JSON checked by `scidrawing deliver --manifest` / MCP `figure_deliver`: `{"version": 1, "required_labels": [...], "required_disclosures": [...], "forbidden_terms": [...], "editability": {"native_overlays": [...], "panel_assets": [...]}}`.
+  - Verifies every required label and disclosure in **both** `figure_editable.svg` and `figure_editable.pptx` (chemical notation normalized via `sci_fig.compositor.chem_text`), rejects any `forbidden_terms`, and verifies `native_overlays` are genuine editable PPTX text shapes (not rasterized).
 
-### Result & Error Contract
-- **CLI**: Exit `0` on pass (`strict` audit treats `WARN` as `1`), `1` on validation/runtime/audit fail, `2` on invalid CLI arguments.
-- **MCP**: Valid JSON-RPC 2.0 responses include `content: [{type: "text", text: "<json>"}]` (plus `structuredContent` on `2025-06-18`).
-  - `validate` returns `isError: false` with `valid: false` and `errors: [...]` when IR checks fail cleanly.
-  - `audit` returns `isError: false` with `overall_status` (`PASS` / `WARN` / `FAIL`) and `passed` (`true`/`false` respecting `strict`).
-  - Sandbox violations, malformed JSON/arguments, lock violations (`LOCK_VIOLATION`, `CONCURRENT_LOCK_TIMEOUT`, `CONCURRENT_MODIFICATION`), `HARD_CONSTRAINT_FAIL`, `BACKEND_GUARD`, and `UNLOCK_NOT_FOUND` return `isError: true` with `{ok: false, error_code, message}`.
+## 3. Three-Tier PPTX Editability Contract
 
-## 2. MCP Resources
+| Tier | Scope | SVG (`figure_editable.svg`) | PPTX (`figure_editable.pptx`) | Re-authoring Path |
+|---|---|---|---|---|
+| **Tier 1** | Native overlays (`text`, chemical formulas, `arrow`, `elbow_callout`, `legend`, `colorbar`, `scale_bar`, `ring`, `zoom_connector`) & native 2D primitives | Native editable vectors & text | **Native editable** PPTX text/shapes/connectors | Edit in PowerPoint -> `deliver --sync edited.pptx` |
+| **Tier 2** | `draw2d` / Origin / matplotlib `plot_svg` panels | Vector-editable inline SVG | **`whole_panel_movable`** panel (>=300 ppi); bound overlays stay Tier 1 native | Edit source script/SVG -> rebuild via `deliver` |
+| **Tier 3** | `studio3d` Blender renders, external meshes, micrographs/photos | Embedded raster panel | **`whole_panel_movable`** panel; bound overlays stay Tier 1 native | Re-render via script/mesh -> `deliver` re-projects anchors |
+
+### Finished-art review & Result/Error Contract
+
+`review_external_figure` accepts workspace-relative PNG, JPEG, TIFF, WebP, SVG, PDF or PPTX files and five-format project directories with `journal` or positive `target_width_mm`. Reports return `status` (`PASS`/`WARN`/`FAIL`), `metrics`, and actionable `findings`.
+
+- **CLI**: Exit `0` on pass (`strict` treats `WARN` as `1`), `1` on validation/runtime/audit/delivery fail, `2` on invalid CLI arguments.
+- **MCP**: Valid JSON-RPC 2.0 responses include `content: [{type: "text", text: "<json>"}]` (plus `structuredContent` on `2025-06-18`). `figure_deliver` explicitly distinguishes transport `ok` from gate verdict `delivery_ready`.
+  - `validate` returns `isError: false` with `valid: false` and `errors: [...]` on IR errors; `audit` returns `isError: false` with `overall_status` and `passed`.
+  - Sandbox violations, malformed JSON/arguments, lock violations (`LOCK_VIOLATION`, `CONCURRENT_LOCK_TIMEOUT`, `CONCURRENT_MODIFICATION`), `HARD_CONSTRAINT_FAIL`, `BACKEND_GUARD`, `BACKEND_UNAVAILABLE`, and `UNLOCK_NOT_FOUND` return `isError: true` with `{ok: false, error_code, message}`.
+
+## 4. MCP Resources
 - `sci-fig://schema/v1` (`application/json`): Draft 2020-12 Figure IR v1 JSON Schema.
-- `sci-fig://skills/<skill_id>` (`text/markdown`): All 11 bundled skills (`sci-fig-workflow`, `figure-grill-interview` and 9 Design Skills), served from repo `skills/` in editable checkouts or packaged `sci_fig._skills_data` in wheels.
+- `sci-fig://skills/<skill_id>` (`text/markdown`): All 11 bundled skills (`sci-fig-workflow`, `figure-grill-interview`, and 9 modular Design Skills), served from repo `skills/` in editable checkouts or packaged `sci_fig._skills_data` in wheels.
 
-## 3. Sandbox, Locking & Zero Host Path Leakage
-- **Strict Workspace Boundary**: Every MCP path argument (`ir_file`, `out_dir`, `project_dir`, `base_dir`, `image_path`, `figure_file`, `out`) is resolved inside `--workspace`. `..` traversal, UNC/network paths, drive-relative paths, NUL bytes, symlink escapes, symlink writes, root-directory overwrites, and `.git` writes are rejected. `audit.out` forbids overwriting the target `project_dir` deliverables and `assets/` (and `.git`), while permitting report files elsewhere within `--workspace`. `analyze-ref.out` forbids overwriting the input image (and `.git`); it takes no `project_dir` and permits report files elsewhere within `--workspace`.
-- **`data_file` Isolation**: Inside MCP calls, `restrict_data_file_root(workspace)` disables the repo fallback for `data_derived` files (`.cif`, `.pdb`, etc.), ensuring isolated workspaces cannot read files outside `--workspace`.
-- **Concurrency Safety**: All MCP mutating tools serialize via cross-process `O_CREAT | O_EXCL` `.sci_fig.commit.lock` (thread-local re-entrant) and optimistic `figure_ir.json` SHA-256 verification with rollback.
-- **Extension Mode Trust Boundary**: Disabled by default. CLI requires explicit `--allow-extensions`; MCP requires BOTH `--enable-extensions` AND an out-of-workspace `approved_extensions.json` containing the script's SHA-256 approved by a human via `sci-fig ext approve <sha>` (unapproved scripts fail with `EXT_PENDING_APPROVAL`).
-- **Offline Runtime Safety**: Explicit `sci-fig install-runtime bpy|ospray` is **CLI-only** (not exposed over MCP) so sandboxed MCP agents never initiate network downloads or mutate user-home environments silently.
-- **Zero Host Path Leakage**: MCP responses strip or replace host absolute paths (`<workspace>`, `<host>`, `<redacted-path>`), and compiled `figure.project/` PNGs strip `tEXt`/`iTXt`/`zTXt` metadata chunks.
+## 5. Sandbox, Locking & Zero Host Path Leakage
+- **Strict Workspace Boundary**: Every MCP path argument is resolved inside `--workspace` (or explicit `--allow-roots` for read inputs). `..` traversal, UNC/network paths, drive-relative paths, NUL bytes, symlink escapes, root-directory overwrites, and `.git` writes are rejected.
+- **`data_file` Isolation**: Inside MCP calls, `restrict_data_file_root(workspace)` disables repo fallback for `data_derived` files (`.cif`, `.pdb`, etc.).
+- **Concurrency Safety**: Mutating tools serialize via cross-process `O_CREAT | O_EXCL` `.sci_fig.commit.lock` and optimistic `figure_ir.json` SHA-256 verification with rollback; `deliver` stages changes before atomic commit.
+- **Extension Mode Trust Boundary**: Disabled by default. CLI requires `--allow-extensions`; MCP requires `--enable-extensions` plus an out-of-workspace human-approved `approved_extensions.json` SHA-256 (`EXT_PENDING_APPROVAL` otherwise).
+- **Offline Runtime Safety**: `sci-fig install-runtime bpy|ospray` is CLI-only (never exposed over MCP).
+- **Zero Host Path Leakage**: MCP responses redact host absolute paths (`<workspace>`, `<host>`, `<redacted-path>`), and compiled PNGs strip `tEXt`/`iTXt`/`zTXt` metadata chunks.
 
-## 4. Portable Cross-Agent Configuration
+## 6. Portable Cross-Agent Configuration
 
-`FlowSpec` supports `layout: free_canvas`, `canvas_preset`, `crop_uv`, native multiline overlays, curved or dashed arrows, `ring`, `scale_bar`, and `font_family` plus `cjk_font_family`. Route 4 can review an existing PNG, SVG, or PPTX directly through `scidrawing review` or `review_external_figure` without writing YAML.
+Use `scidrawing setup-mcp --client <client> --workspace /path/to/project --profile core [--write]` (dry-run by default; atomic merge preserving unrelated entries):
 
-### MCP Clients (Claude Code / Claude Desktop / Cursor / Antigravity / OpenCode)
+| Client | Default Config Path | Config Key / Format |
+|---|---|---|
+| `codex` | `~/.codex/config.toml` | TOML table `[mcp_servers.scidrawing]` (`command`, `args`) |
+| `opencode` (V2) | `~/.config/opencode/opencode.json` | JSON `mcp.servers.scidrawing` (`type: "local"`, `command: [exe, ...args]`) |
+| `claude-code` | `~/.claude.json` | JSON `mcpServers.scidrawing` (`command`, `args`) |
+| `claude-desktop` | `.../Claude/claude_desktop_config.json` | JSON `mcpServers.scidrawing` (`command`, `args`) |
+| `cursor` | `~/.cursor/mcp.json` | JSON `mcpServers.scidrawing` (`command`, `args`) |
+| `antigravity` | `~/.gemini/antigravity/mcp_config.json` | JSON `mcpServers.scidrawing` (`command`, `args`) |
+| `generic` | Requires `--config-path` with `--write` | JSON `mcpServers.scidrawing` (`command`, `args`) |
+
 ```json
 {
   "mcpServers": {
-    "sci-fig": {
-      "command": "sci-fig-mcp",
-      "args": ["--workspace", "/path/to/your/project"]
+    "scidrawing": {
+      "command": "scidrawing-mcp",
+      "args": ["--workspace", "/path/to/your/project", "--profile", "core"]
     }
   }
 }
 ```
-If `sci-fig-mcp` is inside a virtual environment without global `PATH` activation, point `"command"` to `<venv>/bin/sci-fig-mcp` (Linux/macOS) or `<venv>\\Scripts\\sci-fig-mcp.exe` (Windows), or run `<venv_python> -m sci_fig.mcp --workspace <dir>`.
+Inside a venv without global `PATH`, point `"command"` to `<venv>/bin/scidrawing-mcp` (or `<venv>\\Scripts\\scidrawing-mcp.exe`), or invoke `<venv_python> -m sci_fig.mcp --workspace <dir> --profile core`. Agents without MCP can call `scidrawing <subcommand>` directly and read `skills/sci-fig-workflow/SKILL.md` plus the 10 specialist skills under `skills/`.
 
-### CLI Fallback (Agents Without MCP)
-Use `sci-fig <subcommand>` directly and read `skills/sci-fig-workflow/SKILL.md` and choose among the 10 other skills under `skills/`.
-
-## 5. Cross-Device Install & Verification
+## 7. Cross-Device Install & Verification
 ```bash
 py -3.12 -m venv .venv             # independent formal env (Python >= 3.10); never reuse poc/.venv
 .venv/Scripts/python.exe -m pip install -e .   # or `pip install dist/*.whl`
