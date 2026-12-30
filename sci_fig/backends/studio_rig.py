@@ -10,9 +10,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Tuple
-
-from PIL import Image
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 
 def remap_uv_after_crop(
@@ -41,6 +39,8 @@ def tight_crop_rgba(
 
     Returns metadata including `orig_size`, `crop_box`, `new_size`, and `aspect_ratio`.
     """
+    from PIL import Image
+
     src = Path(png_path)
     dst = Path(out_path) if out_path is not None else src
     with Image.open(src) as im:

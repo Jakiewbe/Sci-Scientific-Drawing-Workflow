@@ -1635,6 +1635,7 @@ def sync_from_pptx(
             shapes_by_name[sh.name] = entry
 
     step_updates: dict[str, dict[str, Any]] = {}
+    step_rendered_rects: dict[str, tuple[float, float, float, float]] = {}
     overlay_updates: dict[str, dict[str, Any]] = {}
     changes: list[dict[str, Any]] = []
 
@@ -1681,11 +1682,13 @@ def sync_from_pptx(
             new_y = _r2(_clamp(ny, 0.0, max(0.0, canvas_h - 0.5)))
             new_w = _r2(_clamp(nw, 0.5, canvas_w - new_x))
             new_h = _r2(_clamp(nh, 0.5, canvas_h - new_y))
+            step_rendered_rects[canon] = (new_x, new_y, new_w, new_h)
         else:
             new_w = _r2(_clamp(yw, 0.5, canvas_w))
             new_h = _r2(_clamp(yh, 0.5, canvas_h))
             new_x = _r2(_clamp(yx + dx, 0.0, max(0.0, canvas_w - new_w)))
             new_y = _r2(_clamp(yy + dy, 0.0, max(0.0, canvas_h - new_h)))
+            step_rendered_rects[canon] = (ex + (new_x - yx), ey + (new_y - yy), ew, eh)
 
         step_updates[canon] = {
             "unit": "mm",
@@ -1704,6 +1707,36 @@ def sync_from_pptx(
         )
 
     # 2. Match and sync overlays
+    def _build_point_patch(
+        raw_ov: dict[str, Any],
+        ir_ov: dict[str, Any],
+        key: str,
+        new_x: float,
+        new_y: float,
+        *,
+        old_x: float,
+        old_y: float,
+    ) -> tuple[Any, bool]:
+        """Preserve `{ref, anchor}` bindings by updating `offset_mm` instead of clobbering to `[x, y]`."""
+        raw_val = raw_ov.get(key)
+        if isinstance(raw_val, dict) and "anchor" in raw_val and "ref" in raw_val:
+            ref_id = str(raw_val["ref"])
+            ir_bind = (ir_ov.get("bindings") or {}).get(key) if isinstance(ir_ov.get("bindings"), dict) else None
+            if ref_id in step_rendered_rects and isinstance(ir_bind, dict) and isinstance(ir_bind.get("at"), (list, tuple)) and len(ir_bind["at"]) == 2:
+                rx, ry, rw, rh = step_rendered_rects[ref_id]
+                base_x = rx + float(ir_bind["at"][0]) * rw
+                base_y = ry + float(ir_bind["at"][1]) * rh
+            else:
+                old_off = raw_val.get("offset_mm", [0.0, 0.0])
+                old_ox = float(old_off[0]) if isinstance(old_off, (list, tuple)) and len(old_off) == 2 else 0.0
+                old_oy = float(old_off[1]) if isinstance(old_off, (list, tuple)) and len(old_off) == 2 else 0.0
+                base_x = old_x - old_ox
+                base_y = old_y - old_oy
+            updated = dict(raw_val)
+            updated["offset_mm"] = [_r2(new_x - base_x), _r2(new_y - base_y)]
+            return updated, True
+        return [_r2(new_x), _r2(new_y)], False
+
     def _sync_text_fields(
         text_frame: Any,
         orig_txt: str,
@@ -1755,8 +1788,18 @@ def sync_from_pptx(
                 if abs(dx) > _JITTER_MM or abs(dy) > _JITTER_MM:
                     new_px = _r2(_clamp(float(ir_ov["x_mm"]) + dx, 0.1, canvas_w - 0.1))
                     new_py = _r2(_clamp(float(ir_ov["y_mm"]) + dy, 0.1, canvas_h - 0.1))
-                    patch["unit"] = "mm"
-                    patch["pos"] = [new_px, new_py]
+                    pos_val, used_anchor = _build_point_patch(
+                        ov,
+                        ir_ov,
+                        "pos",
+                        new_px,
+                        new_py,
+                        old_x=float(ir_ov["x_mm"]),
+                        old_y=float(ir_ov["y_mm"]),
+                    )
+                    if not used_anchor:
+                        patch["unit"] = "mm"
+                    patch["pos"] = pos_val
                 if sh.has_text_frame:
                     _sync_text_fields(
                         sh.text_frame,
@@ -1790,8 +1833,18 @@ def sync_from_pptx(
                 if abs(dx) > _JITTER_MM or abs(dy) > _JITTER_MM:
                     new_ex = _r2(_clamp(float(ir_ov["x2_mm"]) + dx, 0.5, canvas_w - 0.5))
                     new_ey = _r2(_clamp(float(ir_ov["y2_mm"]) + dy, 0.5, canvas_h - 0.5))
-                    patch["unit"] = "mm"
-                    patch["end"] = [new_ex, new_ey]
+                    end_val, used_anchor = _build_point_patch(
+                        ov,
+                        ir_ov,
+                        "end",
+                        new_ex,
+                        new_ey,
+                        old_x=float(ir_ov["x2_mm"]),
+                        old_y=float(ir_ov["y2_mm"]),
+                    )
+                    if not used_anchor:
+                        patch["unit"] = "mm"
+                    patch["end"] = end_val
                 if sh.has_text_frame:
                     _sync_text_fields(
                         sh.text_frame,
@@ -1809,18 +1862,27 @@ def sync_from_pptx(
                 ny = t_emu / EMU_PER_MM * sy
                 nw = w_emu / EMU_PER_MM * sx
                 nh = h_emu / EMU_PER_MM * sy
-                if max(
-                    abs(nx - float(ir_ov["x_mm"])),
-                    abs(ny - float(ir_ov["y_mm"])),
-                    abs(nw - float(ir_ov["w_mm"])),
-                    abs(nh - float(ir_ov["h_mm"])),
-                ) > _JITTER_MM:
+                pos_moved = max(abs(nx - float(ir_ov["x_mm"])), abs(ny - float(ir_ov["y_mm"]))) > _JITTER_MM
+                size_changed = max(abs(nw - float(ir_ov["w_mm"])), abs(nh - float(ir_ov["h_mm"]))) > _JITTER_MM
+                if pos_moved or size_changed:
                     cx = _r2(_clamp(nx, 0.0, max(0.0, canvas_w - 0.5)))
                     cy = _r2(_clamp(ny, 0.0, max(0.0, canvas_h - 0.5)))
-                    patch["unit"] = "mm"
-                    patch["pos"] = [cx, cy]
-                    patch["w"] = _r2(_clamp(nw, 0.5, canvas_w - cx))
-                    patch["h"] = _r2(_clamp(nh, 0.5, canvas_h - cy))
+                    pos_val, used_anchor = _build_point_patch(
+                        ov,
+                        ir_ov,
+                        "pos",
+                        cx,
+                        cy,
+                        old_x=float(ir_ov["x_mm"]),
+                        old_y=float(ir_ov["y_mm"]),
+                    )
+                    if not used_anchor or size_changed:
+                        patch["unit"] = "mm"
+                    if pos_moved or not used_anchor:
+                        patch["pos"] = pos_val
+                    if size_changed or not used_anchor:
+                        patch["w"] = _r2(_clamp(nw, 0.5, canvas_w - cx))
+                        patch["h"] = _r2(_clamp(nh, 0.5, canvas_h - cy))
             matched_txt = shapes_by_name.get(f"{oid}_text")
             if matched_txt is not None and matched_txt[0].has_text_frame:
                 exp_w_txt = (
@@ -1844,19 +1906,30 @@ def sync_from_pptx(
                 cy = (t_emu + h_emu * 0.5) / EMU_PER_MM * sy
                 rx = (w_emu * 0.5) / EMU_PER_MM * sx
                 ry = (h_emu * 0.5) / EMU_PER_MM * sy
-                if max(
-                    abs(cx - float(ir_ov["x_mm"])),
-                    abs(cy - float(ir_ov["y_mm"])),
-                    abs(rx - float(ir_ov["rx_mm"])),
-                    abs(ry - float(ir_ov["ry_mm"])),
-                ) > _JITTER_MM:
-                    patch["unit"] = "mm"
-                    patch["pos"] = [_r2(_clamp(cx, 0.5, canvas_w - 0.5)), _r2(_clamp(cy, 0.5, canvas_h - 0.5))]
-                    if "r" in ov and not isinstance(ov.get("r"), list) and abs(rx - ry) <= _JITTER_MM:
-                        patch["r"] = _r2(max(0.3, (rx + ry) * 0.5))
-                    else:
-                        patch["rx"] = _r2(max(0.3, rx))
-                        patch["ry"] = _r2(max(0.3, ry))
+                pos_moved = max(abs(cx - float(ir_ov["x_mm"])), abs(cy - float(ir_ov["y_mm"]))) > _JITTER_MM
+                size_changed = max(abs(rx - float(ir_ov["rx_mm"])), abs(ry - float(ir_ov["ry_mm"]))) > _JITTER_MM
+                if pos_moved or size_changed:
+                    new_cx = _r2(_clamp(cx, 0.5, canvas_w - 0.5))
+                    new_cy = _r2(_clamp(cy, 0.5, canvas_h - 0.5))
+                    pos_val, used_anchor = _build_point_patch(
+                        ov,
+                        ir_ov,
+                        "pos",
+                        new_cx,
+                        new_cy,
+                        old_x=float(ir_ov["x_mm"]),
+                        old_y=float(ir_ov["y_mm"]),
+                    )
+                    if not used_anchor or size_changed:
+                        patch["unit"] = "mm"
+                    if pos_moved or not used_anchor:
+                        patch["pos"] = pos_val
+                    if size_changed or not used_anchor:
+                        if "r" in ov and not isinstance(ov.get("r"), list) and abs(rx - ry) <= _JITTER_MM:
+                            patch["r"] = _r2(max(0.3, (rx + ry) * 0.5))
+                        else:
+                            patch["rx"] = _r2(max(0.3, rx))
+                            patch["ry"] = _r2(max(0.3, ry))
             matched_txt = shapes_by_name.get(f"{oid}_text")
             if matched_txt is not None and matched_txt[0].has_text_frame:
                 exp_w_txt = (
@@ -1879,15 +1952,38 @@ def sync_from_pptx(
                 if sh.shape_type == MSO_SHAPE_TYPE.LINE or hasattr(sh, "begin_x"):
                     x1, y1, x2, y2 = _connector_endpoints_mm(sh, l_emu, t_emu, w_emu, h_emu, scale=1.0)
                     x1, y1, x2, y2 = x1 * sx, y1 * sy, x2 * sx, y2 * sy
-                    if max(
-                        abs(x1 - float(ir_ov["x_mm"])),
-                        abs(y1 - float(ir_ov["y_mm"])),
-                        abs(x2 - float(ir_ov["x2_mm"])),
-                        abs(y2 - float(ir_ov["y2_mm"])),
-                    ) > _JITTER_MM:
-                        patch["unit"] = "mm"
-                        patch["from"] = [_r2(_clamp(x1, 0.0, canvas_w)), _r2(_clamp(y1, 0.0, canvas_h))]
-                        patch["to"] = [_r2(_clamp(x2, 0.0, canvas_w)), _r2(_clamp(y2, 0.0, canvas_h))]
+                    from_moved = max(abs(x1 - float(ir_ov["x_mm"])), abs(y1 - float(ir_ov["y_mm"]))) > _JITTER_MM
+                    to_moved = max(abs(x2 - float(ir_ov["x2_mm"])), abs(y2 - float(ir_ov["y2_mm"]))) > _JITTER_MM
+                    if from_moved or to_moved:
+                        nx1, ny1 = _r2(_clamp(x1, 0.0, canvas_w)), _r2(_clamp(y1, 0.0, canvas_h))
+                        nx2, ny2 = _r2(_clamp(x2, 0.0, canvas_w)), _r2(_clamp(y2, 0.0, canvas_h))
+                        needs_mm = False
+                        if from_moved or not (isinstance(ov.get("from"), dict) and "anchor" in ov["from"]):
+                            from_val, used_from_anchor = _build_point_patch(
+                                ov,
+                                ir_ov,
+                                "from",
+                                nx1,
+                                ny1,
+                                old_x=float(ir_ov["x_mm"]),
+                                old_y=float(ir_ov["y_mm"]),
+                            )
+                            patch["from"] = from_val
+                            needs_mm = needs_mm or (not used_from_anchor)
+                        if to_moved or not (isinstance(ov.get("to"), dict) and "anchor" in ov["to"]):
+                            to_val, used_to_anchor = _build_point_patch(
+                                ov,
+                                ir_ov,
+                                "to",
+                                nx2,
+                                ny2,
+                                old_x=float(ir_ov["x2_mm"]),
+                                old_y=float(ir_ov["y2_mm"]),
+                            )
+                            patch["to"] = to_val
+                            needs_mm = needs_mm or (not used_to_anchor)
+                        if needs_mm:
+                            patch["unit"] = "mm"
                 else:
                     # Curved freeform arrow: track bounding-box translation delta.
                     ox1, oy1, ox2, oy2 = float(ir_ov["x_mm"]), float(ir_ov["y_mm"]), float(ir_ov["x2_mm"]), float(ir_ov["y2_mm"])
@@ -1897,9 +1993,18 @@ def sync_from_pptx(
                     dx = l_emu / EMU_PER_MM * sx - exp_l
                     dy = t_emu / EMU_PER_MM * sy - exp_t
                     if abs(dx) > _JITTER_MM or abs(dy) > _JITTER_MM:
-                        patch["unit"] = "mm"
-                        patch["from"] = [_r2(_clamp(ox1 + dx, 0.0, canvas_w)), _r2(_clamp(oy1 + dy, 0.0, canvas_h))]
-                        patch["to"] = [_r2(_clamp(ox2 + dx, 0.0, canvas_w)), _r2(_clamp(oy2 + dy, 0.0, canvas_h))]
+                        nx1, ny1 = _r2(_clamp(ox1 + dx, 0.0, canvas_w)), _r2(_clamp(oy1 + dy, 0.0, canvas_h))
+                        nx2, ny2 = _r2(_clamp(ox2 + dx, 0.0, canvas_w)), _r2(_clamp(oy2 + dy, 0.0, canvas_h))
+                        from_val, used_from_anchor = _build_point_patch(
+                            ov, ir_ov, "from", nx1, ny1, old_x=ox1, old_y=oy1
+                        )
+                        to_val, used_to_anchor = _build_point_patch(
+                            ov, ir_ov, "to", nx2, ny2, old_x=ox2, old_y=oy2
+                        )
+                        if not (used_from_anchor and used_to_anchor):
+                            patch["unit"] = "mm"
+                        patch["from"] = from_val
+                        patch["to"] = to_val
             matched_txt = shapes_by_name.get(f"{oid}_text")
             if matched_txt is not None and matched_txt[0].has_text_frame:
                 exp_w_txt = (
@@ -1924,8 +2029,20 @@ def sync_from_pptx(
                 new_len = abs(x2 - x1)
                 orig_len = abs(float(ir_ov["x2_mm"]) - float(ir_ov["x_mm"]))
                 if abs(min(x1, x2) - float(ir_ov["x_mm"])) > _JITTER_MM or abs(y1 - float(ir_ov["y_mm"])) > _JITTER_MM:
-                    patch["unit"] = "mm"
-                    patch["pos"] = [_r2(_clamp(min(x1, x2), 0.0, canvas_w)), _r2(_clamp(y1, 0.0, canvas_h))]
+                    new_px = _r2(_clamp(min(x1, x2), 0.0, canvas_w))
+                    new_py = _r2(_clamp(y1, 0.0, canvas_h))
+                    pos_val, used_anchor = _build_point_patch(
+                        ov,
+                        ir_ov,
+                        "pos",
+                        new_px,
+                        new_py,
+                        old_x=float(ir_ov["x_mm"]),
+                        old_y=float(ir_ov["y_mm"]),
+                    )
+                    if not used_anchor:
+                        patch["unit"] = "mm"
+                    patch["pos"] = pos_val
                 if abs(new_len - orig_len) > _JITTER_MM and new_len > 0.2:
                     patch["length_mm"] = _r2(new_len)
             matched_txt = shapes_by_name.get(f"{oid}_text")
@@ -1951,8 +2068,20 @@ def sync_from_pptx(
                 nx = l_emu / EMU_PER_MM * sx
                 ny = t_emu / EMU_PER_MM * sy
                 if abs(nx - float(ir_ov["x_mm"])) > _JITTER_MM or abs(ny - float(ir_ov["y_mm"])) > _JITTER_MM:
-                    patch["unit"] = "mm"
-                    patch["pos"] = [_r2(_clamp(nx, 0.0, canvas_w - 1.0)), _r2(_clamp(ny, 0.0, canvas_h - 1.0))]
+                    new_px = _r2(_clamp(nx, 0.0, canvas_w - 1.0))
+                    new_py = _r2(_clamp(ny, 0.0, canvas_h - 1.0))
+                    pos_val, used_anchor = _build_point_patch(
+                        ov,
+                        ir_ov,
+                        "pos",
+                        new_px,
+                        new_py,
+                        old_x=float(ir_ov["x_mm"]),
+                        old_y=float(ir_ov["y_mm"]),
+                    )
+                    if not used_anchor:
+                        patch["unit"] = "mm"
+                    patch["pos"] = pos_val
 
         if patch:
             if patch.get("unit") == "mm":
