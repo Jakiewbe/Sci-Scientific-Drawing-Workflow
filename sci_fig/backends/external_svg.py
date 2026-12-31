@@ -993,8 +993,7 @@ def _inspect_content(
              following_siblings: list[ET.Element] | tuple[ET.Element, ...] = (),
              sibling_start_idx: int = 0,
              affine: tuple[float, float, float, float, float, float] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
-             color_role: str | None = None,
-             in_decorative: bool = False) -> None:
+             color_role: str | None = None) -> None:
         nonlocal visits, glyph_like_paths
         visits += 1
         if visits > 200_000 or len(refs) > 32:
@@ -1054,7 +1053,7 @@ def _inspect_content(
             child_dy_state = text_dy_state
             is_script = False
         if visible and tag in _PAINTED:
-            if tag == "path" and not in_decorative:
+            if tag == "path":
                 d_attr = el.get("d", "")
                 fill_val = computed.get("fill", "#000").strip().lower()
                 if (
@@ -1090,7 +1089,6 @@ def _inspect_content(
                             in_script=is_script,
                             affine=affine,
                             color_role=eff_color_role,
-                            in_decorative=True,
                         )
                     seen = {ref["id"]}
                     while target.tag in {"linearGradient", "radialGradient"}:
@@ -1198,7 +1196,6 @@ def _inspect_content(
                     in_script=is_script,
                     affine=use_affine,
                     color_role=eff_color_role,
-                    in_decorative=in_decorative,
                 )
         if visible and tag in _PAINTED:
             for marker in ("marker-start", "marker-mid", "marker-end"):
@@ -1214,7 +1211,6 @@ def _inspect_content(
                         in_script=is_script,
                         affine=affine,
                         color_role=eff_color_role,
-                        in_decorative=True,
                     )
         children = list(el)
         for idx, child in enumerate(children):
@@ -1231,7 +1227,6 @@ def _inspect_content(
                 sibling_start_idx=(idx + 1) if next_in_text else 0,
                 affine=affine,
                 color_role=eff_color_role,
-                in_decorative=in_decorative,
             )
 
     walk(root, {"fill": "#000", "stroke": "none", "color": "#000"}, 16, (), frozenset())

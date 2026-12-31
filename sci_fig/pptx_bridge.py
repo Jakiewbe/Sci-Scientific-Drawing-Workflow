@@ -23,7 +23,8 @@ from sci_fig.backends.open_assets import IMAGE_TYPES, MESH_TYPES
 from sci_fig.compositor.canvas_layout import canvas_marks, layer_rects
 from sci_fig.compositor.chem_text import _normalize_script_value, parse_rich_runs
 from sci_fig.compositor.layout_guard import boxes_overlap
-from sci_fig.compositor.open_canvas import _text_layout, mark_bounds
+from sci_fig.compositor.open_canvas import _resolve_overlay_arrow_heads, _text_layout, mark_bounds
+from sci_fig.compositor.svg_arrows import _quad_eval, _unit_vec, tbar_endpoints
 from sci_fig.flow_specs import CANVAS_PRESETS, build_flow, flow_to_ir, load_flow_spec
 from sci_fig.validation.publication_audit import JOURNAL_PRESETS
 from sci_fig.yaml_roundtrip import (
@@ -169,22 +170,57 @@ def _inspect_open_asset(path: Path) -> dict[str, Any]:
             "view_box": list(inspection.view_box),
         }
     if ext in _SUPPORTED_MESH_EXTS:
+        raw = path.read_bytes()
+        if not raw:
+            raise ValueError(f"Empty mesh file: {path.name}")
+        if ext == ".glb":
+            if not raw.startswith(b"glTF"):
+                raise ValueError(f"Invalid GLB header in {path.name}")
+        elif ext == ".gltf":
+            import json as _json
+
+            parsed = _json.loads(raw.decode("utf-8-sig"))
+            if not isinstance(parsed, dict):
+                raise ValueError(f"Invalid glTF JSON root in {path.name}")
         return {"kind": "mesh", "aspect": 1.0}
     if ext in _SUPPORTED_CIF_EXTS:
+        raw = path.read_bytes()
+        if not raw:
+            raise ValueError(f"Empty CIF file: {path.name}")
+        text = raw.decode("utf-8-sig")
+        if not text.strip():
+            raise ValueError(f"Blank CIF file: {path.name}")
+        if not re.search(r"(?m)^\s*(?:data_\S+|_\S+)", text):
+            raise ValueError(f"Invalid CIF structure in {path.name} (missing data_ block or CIF tags)")
         return {"kind": "cif", "aspect": 1.0}
     raise ValueError(f"Unsupported asset suffix: {ext}")
 
 
 def _resolve_asset_rel_path(asset_path: Path, yaml_dir: Path) -> str:
-    """Return a safe relative POSIX path under ``yaml_dir``, copying into ``assets/`` if external."""
+    """Return a safe relative POSIX path under ``yaml_dir``, copying into ``assets/`` without clobbering."""
     src = asset_path.resolve()
     root = yaml_dir.resolve()
     if src.is_relative_to(root):
         return src.relative_to(root).as_posix()
     dest_dir = root / "assets"
     dest_dir.mkdir(parents=True, exist_ok=True)
+    src_bytes = src.read_bytes()
     dest = dest_dir / src.name
-    if not dest.exists() or dest.read_bytes() != src.read_bytes():
+    if dest.exists() and dest.read_bytes() != src_bytes:
+        digest = hashlib.sha256(src_bytes).hexdigest()[:8]
+        if src.name.lower().endswith(".anchors.json"):
+            base_stem = src.name[: -len(".anchors.json")]
+            suffix = ".anchors.json"
+        else:
+            base_stem = src.stem
+            suffix = src.suffix
+        candidate = dest_dir / f"{base_stem}_{digest}{suffix}"
+        counter = 2
+        while candidate.exists() and candidate.read_bytes() != src_bytes:
+            candidate = dest_dir / f"{base_stem}_{digest}_{counter}{suffix}"
+            counter += 1
+        dest = candidate
+    if not dest.exists():
         shutil.copy2(src, dest)
     return dest.relative_to(root).as_posix()
 
@@ -242,7 +278,13 @@ def init_from_folder(
     for asset_path in candidates:
         try:
             info = _inspect_open_asset(asset_path)
-        except (OSError, ValueError, Image.UnidentifiedImageError, ET.ParseError) as exc:
+        except (
+            OSError,
+            ValueError,
+            Image.UnidentifiedImageError,
+            Image.DecompressionBombError,
+            ET.ParseError,
+        ) as exc:
             warnings.append(f"Skipping unreadable asset '{asset_path.name}': {exc}")
             continue
         inspected.append((asset_path, info))
@@ -1683,22 +1725,40 @@ def sync_from_pptx(
             canon = str(step.get("id") if step.get("id") is not None else idx + 1)
             expected_step_rects[canon] = _step_yaml_rect_mm(step, canvas_w, canvas_h)
 
-    tbar_helper_names = {
-        f"{str(ov.get('id') if ov.get('id') is not None else f'canvas_{idx}')}_{suffix}"
+    explicit_overlay_ids = {
+        str(ov.get("id") if ov.get("id") is not None else f"canvas_{idx}")
         for idx, ov in enumerate(flow.get("overlays", []))
-        if isinstance(ov, dict) and ov.get("type", ov.get("kind")) == "arrow"
-        for suffix in ("tbar_start", "tbar_end")
+        if isinstance(ov, dict)
     }
+    tbar_helper_owners: dict[str, tuple[str, str]] = {}
+    for idx, ov in enumerate(flow.get("overlays", [])):
+        if not isinstance(ov, dict) or ov.get("type", ov.get("kind")) != "arrow":
+            continue
+        oid = str(ov.get("id") if ov.get("id") is not None else f"canvas_{idx}")
+        start_style, end_style = _resolve_overlay_arrow_heads(expected_overlays_ir.get(oid) or ov)
+        for role, hstyle in (("start", start_style), ("end", end_style)):
+            if hstyle != "tbar":
+                continue
+            cap_name = f"{oid}_tbar_{role}"
+            if cap_name not in explicit_overlay_ids:
+                tbar_helper_owners[cap_name] = (oid, role)
+
     shapes_by_name: dict[str, tuple[Any, float, float, float, float]] = {}
+    tbar_cap_shapes: dict[str, tuple[Any, float, float, float, float]] = {}
     for entry in _iter_slide_shapes(slide.shapes):
         sh = entry[0]
-        if sh.name and sh.name not in tbar_helper_names:
+        if not sh.name:
+            continue
+        if sh.name in tbar_helper_owners:
+            tbar_cap_shapes[sh.name] = entry
+        else:
             shapes_by_name[sh.name] = entry
 
     step_updates: dict[str, dict[str, Any]] = {}
     step_rendered_rects: dict[str, tuple[float, float, float, float]] = {}
     overlay_updates: dict[str, dict[str, Any]] = {}
     changes: list[dict[str, Any]] = []
+    sync_warnings: list[str] = []
 
     # 1. Match and sync steps
     for idx, step in enumerate(flow.get("steps", []), start=1):
@@ -2150,6 +2210,51 @@ def sync_from_pptx(
             overlay_updates[oid] = patch
             changes.append({"kind": "overlay", "id": oid, "updates": patch})
 
+    # Detect standalone edits on T-bar cap helper shapes when the parent arrow shaft did not move.
+    for cap_name, (oid, role) in tbar_helper_owners.items():
+        if oid in overlay_updates or cap_name not in tbar_cap_shapes or oid not in expected_overlays_ir:
+            continue
+        ir_ov = expected_overlays_ir[oid]
+        p0 = (float(ir_ov["x_mm"]), float(ir_ov["y_mm"]))
+        p2 = (float(ir_ov["x2_mm"]), float(ir_ov["y2_mm"]))
+        bend = ir_ov.get("bend_mm")
+        if bend:
+            p1 = ((p0[0] + p2[0]) * 0.5, (p0[1] + p2[1]) * 0.5 + float(bend))
+            pts = [_quad_eval(p0, p1, p2, i / 24.0) for i in range(25)]
+            path_len = sum(
+                math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+                for i in range(1, len(pts))
+            )
+            direction = (
+                (_unit_vec(p0[0] - p1[0], p0[1] - p1[1]) or _unit_vec(p0[0] - p2[0], p0[1] - p2[1]))
+                if role == "start"
+                else (_unit_vec(p2[0] - p1[0], p2[1] - p1[1]) or _unit_vec(p2[0] - p0[0], p2[1] - p0[1]))
+            )
+        else:
+            dx_a, dy_a = p2[0] - p0[0], p2[1] - p0[1]
+            path_len = math.hypot(dx_a, dy_a)
+            unit = _unit_vec(dx_a, dy_a)
+            direction = ((-unit[0], -unit[1]) if unit is not None else None) if role == "start" else unit
+        if direction is None:
+            continue
+        tip = p0 if role == "start" else p2
+        stroke_mm = float(ir_ov.get("width_pt", 1.0)) * 25.4 / 72.0
+        factor = float(ir_ov.get("head_size", 1.0))
+        seg = tbar_endpoints(tip, direction, stroke_width_mm=stroke_mm, head_size=factor, path_length=path_len)
+        if seg is None:
+            continue
+        (elx, ely), (erx, ery) = seg
+        sh, l_emu, t_emu, w_emu, h_emu = tbar_cap_shapes[cap_name]
+        ax1, ay1, ax2, ay2 = _connector_endpoints_mm(sh, l_emu, t_emu, w_emu, h_emu, scale=1.0)
+        ax1, ay1, ax2, ay2 = ax1 * sx, ay1 * sy, ax2 * sx, ay2 * sy
+        exp_box = (min(elx, erx), min(ely, ery), max(elx, erx), max(ely, ery))
+        act_box = (min(ax1, ax2), min(ay1, ay2), max(ax1, ax2), max(ay1, ay2))
+        if max(abs(a - b) for a, b in zip(act_box, exp_box)) > _JITTER_MM:
+            sync_warnings.append(
+                f"Skipped standalone edit on T-bar cap helper shape '{cap_name}' because parent arrow '{oid}' "
+                f"did not move; move '{oid}' instead to reposition the arrow and its T-bar."
+            )
+
     res = patch_flow_yaml(
         yaml_path,
         step_updates=step_updates,
@@ -2158,5 +2263,6 @@ def sync_from_pptx(
         dry_run=dry_run,
     )
     res["changes"] = changes
+    res["warnings"] = sync_warnings
     res["dry_run"] = dry_run
     return res

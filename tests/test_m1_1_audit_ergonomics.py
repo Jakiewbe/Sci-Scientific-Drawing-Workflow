@@ -121,6 +121,18 @@ def test_review_truly_washed_out_pale_rasters_still_trigger_low_contrast(tmp_pat
     rep_yel = review_external_figure(_save_300dpi_rgb(tmp_path / "pale_yellow.png", im_yel), journal="nature_double")
     assert "LOW_CONTRAST" in {f["code"] for f in rep_yel["findings"]}, rep_yel
 
+    # Case E: pale #E7E7E7 body + equal pixels of #FF8C00 (2.33:1), #00B900 (2.64:1), #00A0FF (2.81:1)
+    # Per-channel RGB median would synthesize #00A000 (3.5:1), but every actual pixel is <3.0:1 -> MUST trigger LOW_CONTRAST!
+    im_synth = Image.new("RGB", (w, h), "#FFFFFF")
+    d_synth = ImageDraw.Draw(im_synth)
+    d_synth.rectangle((180, 150, 1960, 1020), fill="#E7E7E7")
+    d_synth.rectangle((260, 260, 560, 560), fill="#FF8C00")
+    d_synth.rectangle((660, 260, 960, 560), fill="#00B900")
+    d_synth.rectangle((1060, 260, 1360, 560), fill="#00A0FF")
+    rep_synth = review_external_figure(_save_300dpi_rgb(tmp_path / "pale_tri_bright.png", im_synth), journal="nature_double")
+    assert "LOW_CONTRAST" in {f["code"] for f in rep_synth["findings"]}, rep_synth
+    assert rep_synth["metrics"]["foreground_ink_contrast"] < 3.0
+
 
 # ---------------------------------------------------------------------------
 # 2. EXTERNAL_SVG_OUTLINED_TEXT vs text-free draw2d curved <path>s
@@ -250,6 +262,23 @@ def test_filled_outlined_glyph_paths_are_always_caught(tmp_path: Path):
     insp_id = inspect_and_sanitize_external_svg(svg_id, "gid")
     assert insp_id.outlined_text_detected
     assert insp_id.text_mode == "outlined_paths"
+
+    # 5. 20 short filled glyph <path>s rendered inside a referenced <pattern> MUST trigger outlined_paths
+    pat_glyphs = "".join(
+        f'<path d="M {2 + i * 4} 5 L {4 + i * 4} 5 L {3 + i * 4} 9 Z" fill="#111111"/>'
+        for i in range(20)
+    )
+    svg_pat = tmp_path / "outlined_in_pattern.svg"
+    svg_pat.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30">'
+        f'<defs><pattern id="p_glyphs" width="100" height="30" patternUnits="userSpaceOnUse">{pat_glyphs}</pattern></defs>'
+        '<rect x="0" y="0" width="100" height="30" fill="url(#p_glyphs)"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_pat = inspect_and_sanitize_external_svg(svg_pat, "pat")
+    assert insp_pat.outlined_text_detected
+    assert insp_pat.text_mode == "outlined_paths"
 
 
 def test_external_svg_sanitizer_enforces_strict_data_attribute_allowlist(tmp_path: Path):

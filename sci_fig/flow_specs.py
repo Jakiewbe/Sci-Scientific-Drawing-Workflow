@@ -143,28 +143,33 @@ def load_flow_spec(path: Path) -> dict:
         for i, step in enumerate(flow["steps"])
         if "anchors_file" in step
     }
-    for overlay in flow.get("overlays", []):
+    for idx, overlay in enumerate(flow.get("overlays", [])):
         if not isinstance(overlay, dict):
             raise ValueError("Each overlay must be a mapping")
+        oid = overlay.get("id", f"canvas_{idx}")
+        kind = overlay.get("type", overlay.get("kind"))
+        ctx = f"overlay id={oid} (type={kind})"
         for key in ("pos", "from", "to", "target", "end", "elbow", "from_box", "to_ref"):
             value = overlay.get(key)
             if isinstance(value, dict) or (key == "to_ref" and key in overlay):
                 ref = value.get("ref") if isinstance(value, dict) else value
                 if not isinstance(ref, str) or ref not in step_ids:
-                    raise ValueError(f"OVERLAY_INVALID {key} references unknown step.id {ref!r}. Use one of {step_ids!r}.")
+                    raise ValueError(
+                        f"OVERLAY_INVALID {ctx}: {key} references unknown step.id {ref!r}. Use one of {step_ids!r}."
+                    )
                 if isinstance(value, dict) and key in ("pos", "from", "to", "target", "end", "elbow"):
                     has_at = "at" in value
                     has_anchor = "anchor" in value
                     if has_at == has_anchor:
                         raise ValueError(
-                            f"OVERLAY_INVALID {key} binding must specify exactly one of 'at' or 'anchor' (mutually exclusive)."
+                            f"OVERLAY_INVALID {ctx}: {key} binding must specify exactly one of 'at' or 'anchor' (mutually exclusive)."
                         )
                     if has_anchor:
                         if not isinstance(value["anchor"], str) or not value["anchor"].strip():
-                            raise ValueError(f"OVERLAY_INVALID {key}.anchor must be a non-empty string.")
+                            raise ValueError(f"OVERLAY_INVALID {ctx}: {key}.anchor must be a non-empty string.")
                         if ref not in steps_with_anchors:
                             raise ValueError(
-                                f"OVERLAY_INVALID {key} references named anchor {value['anchor']!r} on step {ref!r}, "
+                                f"OVERLAY_INVALID {ctx}: {key} references named anchor {value['anchor']!r} on step {ref!r}, "
                                 "which does not declare 'anchors_file'."
                             )
     if "connections" in flow:
@@ -295,7 +300,7 @@ _OVERLAY_TYPE_GUIDANCE = {
 
 
 def _overlay_guidance(kind) -> str:
-    if kind in _OVERLAY_TYPE_GUIDANCE:
+    if isinstance(kind, str) and kind in _OVERLAY_TYPE_GUIDANCE:
         return _OVERLAY_TYPE_GUIDANCE[kind]
     return f"valid overlay types: {', '.join(_VALID_OVERLAY_TYPES)}"
 
@@ -372,10 +377,10 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects, *, auto_ids=None
     if kind == "colorbar" and unit not in ("auto", "relative", "mm"):
         raw["display_unit"] = unit
         unit = raw.get("units", "mm")
-    if kind not in _VALID_OVERLAY_TYPES:
+    if not isinstance(kind, str) or kind not in _VALID_OVERLAY_TYPES:
         raise ValueError(
             f"OVERLAY_INVALID {ctx}: Invalid overlay type {kind!r}; choose from {', '.join(_VALID_OVERLAY_TYPES)}"
-            + choice_hint("type", kind, _VALID_OVERLAY_TYPES)
+            + (choice_hint("type", kind, _VALID_OVERLAY_TYPES) if isinstance(kind, str) else "")
         )
     if unit not in ("auto", "mm", "relative"):
         raise ValueError(

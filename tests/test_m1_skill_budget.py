@@ -129,8 +129,7 @@ def test_agent_contract_m1_parity_and_client_configs() -> None:
 
 def test_m1_1_blind_test_polish_and_contract_sync() -> None:
     workflow = read_skill("sci-fig-workflow")
-    assert len(workflow) <= 9000, f"sci-fig-workflow exceeded 9000-char budget: {len(workflow)}"
-    assert len(workflow) <= 8800, f"sci-fig-workflow exceeded 8800-char target: {len(workflow)}"
+    assert len(workflow) <= 8500, f"sci-fig-workflow exceeded 8500-char budget: {len(workflow)}"
 
     # 1. M1 anchors_file rule: fit: contain for image/photo ONLY; plot_svg rejects fit & uses preserve_aspect: true
     assert "fit: contain" in workflow

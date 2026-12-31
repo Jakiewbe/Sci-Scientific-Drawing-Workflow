@@ -264,10 +264,68 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
     assert audit["overall_status"] == "PASS", f"Strict audit failed: {audit['issues']}"
     assert cli_main(["audit", str(proj_dir), "--journal", "nature_double", "--strict"]) == 0
 
-    # 1d. sync_from_pptx round-trip: unedited -> zero drift; edited shaft -> updates coords & preserves head_style
+    # 1d. sync_from_pptx round-trip: unedited -> zero drift & zero warnings; edited shaft -> updates coords & preserves head_style
     noop = sync_from_pptx(pptx_path, flow_yaml, backup=False)
     assert noop["changes"] == [], f"Expected zero drift on unedited T-bar PPTX, got {noop['changes']}"
     assert noop["updated_overlays"] == []
+    assert noop["warnings"] == [], f"Expected zero warnings on unedited T-bar PPTX, got {noop['warnings']}"
+
+    # Moving ONLY a T-bar cap helper shape without moving its parent arrow shaft MUST emit an explicit warning
+    cap_only_prs = Presentation(str(pptx_path))
+    for sh in cap_only_prs.slides[0].shapes:
+        if sh.name == "inh_straight_tbar_end":
+            sh.left += Mm(5.0)
+            sh.top += Mm(3.0)
+    cap_only_pptx = tmp_path / "cap_only_moved.pptx"
+    cap_only_prs.save(str(cap_only_pptx))
+    cap_sync = sync_from_pptx(cap_only_pptx, flow_yaml, dry_run=True, backup=False)
+    assert any("inh_straight_tbar_end" in w and "inh_straight" in w for w in cap_sync["warnings"]), cap_sync
+
+    # Plain arrow 'a' + distinct explicit overlay 'a_tbar_end' -> editing 'a_tbar_end' in PPTX MUST sync back cleanly!
+    plain_yaml = tmp_path / "plain_arrow_collision.yaml"
+    plain_yaml.write_text(
+        "layout: free_canvas\n"
+        "title: Plain Arrow Name Safety\n"
+        "canvas: [183.0, 90.0]\n"
+        "style: flat\n"
+        "steps:\n"
+        "  - id: bg\n"
+        "    unit: mm\n"
+        "    x: 11.5\n"
+        "    y: 5.0\n"
+        "    w: 160.0\n"
+        "    h: 80.0\n"
+        "    asset: {model: plot_svg, svg_file: signaling.svg, plotting_tool: draw2d}\n"
+        "overlays:\n"
+        "  - id: a\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    from: [48.0, 38.0]\n"
+        "    to: [112.0, 38.0]\n"
+        "    color: '#192E43'\n"
+        "  - id: a_tbar_end\n"
+        "    type: text\n"
+        "    unit: mm\n"
+        "    pos: [120.0, 20.0]\n"
+        "    text: 'Original Label'\n"
+        "    font_size_pt: 8.0\n",
+        encoding="utf-8",
+    )
+    plain_proj = tmp_path / "plain_arrow.project"
+    plain_built = build_flow(plain_yaml, plain_proj, quality="preview")
+    plain_prs = Presentation(str(plain_built["pptx_path"]))
+    for sh in plain_prs.slides[0].shapes:
+        if sh.name == "a_tbar_end" and sh.has_text_frame:
+            sh.text_frame.clear()
+            sh.text_frame.paragraphs[0].add_run().text = "Updated Label"
+            sh.left += Mm(4.0)
+    plain_edited = tmp_path / "plain_arrow_edited.pptx"
+    plain_prs.save(str(plain_edited))
+    plain_sync = sync_from_pptx(plain_edited, plain_yaml, backup=False)
+    assert "a_tbar_end" in plain_sync["updated_overlays"], plain_sync
+    plain_reloaded = load_flow_spec(plain_yaml)
+    a_tbar_ov = next(ov for ov in plain_reloaded["overlays"] if ov["id"] == "a_tbar_end")
+    assert a_tbar_ov["text"] == "Updated Label"
 
     # Shift straight T-bar shaft by (+4.0, +2.0) mm and curved T-bar shaft by (+3.0, -2.0) mm
     edit_prs = Presentation(str(pptx_path))
@@ -519,6 +577,43 @@ def test_actionable_overlay_validation_errors_and_plot_svg_fit_hint(tmp_path: Pa
     assert "plot_svg does not accept 'fit'" in msg_asset
     assert "preserve_aspect: true" in msg_asset
 
+    # 2f. Pre-validation binding errors at load_flow_spec/flow_to_ir MUST include overlay id and type
+    with pytest.raises(ValueError) as exc_unk_ref:
+        _compile_ir(
+            base_steps,
+            [{"id": "arr_bad_ref", "type": "arrow", "from": {"ref": "missing_step", "at": [0.5, 0.5]}, "to": [50, 20]}],
+        )
+    assert "overlay id=arr_bad_ref (type=arrow)" in str(exc_unk_ref.value)
+
+    with pytest.raises(ValueError) as exc_at_anchor:
+        _compile_ir(
+            base_steps,
+            [{"id": "lbl_both", "type": "text", "pos": {"ref": "p1", "at": [0.5, 0.5], "anchor": "x"}, "text": "Hi"}],
+        )
+    assert "overlay id=lbl_both (type=text)" in str(exc_at_anchor.value)
+
+    with pytest.raises(ValueError) as exc_no_anc:
+        _compile_ir(
+            base_steps,
+            [{"id": "call_no_anc", "type": "elbow_callout", "target": {"ref": "p1", "anchor": "tip"}, "end": [50, 20], "text": "Tip"}],
+        )
+    assert "overlay id=call_no_anc (type=elbow_callout)" in str(exc_no_anc.value)
+
+    # 2g. Unhashable overlay type (type: []) + unknown key MUST raise ValueError (never TypeError)
+    with pytest.raises(ValueError) as exc_list_type_unk:
+        _compile_ir(
+            base_steps,
+            [{"id": "bad_list_ov", "type": [], "unknown_opt": 123}],
+        )
+    assert "overlay id=bad_list_ov" in str(exc_list_type_unk.value)
+
+    with pytest.raises(ValueError) as exc_list_type_plain:
+        _compile_ir(
+            base_steps,
+            [{"id": "bad_list_ov2", "type": []}],
+        )
+    assert "Invalid overlay type" in str(exc_list_type_plain.value)
+
 
 # ---------------------------------------------------------------------------
 # 3. elbow_callout auto-side orientation with explicit elbow
@@ -724,14 +819,17 @@ def test_init_from_folder_title_ids_anchors_and_build(tmp_path: Path, monkeypatc
     assert "anchors_file" not in flow_oserr["steps"][0]
 
     # PermissionError on Path.is_file() specifically for the .anchors.json sidecar OR a locked sibling asset,
-    # plus corrupted PNGs and PermissionError during Image.open/decode, must warn cleanly and still scaffold
-    # a valid flow.yaml for healthy assets in the same directory
+    # plus corrupted PNGs, DecompressionBombError, invalid GLB/CIF, and PermissionError during Image.open/decode,
+    # must warn cleanly and still scaffold a valid flow.yaml for healthy assets in the same directory
     work_perm = tmp_path / "ws_perm_isfile"
     work_perm.mkdir()
     _make_clean_svg_baseplate(work_perm / "perm_panel.svg", with_anchors=True)
     _make_highres_png(work_perm / "locked_sibling.png", (1200, 800), "#334155")
     (work_perm / "corrupt_sibling.png").write_bytes(b"not a valid png image payload")
     _make_highres_png(work_perm / "unreadable_open.png", (1200, 800), "#0F766E")
+    _make_highres_png(work_perm / "bomb_sibling.png", (1200, 800), "#7C3AED")
+    (work_perm / "bad.glb").write_bytes(b"NOT_A_GLTF_HEADER")
+    (work_perm / "bad.cif").write_text("just plain prose without any cif block or tags\n", encoding="utf-8")
     orig_is_file = Path.is_file
     orig_img_open = pb.Image.open
 
@@ -743,8 +841,11 @@ def test_init_from_folder_title_ids_anchors_and_build(tmp_path: Path, monkeypatc
         return orig_is_file(self)
 
     def _perm_img_open(fp, *args, **kwargs):
-        if Path(fp).name == "unreadable_open.png":
+        name = Path(fp).name
+        if name == "unreadable_open.png":
             raise PermissionError("access denied opening png")
+        if name == "bomb_sibling.png":
+            raise Image.DecompressionBombError("image size exceeds limit")
         return orig_img_open(fp, *args, **kwargs)
 
     monkeypatch.setattr(Path, "is_file", _perm_is_file)
@@ -758,9 +859,52 @@ def test_init_from_folder_title_ids_anchors_and_build(tmp_path: Path, monkeypatc
     assert any("locked_sibling.png" in w and "access denied" in w for w in res_perm["warnings"])
     assert any("corrupt_sibling.png" in w for w in res_perm["warnings"])
     assert any("unreadable_open.png" in w and "access denied" in w for w in res_perm["warnings"])
+    assert any("bomb_sibling.png" in w for w in res_perm["warnings"])
+    assert any("bad.glb" in w for w in res_perm["warnings"])
+    assert any("bad.cif" in w for w in res_perm["warnings"])
     flow_perm = load_flow_spec(Path(res_perm["flow_yaml"]))
     assert [s["id"] for s in flow_perm["steps"]] == ["perm_panel"]
     assert "anchors_file" not in flow_perm["steps"][0]
+
+    # Non-clobbering copy when out_yaml lies outside source_dir and assets/panel.anchors.json already exists
+    src_ext = tmp_path / "src_ext_copy"
+    out_ext = tmp_path / "out_ext_copy"
+    src_ext.mkdir()
+    (out_ext / "assets").mkdir(parents=True)
+    src_png = _make_highres_png(src_ext / "panel.png", (1200, 800), "#1E3A5F")
+    write_anchors_sidecar(
+        src_ext / "panel.anchors.json",
+        build_anchors_payload(
+            asset="panel.png",
+            asset_sha256=sha256_file(src_png),
+            size_px=[1200, 800],
+            anchors={"site": {"uv": [0.9, 0.9], "visibility": "visible"}},
+        ),
+    )
+    preexisting_sidecar = out_ext / "assets" / "panel.anchors.json"
+    write_anchors_sidecar(
+        preexisting_sidecar,
+        build_anchors_payload(
+            asset="panel.png",
+            asset_sha256="a" * 64,
+            size_px=[1200, 800],
+            anchors={"user_site": {"uv": [0.1, 0.1], "visibility": "visible"}},
+        ),
+    )
+    preexisting_bytes = preexisting_sidecar.read_bytes()
+
+    res_copy = init_from_folder(
+        src_ext,
+        out_yaml=out_ext / "flow.yaml",
+        journal="nature_double",
+        build_preview=False,
+    )
+    assert preexisting_sidecar.read_bytes() == preexisting_bytes, "Existing assets/panel.anchors.json was clobbered!"
+    flow_copy = load_flow_spec(Path(res_copy["flow_yaml"]))
+    copied_anc_rel = flow_copy["steps"][0]["anchors_file"]
+    assert copied_anc_rel != "assets/panel.anchors.json"
+    assert copied_anc_rel.startswith("assets/panel_") and copied_anc_rel.endswith(".anchors.json")
+    assert (out_ext / copied_anc_rel).read_bytes() == (src_ext / "panel.anchors.json").read_bytes()
 
 
 # ---------------------------------------------------------------------------
