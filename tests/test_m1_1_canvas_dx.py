@@ -387,6 +387,25 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
     )
     assert len(none_headless_parts) == 1 and none_headless_parts[0]["type"] == "divider"
 
+    none_head_style_parts = list(
+        _parts(
+            {
+                "id": "a_head_none",
+                "type": "arrow",
+                "x_mm": 10.0,
+                "y_mm": 10.0,
+                "x2_mm": 40.0,
+                "y2_mm": 10.0,
+                "head_style": None,
+                "start_head_style": "none",
+                "bidirectional": False,
+            },
+            "Arial",
+            {},
+        )
+    )
+    assert len(none_head_style_parts) == 1 and none_head_style_parts[0]["type"] == "arrow"
+
 
 # ---------------------------------------------------------------------------
 # 2. Actionable overlay validation errors & plot_svg fit hint
@@ -703,6 +722,26 @@ def test_init_from_folder_title_ids_anchors_and_build(tmp_path: Path, monkeypatc
     assert any("ok_panel.anchors.json" in w and "permission denied" in w for w in res_err["warnings"])
     flow_oserr = load_flow_spec(Path(res_err["flow_yaml"]))
     assert "anchors_file" not in flow_oserr["steps"][0]
+
+    # PermissionError on Path.is_file() specifically for the .anchors.json sidecar must warn and succeed
+    work_perm = tmp_path / "ws_perm_isfile"
+    work_perm.mkdir()
+    _make_clean_svg_baseplate(work_perm / "perm_panel.svg", with_anchors=True)
+    orig_is_file = Path.is_file
+
+    def _perm_is_file(self: Path) -> bool:
+        if self.name == "perm_panel.anchors.json":
+            raise PermissionError("access denied probing anchors sidecar")
+        return orig_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _perm_is_file)
+    try:
+        res_perm = init_from_folder(work_perm, journal="nature_double", build_preview=False)
+    finally:
+        monkeypatch.setattr(Path, "is_file", orig_is_file)
+    assert any("perm_panel.anchors.json" in w and "access denied" in w for w in res_perm["warnings"])
+    flow_perm = load_flow_spec(Path(res_perm["flow_yaml"]))
+    assert "anchors_file" not in flow_perm["steps"][0]
 
 
 # ---------------------------------------------------------------------------

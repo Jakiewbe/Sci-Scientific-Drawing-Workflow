@@ -286,6 +286,62 @@ def test_draw2d_filled_schematic_paths_no_text_while_real_outlined_glyphs_still_
     assert insp_alias.outlined_text_detected, "Fill alias alternation bypassed outlined_paths detection"
     assert insp_alias.text_mode == "outlined_paths"
 
+    # 4d. Zero-alpha gradient stroke & rgba(...,0) / #00000000 MUST still trigger outlined_paths,
+    # while visible fractional rgba(0,0,0,0.5) stroke on valid stroked draw2d shapes MUST pass as no_text!
+    svg_zero_grad = tmp_path / "spoof_zero_alpha_grad.svg"
+    svg_zero_grad.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
+        'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
+        "<defs>"
+        '<linearGradient id="zero_alpha_grad">'
+        '<stop offset="0" stop-color="#111111" stop-opacity="0"/>'
+        '<stop offset="1" stop-color="#000000" stop-opacity="0"/>'
+        "</linearGradient>"
+        '<linearGradient id="zero_chain_grad" href="#zero_alpha_grad"/>'
+        "</defs>"
+        + "".join(
+            p.replace('fill="#111111"/>', 'fill="#111111" stroke="url(#zero_chain_grad)" stroke-width="0.5"/>')
+            for p in cluster
+        )
+        + "</svg>",
+        encoding="utf-8",
+    )
+    insp_zgrad = inspect_and_sanitize_external_svg(svg_zero_grad, "zgrad")
+    assert insp_zgrad.outlined_text_detected, "Zero-alpha gradient stroke bypassed outlined_paths detection"
+    assert insp_zgrad.text_mode == "outlined_paths"
+
+    for suffix, inv_stroke in (
+        ("rgba0", 'stroke="rgba(0,0,0,0)" stroke-width="0.5"'),
+        ("hex8_0", 'stroke="#11111100" stroke-width="0.5"'),
+    ):
+        svg_rgba0 = tmp_path / f"spoof_{suffix}.svg"
+        svg_rgba0.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
+            'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
+            + "".join(p.replace('fill="#111111"/>', f'fill="#111111" {inv_stroke}/>') for p in cluster)
+            + "</svg>",
+            encoding="utf-8",
+        )
+        insp_r0 = inspect_and_sanitize_external_svg(svg_rgba0, suffix)
+        assert insp_r0.outlined_text_detected, f"Invisible {inv_stroke} bypassed outlined_paths detection"
+        assert insp_r0.text_mode == "outlined_paths"
+
+    # Valid stroked shapes using fractional CSS rgba(0,0,0,0.5) MUST be recognized as visibly stroked (no false positive)
+    svg_rgba_vis = tmp_path / "valid_rgba_stroked_shapes.svg"
+    svg_rgba_vis.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
+        'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
+        + "".join(
+            p.replace('fill="#111111"/>', 'fill="#0072B2" stroke="rgba(0,0,0,0.5)" stroke-width="0.35"/>')
+            for p in cluster
+        )
+        + "</svg>",
+        encoding="utf-8",
+    )
+    insp_rvis = inspect_and_sanitize_external_svg(svg_rgba_vis, "rvis")
+    assert not insp_rvis.outlined_text_detected, "Visible rgba(0,0,0,0.5) stroke falsely triggered outlined_paths"
+    assert insp_rvis.text_mode == "no_text"
+
     # 5. Canvas with a <text> element must NOT tag data-scidrawing-text-free="true"
     c_txt = Canvas(60.0, 30.0)
     t = c_txt.add("text", x=10, y=15, font_family="Arial", font_size=4)

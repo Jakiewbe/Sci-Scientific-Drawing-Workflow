@@ -966,19 +966,202 @@ def _normalize_baseline_shifts(
     return trusted_script_dys
 
 
-def _has_visible_fill(computed: dict[str, str]) -> bool:
+_CSS_HEX_ALPHA_4 = re.compile(r"^#[0-9a-f]{4}$", re.I)
+_CSS_HEX_ALPHA_8 = re.compile(r"^#[0-9a-f]{8}$", re.I)
+_CSS_HEX_OPAQUE = re.compile(r"^#(?:[0-9a-f]{3}|[0-9a-f]{6})$", re.I)
+_CSS_FUNC_COLOR = re.compile(r"^(rgba?|hsla?)\(\s*([^)]+?)\s*\)$", re.I)
+
+
+def _parse_css_alpha(tok: str) -> float | None:
+    s = tok.strip()
+    if not s:
+        return None
+    try:
+        v = float(s[:-1].strip()) / 100.0 if s.endswith("%") else float(s)
+    except ValueError:
+        return None
+    return v if math.isfinite(v) else None
+
+
+def _color_has_visible_alpha(value: str, current_color: str = "#000", *, _depth: int = 0) -> bool:
+    """Return True if a CSS color value represents a paint with strictly positive alpha."""
+    raw = (value or "").strip().lower()
+    if not raw or raw in ("none", "transparent"):
+        return False
+    if raw == "currentcolor":
+        if _depth >= 2:
+            return False
+        return _color_has_visible_alpha(current_color, "#000", _depth=_depth + 1)
+    if _CSS_HEX_OPAQUE.fullmatch(raw):
+        return True
+    if _CSS_HEX_ALPHA_4.fullmatch(raw):
+        return int(raw[4], 16) > 0
+    if _CSS_HEX_ALPHA_8.fullmatch(raw):
+        return int(raw[7:9], 16) > 0
+    m = _CSS_FUNC_COLOR.fullmatch(raw)
+    if m:
+        fn = m.group(1).lower()
+        body = m.group(2).strip()
+        alpha_tok: str | None = None
+        if "/" in body:
+            parts = body.split("/")
+            if len(parts) != 2:
+                return False
+            ch_tokens = parts[0].strip().replace(",", " ").split()
+            if len(ch_tokens) != 3:
+                return False
+            alpha_tok = parts[1].strip()
+        else:
+            parts = [p.strip() for p in body.split(",")] if "," in body else body.split()
+            if len(parts) == 4:
+                ch_tokens = parts[:3]
+                alpha_tok = parts[3]
+            elif len(parts) == 3 and fn in ("rgb", "hsl"):
+                ch_tokens = parts
+            else:
+                return False
+        for ch in ch_tokens:
+            cleaned = re.sub(r"(?:%|deg|rad|grad|turn)$", "", ch, flags=re.I).strip()
+            try:
+                if not math.isfinite(float(cleaned)):
+                    return False
+            except ValueError:
+                return False
+        if alpha_tok is not None:
+            alpha_val = _parse_css_alpha(alpha_tok)
+            return alpha_val is not None and alpha_val > 0.0
+        return True
+    return _paint(raw, current_color) is not None
+
+
+def _gradient_is_visible(
+    grad_el: ET.Element,
+    ids: dict[str, ET.Element],
+    current_color: str,
+) -> bool:
+    """Return True iff a `<linearGradient>`/`<radialGradient>` (following href chains) has >=1 visible `<stop>`."""
+    seen: set[int] = {id(grad_el)}
+    cur: ET.Element | None = grad_el
+    inherited_stop_color: str | None = None
+    inherited_stop_opacity: str | None = None
+    while cur is not None:
+        if cur.tag.rsplit("}", 1)[-1] not in ("linearGradient", "radialGradient"):
+            return False
+        if inherited_stop_color is None and cur.get("stop-color") not in (None, "inherit"):
+            inherited_stop_color = cur.get("stop-color")
+        if inherited_stop_opacity is None and cur.get("stop-opacity") not in (None, "inherit"):
+            inherited_stop_opacity = cur.get("stop-opacity")
+        stops = [child for child in cur if child.tag.rsplit("}", 1)[-1] == "stop"]
+        if stops:
+            for stop in stops:
+                st_op = stop.get("stop-opacity")
+                if st_op in (None, "inherit"):
+                    st_op = inherited_stop_opacity if inherited_stop_opacity is not None else "1"
+                if not _nonzero(st_op):
+                    continue
+                st_col = stop.get("stop-color")
+                if st_col in (None, "inherit"):
+                    st_col = inherited_stop_color if inherited_stop_color is not None else "#000"
+                if _color_has_visible_alpha(st_col, current_color):
+                    return True
+            return False
+        raw_href = (cur.get("href") or cur.get(XLINK_HREF) or cur.get(XLINK_HREF_LITERAL) or "").strip()
+        if not raw_href.startswith("#"):
+            return False
+        nxt = ids.get(raw_href[1:])
+        if nxt is None or id(nxt) in seen:
+            return False
+        seen.add(id(nxt))
+        cur = nxt
+    return False
+
+
+def _pattern_is_visible(pat_el: ET.Element, ids: dict[str, ET.Element], current_color: str = "#000") -> bool:
+    """Return True iff a `<pattern>` (following href chains) contains at least one visible painted element."""
+    seen: set[int] = {id(pat_el)}
+    cur: ET.Element | None = pat_el
+    while cur is not None:
+        if cur.tag.rsplit("}", 1)[-1] != "pattern":
+            return False
+        stack: list[tuple[ET.Element, dict[str, str]]] = [
+            (cur, {"fill": "#000", "stroke": "none", "color": current_color})
+        ]
+        while stack:
+            node, inh = stack.pop()
+            if node is not cur and (
+                node.get("display") == "none"
+                or node.get("visibility") in ("hidden", "collapse")
+                or not _nonzero(node.get("opacity", "1"))
+            ):
+                continue
+            comp = inh | {k: v for k, v in node.attrib.items() if k in _PROPERTIES and v != "inherit"}
+            ntag = node.tag.rsplit("}", 1)[-1]
+            if node is not cur and ntag in _PAINTED:
+                if (
+                    ntag != "line"
+                    and _nonzero(comp.get("fill-opacity", "1"))
+                    and _color_has_visible_alpha(comp.get("fill", "#000"), comp["color"])
+                ):
+                    return True
+                if (
+                    _nonzero(comp.get("stroke-opacity", "1"))
+                    and _nonzero(comp.get("stroke-width", "1"))
+                    and _color_has_visible_alpha(comp.get("stroke", "none"), comp["color"])
+                ):
+                    return True
+            for ch in node:
+                if ch.tag.rsplit("}", 1)[-1] not in {
+                    "defs", "clipPath", "mask", "desc", "title", "linearGradient", "radialGradient", "pattern"
+                }:
+                    stack.append((ch, comp))
+        raw_href = (cur.get("href") or cur.get(XLINK_HREF) or cur.get(XLINK_HREF_LITERAL) or "").strip()
+        if not raw_href.startswith("#"):
+            return False
+        nxt = ids.get(raw_href[1:])
+        if nxt is None or id(nxt) in seen:
+            return False
+        seen.add(id(nxt))
+        cur = nxt
+    return False
+
+
+def _paint_ref_is_visible(
+    value: str,
+    current_color: str,
+    ids: dict[str, ET.Element] | None,
+) -> bool:
+    ref = _URL.search(value)
+    if not ref:
+        return _color_has_visible_alpha(value, current_color)
+    if ids is None:
+        return False
+    target = ids.get(ref["id"])
+    if target is None:
+        tail = value[ref.end():].strip()
+        return _color_has_visible_alpha(tail, current_color) if tail else False
+    ttag = target.tag.rsplit("}", 1)[-1]
+    if ttag in ("linearGradient", "radialGradient"):
+        return _gradient_is_visible(target, ids, current_color)
+    if ttag == "pattern":
+        return _pattern_is_visible(target, ids, current_color)
+    return False
+
+
+def _has_visible_fill(computed: dict[str, str], ids: dict[str, ET.Element] | None = None) -> bool:
     """Return True if a `<path>` paints a visible non-transparent fill (never true for stroke-only paths)."""
     if not _nonzero(computed.get("fill-opacity", "1")):
         return False
     value = computed.get("fill", "#000").strip()
     if value.lower() in ("none", "transparent"):
         return False
-    if _URL.search(value):
-        return True
-    return _paint(value, computed.get("color", "#000")) is not None
+    return _paint_ref_is_visible(value, computed.get("color", "#000"), ids)
 
 
-def _has_visible_stroke(computed: dict[str, str], parent_size: float = 16.0) -> bool:
+def _has_visible_stroke(
+    computed: dict[str, str],
+    parent_size: float = 16.0,
+    ids: dict[str, ET.Element] | None = None,
+) -> bool:
     """Return True if a `<path>` paints a visible non-zero-width, non-transparent stroke."""
     if not _nonzero(computed.get("stroke-opacity", "1")):
         return False
@@ -991,9 +1174,7 @@ def _has_visible_stroke(computed: dict[str, str], parent_size: float = 16.0) -> 
     value = computed.get("stroke", "none").strip()
     if value.lower() in ("none", "transparent"):
         return False
-    if _URL.search(value):
-        return True
-    return _paint(value, computed.get("color", "#000")) is not None
+    return _paint_ref_is_visible(value, computed.get("color", "#000"), ids)
 
 
 def _path_bbox_transformed(
@@ -1253,11 +1434,11 @@ def _inspect_content(
         if visible and tag in _PAINTED:
             if tag == "path" and not in_decorative:
                 d_attr = el.get("d", "")
-                if len(d_attr) <= 400 and _has_visible_fill(computed):
+                if len(d_attr) <= 400 and _has_visible_fill(computed, ids):
                     fill_val = computed.get("fill", "#000")
-                    norm_fill = _paint(fill_val, computed["color"]) or fill_val.strip().lower()
+                    norm_fill = _paint(fill_val, computed["color"]) or re.sub(r"\s+", "", fill_val.strip().lower())
                     filled_short_paths.append(
-                        (d_attr, norm_fill, _has_visible_stroke(computed, size), affine)
+                        (d_attr, norm_fill, _has_visible_stroke(computed, size, ids), affine)
                     )
             painted = False
             channel_opacity = ("fill-opacity", "stroke-opacity")

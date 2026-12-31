@@ -214,11 +214,16 @@ def init_from_folder(
     yaml_path = Path(out_yaml) if out_yaml is not None else (src_dir / "flow.yaml")
     yaml_path.parent.mkdir(parents=True, exist_ok=True)
 
-    candidates = [
-        p
-        for p in src_dir.iterdir()
-        if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in _ALL_SUPPORTED_EXTS
-    ]
+    warnings: list[str] = []
+    candidates: list[Path] = []
+    for p in src_dir.iterdir():
+        if p.name.startswith(".") or p.suffix.lower() not in _ALL_SUPPORTED_EXTS:
+            continue
+        try:
+            if p.is_file():
+                candidates.append(p)
+        except OSError as exc:
+            warnings.append(f"Skipped unreadable entry '{p.name}': {exc}")
     candidates.sort(key=_natural_sort_key)
     if not candidates:
         raise ValueError(
@@ -233,7 +238,6 @@ def init_from_folder(
     label_band_h = 4.5
 
     inspected: list[tuple[Path, dict[str, Any]]] = []
-    warnings: list[str] = []
     for asset_path in candidates:
         info = _inspect_open_asset(asset_path)
         inspected.append((asset_path, info))
@@ -394,8 +398,8 @@ def init_from_folder(
 
             if kind in ("image", "svg"):
                 sidecar_cand = asset_path.with_name(f"{asset_path.stem}.anchors.json")
-                if sidecar_cand.is_file():
-                    try:
+                try:
+                    if sidecar_cand.is_file():
                         asset_sha = sha256_file(asset_path)
                         load_anchors_sidecar(
                             sidecar_cand.resolve(),
@@ -405,10 +409,10 @@ def init_from_folder(
                         anchors_rel = _resolve_asset_rel_path(sidecar_cand, yaml_path.parent)
                         if kind == "image":
                             asset_block["fit"] = "contain"
-                    except (ValueError, OSError) as exc:
-                        warnings.append(
-                            f"Skipped invalid or stale anchor sidecar '{sidecar_cand.name}' for '{asset_path.name}': {exc}"
-                        )
+                except (ValueError, OSError) as exc:
+                    warnings.append(
+                        f"Skipped invalid or stale anchor sidecar '{sidecar_cand.name}' for '{asset_path.name}': {exc}"
+                    )
 
             step_entry: dict[str, Any] = {
                 "id": step_id,
