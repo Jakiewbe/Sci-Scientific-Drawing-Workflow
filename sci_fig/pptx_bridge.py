@@ -1714,6 +1714,7 @@ def sync_from_pptx(
     resolved_step_slots: dict[str, tuple[float, float, float, float]] = {}
     expected_overlays_ir: dict[str, dict[str, Any]] = {}
     expected_parts_by_id: dict[str, dict[str, Any]] = {}
+    overlay_draw_order: dict[str, tuple[float, int]] = {}
     fig_font = flow.get("font_family", "Arial")
     fig_cjk = flow.get("cjk_font_family")
     try:
@@ -1736,8 +1737,14 @@ def sync_from_pptx(
                 expected_step_rects[canon] = tuple(float(v) for v in rects[nid][0])
             else:
                 expected_step_rects[canon] = slot_rect
-        for ov_ir in ir["layout"].get("overlays", []):
+        num_layout_nodes = len(ir["layout"].get("nodes", []))
+        for ov_idx, ov_ir in enumerate(ir["layout"].get("overlays", [])):
             expected_overlays_ir[ov_ir["id"]] = ov_ir
+            z_val = ov_ir.get("z_index")
+            overlay_draw_order[ov_ir["id"]] = (
+                float(z_val) if isinstance(z_val, (int, float)) else float(num_layout_nodes + ov_idx),
+                ov_idx,
+            )
         for part in canvas_marks(ir, yaml_path.parent):
             expected_parts_by_id[part["id"]] = part
     except Exception:
@@ -1745,6 +1752,14 @@ def sync_from_pptx(
         for idx, step in enumerate(flow.get("steps", [])):
             canon = str(step.get("id") if step.get("id") is not None else idx + 1)
             expected_step_rects[canon] = _step_yaml_rect_mm(step, canvas_w, canvas_h)
+        for ov_idx, ov in enumerate(flow.get("overlays", [])):
+            if isinstance(ov, dict):
+                oid = str(ov.get("id") if ov.get("id") is not None else f"canvas_{ov_idx}")
+                z_val = ov.get("z_index")
+                overlay_draw_order.setdefault(
+                    oid,
+                    (float(z_val) if isinstance(z_val, (int, float)) else float(ov_idx), ov_idx),
+                )
 
     def _is_bare_line_connector(sh: Any) -> bool:
         is_line = sh.shape_type == MSO_SHAPE_TYPE.LINE or (hasattr(sh, "begin_x") and hasattr(sh, "end_x"))
@@ -1800,11 +1815,23 @@ def sync_from_pptx(
         ("__scidrawing_tbar_start:", "start"),
         ("__scidrawing_tbar_end:", "end"),
     )
-    explicit_overlay_types = {
-        str(ov.get("id") if ov.get("id") is not None else f"canvas_{idx}"): str(ov.get("type", ov.get("kind")) or "")
-        for idx, ov in enumerate(flow.get("overlays", []))
-        if isinstance(ov, dict)
-    }
+    explicit_overlay_raw: dict[str, dict[str, Any]] = {}
+    explicit_overlay_types: dict[str, str] = {}
+    for idx, ov in enumerate(flow.get("overlays", [])):
+        if isinstance(ov, dict):
+            oid = str(ov.get("id") if ov.get("id") is not None else f"canvas_{idx}")
+            explicit_overlay_raw[oid] = ov
+            explicit_overlay_types[oid] = str(ov.get("type", ov.get("kind")) or "")
+
+    def _overlay_is_bare_straight_line(oid: str) -> bool:
+        otype = explicit_overlay_types.get(oid, "")
+        if otype in ("divider", "scale_bar"):
+            return True
+        if otype == "arrow":
+            src = expected_overlays_ir.get(oid) or explicit_overlay_raw.get(oid) or {}
+            return abs(float(src.get("bend_mm") or 0.0)) < 1e-6
+        return False
+
     legacy_tbar_owners: dict[str, tuple[str, str]] = {}
     for idx, ov in enumerate(flow.get("overlays", [])):
         if not isinstance(ov, dict) or ov.get("type", ov.get("kind")) != "arrow":
@@ -1840,54 +1867,39 @@ def sync_from_pptx(
         if not matched_tbar:
             shapes_by_name[sh.name] = entry
 
-    # Disambiguate colliding legacy PPTX shapes where an explicit overlay shares a name with a legacy T-bar cap.
+    # Disambiguate colliding legacy PPTX shapes deterministically via shape type + exact compiler draw order.
     for coll_name, entries in colliding_legacy_entries.items():
         owner_oid, role = legacy_tbar_owners[coll_name]
-        explicit_type = explicit_overlay_types[coll_name]
+        is_straight_line_ov = _overlay_is_bare_straight_line(coll_name)
         if (owner_oid, role) in tbar_helper_shapes:
             shapes_by_name[coll_name] = entries[0]
             continue
         if len(entries) == 1:
-            if explicit_type not in ("arrow", "divider", "scale_bar") and _is_bare_line_connector(entries[0][0]):
+            if (not is_straight_line_ov) and _is_bare_line_connector(entries[0][0]):
                 tbar_helper_shapes[(owner_oid, role)] = (coll_name, entries[0])
             else:
                 shapes_by_name[coll_name] = entries[0]
             continue
         non_lines = [e for e in entries if not _is_bare_line_connector(e[0])]
         bare_lines = [e for e in entries if _is_bare_line_connector(e[0])]
-        exp_cap_box = _expected_tbar_cap_box(expected_overlays_ir.get(owner_oid), role)
-        if explicit_type not in ("arrow", "divider", "scale_bar") and non_lines and bare_lines:
-            shapes_by_name[coll_name] = non_lines[0]
-            cap_pick = (
-                min(bare_lines, key=lambda e: _box_dist(_entry_line_box_mm(e), exp_cap_box))
-                if exp_cap_box is not None
-                else bare_lines[-1]
-            )
-            tbar_helper_shapes[(owner_oid, role)] = (coll_name, cap_pick)
+        if not is_straight_line_ov:
+            # Explicit overlay is NOT a bare straight LINE (e.g. text, box, ring, curved arrow):
+            # separate strictly by shape type in BOTH draw orders.
+            if non_lines:
+                shapes_by_name[coll_name] = non_lines[0]
+            if bare_lines:
+                tbar_helper_shapes[(owner_oid, role)] = (coll_name, bare_lines[-1])
         elif len(bare_lines) >= 2:
-            ir_coll = expected_overlays_ir.get(coll_name)
-            exp_ov_box: tuple[float, float, float, float] | None = None
-            if ir_coll is not None and {"x_mm", "y_mm", "x2_mm", "y2_mm"} <= set(ir_coll.keys()):
-                ox1, oy1 = float(ir_coll["x_mm"]), float(ir_coll["y_mm"])
-                ox2, oy2 = float(ir_coll["x2_mm"]), float(ir_coll["y2_mm"])
-                exp_ov_box = (min(ox1, ox2), min(oy1, oy2), max(ox1, ox2), max(oy1, oy2))
-            if exp_cap_box is not None:
-                def _cap_rank(e: tuple[Any, float, float, float, float]) -> tuple[float, float]:
-                    lb = _entry_line_box_mm(e)
-                    cd = _box_dist(lb, exp_cap_box)
-                    od = _box_dist(lb, exp_ov_box) if exp_ov_box is not None else 0.0
-                    return (cd - od, cd)
-
-                cap_idx = min(range(len(bare_lines)), key=lambda i: _cap_rank(bare_lines[i]))
+            # Both explicit overlay and legacy cap are bare straight LINE connectors:
+            # match exact compiler draw order (z_index, idx) since PPTX dragging never reorders XML.
+            owner_key = overlay_draw_order.get(owner_oid, (0.0, 0))
+            ov_key = overlay_draw_order.get(coll_name, (0.0, 0))
+            if owner_key < ov_key:
+                tbar_helper_shapes[(owner_oid, role)] = (coll_name, bare_lines[0])
+                shapes_by_name[coll_name] = bare_lines[-1]
             else:
-                cap_idx = len(bare_lines) - 1
-            tbar_helper_shapes[(owner_oid, role)] = (coll_name, bare_lines[cap_idx])
-            remaining = [e for i, e in enumerate(bare_lines) if i != cap_idx] + non_lines
-            if exp_ov_box is not None and len(remaining) > 1:
-                user_pick = min(remaining, key=lambda e: _box_dist(_entry_line_box_mm(e), exp_ov_box))
-            else:
-                user_pick = remaining[0]
-            shapes_by_name[coll_name] = user_pick
+                shapes_by_name[coll_name] = bare_lines[0]
+                tbar_helper_shapes[(owner_oid, role)] = (coll_name, bare_lines[-1])
         else:
             shapes_by_name[coll_name] = entries[0]
 

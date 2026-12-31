@@ -429,6 +429,122 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
     lc_reloaded = load_flow_spec(legacy_coll_yaml)
     assert next(ov for ov in lc_reloaded["overlays"] if ov["id"] == "a_tbar_end")["text"] == "Edited Text Box"
 
+    # Case 4 & 5: Curved arrow 'a_tbar_end' (bend_mm: 6, rendered as FREEFORM) drawn AFTER and BEFORE T-bar arrow 'a'
+    for order_tag, ov_block in (
+        (
+            "curved_after",
+            "  - id: a\n"
+            "    type: arrow\n"
+            "    unit: mm\n"
+            "    from: [48.0, 38.0]\n"
+            "    to: [112.0, 38.0]\n"
+            "    head_style: tbar\n"
+            "    color: '#192E43'\n"
+            "  - id: a_tbar_end\n"
+            "    type: arrow\n"
+            "    unit: mm\n"
+            "    from: [48.0, 62.0]\n"
+            "    to: [112.0, 62.0]\n"
+            "    bend_mm: 6.0\n"
+            "    color: '#0E7490'\n",
+        ),
+        (
+            "curved_before",
+            "  - id: a_tbar_end\n"
+            "    type: arrow\n"
+            "    unit: mm\n"
+            "    from: [48.0, 62.0]\n"
+            "    to: [112.0, 62.0]\n"
+            "    bend_mm: 6.0\n"
+            "    color: '#0E7490'\n"
+            "  - id: a\n"
+            "    type: arrow\n"
+            "    unit: mm\n"
+            "    from: [48.0, 38.0]\n"
+            "    to: [112.0, 38.0]\n"
+            "    head_style: tbar\n"
+            "    color: '#192E43'\n",
+        ),
+    ):
+        curv_yaml = tmp_path / f"legacy_{order_tag}.yaml"
+        curv_yaml.write_text(
+            "layout: free_canvas\n"
+            f"title: Legacy {order_tag}\n"
+            "canvas: [183.0, 90.0]\n"
+            "style: flat\n"
+            "steps:\n"
+            "  - id: bg\n"
+            "    unit: mm\n"
+            "    x: 11.5\n"
+            "    y: 5.0\n"
+            "    w: 160.0\n"
+            "    h: 80.0\n"
+            "    asset: {model: plot_svg, svg_file: signaling.svg, plotting_tool: draw2d}\n"
+            "overlays:\n" + ov_block,
+            encoding="utf-8",
+        )
+        curv_built = build_flow(curv_yaml, tmp_path / f"legacy_{order_tag}.project", quality="preview")
+
+        def _make_curv_legacy(out_p: Path, *, nudge_cap: bool = False) -> Path:
+            p = Presentation(str(curv_built["pptx_path"]))
+            for sh in p.slides[0].shapes:
+                if sh.name == "__scidrawing_tbar_end:a":
+                    sh.name = "a_tbar_end"
+                    if nudge_cap:
+                        sh.left += Mm(5.0)
+                        sh.top += Mm(2.0)
+            p.save(str(out_p))
+            return out_p
+
+        curv_noop = sync_from_pptx(_make_curv_legacy(tmp_path / f"{order_tag}_noop.pptx"), curv_yaml, dry_run=True, backup=False)
+        assert curv_noop["changes"] == [] and curv_noop["warnings"] == [], (order_tag, curv_noop)
+        curv_cap = sync_from_pptx(_make_curv_legacy(tmp_path / f"{order_tag}_cap.pptx", nudge_cap=True), curv_yaml, dry_run=True, backup=False)
+        assert curv_cap["changes"] == [], (order_tag, curv_cap)
+        assert any("a_tbar_end" in w and "'a'" in w for w in curv_cap["warnings"]), (order_tag, curv_cap)
+
+    # Case 6: Vertical divider 'a_tbar_end' at x=130 mm + legacy cap at x=112 mm dragged past it to x=150 mm
+    div_yaml = tmp_path / "legacy_divider_drag_past.yaml"
+    div_yaml.write_text(
+        "layout: free_canvas\n"
+        "title: Legacy Divider Draw Order Bijection\n"
+        "canvas: [183.0, 90.0]\n"
+        "style: flat\n"
+        "steps:\n"
+        "  - id: bg\n"
+        "    unit: mm\n"
+        "    x: 11.5\n"
+        "    y: 5.0\n"
+        "    w: 160.0\n"
+        "    h: 80.0\n"
+        "    asset: {model: plot_svg, svg_file: signaling.svg, plotting_tool: draw2d}\n"
+        "overlays:\n"
+        "  - id: a\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    from: [48.0, 38.0]\n"
+        "    to: [112.0, 38.0]\n"
+        "    head_style: tbar\n"
+        "    color: '#192E43'\n"
+        "  - id: a_tbar_end\n"
+        "    type: divider\n"
+        "    unit: mm\n"
+        "    from: [130.0, 20.0]\n"
+        "    to: [130.0, 60.0]\n"
+        "    color: '#334155'\n",
+        encoding="utf-8",
+    )
+    div_built = build_flow(div_yaml, tmp_path / "legacy_div.project", quality="preview")
+    div_prs = Presentation(str(div_built["pptx_path"]))
+    for sh in div_prs.slides[0].shapes:
+        if sh.name == "__scidrawing_tbar_end:a":
+            sh.name = "a_tbar_end"
+            sh.left += Mm(38.0)  # Drag legacy cap from x=112 mm past divider (130 mm) all the way to x=150 mm!
+    div_dragged = tmp_path / "legacy_div_cap_dragged.pptx"
+    div_prs.save(str(div_dragged))
+    div_res = sync_from_pptx(div_dragged, div_yaml, dry_run=True, backup=False)
+    assert div_res["changes"] == [], f"Divider at x=130 must remain untouched when cap dragged to x=150, got {div_res}"
+    assert any("a_tbar_end" in w and "'a'" in w for w in div_res["warnings"]), div_res
+
     # Shift straight T-bar shaft by (+4.0, +2.0) mm and curved T-bar shaft by (+3.0, -2.0) mm
     edit_prs = Presentation(str(pptx_path))
     for sh in edit_prs.slides[0].shapes:
