@@ -32,10 +32,12 @@ from sci_fig.cli import main as cli_main
 from sci_fig.compositor.auto_layout import _callout_geometry
 from sci_fig.compositor.canvas_layout import _parts, resolve_callout_side
 from sci_fig.compositor.open_canvas import pptx_mark
-from sci_fig.draw2d import Canvas
+from sci_fig.deliver import deliver_figure
+from sci_fig.draw2d import Canvas, shade_hex
 from sci_fig.flow_specs import build_flow, flow_to_ir, load_flow_spec
 from sci_fig.pptx_bridge import init_from_folder, sync_from_pptx
 from sci_fig.validation.critique import audit_figure_project
+from sci_fig.validation.external_review import review_external_figure
 from tests.test_illustrator_svg11_compat import assert_illustrator_svg11_clean
 
 
@@ -642,3 +644,225 @@ def test_init_from_folder_title_ids_anchors_and_build(tmp_path: Path, monkeypatc
     flow_yaml.write_text(yaml.safe_dump(doc_raw, sort_keys=False), encoding="utf-8")
     ir = flow_to_ir(load_flow_spec(flow_yaml), flow_yaml)
     assert any(ov["id"] == "call_from_anchor" for ov in ir["layout"]["overlays"])
+
+
+# ---------------------------------------------------------------------------
+# 5. Cross-branch M1.1 E2E (Track 1 + Track 2 + Track 3 contracts together)
+# ---------------------------------------------------------------------------
+
+
+def test_m1_1_cross_branch_pastel_curves_init_tbar_deliver(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Cross-branch M1.1 E2E: pastel zone_tint + shading + >=40 curves + init + T-bar + explicit-elbow + deliver + sync."""
+    work = tmp_path / "m1_1_cross_branch"
+    work.mkdir()
+
+    # 1. Author draw2d asset exercising Track 1 (zone_tint, shading, >=40 curved fill='none' paths, anchors key)
+    svg_path = work / "panel_a.svg"
+    anc_path = work / "panel_a.anchors.json"
+
+    canvas = Canvas(
+        width_mm=175.0,
+        height_mm=85.0,
+        title="Signaling Compartment Cross-Branch Schematic",
+    )
+    # Large pastel compartment washes (~75% of canvas) tagged color_role="zone_tint"
+    with canvas.layer(id="compartments", color_role="zone_tint"):
+        canvas.rect(2.0, 2.0, 171.0, 81.0, rx=3.0, fill="#EAF7F2", stroke="#C6E8DC", stroke_width=0.35)
+        canvas.rect(86.0, 4.0, 85.0, 77.0, rx=2.5, fill="#FCEEEB", stroke="#F3CFC7", stroke_width=0.3)
+
+    # Depth shadows with close tonal shades tagged color_role="shading" (excluded from CVD collision checks)
+    with canvas.layer(id="depth_shadows", color_role="shading"):
+        canvas.rect(23.5, 15.5, 34.0, 24.0, rx=2.5, fill=shade_hex("#0072B2", 0.85))
+        canvas.rect(24.0, 16.0, 33.0, 23.0, rx=2.5, fill=shade_hex("#0072B2", 0.90))
+        canvas.rect(119.5, 15.5, 34.0, 24.0, rx=2.5, fill=shade_hex("#D55E00", 0.85))
+
+    # Untagged CVD-safe primary semantic entities with crisp dark ink for strong ink stratum contrast
+    canvas.rect(22.0, 14.0, 34.0, 24.0, rx=2.5, fill="#0072B2", stroke="#192E43", stroke_width=0.55)
+    canvas.rect(118.0, 14.0, 34.0, 24.0, rx=2.5, fill="#D55E00", stroke="#192E43", stroke_width=0.55)
+    canvas.circle(72.0, 48.0, 4.5, fill="#192E43", stroke="#192E43", stroke_width=0.4)
+
+    # 48 curved fill="none" <path> curves (>= 40) that must NOT trigger EXTERNAL_SVG_OUTLINED_TEXT
+    for i in range(48):
+        x = 86.0 + (i % 24) * 3.1
+        y0 = 52.0 if i < 24 else 72.0
+        dy = 8.0 if i < 24 else -8.0
+        d = f"M {x:.2f} {y0:.2f} Q {x + 1.1:.2f} {y0 + dy * 0.5:.2f} {x:.2f} {y0 + dy:.2f}"
+        canvas.path(d, fill="none", stroke="#192E43", stroke_width=0.30)
+
+    canvas.mark_anchor("inhibitor_out", 56.0, 26.0)
+    canvas.mark_anchor("target_in", 118.0, 26.0)
+    canvas.mark_anchor("domain_site", 72.0, 48.0)
+
+    save_info = canvas.save(svg_path, anchors_path=anc_path, validate_svg=True, check_palette=True)
+    assert "anchors" in save_info
+    assert set(save_info["anchors"].keys()) == {"inhibitor_out", "target_in", "domain_site"}
+    assert save_info["palette_audit"]["ok"], save_info["palette_audit"]
+
+    # 2. Scaffold via init_from_folder(Path(".")) -> non-empty title, auto-attached anchors_file, non-colliding IDs
+    monkeypatch.chdir(work)
+    init_res = init_from_folder(Path("."), journal="nature_double", build_preview=False)
+    flow_yaml = Path(init_res["flow_yaml"]).resolve()
+    assert flow_yaml.is_file()
+
+    flow = load_flow_spec(flow_yaml)
+    assert isinstance(flow["title"], str) and flow["title"].strip() == "Scientific figure"
+
+    step_ids = {s["id"] for s in flow["steps"]}
+    overlay_ids = {ov["id"] for ov in flow["overlays"]}
+    assert step_ids.isdisjoint(overlay_ids), f"Step/overlay ID collision: {step_ids & overlay_ids}"
+    steps_by_id = {s["id"]: s for s in flow["steps"]}
+    assert "panel_a" in steps_by_id
+    assert steps_by_id["panel_a"].get("anchors_file") == "panel_a.anchors.json"
+
+    # 3. Add anchor-bound T-bar arrow and explicit-elbow callout (end.x > elbow.x and end.x < target.x)
+    doc_raw = yaml.safe_load(flow_yaml.read_text(encoding="utf-8"))
+    doc_raw["overlays"].extend(
+        [
+            {
+                "id": "inh_tbar",
+                "type": "arrow",
+                "from": {"ref": "panel_a", "anchor": "inhibitor_out", "offset_mm": [4.0, 0.0]},
+                "to": {"ref": "panel_a", "anchor": "target_in", "offset_mm": [-4.0, 0.0]},
+                "color": "#192E43",
+                "width_pt": 1.2,
+                "head_style": "tbar",
+                "head_size": 1.2,
+            },
+            {
+                "id": "callout_domain",
+                "type": "elbow_callout",
+                "target": {"ref": "panel_a", "anchor": "domain_site"},
+                "elbow": {"ref": "panel_a", "anchor": "domain_site", "offset_mm": [-58.0, 16.0]},
+                "end": {"ref": "panel_a", "anchor": "domain_site", "offset_mm": [-50.0, 16.0]},
+                "text": "Signaling Domain",
+                "font_size_pt": 8.0,
+                "color": "#0F172A",
+                "dot": True,
+            },
+        ]
+    )
+    flow_yaml.write_text(yaml.safe_dump(doc_raw, sort_keys=False), encoding="utf-8")
+
+    # Sanity-check compiled IR geometry satisfies end.x > elbow.x and end.x < target.x
+    ir = flow_to_ir(load_flow_spec(flow_yaml), flow_yaml)
+    callout_ir = next(ov for ov in ir["layout"]["overlays"] if ov["id"] == "callout_domain")
+    assert callout_ir["x2_mm"] > callout_ir["elbow_mm"][0]
+    assert callout_ir["x2_mm"] < callout_ir["x_mm"]
+
+    # 4. Run strict deliver_figure with SVG geometry checks enabled
+    out_dir = work / "delivered"
+    rev_a = deliver_figure(
+        flow_yaml,
+        out_dir,
+        journal="nature_double",
+        formats=("pdf", "png", "tiff"),
+        dpi=300,
+        strict=True,
+        check_svg_geometry=True,
+    )
+    assert rev_a["ok"] is True, rev_a
+    assert rev_a["delivery_ready"] is True, rev_a
+    assert rev_a["committed"] is True
+    assert rev_a["audit_status"] == "PASS", rev_a["findings"]
+    assert rev_a["findings_summary"]["audit_errors"] == 0, rev_a["findings"]
+    assert rev_a["findings_summary"]["audit_warnings"] == 0, rev_a["findings"]
+    assert rev_a["review_status"] == "PASS", rev_a["findings"]
+
+    finding_codes = {f.get("code") for f in rev_a["findings"]}
+    finding_layers = {f.get("layer") for f in rev_a["findings"]}
+    assert "EXTERNAL_SVG_OUTLINED_TEXT" not in finding_codes
+    assert "L2_COLOR_CVD" not in finding_layers
+    assert not any(str(c).startswith("CVD_") or c == "COLOR_NEAR_DUPLICATE" for c in finding_codes)
+    assert "LOW_CONTRAST" not in finding_codes
+
+    # Confirm the exported PNG genuinely exercised Track 1's pastel ink stratum without LOW_CONTRAST
+    png_report = review_external_figure(Path(rev_a["exported_files"]["png"]), journal="nature_double")
+    assert "LOW_CONTRAST" not in {f["code"] for f in png_report["findings"]}, png_report["findings"]
+    assert png_report["metrics"]["foreground_background_contrast"] < 1.5
+    assert png_report["metrics"]["foreground_ink_contrast"] >= 3.0
+
+    # Zero <marker> in SVG + native T-bar path + rightward elbow_callout text alignment
+    svg_text = (out_dir / "figure_editable.svg").read_text(encoding="utf-8")
+    assert "<marker" not in svg_text
+    svg_root = assert_illustrator_svg11_clean(svg_text, expect_arrows=1)
+    inh_group = svg_root.find(".//*[@id='inh_tbar']")
+    assert inh_group is not None
+    tbar_el = inh_group.find("./*[@data-arrowhead='end']")
+    assert tbar_el is not None and tbar_el.get("data-head-style") == "tbar"
+    callout_txt = svg_root.find(".//*[@id='callout_domain_text']")
+    assert callout_txt is not None and callout_txt.get("text-anchor") == "start"
+
+    # Native T-bar LINE shape in PPTX (zero <a:blip> on arrow/T-bar)
+    pptx_path = out_dir / "figure_editable.pptx"
+    prs = Presentation(str(pptx_path))
+    shapes_by_name = {sh.name: sh for sh in prs.slides[0].shapes if sh.name}
+    assert "inh_tbar" in shapes_by_name
+    assert "inh_tbar_tbar_end" in shapes_by_name
+    assert shapes_by_name["inh_tbar_tbar_end"].shape_type == MSO_SHAPE_TYPE.LINE
+    for name in ("inh_tbar", "inh_tbar_tbar_end"):
+        assert shapes_by_name[name]._element.find(f".//{_A_NS}blip") is None
+
+    # 5. PPTX edit + deliver_figure(..., sync_pptx=edited) round-trip preserves {ref, anchor} + offset_mm
+    for sh in prs.slides[0].shapes:
+        if sh.name == "inh_tbar":
+            sh.left += int(round(Mm(2.0)))
+            sh.top += int(round(Mm(2.5)))
+        elif sh.name == "callout_domain_text" and sh.has_text_frame:
+            sh.text_frame.clear()
+            sh.text_frame.paragraphs[0].add_run().text = "Active Domain"
+            sh.left += int(round(Mm(4.0)))
+            sh.top -= int(round(Mm(2.0)))
+    edited_pptx = work / "edited.pptx"
+    prs.save(str(edited_pptx))
+
+    rev_b = deliver_figure(
+        flow_yaml,
+        out_dir,
+        sync_pptx=edited_pptx,
+        journal="nature_double",
+        formats=("pdf", "png", "tiff"),
+        dpi=300,
+        strict=True,
+        check_svg_geometry=True,
+    )
+    assert rev_b["ok"] is True, rev_b
+    assert rev_b["delivery_ready"] is True, rev_b
+    assert rev_b["committed"] is True
+    assert rev_b["audit_status"] == "PASS", rev_b["findings"]
+    assert rev_b["review_status"] == "PASS", rev_b["findings"]
+    assert rev_b["findings_summary"]["audit_errors"] == 0, rev_b["findings"]
+    assert rev_b["findings_summary"]["audit_warnings"] == 0, rev_b["findings"]
+    assert rev_b["sync"] is not None and rev_b["sync"]["yaml_written"] is True
+
+    reloaded = load_flow_spec(flow_yaml)
+    ov_by_id = {ov["id"]: ov for ov in reloaded["overlays"]}
+
+    inh_synced = ov_by_id["inh_tbar"]
+    assert inh_synced["head_style"] == "tbar"
+    assert inh_synced["from"]["ref"] == "panel_a"
+    assert inh_synced["from"]["anchor"] == "inhibitor_out"
+    assert inh_synced["from"]["offset_mm"][0] == pytest.approx(6.0, abs=0.25)
+    assert inh_synced["from"]["offset_mm"][1] == pytest.approx(2.5, abs=0.25)
+    assert inh_synced["to"]["ref"] == "panel_a"
+    assert inh_synced["to"]["anchor"] == "target_in"
+    assert inh_synced["to"]["offset_mm"][0] == pytest.approx(-2.0, abs=0.25)
+    assert inh_synced["to"]["offset_mm"][1] == pytest.approx(2.5, abs=0.25)
+
+    callout_synced = ov_by_id["callout_domain"]
+    assert callout_synced["text"] == "Active Domain"
+    assert callout_synced["target"] == {"ref": "panel_a", "anchor": "domain_site"}
+    assert callout_synced["elbow"]["ref"] == "panel_a"
+    assert callout_synced["elbow"]["anchor"] == "domain_site"
+    assert callout_synced["end"]["ref"] == "panel_a"
+    assert callout_synced["end"]["anchor"] == "domain_site"
+    assert callout_synced["end"]["offset_mm"][0] == pytest.approx(-46.0, abs=0.25)
+    assert callout_synced["end"]["offset_mm"][1] == pytest.approx(14.0, abs=0.25)
+
+    # Post-sync deliverables remain Illustrator-clean SVG 1.1 with native PPTX T-bar
+    svg_b_text = (out_dir / "figure_editable.svg").read_text(encoding="utf-8")
+    assert "<marker" not in svg_b_text
+    assert_illustrator_svg11_clean(svg_b_text, expect_arrows=1)
+    prs_b = Presentation(str(out_dir / "figure_editable.pptx"))
+    assert "inh_tbar_tbar_end" in {sh.name for sh in prs_b.slides[0].shapes if sh.name}
