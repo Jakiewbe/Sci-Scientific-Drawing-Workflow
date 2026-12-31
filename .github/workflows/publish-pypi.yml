@@ -1,0 +1,142 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional git tag to publish (e.g. v0.5.0); defaults to current ref"
+        required: false
+        default: ""
+        type: string
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build and verify distributions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' && inputs.tag || github.ref }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify tag matches pyproject.toml version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          with Path("pyproject.toml").open("rb") as fh:
+              version = tomllib.load(fh)["project"]["version"]
+
+          event_name = os.environ.get("EVENT_NAME", "")
+          input_tag = os.environ.get("INPUT_TAG", "").strip()
+          ref_name = os.environ.get("REF_NAME", "").strip()
+
+          tag = input_tag if (event_name == "workflow_dispatch" and input_tag) else ref_name
+          if tag.startswith("v"):
+              expected = f"v{version}"
+              if tag != expected:
+                  sys.exit(
+                      f"Tag/version mismatch: git tag {tag!r} != pyproject.toml version {expected!r}"
+                  )
+              print(f"Verified tag {tag} matches pyproject.toml version {version}")
+          else:
+              print(f"Non-version ref {tag!r}; pyproject.toml version is {version}")
+          PY
+
+      - name: Install build tooling and build distributions
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          python -m twine check --strict dist/*
+
+      - name: Core-only wheel install sanity check
+        run: |
+          set -euo pipefail
+          EXPECTED_VERSION="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          WHEEL_PATH="$(python -c 'from pathlib import Path; wheels = sorted(Path("dist").glob("*.whl")); assert len(wheels) == 1, wheels; print(wheels[0].resolve())')"
+          SANITY_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/sci-fig-wheel-sanity.XXXXXX")"
+          trap 'rm -rf "$SANITY_DIR"' EXIT
+          python -m venv "$SANITY_DIR/venv"
+          "$SANITY_DIR/venv/bin/python" -m pip install --upgrade pip
+          "$SANITY_DIR/venv/bin/python" -m pip install "$WHEEL_PATH"
+          (
+            cd "$SANITY_DIR"
+            "$SANITY_DIR/venv/bin/scidrawing" probe --redact-paths
+            EXPECTED_VERSION="$EXPECTED_VERSION" "$SANITY_DIR/venv/bin/python" - <<'PY'
+          import importlib.metadata
+          import importlib.util
+          import os
+          import sys
+          from pathlib import Path
+
+          import sci_fig
+          from sci_fig.mcp.server import _build_tool_specs
+          from sci_fig.skills_catalog import list_skills
+
+          assert Path(sci_fig.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()), sci_fig.__file__
+          for optional_mod in ("scipy", "trimesh", "ase", "skimage", "rdkit"):
+              assert importlib.util.find_spec(optional_mod) is None, (
+                  f"Unexpected optional dependency installed in core-only wheel venv: {optional_mod}"
+              )
+
+          expected_version = os.environ["EXPECTED_VERSION"]
+          dist_version = importlib.metadata.version("sci-fig")
+          assert sci_fig.__version__ == expected_version == dist_version, (
+              sci_fig.__version__,
+              expected_version,
+              dist_version,
+          )
+          tool_count = len(_build_tool_specs())
+          assert tool_count == 28, f"Expected 28 MCP tools, got {tool_count}"
+          skill_count = len(list_skills())
+          assert skill_count == 11, f"Expected 11 skills, got {skill_count}"
+          print(
+              f"Core-only wheel sanity check passed: version={sci_fig.__version__}, "
+              f"tools={tool_count}, skills={skill_count}"
+          )
+          PY
+          )
+
+      - name: Upload distribution artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-artifacts
+          path: dist/
+          retention-days: 7
+
+  publish:
+    name: Publish distributions to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/sci-fig
+    permissions:
+      id-token: write
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-artifacts
+          path: dist/
+
+      - name: Publish to PyPI via Trusted Publishing (OIDC)
+        uses: pypa/gh-action-pypi-publish@release/v1

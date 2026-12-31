@@ -55,4 +55,16 @@ verify-gate artifact-seal dist/
 - [ ] Confirm `LICENSE` (MIT) and `sci_fig/backends/_blender_worker.py` (GPL-3.0-or-later subprocess boundary) notices match `pyproject.toml`.
 - [ ] *(After human confirmation)* Push release commit and annotated tag `v0.5.0` to GitHub.
 - [ ] *(After human confirmation)* Draft GitHub Release `v0.5.0` from `CHANGELOG.md` and attach sealed `dist/*` artifacts.
-- [ ] *(After human confirmation)* Upload to TestPyPI first (`twine upload --repository testpypi dist/*`), verify install, then publish to PyPI (`twine upload dist/*`).
+- [ ] *(After human confirmation)* Upload to TestPyPI first (`twine upload --repository testpypi dist/*`), verify install, then publish to PyPI (`twine upload dist/*`) or let the `Publish to PyPI` GitHub Actions workflow publish automatically via OIDC Trusted Publishing.
+
+### PyPI Trusted Publisher Settings (GitHub Actions OIDC)
+
+Configure the pending/active Trusted Publisher on PyPI to match `.github/workflows/publish-pypi.yml` (zero stored API tokens):
+
+| PyPI Field | Value |
+| --- | --- |
+| **PyPI Project Name** | `sci-fig` |
+| **Owner** | `Jakiewbe` |
+| **Repository name** | `Sci-Scientific-Drawing-Workflow` |
+| **Workflow name** | `publish-pypi.yml` |
+| **Environment name** | `pypi` |
