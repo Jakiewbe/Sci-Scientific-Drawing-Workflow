@@ -723,15 +723,19 @@ def test_init_from_folder_title_ids_anchors_and_build(tmp_path: Path, monkeypatc
     flow_oserr = load_flow_spec(Path(res_err["flow_yaml"]))
     assert "anchors_file" not in flow_oserr["steps"][0]
 
-    # PermissionError on Path.is_file() specifically for the .anchors.json sidecar must warn and succeed
+    # PermissionError on Path.is_file() specifically for the .anchors.json sidecar OR a locked sibling asset
+    # must warn cleanly and still scaffold a valid flow.yaml for healthy assets in the same directory
     work_perm = tmp_path / "ws_perm_isfile"
     work_perm.mkdir()
     _make_clean_svg_baseplate(work_perm / "perm_panel.svg", with_anchors=True)
+    _make_highres_png(work_perm / "locked_sibling.png", (1200, 800), "#334155")
     orig_is_file = Path.is_file
 
     def _perm_is_file(self: Path) -> bool:
         if self.name == "perm_panel.anchors.json":
             raise PermissionError("access denied probing anchors sidecar")
+        if self.name == "locked_sibling.png":
+            raise PermissionError("access denied probing locked asset")
         return orig_is_file(self)
 
     monkeypatch.setattr(Path, "is_file", _perm_is_file)
@@ -740,7 +744,9 @@ def test_init_from_folder_title_ids_anchors_and_build(tmp_path: Path, monkeypatc
     finally:
         monkeypatch.setattr(Path, "is_file", orig_is_file)
     assert any("perm_panel.anchors.json" in w and "access denied" in w for w in res_perm["warnings"])
+    assert any("locked_sibling.png" in w and "access denied" in w for w in res_perm["warnings"])
     flow_perm = load_flow_spec(Path(res_perm["flow_yaml"]))
+    assert [s["id"] for s in flow_perm["steps"]] == ["perm_panel"]
     assert "anchors_file" not in flow_perm["steps"][0]
 
 

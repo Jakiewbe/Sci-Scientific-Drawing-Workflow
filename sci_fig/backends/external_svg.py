@@ -966,226 +966,16 @@ def _normalize_baseline_shifts(
     return trusted_script_dys
 
 
-_CSS_HEX_ALPHA_4 = re.compile(r"^#[0-9a-f]{4}$", re.I)
-_CSS_HEX_ALPHA_8 = re.compile(r"^#[0-9a-f]{8}$", re.I)
-_CSS_HEX_OPAQUE = re.compile(r"^#(?:[0-9a-f]{3}|[0-9a-f]{6})$", re.I)
-_CSS_FUNC_COLOR = re.compile(r"^(rgba?|hsla?)\(\s*([^)]+?)\s*\)$", re.I)
-
-
-def _parse_css_alpha(tok: str) -> float | None:
-    s = tok.strip()
-    if not s:
-        return None
-    try:
-        v = float(s[:-1].strip()) / 100.0 if s.endswith("%") else float(s)
-    except ValueError:
-        return None
-    return v if math.isfinite(v) else None
-
-
-def _color_has_visible_alpha(value: str, current_color: str = "#000", *, _depth: int = 0) -> bool:
-    """Return True if a CSS color value represents a paint with strictly positive alpha."""
-    raw = (value or "").strip().lower()
-    if not raw or raw in ("none", "transparent"):
-        return False
-    if raw == "currentcolor":
-        if _depth >= 2:
-            return False
-        return _color_has_visible_alpha(current_color, "#000", _depth=_depth + 1)
-    if _CSS_HEX_OPAQUE.fullmatch(raw):
-        return True
-    if _CSS_HEX_ALPHA_4.fullmatch(raw):
-        return int(raw[4], 16) > 0
-    if _CSS_HEX_ALPHA_8.fullmatch(raw):
-        return int(raw[7:9], 16) > 0
-    m = _CSS_FUNC_COLOR.fullmatch(raw)
-    if m:
-        fn = m.group(1).lower()
-        body = m.group(2).strip()
-        alpha_tok: str | None = None
-        if "/" in body:
-            parts = body.split("/")
-            if len(parts) != 2:
-                return False
-            ch_tokens = parts[0].strip().replace(",", " ").split()
-            if len(ch_tokens) != 3:
-                return False
-            alpha_tok = parts[1].strip()
-        else:
-            parts = [p.strip() for p in body.split(",")] if "," in body else body.split()
-            if len(parts) == 4:
-                ch_tokens = parts[:3]
-                alpha_tok = parts[3]
-            elif len(parts) == 3 and fn in ("rgb", "hsl"):
-                ch_tokens = parts
-            else:
-                return False
-        for ch in ch_tokens:
-            cleaned = re.sub(r"(?:%|deg|rad|grad|turn)$", "", ch, flags=re.I).strip()
-            try:
-                if not math.isfinite(float(cleaned)):
-                    return False
-            except ValueError:
-                return False
-        if alpha_tok is not None:
-            alpha_val = _parse_css_alpha(alpha_tok)
-            return alpha_val is not None and alpha_val > 0.0
-        return True
-    return _paint(raw, current_color) is not None
-
-
-def _gradient_is_visible(
-    grad_el: ET.Element,
-    ids: dict[str, ET.Element],
-    current_color: str,
-) -> bool:
-    """Return True iff a `<linearGradient>`/`<radialGradient>` (following href chains) has >=1 visible `<stop>`."""
-    seen: set[int] = {id(grad_el)}
-    cur: ET.Element | None = grad_el
-    inherited_stop_color: str | None = None
-    inherited_stop_opacity: str | None = None
-    while cur is not None:
-        if cur.tag.rsplit("}", 1)[-1] not in ("linearGradient", "radialGradient"):
-            return False
-        if inherited_stop_color is None and cur.get("stop-color") not in (None, "inherit"):
-            inherited_stop_color = cur.get("stop-color")
-        if inherited_stop_opacity is None and cur.get("stop-opacity") not in (None, "inherit"):
-            inherited_stop_opacity = cur.get("stop-opacity")
-        stops = [child for child in cur if child.tag.rsplit("}", 1)[-1] == "stop"]
-        if stops:
-            for stop in stops:
-                st_op = stop.get("stop-opacity")
-                if st_op in (None, "inherit"):
-                    st_op = inherited_stop_opacity if inherited_stop_opacity is not None else "1"
-                if not _nonzero(st_op):
-                    continue
-                st_col = stop.get("stop-color")
-                if st_col in (None, "inherit"):
-                    st_col = inherited_stop_color if inherited_stop_color is not None else "#000"
-                if _color_has_visible_alpha(st_col, current_color):
-                    return True
-            return False
-        raw_href = (cur.get("href") or cur.get(XLINK_HREF) or cur.get(XLINK_HREF_LITERAL) or "").strip()
-        if not raw_href.startswith("#"):
-            return False
-        nxt = ids.get(raw_href[1:])
-        if nxt is None or id(nxt) in seen:
-            return False
-        seen.add(id(nxt))
-        cur = nxt
-    return False
-
-
-def _pattern_is_visible(pat_el: ET.Element, ids: dict[str, ET.Element], current_color: str = "#000") -> bool:
-    """Return True iff a `<pattern>` (following href chains) contains at least one visible painted element."""
-    seen: set[int] = {id(pat_el)}
-    cur: ET.Element | None = pat_el
-    while cur is not None:
-        if cur.tag.rsplit("}", 1)[-1] != "pattern":
-            return False
-        stack: list[tuple[ET.Element, dict[str, str]]] = [
-            (cur, {"fill": "#000", "stroke": "none", "color": current_color})
-        ]
-        while stack:
-            node, inh = stack.pop()
-            if node is not cur and (
-                node.get("display") == "none"
-                or node.get("visibility") in ("hidden", "collapse")
-                or not _nonzero(node.get("opacity", "1"))
-            ):
-                continue
-            comp = inh | {k: v for k, v in node.attrib.items() if k in _PROPERTIES and v != "inherit"}
-            ntag = node.tag.rsplit("}", 1)[-1]
-            if node is not cur and ntag in _PAINTED:
-                if (
-                    ntag != "line"
-                    and _nonzero(comp.get("fill-opacity", "1"))
-                    and _color_has_visible_alpha(comp.get("fill", "#000"), comp["color"])
-                ):
-                    return True
-                if (
-                    _nonzero(comp.get("stroke-opacity", "1"))
-                    and _nonzero(comp.get("stroke-width", "1"))
-                    and _color_has_visible_alpha(comp.get("stroke", "none"), comp["color"])
-                ):
-                    return True
-            for ch in node:
-                if ch.tag.rsplit("}", 1)[-1] not in {
-                    "defs", "clipPath", "mask", "desc", "title", "linearGradient", "radialGradient", "pattern"
-                }:
-                    stack.append((ch, comp))
-        raw_href = (cur.get("href") or cur.get(XLINK_HREF) or cur.get(XLINK_HREF_LITERAL) or "").strip()
-        if not raw_href.startswith("#"):
-            return False
-        nxt = ids.get(raw_href[1:])
-        if nxt is None or id(nxt) in seen:
-            return False
-        seen.add(id(nxt))
-        cur = nxt
-    return False
-
-
-def _paint_ref_is_visible(
-    value: str,
-    current_color: str,
-    ids: dict[str, ET.Element] | None,
-) -> bool:
-    ref = _URL.search(value)
-    if not ref:
-        return _color_has_visible_alpha(value, current_color)
-    if ids is None:
-        return False
-    target = ids.get(ref["id"])
-    if target is None:
-        tail = value[ref.end():].strip()
-        return _color_has_visible_alpha(tail, current_color) if tail else False
-    ttag = target.tag.rsplit("}", 1)[-1]
-    if ttag in ("linearGradient", "radialGradient"):
-        return _gradient_is_visible(target, ids, current_color)
-    if ttag == "pattern":
-        return _pattern_is_visible(target, ids, current_color)
-    return False
-
-
-def _has_visible_fill(computed: dict[str, str], ids: dict[str, ET.Element] | None = None) -> bool:
-    """Return True if a `<path>` paints a visible non-transparent fill (never true for stroke-only paths)."""
-    if not _nonzero(computed.get("fill-opacity", "1")):
-        return False
-    value = computed.get("fill", "#000").strip()
-    if value.lower() in ("none", "transparent"):
-        return False
-    return _paint_ref_is_visible(value, computed.get("color", "#000"), ids)
-
-
-def _has_visible_stroke(
-    computed: dict[str, str],
-    parent_size: float = 16.0,
-    ids: dict[str, ET.Element] | None = None,
-) -> bool:
-    """Return True if a `<path>` paints a visible non-zero-width, non-transparent stroke."""
-    if not _nonzero(computed.get("stroke-opacity", "1")):
-        return False
-    sw = computed.get("stroke-width", "1").strip()
-    if not _nonzero(sw):
-        return False
-    sw_num = _size(sw, parent_size)
-    if math.isfinite(sw_num) and sw_num <= 0.0:
-        return False
-    value = computed.get("stroke", "none").strip()
-    if value.lower() in ("none", "transparent"):
-        return False
-    return _paint_ref_is_visible(value, computed.get("color", "#000"), ids)
-
-
-def _path_bbox_transformed(
+def _path_geometry_transformed(
     d: str,
     affine: tuple[float, float, float, float, float, float],
-) -> tuple[float, float, float, float] | None:
-    """Estimate transformed bounding box `(min_x, min_y, max_x, max_y)` of an SVG path `d`."""
+) -> tuple[float, float, float, float, tuple[float, float, str, float, float]] | None:
+    """Return transformed `(min_x, min_y, max_x, max_y, shape_sig)` for an SVG path `d`."""
     tokens = _PATH_TOKEN.findall(d)
     if not tokens:
         return None
     pts: list[tuple[float, float]] = []
+    cmds: list[str] = []
     cx = cy = sx = sy = 0.0
     cmd = ""
     i = 0
@@ -1194,6 +984,7 @@ def _path_bbox_transformed(
         tok = tokens[i]
         if tok.isalpha():
             cmd = tok
+            cmds.append(tok.upper())
             i += 1
             if cmd in ("Z", "z"):
                 cx, cy = sx, sy
@@ -1268,38 +1059,46 @@ def _path_bbox_transformed(
     ys = [b * px + d_m * py + f for px, py in pts]
     if not all(math.isfinite(v) for v in xs + ys):
         return None
-    return (min(xs), min(ys), max(xs), max(ys))
+    x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+    w, h = x1 - x0, y1 - y0
+    if w <= 0.0 or h <= 0.0:
+        return None
+    norm_cx = round(((sum(xs) / len(xs)) - x0) / w, 1)
+    norm_cy = round(((sum(ys) / len(ys)) - y0) / h, 1)
+    shape_sig = (round(w, 2), round(h, 2), "".join(cmds), norm_cx, norm_cy)
+    return (x0, y0, x1, y1, shape_sig)
 
 
 def _has_glyph_text_cluster(
-    filled_short_paths: list[tuple[str, str, bool, tuple[float, float, float, float, float, float]]],
+    filled_short_paths: list[tuple[str, tuple[float, float, float, float, float, float]]],
     view_box: tuple[float, float, float, float],
 ) -> bool:
-    """Detect baseline-aligned clusters of varied, small, unstroked closed glyph paths."""
+    """Detect baseline-aligned clusters of >=8 small closed paths with >=5 distinct normalized shapes."""
     _, _, vw, vh = view_box
     if vw <= 0 or vh <= 0 or len(filled_short_paths) < 8:
         return False
-    by_fill: dict[str, list[tuple[float, float, float, float, float, float, int]]] = {}
-    for d, norm_fill, has_visible_stroke, affine in filled_short_paths:
+    geom_items: list[tuple[float, float, float, float, float, float, tuple[float, float, str, float, float]]] = []
+    for d, affine in filled_short_paths:
         if "z" not in d.lower():
             continue
-        if has_visible_stroke:
+        geom = _path_geometry_transformed(d, affine)
+        if geom is None:
             continue
-        bbox = _path_bbox_transformed(d, affine)
-        if bbox is None:
-            continue
-        x0, y0, x1, y1 = bbox
+        x0, y0, x1, y1, shape_sig = geom
         w, h = x1 - x0, y1 - y0
         if not (0.0 < w <= 0.15 * vw and 0.0 < h <= 0.15 * vh):
             continue
-        by_fill.setdefault(norm_fill, []).append((x0, y0, x1, y1, w, h, len(d)))
+        geom_items.append((x0, y0, x1, y1, w, h, shape_sig))
 
-    def _check_axis(items: list[tuple[float, float, float, float, float, float, int]], vertical: bool) -> bool:
+    def _check_axis(
+        items: list[tuple[float, float, float, float, float, float, tuple[float, float, str, float, float]]],
+        vertical: bool,
+    ) -> bool:
         if len(items) < 8:
             return False
         # Sort by baseline coordinate (y1 for horizontal text, x1 for vertical text).
         ordered = sorted(items, key=(lambda it: (it[2], it[1])) if vertical else (lambda it: (it[3], it[0])))
-        bands: list[list[tuple[float, float, float, float, float, float, int]]] = []
+        bands: list[list[tuple[float, float, float, float, float, float, tuple[float, float, str, float, float]]]] = []
         for it in ordered:
             base = it[2] if vertical else it[3]
             size = it[4] if vertical else it[5]
@@ -1330,17 +1129,14 @@ def _has_glyph_text_cluster(
                 if -0.6 * med_adv <= gap <= 3.5 * med_adv:
                     run.append(nxt)
                 else:
-                    if len(run) >= 8 and len({(round(g[4], 2), round(g[5], 2), g[6]) for g in run}) >= 4:
+                    if len(run) >= 8 and len({g[6] for g in run}) >= 5:
                         return True
                     run = [nxt]
-            if len(run) >= 8 and len({(round(g[4], 2), round(g[5], 2), g[6]) for g in run}) >= 4:
+            if len(run) >= 8 and len({g[6] for g in run}) >= 5:
                 return True
         return False
 
-    for group in by_fill.values():
-        if _check_axis(group, vertical=False) or _check_axis(group, vertical=True):
-            return True
-    return False
+    return _check_axis(geom_items, vertical=False) or _check_axis(geom_items, vertical=True)
 
 
 def _inspect_content(
@@ -1354,14 +1150,14 @@ def _inspect_content(
     set[str],
     list[dict[str, object]],
     set[str],
-    list[tuple[str, str, bool, tuple[float, float, float, float, float, float]]],
+    list[tuple[str, tuple[float, float, float, float, float, float]]],
 ]:
     texts: list[SvgText] = []
     colors: set[str] = set()
     gradient_colors: set[str] = set()
     role_excluded_colors: set[str] = set()
     edge_warnings: list[dict[str, object]] = []
-    filled_short_paths: list[tuple[str, str, bool, tuple[float, float, float, float, float, float]]] = []
+    filled_short_paths: list[tuple[str, tuple[float, float, float, float, float, float]]] = []
     vx, vy, vw, vh = view_box
     visits = 0
 
@@ -1434,12 +1230,13 @@ def _inspect_content(
         if visible and tag in _PAINTED:
             if tag == "path" and not in_decorative:
                 d_attr = el.get("d", "")
-                if len(d_attr) <= 400 and _has_visible_fill(computed, ids):
-                    fill_val = computed.get("fill", "#000")
-                    norm_fill = _paint(fill_val, computed["color"]) or re.sub(r"\s+", "", fill_val.strip().lower())
-                    filled_short_paths.append(
-                        (d_attr, norm_fill, _has_visible_stroke(computed, size, ids), affine)
-                    )
+                fill_val = computed.get("fill", "#000").strip().lower()
+                if (
+                    len(d_attr) <= 400
+                    and fill_val not in ("none", "transparent")
+                    and _nonzero(computed.get("fill-opacity", "1"))
+                ):
+                    filled_short_paths.append((d_attr, affine))
             painted = False
             channel_opacity = ("fill-opacity", "stroke-opacity")
             for channel, opacity in zip(("fill", "stroke"), channel_opacity):
@@ -1734,10 +1531,11 @@ def inspect_and_sanitize_external_svg(
         and root.get("data-scidrawing-text-free") == "true"
         and not texts
     )
-    if not texts and glyph_like_paths >= 20:
+    if not texts:
         if is_draw2d_text_free:
-            outlined |= _has_glyph_text_cluster(filled_short_paths, view_box)
-        else:
+            if glyph_like_paths >= 8:
+                outlined |= _has_glyph_text_cluster(filled_short_paths, view_box)
+        elif glyph_like_paths >= 20:
             outlined = True
 
     for el in root.iter():

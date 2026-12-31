@@ -326,21 +326,60 @@ def test_draw2d_filled_schematic_paths_no_text_while_real_outlined_glyphs_still_
         assert insp_r0.outlined_text_detected, f"Invisible {inv_stroke} bypassed outlined_paths detection"
         assert insp_r0.text_mode == "outlined_paths"
 
-    # Valid stroked shapes using fractional CSS rgba(0,0,0,0.5) MUST be recognized as visibly stroked (no false positive)
-    svg_rgba_vis = tmp_path / "valid_rgba_stroked_shapes.svg"
-    svg_rgba_vis.write_text(
+    # Genuine outlined text cluster even WITH visible stroke="rgba(0,0,0,0.5)" MUST STILL be caught as outlined_paths!
+    svg_stroked_word = tmp_path / "spoof_stroked_word_rgba.svg"
+    svg_stroked_word.write_text(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
         'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
         + "".join(
             p.replace('fill="#111111"/>', 'fill="#0072B2" stroke="rgba(0,0,0,0.5)" stroke-width="0.35"/>')
-            for p in cluster
+            for p in cluster[:10]
         )
         + "</svg>",
         encoding="utf-8",
     )
-    insp_rvis = inspect_and_sanitize_external_svg(svg_rgba_vis, "rvis")
-    assert not insp_rvis.outlined_text_detected, "Visible rgba(0,0,0,0.5) stroke falsely triggered outlined_paths"
-    assert insp_rvis.text_mode == "no_text"
+    insp_sword = inspect_and_sanitize_external_svg(svg_stroked_word, "sword")
+    assert insp_sword.outlined_text_detected, "Genuine stroked outlined word bypassed outlined_paths detection"
+    assert insp_sword.text_mode == "outlined_paths"
+
+    # Non-text stroked shapes: 24 identical repeated stroked icons along a baseline (< 5 distinct shapes)
+    # + 120 curved fill="none" paths with stroke="rgba(0,0,0,0.5)" MUST pass cleanly as no_text!
+    repeated_icons = "".join(
+        f'<path d="M {4.0 + i * 3.8:.1f} 12 Q {5.2 + i * 3.8:.1f} 9 {6.4 + i * 3.8:.1f} 12 '
+        f'Q {5.2 + i * 3.8:.1f} 15 {4.0 + i * 3.8:.1f} 12 Z" '
+        'fill="#0072B2" stroke="rgba(0,0,0,0.5)" stroke-width="0.35"/>'
+        for i in range(24)
+    )
+    svg_rep_icons = tmp_path / "valid_repeated_stroked_icons.svg"
+    svg_rep_icons.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
+        'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
+        + repeated_icons
+        + "</svg>",
+        encoding="utf-8",
+    )
+    insp_rep = inspect_and_sanitize_external_svg(svg_rep_icons, "rep")
+    assert not insp_rep.outlined_text_detected, "Repeated non-text stroked icons falsely triggered outlined_paths"
+    assert insp_rep.text_mode == "no_text"
+
+    curved_rgba_tails = "".join(
+        f'<path d="M {2.0 + (i % 60) * 1.6:.1f} {10 if i < 60 else 28} '
+        f'Q {2.6 + (i % 60) * 1.6:.1f} {14 if i < 60 else 24} '
+        f'{2.0 + (i % 60) * 1.6:.1f} {18 if i < 60 else 20}" '
+        'fill="none" stroke="rgba(0,0,0,0.5)" stroke-width="0.25"/>'
+        for i in range(120)
+    )
+    svg_rgba_curves = tmp_path / "valid_rgba_curves.svg"
+    svg_rgba_curves.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
+        'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
+        + curved_rgba_tails
+        + "</svg>",
+        encoding="utf-8",
+    )
+    insp_rcurves = inspect_and_sanitize_external_svg(svg_rgba_curves, "rcurves")
+    assert not insp_rcurves.outlined_text_detected, "Curved fill='none' rgba-stroked paths falsely triggered outlined_paths"
+    assert insp_rcurves.text_mode == "no_text"
 
     # 5. Canvas with a <text> element must NOT tag data-scidrawing-text-free="true"
     c_txt = Canvas(60.0, 30.0)
