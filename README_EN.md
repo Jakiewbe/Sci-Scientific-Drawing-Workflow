@@ -50,7 +50,7 @@ The lightweight core installation requires **no `scipy`, `trimesh`, `ase`, `scik
 ```powershell
 # 1. Light core install from a local checkout or built wheel (PyPI publishing is staged; once live: pip install sci-fig)
 pip install -e .
-# or from a built wheel: pip install dist/sci_fig-0.4.2-py3-none-any.whl
+# or from a built wheel: pip install dist/sci_fig-0.5.0-py3-none-any.whl
 # once published to PyPI: pip install sci-fig
 
 # 2. One-command MCP setup (--profile core exposes 8 core tools; --profile full exposes all 28)
@@ -169,7 +169,7 @@ To keep the homepage scannable, all **7 CC BY 4.0 published Fig. 1 comparisons**
 ## Technical Reference
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.2-1D4ED8?style=flat-square" alt="Version 0.4.2" />
+  <img src="https://img.shields.io/badge/version-0.5.0-1D4ED8?style=flat-square" alt="Version 0.5.0" />
   <img src="https://img.shields.io/badge/Open_Workflow-Free_Canvas_%C2%B7_Deliver_%C2%B7_Review-0F766E?style=flat-square" alt="Open workflow · Free canvas · Deliver · Review" />
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-15%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="15 Layouts · 7 Journal Styles" />

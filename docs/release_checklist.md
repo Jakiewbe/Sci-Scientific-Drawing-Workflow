@@ -1,4 +1,4 @@
-# SciDrawing Release Checklist (`0.4.2`)
+# SciDrawing Release Checklist (`0.5.0`)
 
 > **Human-Approval Gate**: Creating a GitHub Release, pushing git tags (`git push`), or uploading packages to PyPI / TestPyPI are external writes and **must only be executed after explicit human confirmation**.
 
@@ -27,7 +27,7 @@ python -m twine check dist/*
 #    Verifies MCP core (8 tools) / full (28 tools), 11 skills + 1 schema (12 resources), zero host-path leaks,
 #    and quickstart 2.5D strict delivery on the lightweight core install alone.
 python -m venv .venv_core_smoke
-.venv_core_smoke/Scripts/python.exe -m pip install dist/sci_fig-0.4.2-py3-none-any.whl
+.venv_core_smoke/Scripts/python.exe -m pip install dist/sci_fig-0.5.0-py3-none-any.whl
 .venv_core_smoke/Scripts/scidrawing.exe probe --redact-paths
 .venv_core_smoke/Scripts/python.exe tests/release_wheel_smoke.py
 .venv_core_smoke/Scripts/python.exe examples/quickstart_agent_2d/generate.py
@@ -49,10 +49,10 @@ verify-gate artifact-seal dist/
 
 ## 3. Release & Publish Checklist (Requires Explicit Human Approval)
 
-- [ ] Confirm `pyproject.toml`, `sci_fig/__init__.py`, `CHANGELOG.md`, `README.md`, and `README_EN.md` all report version `0.4.2`.
+- [ ] Confirm `pyproject.toml`, `sci_fig/__init__.py`, `CHANGELOG.md`, `README.md`, and `README_EN.md` all report version `0.5.0`.
 - [ ] Confirm zero untracked temp files (`build/`, `dist/`, `*.tmp`) remain in git tracking.
 - [ ] Confirm no private/unpublished data, credentials, or local machine paths appear in tracked files or wheel contents (`unzip -l dist/*.whl`).
 - [ ] Confirm `LICENSE` (MIT) and `sci_fig/backends/_blender_worker.py` (GPL-3.0-or-later subprocess boundary) notices match `pyproject.toml`.
-- [ ] *(After human confirmation)* Push release commit and annotated tag `v0.4.2` to GitHub.
-- [ ] *(After human confirmation)* Draft GitHub Release `v0.4.2` from `CHANGELOG.md` and attach sealed `dist/*` artifacts.
+- [ ] *(After human confirmation)* Push release commit and annotated tag `v0.5.0` to GitHub.
+- [ ] *(After human confirmation)* Draft GitHub Release `v0.5.0` from `CHANGELOG.md` and attach sealed `dist/*` artifacts.
 - [ ] *(After human confirmation)* Upload to TestPyPI first (`twine upload --repository testpypi dist/*`), verify install, then publish to PyPI (`twine upload dist/*`).

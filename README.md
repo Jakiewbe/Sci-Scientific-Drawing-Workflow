@@ -50,7 +50,7 @@
 ```powershell
 # 1. 从本地仓库或打包 wheel 轻量安装核心包（PyPI 发布已就绪待上线，上线后可直接 pip install sci-fig）
 pip install -e .
-# 或本地 wheel：pip install dist/sci_fig-0.4.2-py3-none-any.whl
+# 或本地 wheel：pip install dist/sci_fig-0.5.0-py3-none-any.whl
 # PyPI 上线后：pip install sci-fig
 
 # 2. 一键接入 AI Coding Agent MCP（默认 --profile core 仅暴露 8 个核心工具；--profile full 暴露全部 28 个）
@@ -169,7 +169,7 @@ SciDrawing 不把整页平铺成死位图，也不夸大位图拆解能力，所
 ## 技术参考
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.2-1D4ED8?style=flat-square" alt="Version 0.4.2" />
+  <img src="https://img.shields.io/badge/version-0.5.0-1D4ED8?style=flat-square" alt="Version 0.5.0" />
   <img src="https://img.shields.io/badge/Open_Workflow-Free_Canvas_%C2%B7_Deliver_%C2%B7_Review-0F766E?style=flat-square" alt="Open workflow · Free canvas · Deliver · Review" />
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-15%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="15 Layouts · 7 Journal Styles" />

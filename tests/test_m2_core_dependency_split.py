@@ -74,7 +74,7 @@ def test_pyproject_core_split_and_optional_extras():
     assert tomllib is not None, "Python 3.11+ tomllib required in test runtime"
     data = tomllib.loads(raw)
     proj = data["project"]
-    assert proj["version"] == "0.4.2"
+    assert proj["version"] == "0.5.0"
     assert proj["license"] == "MIT AND GPL-3.0-or-later"
 
     deps = proj["dependencies"]
@@ -754,7 +754,7 @@ def test_cli_build_and_init_plus_mcp_figure_init_propagate_missing_optional_depe
             "anchors": [],
             "layout": {{"nodes": [{{"kind": "scene_group", "node_id": "view", "entity_id": "subject", "ref_id": "scene", "x_mm": 0, "y_mm": 0, "w_mm": 84, "h_mm": 90, "label": "Mesh", "style": {{"numbering": "none", "label_position": "bottom", "evidence_display": "none"}}}}], "connectors": [], "annotations": []}},
             "constraints": {{"hard": {{"min_font_pt": 7, "forbid_text_overlap": True, "require_evidence_tagging": True, "forbid_hypothetical_overclaim": True}}, "soft": {{}}}},
-            "provenance": {{"engine_version": "0.4.2", "seeds": {{"global": 42}}, "journal_ai_policy_notice": "Check disclosure policy."}},
+            "provenance": {{"engine_version": "0.5.0", "seeds": {{"global": 42}}, "journal_ai_policy_notice": "Check disclosure policy."}},
             "edit_state": {{"locked_objects": [], "user_overrides": {{}}, "render_cache": {{}}, "revision_log": []}},
         }}
         mesh_ir_path = mesh_dir / "mesh.ir.json"

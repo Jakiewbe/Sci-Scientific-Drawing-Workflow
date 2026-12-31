@@ -2,7 +2,7 @@
 
 All notable changes to SciDrawing (`sci-fig`) are documented in this file.
 
-## [0.4.2] — Direction A Core, Thin Creation SDKs & Packaging Release Prep
+## [0.5.0] — Direction A Core, Thin Creation SDKs & Lightweight Core Packaging (2026-12-31)
 
 ### Added
 - **Thin domain-agnostic creation SDKs**:
@@ -33,3 +33,7 @@ All notable changes to SciDrawing (`sci-fig`) are documented in this file.
 
 ### Frozen Boundaries
 - Built-in L3 catalog remains intentionally frozen at 18 models, 42 2D primitives, 15 flow layouts (14 legacy + `free_canvas`), and 12 journal layouts (bug fixes only).
+
+## [0.4.2] — Agent Ergonomics, Sandbox Robustness & Layout Awareness
+
+- MCP multi-root sandbox, Chrome/Edge crashpad fallback, flexible `mesh_shoot` with UV anchors, alpha-aware layout, font aliases & SVG 1.1 review checks (tag `v0.4.2` at `b33a310`).
