@@ -48,9 +48,10 @@
 The lightweight core installation requires **no `scipy`, `trimesh`, `ase`, `scikit-image`, or Blender**, and covers `draw2d` 2D/2.5D asset generation, `free_canvas` composition, native SVG/PPTX output, atomic `deliver`, standalone `review`, PPTX `sync`, and the MCP server.
 
 ```powershell
-# 1. Light core install (from PyPI or editable repo checkout)
-pip install sci-fig
-# or from a local checkout: pip install -e .
+# 1. Light core install from a local checkout or built wheel (PyPI publishing is staged; once live: pip install sci-fig)
+pip install -e .
+# or from a built wheel: pip install dist/sci_fig-0.4.2-py3-none-any.whl
+# once published to PyPI: pip install sci-fig
 
 # 2. One-command MCP setup (--profile core exposes 8 core tools; --profile full exposes all 28)
 #    Supports claude-code | codex | cursor | opencode | antigravity | claude-desktop | generic
@@ -72,12 +73,12 @@ See [examples/quickstart_agent_2d/README.md](examples/quickstart_agent_2d/README
 
 | Extra / Runtime | Scope | Install / Configuration |
 | --- | --- | --- |
-| Core package (default) | `draw2d` 2D/2.5D, `free_canvas`, SVG/PPTX, `deliver`, `review`, `sync`, MCP (8 core / 28 full) | `pip install sci-fig` or `pip install -e .` |
-| `[mesh]` | 3D mesh import, GLB export, and `scidrawing mesh shoot` (`trimesh`) | `pip install "sci-fig[mesh]"` |
-| `[crystal]` | Real CIF crystal parsing and coordination polyhedra (`ase`, `scipy`) | `pip install "sci-fig[crystal]"` |
-| `[analysis]` | Reference image palette and vision analysis (`scikit-image`, `scipy`) | `pip install "sci-fig[analysis]"` |
-| `[chemistry]` | Arbitrary SMILES parsing beyond 67 offline molecules (`rdkit`) | `pip install "sci-fig[chemistry]"` |
-| `[full]` / `[all]` | Full Python geometry & analysis stack (`[all]` adds `[chemistry]`) | `pip install "sci-fig[full]"` / `"[all]"` |
+| Core package (default) | `draw2d` 2D/2.5D, `free_canvas`, SVG/PPTX, `deliver`, `review`, `sync`, MCP (8 core / 28 full) | `pip install -e .` (`pip install sci-fig` once on PyPI) |
+| `[mesh]` | 3D mesh parsing, procedural mesh generation, GLB export, and `scidrawing mesh shoot` (`trimesh`, `scikit-image`, `scipy`) | `pip install -e ".[mesh]"` / `"sci-fig[mesh]"` |
+| `[crystal]` | Real CIF crystal parsing & coordination polyhedra (`ase`, `scipy`) | `pip install -e ".[crystal]"` / `"sci-fig[crystal]"` |
+| `[analysis]` | Reference-figure palette/layout analysis, flood-fill `remove_bg`, and raster text-residue detection (`scipy`) | `pip install -e ".[analysis]"` / `"sci-fig[analysis]"` |
+| `[chemistry]` | Arbitrary SMILES parsing beyond 67 offline molecules (`rdkit`) | `pip install -e ".[chemistry]"` / `"sci-fig[chemistry]"` |
+| `[full]` / `[all]` | Full Python geometry & analysis stack (`[all]` adds `[chemistry]`) | `pip install -e ".[full]"` / `".[all]"` |
 | Chrome / Edge | PDF / PNG / 600 DPI TIFF export, external SVG embedding in PPTX, CDP live glyph audit | Local install (`SCI_FIG_CHROME_BIN` optional) |
 | Blender 4.3+ | Real 3D Cycles rendering (`studio3d`, `mesh shoot`, 3D assets); CPU-only verified | Local install or `scidrawing install-runtime bpy` |
 | PowerPoint (optional) | Windows COM automated edit/reopen verification only; generating `.pptx` requires no Office | Optional |

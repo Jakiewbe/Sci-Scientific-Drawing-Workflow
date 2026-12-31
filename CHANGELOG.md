@@ -26,7 +26,7 @@ All notable changes to SciDrawing (`sci-fig`) are documented in this file.
 ### Changed
 - **Lightweight core dependency split (Milestone 2)**:
   - Core `sci-fig` installation covers 2D/2.5D `draw2d`, `free_canvas`, native SVG/PPTX, `deliver`, `review`, `sync`, and MCP without requiring `scipy`, `trimesh`, `ase`, `scikit-image`, or Blender.
-  - Heavy domain dependencies are exposed as clean optional extras: `[mesh]`, `[crystal]`, `[analysis]`, `[chemistry]`, `[full]`, `[all]`.
+  - Heavy domain dependencies are exposed as clean optional extras: `[mesh]` (`trimesh`, `scikit-image`, `scipy`), `[crystal]` (`ase`, `scipy`), `[analysis]` (`scipy`), `[chemistry]` (`rdkit`), `[full]`, and `[all]`.
 - **Direction A homepage & workflow banners**:
   - Streamlined `README.md` and `README_EN.md` to ~240–270 lines with first-screen Direction A positioning, 3-card multi-modal hero grid (`01`, `02`, `04`), honest 3-tier PPTX editability truth, no-Blender gate, and refreshed pure-vector `assets/workflow_banner.svg` & `assets/workflow_banner_en.svg`.
   - Tightened `skills/sci-fig-workflow/SKILL.md` (<=8,500 chars) and synchronized `docs/agent_contract.md`.
