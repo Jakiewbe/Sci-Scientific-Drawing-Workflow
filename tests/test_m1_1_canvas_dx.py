@@ -607,6 +607,28 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
     curved_viol = _inspect_violations(curved_shaft_ir, {}, "Arial", 7.0)
     assert any("outside_canvas" in m and "curved_shaft_tbar" in m for m in curved_viol["messages"]), curved_viol
 
+    # Verify LABELED curved T-bar whose label box AND caps are inside canvas, while shaft reaches y=-5.0 mm,
+    # is STILL caught as out-of-canvas in BOTH auto_layout and critique!
+    labeled_curved_ir = _ir_with_overlay({
+        "id": "labeled_curved_tbar",
+        "type": "arrow",
+        "unit": "mm",
+        "from": [15, 10],
+        "to": [120, 10],
+        "bend_mm": -30.0,
+        "width_pt": 1.2,
+        "head_style": "tbar",
+        "head_size": 1.0,
+        "text": "A",
+        "font_size_pt": 8.0,
+        "label_offset_mm": [0, 20],
+    })
+    lbl_arr = labeled_curved_ir["layout"]["overlays"][0]
+    assert not outside_canvas(mark_bounds(lbl_arr, "Arial"), 180.0, 90.0), "Label box must be inside canvas"
+    assert not any(box_outside_canvas_exact(cb, 180.0, 90.0) for cb in tbar_cap_bounds(lbl_arr)), "T-bar caps must be inside canvas"
+    lbl_curved_viol = _inspect_violations(labeled_curved_ir, {}, "Arial", 7.0)
+    assert any("outside_canvas" in m and "labeled_curved_tbar" in m for m in lbl_curved_viol["messages"]), lbl_curved_viol
+
     ok_yaml = tmp_path / "tbar_ok_for_audit.yaml"
     ok_yaml.write_text(
         "layout: free_canvas\n"
@@ -634,7 +656,8 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
     )
     clip_proj = tmp_path / "tbar_clip.project"
     build_flow(ok_yaml, clip_proj, quality="preview")
-    # Mutate figure_ir.json for top-clip, right stroke-overhang, sub-0.05mm tol=0.0 overhang, AND curved shaft apex y=-5mm
+    # Mutate figure_ir.json for top-clip, right stroke-overhang, sub-0.05mm tol=0.0 overhang,
+    # unlabeled curved shaft apex y=-5mm, AND labeled curved shaft apex y=-5mm (with label inside canvas)
     ir_file = clip_proj / "figure_ir.json"
     base_ir_obj = json.loads(ir_file.read_text(encoding="utf-8"))
     for patch in (
@@ -642,6 +665,7 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
         {"x2_mm": 179.9, "y_mm": 20.0, "y2_mm": 20.0, "head_size": 1.0},
         {"y_mm": 0.198, "y2_mm": 0.198, "width_pt": 0.2, "head_size": 1.0},
         {"x2_mm": 120.0, "y_mm": 10.0, "y2_mm": 10.0, "bend_mm": -30.0, "width_pt": 1.2, "head_size": 1.0},
+        {"x2_mm": 120.0, "y_mm": 10.0, "y2_mm": 10.0, "bend_mm": -30.0, "width_pt": 1.2, "head_size": 1.0, "text": "A", "font_size_pt": 8.0, "label_offset_mm": [0, 20]},
     ):
         ir_mut = json.loads(json.dumps(base_ir_obj))
         ir_mut["layout"]["overlays"][0].update(patch)

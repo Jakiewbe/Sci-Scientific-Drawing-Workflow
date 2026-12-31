@@ -975,29 +975,46 @@ def _polygon_vertex_count(points_attr: str) -> int:
             x, y = float(nums[i]), float(nums[i + 1])
         except ValueError:
             continue
-        if not pts or abs(x - pts[-1][0]) >= 1e-9 or abs(y - pts[-1][1]) >= 1e-9:
+        if math.isfinite(x) and math.isfinite(y):
             pts.append((x, y))
-    while len(pts) >= 2 and abs(pts[0][0] - pts[-1][0]) < 1e-9 and abs(pts[0][1] - pts[-1][1]) < 1e-9:
-        pts.pop()
-    changed = True
-    while changed and len(pts) >= 3:
-        changed = False
-        n = len(pts)
+    if not pts:
+        return 0
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    scale = max(max(xs) - min(xs), max(ys) - min(ys))
+    if scale == 0.0:
+        return 1
+    eps = scale * 1e-9
+
+    while True:
+        prev_len = len(pts)
+        # 1. Deduplicate consecutive identical vertices (including wrap-around closing vertex)
+        dedup: list[tuple[float, float]] = []
+        for p in pts:
+            if not dedup or math.hypot(p[0] - dedup[-1][0], p[1] - dedup[-1][1]) > eps:
+                dedup.append(p)
+        while len(dedup) >= 2 and math.hypot(dedup[0][0] - dedup[-1][0], dedup[0][1] - dedup[-1][1]) <= eps:
+            dedup.pop()
+        pts = dedup
+        if len(pts) < 3:
+            break
+
+        # 2. Remove collinear vertices (both forward subdivisions and 180-deg collinear spikes)
         cleaned: list[tuple[float, float]] = []
+        n = len(pts)
         for i in range(n):
             p_prev = pts[(i - 1) % n]
             p_cur = pts[i]
             p_next = pts[(i + 1) % n]
-            ux, uy = p_cur[0] - p_prev[0], p_cur[1] - p_prev[1]
-            vx, vy = p_next[0] - p_cur[0], p_next[1] - p_cur[1]
-            cross = ux * vy - uy * vx
-            dot = ux * vx + uy * vy
-            seg_scale = math.hypot(ux, uy) * math.hypot(vx, vy)
-            if seg_scale > 0.0 and abs(cross) <= 1e-9 * seg_scale and dot > 0.0:
-                changed = True
+            v1x, v1y = p_cur[0] - p_prev[0], p_cur[1] - p_prev[1]
+            v2x, v2y = p_next[0] - p_cur[0], p_next[1] - p_cur[1]
+            l1, l2 = math.hypot(v1x, v1y), math.hypot(v2x, v2y)
+            if l1 > 0.0 and l2 > 0.0 and abs((v1x / l1) * (v2y / l2) - (v1y / l1) * (v2x / l2)) <= 1e-9:
                 continue
             cleaned.append(p_cur)
         pts = cleaned
+        if len(pts) == prev_len or len(pts) < 3:
+            break
     return len(pts)
 
 

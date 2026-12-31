@@ -468,6 +468,36 @@ def test_filled_outlined_glyph_paths_are_always_caught(tmp_path: Path):
     assert not insp_dup_sq.outlined_text_detected
     assert insp_dup_sq.text_mode == "no_text"
 
+    # 13. Scale-invariant vertex count: 6-vertex L-shape scaled by 1e-10 with transform="scale(1e10)"
+    # reused 20x via <use> MUST STILL count 6 vertices -> outlined_paths!
+    tiny_uses = "".join(f'<use href="#tiny_l" x="{2 + i * 4.5:.1f}" y="10"/>' for i in range(20))
+    svg_tiny_l = tmp_path / "outlined_use_tiny_l_20.svg"
+    svg_tiny_l.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30">'
+        '<defs><polygon id="tiny_l" points="0,0 1e-10,0 1e-10,3e-10 3e-10,3e-10 3e-10,4e-10 0,4e-10" transform="scale(1e10)"/></defs>'
+        f'<g fill="#111111">{tiny_uses}</g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_tiny_l = inspect_and_sanitize_external_svg(svg_tiny_l, "tiny_l")
+    assert insp_tiny_l.outlined_text_detected
+    assert insp_tiny_l.text_mode == "outlined_paths"
+
+    # 14. Fixed-point spike simplification: square with 180-deg collinear spike ("0,0 4,0 5,0 4,0 4,4 0,4")
+    # reused 20x via <use> simplifies to 4 vertices (< 5) -> MUST stay no_text!
+    spike_uses = "".join(f'<use href="#spike_sq" x="{4 + (i % 5) * 18}" y="{4 + (i // 5) * 10}"/>' for i in range(20))
+    svg_spike_sq = tmp_path / "grid_use_spike_squares_20.svg"
+    svg_spike_sq.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">'
+        '<defs><polygon id="spike_sq" points="0,0 4,0 5,0 4,0 4,4 0,4"/></defs>'
+        f'<g fill="#0072B2">{spike_uses}</g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_spike_sq = inspect_and_sanitize_external_svg(svg_spike_sq, "spike_sq")
+    assert not insp_spike_sq.outlined_text_detected
+    assert insp_spike_sq.text_mode == "no_text"
+
 
 def test_external_svg_sanitizer_enforces_strict_data_attribute_allowlist(tmp_path: Path):
     """Only strictly validated non-root data-color-role values are permitted; removed data-scidrawing-* are rejected."""
