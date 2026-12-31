@@ -32,8 +32,8 @@ from sci_fig.asset_specs import asset_to_ir
 from sci_fig.cli import main as cli_main
 from sci_fig.compositor.auto_layout import _callout_geometry, _inspect_violations
 from sci_fig.compositor.canvas_layout import _parts, canvas_marks, resolve_callout_side
-from sci_fig.compositor.layout_guard import outside_canvas
-from sci_fig.compositor.open_canvas import mark_bounds, pptx_mark
+from sci_fig.compositor.layout_guard import boxes_overlap, outside_canvas
+from sci_fig.compositor.open_canvas import mark_bounds, pptx_mark, tbar_cap_bounds
 from sci_fig.deliver import deliver_figure
 from sci_fig.draw2d import Canvas, shade_hex
 from sci_fig.flow_specs import build_flow, flow_to_ir, load_flow_spec
@@ -489,8 +489,9 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
     )
     assert len(none_head_style_parts) == 1 and none_head_style_parts[0]["type"] == "arrow"
 
-    # T-bar cap bounding box extends beyond canvas: (15, 3) -> (75, 3) with width_pt=1.2, head_size=5
-    # reaches y = 3 - 5.503 = -2.503 mm -> mark_bounds / outside_canvas / canvas_marks / auto_layout / audit --strict MUST flag!
+    # T-bar cap bounding box extends beyond canvas:
+    # (1) (15, 3) -> (75, 3) with width_pt=1.2, head_size=5 reaches y = 3 - 5.503 - 0.212 = -2.715 mm
+    # (2) (15, 20) -> (179.9, 20) on 180 mm canvas with width_pt=1.2 reaches x = 179.9 + 0.2117 = 180.1117 mm > 180 mm!
     clip_arrow = {
         "id": "clip_tbar",
         "type": "arrow",
@@ -504,31 +505,50 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
         "head_size": 5.0,
         "color": "#192E43",
     }
-    bb = mark_bounds(clip_arrow, "Arial")
-    assert bb[1] < -2.4, f"Expected T-bar cap top < -2.4 mm, got {bb}"
-    assert outside_canvas(bb, 180.0, 90.0)
+    cap_boxes = tbar_cap_bounds(clip_arrow)
+    assert len(cap_boxes) == 1 and cap_boxes[0][1] < -2.4, f"Expected T-bar cap top < -2.4 mm, got {cap_boxes}"
+    assert outside_canvas(cap_boxes[0], 180.0, 90.0)
+
+    # Half-stroke overhang counterexample: (15, 20) -> (179.9, 20) with width_pt=1.2 reaches x=180.1117 > 180.0 mm
+    edge_arrow = {
+        "id": "edge_tbar",
+        "type": "arrow",
+        "z_index": 5,
+        "x_mm": 15.0,
+        "y_mm": 20.0,
+        "x2_mm": 179.9,
+        "y2_mm": 20.0,
+        "width_pt": 1.2,
+        "head_style": "tbar",
+        "head_size": 1.0,
+        "color": "#192E43",
+    }
+    edge_caps = tbar_cap_bounds(edge_arrow)
+    assert len(edge_caps) == 1 and edge_caps[0][2] > 180.10, f"Expected half-stroke overhang > 180.10 mm, got {edge_caps}"
+    assert outside_canvas(edge_caps[0], 180.0, 90.0)
 
     # Curved T-bar arrow whose perpendicular cap extends outside top canvas edge
     clip_curved = dict(clip_arrow, id="clip_tbar_curved", y_mm=6.0, y2_mm=6.0, bend_mm=-4.0, head_size=6.0)
-    assert outside_canvas(mark_bounds(clip_curved, "Arial"), 180.0, 90.0)
+    assert any(outside_canvas(cb, 180.0, 90.0) for cb in tbar_cap_bounds(clip_curved))
 
-    # Compile a clean project, then verify validate_ir_v1 / canvas_marks / auto_layout / audit --strict all catch it
-    clip_ir = _ir_with_overlay({
-        "id": "clip_tbar",
-        "type": "arrow",
-        "unit": "mm",
-        "from": [15, 3],
-        "to": [75, 3],
-        "width_pt": 1.2,
-        "head_style": "tbar",
-        "head_size": 5.0,
-    })
-    ir_errs = validate_ir_v1(clip_ir, base_dir=tmp_path)
-    assert any("clip_tbar" in e and "outside canvas" in e for e in ir_errs), ir_errs
-    with pytest.raises(ValueError, match="outside canvas"):
-        list(canvas_marks(clip_ir, tmp_path))
-    viol = _inspect_violations(clip_ir, {}, "Arial", 7.0)
-    assert any("outside_canvas" in m and "clip_tbar" in m for m in viol["messages"]), viol
+    # Verify validate_ir_v1 / canvas_marks / auto_layout / audit --strict all catch BOTH top-clip and stroke-overhang
+    for ov_spec, oid in (
+        (
+            {"id": "clip_tbar", "type": "arrow", "unit": "mm", "from": [15, 3], "to": [75, 3], "width_pt": 1.2, "head_style": "tbar", "head_size": 5.0},
+            "clip_tbar",
+        ),
+        (
+            {"id": "edge_tbar", "type": "arrow", "unit": "mm", "from": [15, 20], "to": [179.9, 20], "width_pt": 1.2, "head_style": "tbar", "head_size": 1.0},
+            "edge_tbar",
+        ),
+    ):
+        clip_ir = _ir_with_overlay(ov_spec)
+        ir_errs = validate_ir_v1(clip_ir, base_dir=tmp_path)
+        assert any(oid in e and "outside canvas" in e for e in ir_errs), ir_errs
+        with pytest.raises(ValueError, match="outside canvas"):
+            list(canvas_marks(clip_ir, tmp_path))
+        viol = _inspect_violations(clip_ir, {}, "Arial", 7.0)
+        assert any("outside_canvas" in m and oid in m for m in viol["messages"]), viol
 
     ok_yaml = tmp_path / "tbar_ok_for_audit.yaml"
     ok_yaml.write_text(
@@ -557,18 +577,70 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
     )
     clip_proj = tmp_path / "tbar_clip.project"
     build_flow(ok_yaml, clip_proj, quality="preview")
-    # Mutate figure_ir.json to place T-bar cap outside canvas (y=-2.50 mm) and verify audit --strict fails cleanly
+    # Mutate figure_ir.json for BOTH y=-2.50 mm clip AND x=180.1117 mm stroke overhang -> audit --strict fails cleanly
     ir_file = clip_proj / "figure_ir.json"
-    ir_mut = json.loads(ir_file.read_text(encoding="utf-8"))
-    ir_mut["layout"]["overlays"][0].update({"y_mm": 3.0, "y2_mm": 3.0, "head_size": 5.0})
-    ir_file.write_text(json.dumps(ir_mut, indent=2), encoding="utf-8")
-    clip_audit = audit_figure_project(clip_proj, journal_preset="nature_double", base_dir=tmp_path)
-    assert clip_audit["overall_status"] == "FAIL", clip_audit["issues"]
-    assert any(
-        i["code"] in ("OVERLAY_INVALID", "OVERLAY_OUT_OF_CANVAS") and "clip_tbar" in (i["message"] + i["target_id"])
-        for i in clip_audit["issues"]
-    ), clip_audit["issues"]
-    assert cli_main(["audit", str(clip_proj), "--journal", "nature_double", "--base-dir", str(tmp_path), "--strict"]) == 1
+    base_ir_obj = json.loads(ir_file.read_text(encoding="utf-8"))
+    for patch in (
+        {"y_mm": 3.0, "y2_mm": 3.0, "head_size": 5.0},
+        {"x2_mm": 179.9, "y_mm": 20.0, "y2_mm": 20.0, "head_size": 1.0},
+    ):
+        ir_mut = json.loads(json.dumps(base_ir_obj))
+        ir_mut["layout"]["overlays"][0].update(patch)
+        ir_file.write_text(json.dumps(ir_mut, indent=2), encoding="utf-8")
+        clip_audit = audit_figure_project(clip_proj, journal_preset="nature_double")
+        assert clip_audit["overall_status"] == "FAIL", clip_audit["issues"]
+        assert any(
+            i["code"] in ("OVERLAY_INVALID", "OVERLAY_OUT_OF_CANVAS") and "clip_tbar" in (i["message"] + i["target_id"])
+            for i in clip_audit["issues"]
+        ), clip_audit["issues"]
+        assert cli_main(["audit", str(clip_proj), "--journal", "nature_double", "--strict"]) == 1
+
+    # Labeled T-bar arrow (15, 20) -> (120, 20) with text "A" + standalone text "B" at (95, 24)
+    # MUST NOT report false text_overlap because mark_bounds returns ONLY the label box (never T-bar cap coordinates)!
+    no_overlap_yaml = tmp_path / "tbar_labeled_no_overlap.yaml"
+    no_overlap_yaml.write_text(
+        "layout: free_canvas\n"
+        "title: Labeled T-bar No False Overlap\n"
+        "canvas: [180.0, 90.0]\n"
+        "style: flat\n"
+        "steps:\n"
+        "  - id: s1\n"
+        "    unit: mm\n"
+        "    x: 10.0\n"
+        "    y: 5.0\n"
+        "    w: 160.0\n"
+        "    h: 80.0\n"
+        "    asset: {model: plot_svg, svg_file: base.svg, plotting_tool: draw2d}\n"
+        "overlays:\n"
+        "  - id: labeled_tbar\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    from: [15.0, 20.0]\n"
+        "    to: [120.0, 20.0]\n"
+        "    width_pt: 1.2\n"
+        "    head_style: tbar\n"
+        "    text: 'A'\n"
+        "    font_size_pt: 8.0\n"
+        "    color: '#0F172A'\n"
+        "  - id: txt_b\n"
+        "    type: text\n"
+        "    unit: mm\n"
+        "    pos: [95.0, 24.0]\n"
+        "    text: 'B'\n"
+        "    font_size_pt: 8.0\n"
+        "    color: '#0F172A'\n",
+        encoding="utf-8",
+    )
+    no_ov_ir = flow_to_ir(load_flow_spec(no_overlap_yaml), no_overlap_yaml)
+    arr_ov, txt_ov = no_ov_ir["layout"]["overlays"]
+    assert not boxes_overlap(mark_bounds(arr_ov, "Arial"), mark_bounds(txt_ov, "Arial"))
+    no_ov_viol = _inspect_violations(no_ov_ir, {}, "Arial", 7.0)
+    assert not any("text_overlap" in m for m in no_ov_viol["messages"]), no_ov_viol
+    no_ov_proj = tmp_path / "tbar_no_overlap.project"
+    build_flow(no_overlap_yaml, no_ov_proj, quality="final")
+    no_ov_audit = audit_figure_project(no_ov_proj, journal_preset="nature_double", check_svg_geometry=True)
+    assert no_ov_audit["overall_status"] == "PASS", no_ov_audit["issues"]
+    assert cli_main(["audit", str(no_ov_proj), "--journal", "nature_double", "--strict"]) == 0
 
     # Direct Figure IR JSON Schema rejects head_style / start_head_style on non-arrow overlays (e.g. divider)
     div_ir = _ir_with_overlay({"id": "div_ok", "type": "divider", "unit": "mm", "from": [10, 20], "to": [50, 20]})

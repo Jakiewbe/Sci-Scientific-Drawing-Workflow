@@ -46,6 +46,7 @@ _ID = r"[^\s#'\"()<>\\]+"
 _URL = re.compile(r"""url\(\s*(?P<quote>['"]?)#(?P<id>""" + _ID + r""")(?P=quote)\s*\)""", re.I)
 _SELECTOR = re.compile(r"(?P<tag>\*|[a-zA-Z][\w-]*)?(?P<qualifier>[.#][\w-]+)?\Z")
 _NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+_NUMBER_RE = re.compile(_NUMBER)
 _FONT_SIZE = re.compile(rf"({_NUMBER})(px|pt|pc|mm|cm|in|em|%|)?\Z", re.I)
 _LENGTH_FACTORS = {"": 1, "px": 1, "pt": 96 / 72, "pc": 16, "mm": 96 / 25.4, "cm": 96 / 2.54, "in": 96}
 _GLYPH = re.compile(r"(?:DejaVuSans|Arial|LiberationSans|STIX|ComputerModern)[\w-]*-[0-9a-f]{2,6}$", re.I)
@@ -965,6 +966,22 @@ def _normalize_baseline_shifts(
     return trusted_script_dys
 
 
+def _polygon_vertex_count(points_attr: str) -> int:
+    """Count distinct vertices in an SVG `<polygon points=...>` attribute (ignoring duplicate closing point)."""
+    nums = _NUMBER_RE.findall(points_attr or "")
+    n_pairs = len(nums) // 2
+    if n_pairs >= 2:
+        try:
+            if (
+                abs(float(nums[0]) - float(nums[2 * n_pairs - 2])) < 1e-9
+                and abs(float(nums[1]) - float(nums[2 * n_pairs - 1])) < 1e-9
+            ):
+                n_pairs -= 1
+        except ValueError:
+            pass
+    return n_pairs
+
+
 def _inspect_content(
     root: ET.Element,
     ids: dict[str, ET.Element],
@@ -984,7 +1001,7 @@ def _inspect_content(
     role_excluded_colors: set[str] = set()
     edge_warnings: list[dict[str, object]] = []
     glyph_like_paths = 0
-    seen_decorative_paths: set[int] = set()
+    seen_decorative_paths: set[tuple[tuple[int, ...], int]] = set()
     vx, vy, vw, vh = view_box
     visits = 0
     base_style = {"fill": "#000", "stroke": "none", "color": "#000"}
@@ -1014,7 +1031,7 @@ def _inspect_content(
              affine: tuple[float, float, float, float, float, float] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
              color_role: str | None = None,
              in_decorative: bool = False,
-             in_use: bool = False) -> None:
+             use_stack: tuple[int, ...] = ()) -> None:
         nonlocal visits, glyph_like_paths
         visits += 1
         if visits > 200_000 or len(refs) > 32:
@@ -1083,19 +1100,26 @@ def _inspect_content(
                     and _nonzero(computed.get("fill-opacity", "1"))
                 ):
                     if in_decorative:
-                        el_id = id(el)
-                        if el_id not in seen_decorative_paths:
-                            seen_decorative_paths.add(el_id)
+                        dedup_key = (use_stack, id(el))
+                        if dedup_key not in seen_decorative_paths:
+                            seen_decorative_paths.add(dedup_key)
                             glyph_like_paths += 1
                     else:
                         glyph_like_paths += 1
-            elif tag == "polygon" and in_use and not in_decorative:
+            elif tag == "polygon" and use_stack:
                 fill_val = computed.get("fill", "#000").strip().lower()
                 if (
-                    fill_val not in ("none", "transparent")
+                    _polygon_vertex_count(el.get("points", "")) >= 5
+                    and fill_val not in ("none", "transparent")
                     and _nonzero(computed.get("fill-opacity", "1"))
                 ):
-                    glyph_like_paths += 1
+                    if in_decorative:
+                        dedup_key = (use_stack, id(el))
+                        if dedup_key not in seen_decorative_paths:
+                            seen_decorative_paths.add(dedup_key)
+                            glyph_like_paths += 1
+                    else:
+                        glyph_like_paths += 1
             painted = False
             channel_opacity = ("fill-opacity", "stroke-opacity")
             for channel, opacity in zip(("fill", "stroke"), channel_opacity):
@@ -1127,7 +1151,7 @@ def _inspect_content(
                             affine=affine,
                             color_role=p_role or eff_color_role,
                             in_decorative=True,
-                            in_use=False,
+                            use_stack=(),
                         )
                     seen = {ref["id"]}
                     while target.tag in {"linearGradient", "radialGradient"}:
@@ -1236,7 +1260,7 @@ def _inspect_content(
                     affine=use_affine,
                     color_role=eff_color_role,
                     in_decorative=in_decorative,
-                    in_use=True,
+                    use_stack=use_stack + (id(el),),
                 )
         if visible and tag in _PAINTED:
             for marker in ("marker-start", "marker-mid", "marker-end"):
@@ -1257,7 +1281,7 @@ def _inspect_content(
                         affine=affine,
                         color_role=m_role,
                         in_decorative=True,
-                        in_use=False,
+                        use_stack=(),
                     )
         children = list(el)
         for idx, child in enumerate(children):
@@ -1275,7 +1299,7 @@ def _inspect_content(
                 affine=affine,
                 color_role=eff_color_role,
                 in_decorative=in_decorative,
-                in_use=in_use,
+                use_stack=use_stack,
             )
 
     walk(root, base_style, 16, (), frozenset())

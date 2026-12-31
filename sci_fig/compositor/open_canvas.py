@@ -256,25 +256,26 @@ def _arrow_tbar_segments(item):
     return segments
 
 
+def tbar_cap_bounds(item):
+    """Return list of `(x0, y0, x1, y1)` bounding boxes for each T-bar cap on an arrow, inflated by half stroke width."""
+    tbar_segs = _arrow_tbar_segments(item)
+    if not tbar_segs:
+        return []
+    half_sw = 0.5 * float(item.get("width_pt", 1.0)) * (25.4 / 72.0)
+    boxes = []
+    for _, ((lx, ly), (rx, ry)) in tbar_segs:
+        boxes.append(
+            (
+                min(lx, rx) - half_sw,
+                min(ly, ry) - half_sw,
+                max(lx, rx) + half_sw,
+                max(ly, ry) + half_sw,
+            )
+        )
+    return boxes
+
+
 def mark_bounds(item, font, cjk_font=None):
-    if item.get("type") == "arrow":
-        tbar_segs = _arrow_tbar_segments(item)
-        if tbar_segs:
-            if item.get("text") or item.get("label"):
-                x0, y0, x1, y1 = _text_layout(item, font, cjk_font=cjk_font)[1]
-            else:
-                xs = [float(item["x_mm"]), float(item["x2_mm"])]
-                ys = [float(item["y_mm"]), float(item["y2_mm"])]
-                if item.get("bend_mm"):
-                    xs.append((xs[0] + xs[1]) * 0.5)
-                    ys.append((ys[0] + ys[1]) * 0.5 + float(item["bend_mm"]) * 0.5)
-                x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
-            for _, ((lx, ly), (rx, ry)) in tbar_segs:
-                x0 = min(x0, lx, rx)
-                y0 = min(y0, ly, ry)
-                x1 = max(x1, lx, rx)
-                y1 = max(y1, ly, ry)
-            return (x0, y0, x1, y1)
     return _text_layout(item, font, cjk_font=cjk_font)[1]
 
 

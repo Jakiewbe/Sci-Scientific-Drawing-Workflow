@@ -358,12 +358,12 @@ def test_filled_outlined_glyph_paths_are_always_caught(tmp_path: Path):
     assert not insp_p20.outlined_text_detected
     assert insp_p20.text_mode == "no_text"
 
-    # 8. 20 <use> instances of a filled <polygon> glyph MUST trigger outlined_paths
+    # 8. 20 <use> instances of a filled 6-vertex L-shape <polygon> glyph MUST trigger outlined_paths
     poly_uses = "".join(f'<use href="#poly_glyph" x="{2 + i * 4.5:.1f}" y="10"/>' for i in range(20))
     svg_use_poly = tmp_path / "outlined_use_polygon.svg"
     svg_use_poly.write_text(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30">'
-        '<defs><polygon id="poly_glyph" points="0,0 2,0 2,4 0,4"/></defs>'
+        '<defs><polygon id="poly_glyph" points="0,0 1,0 1,3 3,3 3,4 0,4"/></defs>'
         f'<g fill="#111111">{poly_uses}</g>'
         "</svg>",
         encoding="utf-8",
@@ -371,6 +371,23 @@ def test_filled_outlined_glyph_paths_are_always_caught(tmp_path: Path):
     insp_use_poly = inspect_and_sanitize_external_svg(svg_use_poly, "use_poly")
     assert insp_use_poly.outlined_text_detected
     assert insp_use_poly.text_mode == "outlined_paths"
+
+    # 8b. 5x4 grid (20 <use> instances of a 4-vertex square <polygon>) -> simple shape, MUST stay no_text!
+    grid_uses = "".join(
+        f'<use href="#sq_tile" x="{4 + (i % 5) * 18}" y="{4 + (i // 5) * 10}"/>'
+        for i in range(20)
+    )
+    svg_grid_poly = tmp_path / "grid_use_squares_20.svg"
+    svg_grid_poly.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">'
+        '<defs><polygon id="sq_tile" points="0,0 4,0 4,4 0,4"/></defs>'
+        f'<g fill="#0072B2">{grid_uses}</g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_grid_poly = inspect_and_sanitize_external_svg(svg_grid_poly, "grid_poly")
+    assert not insp_grid_poly.outlined_text_detected
+    assert insp_grid_poly.text_mode == "no_text"
 
     # 9. <marker> containing 20 short <path> glyphs inheriting fill from <svg>/<g> ancestor
     # referenced by <line fill="none" marker-end="url(#m)"/> MUST trigger outlined_paths!
@@ -391,6 +408,47 @@ def test_filled_outlined_glyph_paths_are_always_caught(tmp_path: Path):
     insp_m_inh = inspect_and_sanitize_external_svg(svg_marker_inh, "m_inh")
     assert insp_m_inh.outlined_text_detected
     assert insp_m_inh.text_mode == "outlined_paths"
+
+    # 10. 1 <marker> containing 20 distinct <use> instances of a 6-vertex filled L-shape <polygon>
+    # referenced by <line fill="none" marker-end="url(#m)"/> MUST trigger outlined_paths!
+    marker_poly_uses = "".join(
+        f'<use href="#l_glyph" x="{1 + i * 4}" y="2"/>'
+        for i in range(20)
+    )
+    svg_marker_use_poly = tmp_path / "marker_use_l_glyphs_20.svg"
+    svg_marker_use_poly.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" fill="#192E43">'
+        '<defs>'
+        '<polygon id="l_glyph" points="0,0 1,0 1,3 3,3 3,4 0,4"/>'
+        f'<marker id="m_use_poly" markerWidth="100" markerHeight="20" refX="0" refY="10">{marker_poly_uses}</marker>'
+        "</defs>"
+        '<line x1="5" y1="20" x2="95" y2="20" fill="none" stroke="#192E43" stroke-width="0.5" marker-end="url(#m_use_poly)"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_m_use_poly = inspect_and_sanitize_external_svg(svg_marker_use_poly, "m_use_poly")
+    assert insp_m_use_poly.outlined_text_detected
+    assert insp_m_use_poly.text_mode == "outlined_paths"
+
+    # 11. 20 <line>s reusing 1 <marker> containing 1 <use> of a triangle <path> -> STILL no_text (deduped)!
+    lines_with_use_marker = "".join(
+        f'<line x1="5" y1="{2 + i * 2}" x2="90" y2="{2 + i * 2}" fill="none" stroke="#192E43" stroke-width="0.4" marker-end="url(#arr_use)"/>'
+        for i in range(20)
+    )
+    svg_marker_use_reuse = tmp_path / "marker_use_reused_20.svg"
+    svg_marker_use_reuse.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">'
+        '<defs>'
+        '<path id="tri_head" d="M 0 0 L 6 3 L 0 6 Z" fill="#192E43"/>'
+        '<marker id="arr_use" markerWidth="6" markerHeight="6" refX="3" refY="3"><use href="#tri_head"/></marker>'
+        "</defs>"
+        f"{lines_with_use_marker}"
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_m_use_reuse = inspect_and_sanitize_external_svg(svg_marker_use_reuse, "m_use_reuse")
+    assert not insp_m_use_reuse.outlined_text_detected
+    assert insp_m_use_reuse.text_mode == "no_text"
 
 
 def test_external_svg_sanitizer_enforces_strict_data_attribute_allowlist(tmp_path: Path):
