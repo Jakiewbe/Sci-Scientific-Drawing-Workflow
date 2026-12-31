@@ -55,16 +55,21 @@ verify-gate artifact-seal dist/
 - [ ] Confirm `LICENSE` (MIT) and `sci_fig/backends/_blender_worker.py` (GPL-3.0-or-later subprocess boundary) notices match `pyproject.toml`.
 - [ ] *(After human confirmation)* Push release commit and annotated tag `v0.5.0` to GitHub.
 - [ ] *(After human confirmation)* Draft GitHub Release `v0.5.0` from `CHANGELOG.md` and attach sealed `dist/*` artifacts.
-- [ ] *(After human confirmation)* Upload to TestPyPI first (`twine upload --repository testpypi dist/*`), verify install, then publish to PyPI (`twine upload dist/*`) or let the `Publish to PyPI` GitHub Actions workflow publish automatically via OIDC Trusted Publishing.
+- [ ] *(After human confirmation)* Publish to PyPI via **one** of:
+  - **GitHub Actions OIDC (`workflow_dispatch`, recommended)**: Manually trigger `Publish to PyPI` (`.github/workflows/publish-pypi.yml`) with `tag = v0.5.0`. Creating a GitHub Release **never** auto-publishes to PyPI. The workflow checks out immutable `refs/tags/v0.5.0`, enforces tag/commit/version parity, runs `twine check --strict`, verifies wheel-vs-tag SHA-256 parity, runs isolated core-only `tests/release_wheel_smoke.py` outside the checkout, generates `SHA256SUMS.txt`, and waits for the `pypi` environment approval before OIDC upload.
+  - **Local `twine` (optional TestPyPI staging -> PyPI)**: Upload to TestPyPI first (`twine upload --repository testpypi dist/*`), verify install, then publish to PyPI (`twine upload dist/*`).
 
-### PyPI Trusted Publisher Settings (GitHub Actions OIDC)
+### PyPI Trusted Publisher & GitHub Environment Protection (OIDC)
 
-Configure the pending/active Trusted Publisher on PyPI to match `.github/workflows/publish-pypi.yml` (zero stored API tokens):
+1. **GitHub Repository Environment (`pypi`)**: Before running `.github/workflows/publish-pypi.yml`, create the GitHub repository Environment named `pypi` and enable **Required reviewers** protection so every publish requires explicit human sign-off.
+2. **PyPI Trusted Publisher Settings** (zero stored API tokens; matches `.github/workflows/publish-pypi.yml`):
+   - **First-time release (Pending Publisher on PyPI Account -> Publishing -> Add a new pending publisher)**: requires all **5 fields** below (including `PyPI Project Name: sci-fig`).
+   - **Subsequent releases / existing project (`https://pypi.org/manage/project/sci-fig/settings/publishing/`)**: requires only the **4 repository/workflow fields** below (`PyPI Project Name` is implicit on the project's Publishing page).
 
-| PyPI Field | Value |
-| --- | --- |
-| **PyPI Project Name** | `sci-fig` |
-| **Owner** | `Jakiewbe` |
-| **Repository name** | `Sci-Scientific-Drawing-Workflow` |
-| **Workflow name** | `publish-pypi.yml` |
-| **Environment name** | `pypi` |
+| PyPI Field | Value | Scope |
+| --- | --- | --- |
+| **PyPI Project Name** | `sci-fig` | Pending Publisher only (5-field form) |
+| **Owner** | `Jakiewbe` | Both Pending & Existing Project |
+| **Repository name** | `Sci-Scientific-Drawing-Workflow` | Both Pending & Existing Project |
+| **Workflow name** | `publish-pypi.yml` | Both Pending & Existing Project |
+| **Environment name** | `pypi` | Both Pending & Existing Project |

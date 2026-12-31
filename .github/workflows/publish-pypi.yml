@@ -1,14 +1,11 @@
 name: Publish to PyPI
 
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Optional git tag to publish (e.g. v0.5.0); defaults to current ref"
-        required: false
-        default: ""
+        description: "Exact release tag to publish (e.g. v0.5.0)"
+        required: true
         type: string
 
 permissions: {}
@@ -20,106 +17,207 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Checkout repository
+      - name: Validate release tag format
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          tag = os.environ.get("RELEASE_TAG", "")
+          if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+              sys.exit(
+                  f"Invalid release tag {tag!r}: must strictly match ^v[0-9]+\\.[0-9]+\\.[0-9]+$ (e.g. v0.5.0)"
+              )
+          print(f"Release tag format valid: {tag}")
+          PY
+
+      - name: Checkout immutable release tag
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' && inputs.tag || github.ref }}
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 1
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Verify tag matches pyproject.toml version
+      - name: Verify immutable tag commit and version parity
+        id: verify_tag
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_TAG: ${{ inputs.tag }}
-          REF_NAME: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           python - <<'PY'
           import os
+          import re
+          import subprocess
           import sys
           import tomllib
           from pathlib import Path
 
+          tag = os.environ.get("RELEASE_TAG", "")
+          if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+              sys.exit(f"Invalid release tag: {tag!r}")
+
+          head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          tag_sha = subprocess.check_output(
+              ["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"], text=True
+          ).strip()
+          if head_sha != tag_sha:
+              sys.exit(
+                  f"HEAD commit {head_sha} does not match immutable tag refs/tags/{tag} ({tag_sha})"
+              )
+
+          expected_version = tag[1:]
           with Path("pyproject.toml").open("rb") as fh:
-              version = tomllib.load(fh)["project"]["version"]
+              pyproject_version = tomllib.load(fh)["project"]["version"]
+          if pyproject_version != expected_version:
+              sys.exit(
+                  f"Version mismatch: pyproject.toml has {pyproject_version!r}, tag {tag!r} expects {expected_version!r}"
+              )
 
-          event_name = os.environ.get("EVENT_NAME", "")
-          input_tag = os.environ.get("INPUT_TAG", "").strip()
-          ref_name = os.environ.get("REF_NAME", "").strip()
+          sys.path.insert(0, str(Path.cwd()))
+          import sci_fig
 
-          tag = input_tag if (event_name == "workflow_dispatch" and input_tag) else ref_name
-          if tag.startswith("v"):
-              expected = f"v{version}"
-              if tag != expected:
-                  sys.exit(
-                      f"Tag/version mismatch: git tag {tag!r} != pyproject.toml version {expected!r}"
-                  )
-              print(f"Verified tag {tag} matches pyproject.toml version {version}")
-          else:
-              print(f"Non-version ref {tag!r}; pyproject.toml version is {version}")
+          if sci_fig.__version__ != expected_version:
+              sys.exit(
+                  f"Version mismatch: sci_fig.__version__ is {sci_fig.__version__!r}, tag {tag!r} expects {expected_version!r}"
+              )
+
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
+              out.write(f"version={expected_version}\n")
+          print(
+              f"Verified immutable tag refs/tags/{tag} -> {head_sha} matches "
+              f"pyproject.toml and sci_fig.__version__ == {expected_version}"
+          )
           PY
 
-      - name: Install build tooling and build distributions
+      - name: Install build tooling, build distributions, and run strict twine check
         run: |
           python -m pip install --upgrade pip build twine
           python -m build
           python -m twine check --strict dist/*
 
-      - name: Core-only wheel install sanity check
+      - name: Verify wheel-vs-checkout SHA-256 parity
+        run: |
+          python - <<'PY'
+          import hashlib
+          import subprocess
+          import sys
+          import zipfile
+          from pathlib import Path
+
+          wheels = sorted(Path("dist").glob("sci_fig-*.whl"))
+          if len(wheels) != 1:
+              sys.exit(f"Expected exactly 1 sci_fig wheel in dist/, found: {wheels}")
+          wheel_path = wheels[0]
+
+          tracked_pkg = subprocess.check_output(
+              ["git", "ls-files", "sci_fig"], text=True
+          ).splitlines()
+          tracked_skills = subprocess.check_output(
+              ["git", "ls-files", "skills"], text=True
+          ).splitlines()
+
+          expected_map = {rel: Path(rel) for rel in tracked_pkg if rel}
+          for rel in tracked_skills:
+              if rel:
+                  wheel_rel = "sci_fig/_skills_data/" + rel.removeprefix("skills/")
+                  expected_map[wheel_rel] = Path(rel)
+
+          mismatches = []
+          with zipfile.ZipFile(wheel_path) as zf:
+              actual_entries = {}
+              for info in zf.infolist():
+                  if info.is_dir():
+                      continue
+                  if ".dist-info/" in info.filename:
+                      if info.filename.endswith(".dist-info/licenses/LICENSE"):
+                          whl_hash = hashlib.sha256(zf.read(info.filename)).hexdigest()
+                          disk_hash = hashlib.sha256(Path("LICENSE").read_bytes()).hexdigest()
+                          if whl_hash != disk_hash:
+                              mismatches.append(f"LICENSE hash mismatch: wheel={whl_hash} disk={disk_hash}")
+                      continue
+                  actual_entries[info.filename] = zf.read(info.filename)
+
+          missing = sorted(set(expected_map) - set(actual_entries))
+          extra = sorted(set(actual_entries) - set(expected_map))
+          for rel in sorted(set(expected_map) & set(actual_entries)):
+              whl_hash = hashlib.sha256(actual_entries[rel]).hexdigest()
+              disk_hash = hashlib.sha256(expected_map[rel].read_bytes()).hexdigest()
+              if whl_hash != disk_hash:
+                  mismatches.append(f"{rel}: wheel={whl_hash} disk={disk_hash}")
+
+          if missing or extra or mismatches:
+              sys.exit(
+                  f"Wheel/checkout parity failed for {wheel_path.name}: "
+                  f"missing={missing}, extra={extra}, mismatches={len(mismatches)} ({mismatches[:5]})"
+              )
+
+          print(
+              f"Wheel/checkout SHA-256 parity PASS: wheel={wheel_path.name}, "
+              f"verified_files={len(expected_map)}, mismatches=0"
+          )
+          PY
+
+      - name: Core-only isolated wheel smoke test outside checkout
+        env:
+          RELEASE_VERSION: ${{ steps.verify_tag.outputs.version }}
         run: |
           set -euo pipefail
-          EXPECTED_VERSION="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-          WHEEL_PATH="$(python -c 'from pathlib import Path; wheels = sorted(Path("dist").glob("*.whl")); assert len(wheels) == 1, wheels; print(wheels[0].resolve())')"
-          SANITY_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/sci-fig-wheel-sanity.XXXXXX")"
-          trap 'rm -rf "$SANITY_DIR"' EXIT
-          python -m venv "$SANITY_DIR/venv"
-          "$SANITY_DIR/venv/bin/python" -m pip install --upgrade pip
-          "$SANITY_DIR/venv/bin/python" -m pip install "$WHEEL_PATH"
+          WHEEL_PATH="$(python -c 'from pathlib import Path; wheels = sorted(Path("dist").glob("sci_fig-*.whl")); assert len(wheels) == 1, wheels; print(wheels[0].resolve())')"
+          SMOKE_ROOT="/tmp/scidrawing_wheel_smoke"
+          rm -rf "$SMOKE_ROOT"
+          mkdir -p "$SMOKE_ROOT"
+          trap 'rm -rf "$SMOKE_ROOT"' EXIT
+
+          python -m venv "$SMOKE_ROOT/venv"
+          "$SMOKE_ROOT/venv/bin/python" -m pip install --upgrade pip
+          "$SMOKE_ROOT/venv/bin/python" -m pip install "$WHEEL_PATH"
+          cp tests/release_wheel_smoke.py "$SMOKE_ROOT/release_wheel_smoke.py"
+
           (
-            cd "$SANITY_DIR"
-            "$SANITY_DIR/venv/bin/scidrawing" probe --redact-paths
-            EXPECTED_VERSION="$EXPECTED_VERSION" "$SANITY_DIR/venv/bin/python" - <<'PY'
-          import importlib.metadata
+            cd "$SMOKE_ROOT"
+            "$SMOKE_ROOT/venv/bin/python" - <<'PY'
           import importlib.util
-          import os
           import sys
           from pathlib import Path
 
           import sci_fig
-          from sci_fig.mcp.server import _build_tool_specs
-          from sci_fig.skills_catalog import list_skills
 
           assert Path(sci_fig.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()), sci_fig.__file__
           for optional_mod in ("scipy", "trimesh", "ase", "skimage", "rdkit"):
               assert importlib.util.find_spec(optional_mod) is None, (
-                  f"Unexpected optional dependency installed in core-only wheel venv: {optional_mod}"
+                  f"Unexpected optional dependency installed in core-only venv: {optional_mod}"
               )
-
-          expected_version = os.environ["EXPECTED_VERSION"]
-          dist_version = importlib.metadata.version("sci-fig")
-          assert sci_fig.__version__ == expected_version == dist_version, (
-              sci_fig.__version__,
-              expected_version,
-              dist_version,
-          )
-          tool_count = len(_build_tool_specs())
-          assert tool_count == 28, f"Expected 28 MCP tools, got {tool_count}"
-          skill_count = len(list_skills())
-          assert skill_count == 11, f"Expected 11 skills, got {skill_count}"
-          print(
-              f"Core-only wheel sanity check passed: version={sci_fig.__version__}, "
-              f"tools={tool_count}, skills={skill_count}"
-          )
+          print("Core-only dependency isolation verified (scipy/trimesh/ase/skimage/rdkit absent)")
           PY
+            "$SMOKE_ROOT/venv/bin/scidrawing" probe --redact-paths
+            "$SMOKE_ROOT/venv/bin/python" "$SMOKE_ROOT/release_wheel_smoke.py" "$RELEASE_VERSION"
           )
+
+      - name: Generate distribution SHA-256 checksums
+        run: |
+          sha256sum dist/*.whl dist/*.tar.gz > dist/SHA256SUMS.txt
+          cat dist/SHA256SUMS.txt
 
       - name: Upload distribution artifacts
         uses: actions/upload-artifact@v4
         with:
           name: dist-artifacts
-          path: dist/
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          retention-days: 7
+
+      - name: Upload distribution checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-checksums
+          path: dist/SHA256SUMS.txt
           retention-days: 7
 
   publish:
