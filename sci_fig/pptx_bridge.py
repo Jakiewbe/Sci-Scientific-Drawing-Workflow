@@ -1714,7 +1714,6 @@ def sync_from_pptx(
     resolved_step_slots: dict[str, tuple[float, float, float, float]] = {}
     expected_overlays_ir: dict[str, dict[str, Any]] = {}
     expected_parts_by_id: dict[str, dict[str, Any]] = {}
-    overlay_draw_order: dict[str, tuple[int | float, int]] = {}
     fig_font = flow.get("font_family", "Arial")
     fig_cjk = flow.get("cjk_font_family")
     try:
@@ -1737,14 +1736,8 @@ def sync_from_pptx(
                 expected_step_rects[canon] = tuple(float(v) for v in rects[nid][0])
             else:
                 expected_step_rects[canon] = slot_rect
-        num_layout_nodes = len(ir["layout"].get("nodes", []))
-        for ov_idx, ov_ir in enumerate(ir["layout"].get("overlays", [])):
+        for ov_ir in ir["layout"].get("overlays", []):
             expected_overlays_ir[ov_ir["id"]] = ov_ir
-            z_val = ov_ir.get("z_index")
-            overlay_draw_order[ov_ir["id"]] = (
-                z_val if isinstance(z_val, (int, float)) and not isinstance(z_val, bool) else (num_layout_nodes + ov_idx),
-                ov_idx,
-            )
         for part in canvas_marks(ir, yaml_path.parent):
             expected_parts_by_id[part["id"]] = part
     except Exception:
@@ -1752,88 +1745,13 @@ def sync_from_pptx(
         for idx, step in enumerate(flow.get("steps", [])):
             canon = str(step.get("id") if step.get("id") is not None else idx + 1)
             expected_step_rects[canon] = _step_yaml_rect_mm(step, canvas_w, canvas_h)
-        for ov_idx, ov in enumerate(flow.get("overlays", [])):
-            if isinstance(ov, dict):
-                oid = str(ov.get("id") if ov.get("id") is not None else f"canvas_{ov_idx}")
-                z_val = ov.get("z_index")
-                overlay_draw_order.setdefault(
-                    oid,
-                    (z_val if isinstance(z_val, (int, float)) and not isinstance(z_val, bool) else ov_idx, ov_idx),
-                )
-
-    def _is_bare_line_connector(sh: Any) -> bool:
-        is_line = sh.shape_type == MSO_SHAPE_TYPE.LINE or (hasattr(sh, "begin_x") and hasattr(sh, "end_x"))
-        return bool(is_line) and not bool(getattr(sh, "has_text_frame", False))
-
-    def _expected_tbar_cap_box(ir_ov: dict[str, Any] | None, role: str) -> tuple[float, float, float, float] | None:
-        if not ir_ov or ir_ov.get("type") != "arrow":
-            return None
-        start_style, end_style = _resolve_overlay_arrow_heads(ir_ov)
-        if (role == "start" and start_style != "tbar") or (role == "end" and end_style != "tbar"):
-            return None
-        p0 = (float(ir_ov["x_mm"]), float(ir_ov["y_mm"]))
-        p2 = (float(ir_ov["x2_mm"]), float(ir_ov["y2_mm"]))
-        bend = ir_ov.get("bend_mm")
-        if bend:
-            p1 = ((p0[0] + p2[0]) * 0.5, (p0[1] + p2[1]) * 0.5 + float(bend))
-            pts = [_quad_eval(p0, p1, p2, i / 24.0) for i in range(25)]
-            path_len = sum(
-                math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
-                for i in range(1, len(pts))
-            )
-            direction = (
-                (_unit_vec(p0[0] - p1[0], p0[1] - p1[1]) or _unit_vec(p0[0] - p2[0], p0[1] - p2[1]))
-                if role == "start"
-                else (_unit_vec(p2[0] - p1[0], p2[1] - p1[1]) or _unit_vec(p2[0] - p0[0], p2[1] - p0[1]))
-            )
-        else:
-            dx_a, dy_a = p2[0] - p0[0], p2[1] - p0[1]
-            path_len = math.hypot(dx_a, dy_a)
-            unit = _unit_vec(dx_a, dy_a)
-            direction = ((-unit[0], -unit[1]) if unit is not None else None) if role == "start" else unit
-        if direction is None:
-            return None
-        tip = p0 if role == "start" else p2
-        stroke_mm = float(ir_ov.get("width_pt", 1.0)) * 25.4 / 72.0
-        factor = float(ir_ov.get("head_size", 1.0))
-        seg = tbar_endpoints(tip, direction, stroke_width_mm=stroke_mm, head_size=factor, path_length=path_len)
-        if seg is None:
-            return None
-        (elx, ely), (erx, ery) = seg
-        return (min(elx, erx), min(ely, ery), max(elx, erx), max(ely, ery))
-
-    def _entry_line_box_mm(entry: tuple[Any, float, float, float, float]) -> tuple[float, float, float, float]:
-        sh, l_emu, t_emu, w_emu, h_emu = entry
-        ax1, ay1, ax2, ay2 = _connector_endpoints_mm(sh, l_emu, t_emu, w_emu, h_emu, scale=1.0)
-        ax1, ay1, ax2, ay2 = ax1 * sx, ay1 * sy, ax2 * sx, ay2 * sy
-        return (min(ax1, ax2), min(ay1, ay2), max(ax1, ax2), max(ay1, ay2))
-
-    def _box_dist(b1: tuple[float, float, float, float], b2: tuple[float, float, float, float]) -> float:
-        return max(abs(a - b) for a, b in zip(b1, b2))
 
     _tbar_prefixes = (
         ("__scidrawing_tbar_start:", "start"),
         ("__scidrawing_tbar_end:", "end"),
     )
-    explicit_overlay_ids = {
-        str(ov.get("id") if ov.get("id") is not None else f"canvas_{idx}")
-        for idx, ov in enumerate(flow.get("overlays", []))
-        if isinstance(ov, dict)
-    }
-    legacy_tbar_owners: dict[str, tuple[str, str]] = {}
-    for idx, ov in enumerate(flow.get("overlays", [])):
-        if not isinstance(ov, dict) or ov.get("type", ov.get("kind")) != "arrow":
-            continue
-        oid = str(ov.get("id") if ov.get("id") is not None else f"canvas_{idx}")
-        start_style, end_style = _resolve_overlay_arrow_heads(expected_overlays_ir.get(oid) or ov)
-        for role, hstyle in (("start", start_style), ("end", end_style)):
-            if hstyle != "tbar":
-                continue
-            legacy_tbar_owners[f"{oid}_tbar_{role}"] = (oid, role)
-
     shapes_by_name: dict[str, tuple[Any, float, float, float, float]] = {}
     tbar_helper_shapes: dict[tuple[str, str], tuple[str, tuple[Any, float, float, float, float]]] = {}
-    colliding_legacy_entries: dict[str, list[tuple[Any, float, float, float, float]]] = {}
     for entry in _iter_slide_shapes(slide.shapes):
         sh = entry[0]
         if not sh.name:
@@ -1845,63 +1763,8 @@ def sync_from_pptx(
                 tbar_helper_shapes[(owner_oid, role)] = (sh.name, entry)
                 matched_tbar = True
                 break
-        if not matched_tbar and sh.name in legacy_tbar_owners:
-            if sh.name in explicit_overlay_ids:
-                colliding_legacy_entries.setdefault(sh.name, []).append(entry)
-            else:
-                owner_oid, role = legacy_tbar_owners[sh.name]
-                tbar_helper_shapes.setdefault((owner_oid, role), (sh.name, entry))
-            matched_tbar = True
         if not matched_tbar:
             shapes_by_name[sh.name] = entry
-
-    # Disambiguate colliding legacy PPTX shapes purely from emitted PPTX shape types + exact compiler draw order.
-    for coll_name, entries in colliding_legacy_entries.items():
-        owner_oid, role = legacy_tbar_owners[coll_name]
-        if (owner_oid, role) in tbar_helper_shapes:
-            shapes_by_name[coll_name] = entries[0]
-            continue
-        bare_lines = [e for e in entries if _is_bare_line_connector(e[0])]
-        non_lines = [e for e in entries if not _is_bare_line_connector(e[0])]
-        if len(bare_lines) == 1 and non_lines:
-            # One bare-line cap + non-line explicit overlay (text, box, ring, curved arrow with any non-zero bend_mm).
-            tbar_helper_shapes[(owner_oid, role)] = (coll_name, bare_lines[0])
-            shapes_by_name[coll_name] = non_lines[-1]
-        elif len(bare_lines) >= 2:
-            # Multiple bare-line shapes (divider, scale_bar, straight arrow, elbow_callout leader + legacy cap):
-            # match exact compiler draw order (raw z_index, ov_idx) without float truncation.
-            owner_key = overlay_draw_order.get(owner_oid, (0, 0))
-            ov_key = overlay_draw_order.get(coll_name, (0, 0))
-            if owner_key < ov_key:
-                tbar_helper_shapes[(owner_oid, role)] = (coll_name, bare_lines[0])
-                shapes_by_name[coll_name] = non_lines[-1] if non_lines else bare_lines[-1]
-            else:
-                shapes_by_name[coll_name] = non_lines[0] if non_lines else bare_lines[0]
-                tbar_helper_shapes[(owner_oid, role)] = (coll_name, bare_lines[-1])
-        elif len(entries) == 1 and len(bare_lines) == 1:
-            part_spec = expected_parts_by_id.get(coll_name)
-            if part_spec is not None and part_spec.get("_source_type") == "elbow_callout":
-                lx1, ly1 = float(part_spec["x_mm"]), float(part_spec["y_mm"])
-                lx2, ly2 = float(part_spec["x2_mm"]), float(part_spec["y2_mm"])
-                leader_box = (min(lx1, lx2), min(ly1, ly2), max(lx1, lx2), max(ly1, ly2))
-                if _box_dist(_entry_line_box_mm(bare_lines[0]), leader_box) <= _JITTER_MM:
-                    shapes_by_name[coll_name] = bare_lines[0]
-                else:
-                    tbar_helper_shapes[(owner_oid, role)] = (coll_name, bare_lines[0])
-            else:
-                emits_bare_line = (
-                    part_spec is not None
-                    and (
-                        part_spec.get("type") in ("divider", "scale_bar")
-                        or (part_spec.get("type") == "arrow" and not part_spec.get("bend_mm"))
-                    )
-                )
-                if not emits_bare_line:
-                    tbar_helper_shapes[(owner_oid, role)] = (coll_name, bare_lines[0])
-                else:
-                    shapes_by_name[coll_name] = entries[0]
-        else:
-            shapes_by_name[coll_name] = entries[0]
 
     step_updates: dict[str, dict[str, Any]] = {}
     step_rendered_rects: dict[str, tuple[float, float, float, float]] = {}
@@ -2367,11 +2230,47 @@ def sync_from_pptx(
     for (oid, role), (cap_name, cap_entry) in tbar_helper_shapes.items():
         if oid in shaft_moved_ids or oid not in expected_overlays_ir:
             continue
-        exp_box = _expected_tbar_cap_box(expected_overlays_ir[oid], role)
-        if exp_box is None:
+        ir_ov = expected_overlays_ir[oid]
+        if ir_ov.get("type") != "arrow":
             continue
-        act_box = _entry_line_box_mm(cap_entry)
-        if _box_dist(act_box, exp_box) > _JITTER_MM:
+        start_style, end_style = _resolve_overlay_arrow_heads(ir_ov)
+        if (role == "start" and start_style != "tbar") or (role == "end" and end_style != "tbar"):
+            continue
+        p0 = (float(ir_ov["x_mm"]), float(ir_ov["y_mm"]))
+        p2 = (float(ir_ov["x2_mm"]), float(ir_ov["y2_mm"]))
+        bend = ir_ov.get("bend_mm")
+        if bend:
+            p1 = ((p0[0] + p2[0]) * 0.5, (p0[1] + p2[1]) * 0.5 + float(bend))
+            pts = [_quad_eval(p0, p1, p2, i / 24.0) for i in range(25)]
+            path_len = sum(
+                math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+                for i in range(1, len(pts))
+            )
+            direction = (
+                (_unit_vec(p0[0] - p1[0], p0[1] - p1[1]) or _unit_vec(p0[0] - p2[0], p0[1] - p2[1]))
+                if role == "start"
+                else (_unit_vec(p2[0] - p1[0], p2[1] - p1[1]) or _unit_vec(p2[0] - p0[0], p2[1] - p0[1]))
+            )
+        else:
+            dx_a, dy_a = p2[0] - p0[0], p2[1] - p0[1]
+            path_len = math.hypot(dx_a, dy_a)
+            unit = _unit_vec(dx_a, dy_a)
+            direction = ((-unit[0], -unit[1]) if unit is not None else None) if role == "start" else unit
+        if direction is None:
+            continue
+        tip = p0 if role == "start" else p2
+        stroke_mm = float(ir_ov.get("width_pt", 1.0)) * 25.4 / 72.0
+        factor = float(ir_ov.get("head_size", 1.0))
+        seg = tbar_endpoints(tip, direction, stroke_width_mm=stroke_mm, head_size=factor, path_length=path_len)
+        if seg is None:
+            continue
+        (elx, ely), (erx, ery) = seg
+        sh, l_emu, t_emu, w_emu, h_emu = cap_entry
+        ax1, ay1, ax2, ay2 = _connector_endpoints_mm(sh, l_emu, t_emu, w_emu, h_emu, scale=1.0)
+        ax1, ay1, ax2, ay2 = ax1 * sx, ay1 * sy, ax2 * sx, ay2 * sy
+        exp_box = (min(elx, erx), min(ely, ery), max(elx, erx), max(ely, ery))
+        act_box = (min(ax1, ax2), min(ay1, ay2), max(ax1, ax2), max(ay1, ay2))
+        if max(abs(a - b) for a, b in zip(act_box, exp_box)) > _JITTER_MM:
             sync_warnings.append(
                 f"Skipped standalone edit on T-bar cap helper shape '{cap_name}' because parent arrow '{oid}' "
                 f"did not move; move '{oid}' instead to reposition the arrow and its T-bar."
