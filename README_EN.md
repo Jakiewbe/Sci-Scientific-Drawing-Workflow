@@ -65,7 +65,7 @@ scidrawing deliver examples/quickstart_agent_2d/flow.yaml --out build/quickstart
 scidrawing review finished.pptx --journal nature_double
 ```
 
-See [examples/quickstart_agent_2d/README.md](examples/quickstart_agent_2d/README.md) for the annotated source (`draw2d.Canvas`, `IsoProjection`, `anchors_file`, `head_style: tbar` inhibition arrows, and chemical scripts). After dragging labels in PowerPoint, run `scidrawing deliver flow.yaml --sync edited.pptx --out build/quickstart --journal nature_double --strict` to sync anchor offsets and atomically rebuild all five formats.
+See [examples/quickstart_agent_2d/README.md](examples/quickstart_agent_2d/README.md) for the annotated source (`draw2d.Canvas`, `IsoProjection`, `anchors_file`, `head_style: tbar` inhibition arrows, and chemical scripts). After dragging labels in PowerPoint, run `scidrawing deliver examples/quickstart_agent_2d/flow.yaml --sync edited.pptx --out build/quickstart --journal nature_double --strict` to sync anchor offsets and atomically rebuild all five formats.
 
 <a id="install"></a>
 
@@ -75,7 +75,7 @@ See [examples/quickstart_agent_2d/README.md](examples/quickstart_agent_2d/README
 | --- | --- | --- |
 | Core package (default) | `draw2d` 2D/2.5D, `free_canvas`, SVG/PPTX, `deliver`, `review`, `sync`, MCP (8 core / 28 full) | `pip install -e .` (`pip install sci-fig` once on PyPI) |
 | `[mesh]` | 3D mesh parsing, procedural mesh generation, GLB export, and `scidrawing mesh shoot` (`trimesh`, `scikit-image`, `scipy`) | `pip install -e ".[mesh]"` / `"sci-fig[mesh]"` |
-| `[crystal]` | Real CIF crystal parsing & coordination polyhedra (`ase`, `scipy`) | `pip install -e ".[crystal]"` / `"sci-fig[crystal]"` |
+| `[crystal]` | Real CIF crystal parsing, validation, and 2D crystal projection (`ase`, `scipy`); 3D CIF mesh/polyhedra rendering also requires `[mesh]` (or `[full]`) | `pip install -e ".[crystal]"` / `"sci-fig[crystal]"` |
 | `[analysis]` | Reference-figure palette/layout analysis, flood-fill `remove_bg`, and raster text-residue detection (`scipy`) | `pip install -e ".[analysis]"` / `"sci-fig[analysis]"` |
 | `[chemistry]` | Arbitrary SMILES parsing beyond 67 offline molecules (`rdkit`) | `pip install -e ".[chemistry]"` / `"sci-fig[chemistry]"` |
 | `[full]` / `[all]` | Full Python geometry & analysis stack (`[all]` adds `[chemistry]`) | `pip install -e ".[full]"` / `".[all]"` |

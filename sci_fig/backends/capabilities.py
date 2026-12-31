@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from sci_fig._optional_deps import has_optional
+from sci_fig.backends.molecule_adapter import has_rdkit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -205,15 +206,19 @@ def probe_capabilities(*, redact_paths: bool = False) -> Dict[str, Any]:
     sculta = find_sculta_bin()
     chrome = find_chrome_bin()
     powerpoint_ok = os.name == "nt" and Path(r"C:\Program Files\Microsoft Office\root\Office16\POWERPNT.EXE").is_file()
+    rdkit_ok = has_rdkit()
     optional_packages = {
         "scipy": has_optional("scipy"),
         "trimesh": has_optional("trimesh"),
         "ase": has_optional("ase"),
         "skimage": has_optional("skimage"),
-        "rdkit": has_optional("rdkit"),
+        "rdkit": rdkit_ok,
     }
-    rdkit_ok = optional_packages["rdkit"]
-    python_mesh_ok = optional_packages["trimesh"] and optional_packages["skimage"]
+    python_mesh_ok = (
+        optional_packages["trimesh"]
+        and optional_packages["skimage"]
+        and optional_packages["scipy"]
+    )
 
     def _bin_fields(path: Optional[Path]) -> Dict[str, Any]:
         if redact_paths:

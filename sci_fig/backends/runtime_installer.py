@@ -20,8 +20,7 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
-from sci_fig._optional_deps import require_optional
-from sci_fig.backends.render_engines import _cycles_cmd, _run_safe
+from sci_fig.backends.render_engines import _run_safe
 from sci_fig.backends.render_ospray import render_scene_ir_with_ospray
 from sci_fig.backends.render_scene_ir import AnalyticSphereBatch, CameraSpec, MaterialSpec, RenderSceneIR
 
@@ -184,31 +183,42 @@ def find_python311_or_uv(explicit_python: Optional[Path] = None) -> Tuple[str, P
     )
 
 
+_BPY_SMOKE_SCRIPT = """import sys
+import bpy
+
+out_png = sys.argv[1]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.render.engine = "CYCLES"
+scene.cycles.device = "CPU"
+scene.cycles.samples = 4
+scene.cycles.use_adaptive_sampling = True
+scene.cycles.adaptive_threshold = 0.08
+scene.cycles.max_bounces = 2
+scene.render.resolution_x = 64
+scene.render.resolution_y = 64
+scene.render.image_settings.file_format = "PNG"
+scene.render.filepath = out_png
+
+bpy.ops.mesh.primitive_cube_add(size=0.8, location=(0.0, 0.0, 0.0))
+bpy.ops.object.light_add(type="AREA", location=(2.0, -2.0, 2.5))
+bpy.context.active_object.data.energy = 120.0
+bpy.ops.object.camera_add(location=(2.2, -2.2, 1.6))
+cam = bpy.context.active_object
+scene.camera = cam
+cam.rotation_euler = (-cam.location).to_track_quat("-Z", "Y").to_euler()
+bpy.ops.render.render(write_still=True)
+"""
+
+
 def _smoke_test_bpy_python(venv_py: Path) -> Dict[str, Any]:
-    trimesh = require_optional("trimesh", extra="mesh", feature="bpy smoke-test mesh generation")
+    """Render a minimal Cycles cube directly inside the bpy venv (zero host trimesh required)."""
     with tempfile.TemporaryDirectory(prefix="sci_fig_bpy_smoke_") as td:
         td_p = Path(td)
-        box = trimesh.creation.box(extents=[0.8, 0.8, 0.8])
-        glb_p = td_p / "smoke.glb"
-        box.export(str(glb_p))
         out_png = td_p / "smoke.png"
-        job_json = td_p / "job.json"
-        job = {
-            "glb_path": str(glb_p),
-            "camera": {"eye": [2.2, -2.2, 1.6], "target": [0.0, 0.0, 0.0], "fov_deg": 35.0, "resolution": [64, 64]},
-            "resolution": [64, 64],
-            "samples": 4,
-            "adaptive_threshold": 0.08,
-            "max_bounces": 2,
-            "shadow_catcher_z": None,
-            "out_png": str(out_png),
-            "save_blend": None,
-            "probe_points_3d": None,
-            "probe_out_json": None,
-            "lookdev": None,
-        }
-        job_json.write_text(json.dumps(job), encoding="utf-8")
-        res = _run_safe(_cycles_cmd("bpy", venv_py, [str(job_json)]), timeout_sec=120)
+        smoke_py = td_p / "_bpy_smoke.py"
+        smoke_py.write_text(_BPY_SMOKE_SCRIPT, encoding="utf-8")
+        res = _run_safe([str(venv_py), str(smoke_py), str(out_png)], timeout_sec=120)
         if res["exit_code"] != 0 or not out_png.is_file() or out_png.stat().st_size == 0:
             raise RuntimeError(f"BPY_SMOKE_FAILED exit={res['exit_code']} stderr={res.get('stderr_tail', '')}")
         return {"elapsed_ms": res["elapsed_ms"], "png_bytes": out_png.stat().st_size}

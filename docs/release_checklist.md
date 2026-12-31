@@ -23,21 +23,27 @@ python -m pip install --upgrade build twine
 python -m build
 python -m twine check dist/*
 
-# 3. Core-only isolated smoke test (no scipy/trimesh/ase/scikit-image/Blender)
+# 3. Core-only isolated wheel smoke test (no scipy/trimesh/ase/scikit-image/Blender)
+#    Verifies MCP core (8 tools) / full (28 tools), 11 skills + 1 schema (12 resources), zero host-path leaks,
+#    and quickstart 2.5D strict delivery on the lightweight core install alone.
 python -m venv .venv_core_smoke
 .venv_core_smoke/Scripts/python.exe -m pip install dist/sci_fig-0.4.2-py3-none-any.whl
 .venv_core_smoke/Scripts/scidrawing.exe probe --redact-paths
+.venv_core_smoke/Scripts/python.exe tests/release_wheel_smoke.py
 .venv_core_smoke/Scripts/python.exe examples/quickstart_agent_2d/generate.py
 .venv_core_smoke/Scripts/scidrawing.exe deliver examples/quickstart_agent_2d/flow.yaml --out build/core_smoke --journal nature_double --strict
 Remove-Item -Recurse -Force .venv_core_smoke, build/core_smoke
 
-# 4. Run focused release & contract test gates
+# 4. Install full extras + pytest for the complete regression suites (vs. core-only smoke above)
+python -m pip install -e ".[full,dev]"
+
+# 5. Run focused release & contract test gates (0 failed, 0 skipped in .[full,dev])
 pytest tests/test_m2_core_dependency_split.py tests/test_release_030.py tests/test_phase35_release_readiness.py tests/test_phase39_deep_open_framework.py tests/test_m1_skill_budget.py
 
-# 5. Full automated regression suite (57 stages; omit --skip-qa for live Chrome + PowerPoint COM QA)
+# 6. Full automated regression suite (57 stages; omit --skip-qa for live Chrome + PowerPoint COM QA)
 python tests/run_regression.py --skip-qa
 
-# 6. Seal release artifacts (SHA-256 manifest for dist/ wheels & sdist)
+# 7. Seal release artifacts (SHA-256 manifest for dist/ wheels & sdist)
 verify-gate artifact-seal dist/
 ```
 

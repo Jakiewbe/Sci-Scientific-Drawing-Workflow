@@ -65,7 +65,7 @@ scidrawing deliver examples/quickstart_agent_2d/flow.yaml --out build/quickstart
 scidrawing review finished.pptx --journal nature_double
 ```
 
-查看 [60 秒示例源码与预览](examples/quickstart_agent_2d/README.md)（含 `draw2d.Canvas`、`IsoProjection`、`anchors_file`、`head_style: tbar` 抑制箭头与化学上下标）。若在 PowerPoint 中微调了文字或标注位置，可执行 `scidrawing deliver flow.yaml --sync edited.pptx --out build/quickstart --journal nature_double --strict` 回写锚点偏移并原子重建五格式。
+查看 [60 秒示例源码与预览](examples/quickstart_agent_2d/README.md)（含 `draw2d.Canvas`、`IsoProjection`、`anchors_file`、`head_style: tbar` 抑制箭头与化学上下标）。若在 PowerPoint 中微调了文字或标注位置，可执行 `scidrawing deliver examples/quickstart_agent_2d/flow.yaml --sync edited.pptx --out build/quickstart --journal nature_double --strict` 回写锚点偏移并原子重建五格式。
 
 <a id="install"></a>
 
@@ -75,7 +75,7 @@ scidrawing review finished.pptx --journal nature_double
 | --- | --- | --- |
 | 核心包（默认） | `draw2d` 2D/2.5D、`free_canvas`、SVG/PPTX、`deliver`、`review`、`sync`、MCP（8 核心 / 28 全量） | `pip install -e .`（PyPI 上线后：`pip install sci-fig`） |
 | `[mesh]` | 3D 网格解析、程序化网格生成、GLB 导出与 `scidrawing mesh shoot`（`trimesh`、`scikit-image`、`scipy`） | `pip install -e ".[mesh]"` / `"sci-fig[mesh]"` |
-| `[crystal]` | 真实 CIF 晶体解析与配位多面体几何（`ase`、`scipy`） | `pip install -e ".[crystal]"` / `"sci-fig[crystal]"` |
+| `[crystal]` | 真实 CIF 晶体解析、校验与 2D 晶体投影（`ase`、`scipy`）；3D CIF 网格与配位多面体渲染需同时安装 `[mesh]`（或 `[full]`） | `pip install -e ".[crystal]"` / `"sci-fig[crystal]"` |
 | `[analysis]` | 参考图色板与版式分析、洪泛 `remove_bg`、栅格残余文字检测（`scipy`） | `pip install -e ".[analysis]"` / `"sci-fig[analysis]"` |
 | `[chemistry]` | 除 67 种离线分子外的任意 SMILES 解析（`rdkit`） | `pip install -e ".[chemistry]"` / `"sci-fig[chemistry]"` |
 | `[full]` / `[all]` | 完整 Python 几何与分析依赖（`[all]` 含 `[chemistry]`） | `pip install -e ".[full]"` / `".[all]"` |

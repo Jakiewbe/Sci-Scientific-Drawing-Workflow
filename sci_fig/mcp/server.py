@@ -16,6 +16,7 @@ from typing import Any, BinaryIO, Dict, List, Optional, Sequence, Tuple
 import jsonschema
 
 from sci_fig import __version__
+from sci_fig._optional_deps import MissingOptionalDependencyError
 from sci_fig.backends.capabilities import probe_capabilities
 from sci_fig.backends.extension_runner import default_approval_registry_path
 from sci_fig.backends.lookdev import LOOKDEV_PRESETS
@@ -111,10 +112,13 @@ def _version_tuple(ver: str) -> Tuple[int, ...]:
 def _classify_error_code(exc: Exception) -> str:
     if isinstance(exc, SandboxError):
         return exc.code
+    if isinstance(exc, MissingOptionalDependencyError):
+        return exc.code
     if isinstance(exc, FileNotFoundError):
         return "FILE_NOT_FOUND"
     msg = str(exc)
     prefixes = (
+        "MISSING_OPTIONAL_DEPENDENCY",
         "CONCURRENT_LOCK_TIMEOUT",
         "CONCURRENT_MODIFICATION",
         "LOCK_VIOLATION",

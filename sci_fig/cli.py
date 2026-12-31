@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List
 
+from sci_fig._optional_deps import MissingOptionalDependencyError
 from sci_fig.backends.capabilities import probe_capabilities
 from sci_fig.backends.extension_runner import (
     approve_extension_sha,
@@ -399,7 +400,14 @@ def main(argv=None) -> int:
     p_mcp.add_argument("--approval-registry", type=Path, default=None, help="Path to approved_extensions.json outside workspace")
 
     args = parser.parse_args(argv)
+    try:
+        return _dispatch(args)
+    except MissingOptionalDependencyError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
 
+
+def _dispatch(args: argparse.Namespace) -> int:
     if args.cmd == "probe":
         print(json.dumps(probe_capabilities(redact_paths=args.redact_paths), indent=2, ensure_ascii=False))
         return 0

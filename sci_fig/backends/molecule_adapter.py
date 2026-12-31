@@ -11,8 +11,6 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-from sci_fig._optional_deps import has_optional
-
 # Standard 119-entry IUPAC symbol table (index == atomic number Z; 0 == dummy "X").
 chemical_symbols: Tuple[str, ...] = (
     "X",
@@ -315,7 +313,12 @@ _NON_SMILES_ALIASES = frozenset({
 
 
 def has_rdkit() -> bool:
-    return has_optional("rdkit")
+    """Return True only when RDKit's native ``rdkit.Chem`` extension actually imports."""
+    try:
+        from rdkit import Chem  # noqa: F401
+        return True
+    except Exception:
+        return False
 
 
 def _validate_explicit_graph(atoms: Any, bonds: Any) -> Dict[str, Any]:
@@ -429,7 +432,7 @@ def resolve_molecule_graph(params: Dict[str, Any]) -> Dict[str, Any]:
         if not use_curated and has_rdkit():
             try:
                 graph = _from_rdkit_smiles(smi, explicit_hydrogens=exp_h if isinstance(exp_h, bool) else None)
-            except ValueError:
+            except (ValueError, ImportError, OSError):
                 if ref is None:
                     raise
                 graph = {

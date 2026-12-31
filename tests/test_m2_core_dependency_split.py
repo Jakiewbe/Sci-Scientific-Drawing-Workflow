@@ -18,8 +18,8 @@ if str(ROOT) not in sys.path:
 
 try:
     import tomllib  # Python 3.11+
-except ModuleNotFoundError:  # pragma: no cover
-    tomllib = None  # type: ignore[assignment]
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
+    import tomli as tomllib  # type: ignore[no-redef]
 
 
 _BLOCKER_PROLOGUE = textwrap.dedent(
@@ -78,7 +78,10 @@ def test_pyproject_core_split_and_optional_extras():
     assert proj["license"] == "MIT AND GPL-3.0-or-later"
 
     deps = proj["dependencies"]
-    dep_names = {d.split(">=")[0].split("<")[0].split("==")[0].strip().lower() for d in deps}
+    dep_names = {
+        d.split(";")[0].split(">=")[0].split("<")[0].split("==")[0].strip().lower()
+        for d in deps
+    }
     for forbidden in ("scipy", "trimesh", "ase", "scikit-image", "rdkit"):
         assert forbidden not in dep_names, f"{forbidden} must NOT be in core dependencies"
     for required in (
@@ -91,8 +94,10 @@ def test_pyproject_core_split_and_optional_extras():
         "psutil",
         "pyyaml",
         "ruamel.yaml",
+        "tomli",
     ):
         assert required in dep_names, f"Core dependency {required} missing"
+    assert any("tomli>=2.0" in d and "python_version < '3.11'" in d for d in deps)
 
     extras = proj["optional-dependencies"]
     assert set(extras["mesh"]) == {"trimesh>=4.0", "scikit-image>=0.22", "scipy>=1.12"}
@@ -383,7 +388,8 @@ def test_core_only_missing_optional_dependency_messages():
         )
         _expect_missing(lambda: _inspect_open_asset(cif_file), "crystal")
 
-        # 2. mesh extra
+        # 2. mesh extra (when Blender runtime is present, mesh_shoot reports MISSING_OPTIONAL_DEPENDENCY)
+        from unittest.mock import patch as _patch
         _expect_missing(lambda: _mesh(Path("cube.obj"), dummy_obj.read_bytes(), ws), "mesh")
         _expect_missing(lambda: _inspect_open_asset(dummy_obj), "mesh")
         _expect_missing(
@@ -398,10 +404,11 @@ def test_core_only_missing_optional_dependency_messages():
             ),
             "mesh",
         )
-        _expect_missing(
-            lambda: shoot_external_mesh(dummy_obj, ws / "shots", base_dir=ws),
-            "mesh",
-        )
+        with _patch("sci_fig.backends.mesh_shoot.select_cycles_runtime", return_value=("bpy", Path(sys.executable))):
+            _expect_missing(
+                lambda: shoot_external_mesh(dummy_obj, ws / "shots", base_dir=ws),
+                "mesh",
+            )
 
         # 3. analysis extra (analyze-ref + remove_bg)
         _expect_missing(lambda: analyze_reference_image(ref_png), "analysis")
@@ -427,16 +434,23 @@ def test_core_only_missing_optional_dependency_messages():
 
 
 def test_detect_text_residue_and_capabilities_when_extras_installed():
+    from sci_fig._optional_deps import has_optional
     from sci_fig.backends.capabilities import probe_capabilities
     from sci_fig.backends.image_prep import detect_text_residue
+    from sci_fig.backends.molecule_adapter import has_rdkit
 
     caps = probe_capabilities(redact_paths=True)
     opt = caps["optional_packages"]
-    assert opt["scipy"] is True
-    assert opt["trimesh"] is True
-    assert opt["ase"] is True
-    assert opt["skimage"] is True
-    assert caps["geometry"]["python_mesh"]["available"] is True
+    for pkg in ("scipy", "trimesh", "ase", "skimage"):
+        assert opt[pkg] is has_optional(pkg)
+    assert opt["rdkit"] is has_rdkit()
+    assert caps["geometry"]["rdkit"]["available"] is opt["rdkit"]
+    assert caps["geometry"]["python_mesh"]["available"] is (
+        opt["trimesh"] and opt["skimage"] and opt["scipy"]
+    )
+
+    if not has_optional("scipy"):
+        pytest.skip("optional extra 'analysis' (scipy) not installed in this environment")
 
     # With scipy installed, detect_text_residue runs normally (not skipped)
     clean_img = Image.new("RGB", (240, 160), (255, 255, 255))
@@ -446,3 +460,204 @@ def test_detect_text_residue_and_capabilities_when_extras_installed():
     assert res.get("skipped") is not True
     assert res["suspected"] is False
     assert res["regions"] == []
+
+
+def test_broken_rdkit_dll_falls_back_to_builtin_and_reports_unavailable():
+    script = textwrap.dedent(
+        """
+        import importlib.abc
+        import importlib.machinery
+        import json
+        import sys
+
+        class _BrokenRdkitLoader(importlib.abc.Loader):
+            def create_module(self, spec):
+                return None
+
+            def exec_module(self, module):
+                raise OSError("Simulated broken RDKit native DLL load failure")
+
+        class _BrokenRdkitFinder(importlib.abc.MetaPathFinder):
+            def find_spec(self, fullname, path, target=None):
+                if fullname == "rdkit" or fullname.startswith("rdkit."):
+                    return importlib.machinery.ModuleSpec(
+                        fullname,
+                        _BrokenRdkitLoader(),
+                        is_package=(fullname == "rdkit"),
+                    )
+                return None
+
+        for _m in list(sys.modules):
+            if _m == "rdkit" or _m.startswith("rdkit."):
+                del sys.modules[_m]
+        sys.meta_path.insert(0, _BrokenRdkitFinder())
+
+        from sci_fig.backends.capabilities import probe_capabilities
+        from sci_fig.backends.molecule_adapter import has_rdkit, resolve_molecule_graph
+
+        assert has_rdkit() is False
+        caps = probe_capabilities(redact_paths=True)
+        assert caps["geometry"]["rdkit"]["available"] is False
+        assert caps["optional_packages"]["rdkit"] is False
+
+        # Curated/built-in SMILES must fall back cleanly instead of leaking OSError
+        mol = resolve_molecule_graph({"smiles": "O=C=O"})
+        assert mol["source"] == "builtin_verified_smiles"
+        assert len(mol["atoms"]) == 3
+        print(json.dumps({"ok": True}))
+        """
+    )
+    env = dict(os.environ)
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{ROOT}{os.pathsep}{existing_pp}" if existing_pp else str(ROOT)
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    assert json.loads(proc.stdout.strip().splitlines()[-1])["ok"] is True
+
+
+def test_python_mesh_unavailable_when_only_scipy_blocked():
+    script = textwrap.dedent(
+        """
+        import importlib.abc
+        import json
+        import sys
+
+        class _ScipyOnlyBlocker(importlib.abc.MetaPathFinder):
+            def find_spec(self, fullname, path, target=None):
+                if fullname == "scipy" or fullname.startswith("scipy."):
+                    raise ModuleNotFoundError(f"Blocked scipy: {fullname}", name=fullname)
+                return None
+
+        for _m in list(sys.modules):
+            if _m == "scipy" or _m.startswith("scipy."):
+                del sys.modules[_m]
+        sys.meta_path.insert(0, _ScipyOnlyBlocker())
+
+        from sci_fig.backends.capabilities import probe_capabilities
+
+        caps = probe_capabilities(redact_paths=True)
+        assert caps["optional_packages"]["scipy"] is False
+        assert caps["geometry"]["python_mesh"]["available"] is False
+        print(json.dumps({"ok": True}))
+        """
+    )
+    env = dict(os.environ)
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{ROOT}{os.pathsep}{existing_pp}" if existing_pp else str(ROOT)
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    assert json.loads(proc.stdout.strip().splitlines()[-1])["ok"] is True
+
+
+def test_cli_and_mcp_surface_missing_optional_dependency_without_traceback():
+    with tempfile.TemporaryDirectory(prefix="m2_cli_mcp_missing_") as td:
+        ws = Path(td)
+        ref_png = ws / "ref.png"
+        Image.new("RGB", (120, 90), (255, 255, 255)).save(ref_png)
+        script = f"""
+        import io
+        import json
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+
+        from sci_fig.cli import main as cli_main
+        from sci_fig.mcp.server import McpServer
+
+        ws = Path({str(ws)!r})
+        ref_png = ws / "ref.png"
+
+        # 1. CLI analyze-ref returns rc=1 with crisp stderr and zero Traceback
+        out_buf, err_buf = io.StringIO(), io.StringIO()
+        with redirect_stdout(out_buf), redirect_stderr(err_buf):
+            rc = cli_main(["analyze-ref", str(ref_png)])
+        stderr_txt = err_buf.getvalue()
+        assert rc == 1, f"Expected rc=1, got {{rc}}"
+        assert "MISSING_OPTIONAL_DEPENDENCY" in stderr_txt, stderr_txt
+        assert 'pip install "sci-fig[analysis]"' in stderr_txt, stderr_txt
+        assert "Traceback" not in stderr_txt, stderr_txt
+
+        # 2. MCP analyze-ref returns structured MISSING_OPTIONAL_DEPENDENCY
+        srv_full = McpServer(ws, profile="full")
+        payload_ref, is_err_ref = srv_full._call_tool_payload("analyze-ref", {{"image_path": "ref.png"}})
+        assert is_err_ref is True, payload_ref
+        assert payload_ref["error_code"] == "MISSING_OPTIONAL_DEPENDENCY", payload_ref
+        assert 'pip install "sci-fig[analysis]"' in payload_ref["message"], payload_ref
+
+        # 3. MCP figure_init(ref_image=...) returns structured MISSING_OPTIONAL_DEPENDENCY
+        srv_core = McpServer(ws, profile="core")
+        payload_init, is_err_init = srv_core._call_tool_payload(
+            "figure_init", {{"ref_image": "ref.png", "out_path": "init_out"}}
+        )
+        assert is_err_init is True, payload_init
+        assert payload_init["error_code"] == "MISSING_OPTIONAL_DEPENDENCY", payload_init
+        assert 'pip install "sci-fig[analysis]"' in payload_init["message"], payload_init
+
+        _assert_none_loaded()
+        print(json.dumps({{"ok": True}}))
+        """
+        proc = _run_core_only_subprocess(script, cwd=ws)
+        assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        assert json.loads(proc.stdout.strip().splitlines()[-1])["ok"] is True
+
+
+def test_mesh_shoot_backend_priority_and_bpy_smoke_requires_no_host_trimesh():
+    with tempfile.TemporaryDirectory(prefix="m2_3d_order_") as td:
+        ws = Path(td)
+        dummy_obj = ws / "cube.obj"
+        dummy_obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+        script = f"""
+        import json
+        import sys
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from sci_fig.backends.mesh_shoot import shoot_external_mesh
+        from sci_fig.backends.runtime_installer import _smoke_test_bpy_python
+
+        ws = Path({str(ws)!r})
+        dummy_obj = ws / "cube.obj"
+
+        # 1. With BOTH Blender and trimesh absent, mesh_shoot reports BACKEND_UNAVAILABLE first
+        with patch("sci_fig.backends.mesh_shoot.select_cycles_runtime", return_value=None):
+            try:
+                shoot_external_mesh(dummy_obj, ws / "shots", base_dir=ws)
+            except RuntimeError as exc:
+                assert "BACKEND_UNAVAILABLE" in str(exc), str(exc)
+            else:
+                raise AssertionError("Expected BACKEND_UNAVAILABLE")
+
+        # 2. runtime_installer._smoke_test_bpy_python does NOT require host trimesh
+        captured = {{}}
+
+        def _fake_run_safe(cmd, timeout_sec=120):
+            captured["cmd"] = list(cmd)
+            out_png = Path(cmd[-1])
+            out_png.write_bytes(b"\\x89PNG\\r\\n\\x1a\\n" + b"0" * 64)
+            return {{"exit_code": 0, "elapsed_ms": 12, "stderr_tail": ""}}
+
+        with patch("sci_fig.backends.runtime_installer._run_safe", side_effect=_fake_run_safe):
+            smoke_res = _smoke_test_bpy_python(Path(sys.executable))
+        assert smoke_res["png_bytes"] > 0
+        assert captured["cmd"][0] == str(Path(sys.executable))
+        assert captured["cmd"][1].endswith("_bpy_smoke.py")
+
+        _assert_none_loaded()
+        print(json.dumps({{"ok": True}}))
+        """
+        proc = _run_core_only_subprocess(script, cwd=ws)
+        assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        assert json.loads(proc.stdout.strip().splitlines()[-1])["ok"] is True

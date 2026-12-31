@@ -4,7 +4,25 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import sys
-from typing import Any, Type
+from typing import Any, Optional, Type
+
+
+class MissingOptionalDependencyError(RuntimeError):
+    """Raised when an optional extra package is required for a requested feature."""
+
+    code: str = "MISSING_OPTIONAL_DEPENDENCY"
+
+    def __init__(self, *, module_name: str, extra: str, feature: str) -> None:
+        self.module_name = module_name
+        self.extra = extra
+        self.feature = feature
+        self.install_hint = f'pip install "sci-fig[{extra}]"'
+        root = module_name.split(".", 1)[0]
+        message = (
+            f"{self.code}: {feature} requires optional package '{root}'. "
+            f"Install with: {self.install_hint}"
+        )
+        super().__init__(message)
 
 
 def has_optional(module_name: str) -> bool:
@@ -30,14 +48,17 @@ def require_optional(
     *,
     extra: str,
     feature: str,
-    exc_type: Type[Exception] = RuntimeError,
+    exc_type: Optional[Type[Exception]] = None,
 ) -> Any:
     """Import ``module_name`` or raise an actionable ``MISSING_OPTIONAL_DEPENDENCY`` error."""
     try:
         return importlib.import_module(module_name)
     except ImportError as exc:
-        root = module_name.split(".", 1)[0]
-        raise exc_type(
-            f"MISSING_OPTIONAL_DEPENDENCY: {feature} requires optional package '{root}'. "
-            f'Install with: pip install "sci-fig[{extra}]"'
-        ) from exc
+        err = MissingOptionalDependencyError(
+            module_name=module_name,
+            extra=extra,
+            feature=feature,
+        )
+        if exc_type is None or issubclass(exc_type, MissingOptionalDependencyError):
+            raise err from exc
+        raise exc_type(str(err)) from exc

@@ -470,13 +470,13 @@ def shoot_external_mesh(
         if not (-360.0 <= float(az) <= 360.0) or not (-89.0 <= float(el) <= 89.0):
             raise ValueError(f"MESH_SHOOT_INVALID_ANGLE: view {vname!r} angles ({az}, {el}) out of range")
 
-    require_optional("trimesh", extra="mesh", feature="3D mesh studio shooting (mesh shoot)")
-
     if select_cycles_runtime("auto") is None:
         raise RuntimeError(
             "BACKEND_UNAVAILABLE: Blender/Cycles runtime is unavailable for `mesh shoot`. "
             "Install Blender 4.3+ (set BLENDER_BIN) or official `bpy` (set SCI_FIG_BPY_PYTHON)."
         )
+
+    require_optional("trimesh", extra="mesh", feature="3D mesh studio shooting (mesh shoot)")
 
     out_path.mkdir(parents=True, exist_ok=True)
     source_sha256 = hashlib.sha256(resolved_mesh.read_bytes()).hexdigest()
