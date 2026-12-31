@@ -1,35 +1,35 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 420" width="1440" height="420" role="img" aria-labelledby="wf-en-title wf-en-desc">
-  <title id="wf-en-title">SciDrawing End-to-End Pipeline: Natural Language to Editable Journal Vectors</title>
-  <desc id="wf-en-desc">Five-stage closed loop from natural language and figure-grill-interview alignment, through 28 MCP tools (8 core) or short YAML, dual-modality 2D/3D engines, exploration and critique_figure auditing, to native editable SVG and PPTX delivery.</desc>
+  <title id="wf-en-title">SciDrawing Open Workflow: End-to-End Scientific Figure Creation and Strict Five-Format Delivery</title>
+  <desc id="wf-en-desc">Five-stage Direction A workflow: 1. Prompt and /grill-me Figure Brief; 2. Original assets via draw2d, studio3d, and open assets with named anchors; 3. free_canvas auto-layout and native overlays; 4. Visual critique, critique_figure, and PPTX sync; 5. Atomic 5-format strict deliver with honest 3-tier PPTX editability.</desc>
 
   <!-- Pure White Editorial Canvas -->
   <rect x="1" y="1" width="1438" height="418" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
 
   <!-- Header -->
-  <text x="36" y="42" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#0F172A">SciDrawing Pipeline: From Research Language to Editable Journal SVG / PPTX</text>
-  <text x="36" y="66" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#475569">Describe your mechanism in plain text → align via up to 5 /grill-me rounds → export zero-bitmap 2D vectors (no Blender) or 3D Cycles / CIF hybrids</text>
+  <text x="36" y="42" font-family="Arial, Helvetica, sans-serif" font-size="20.5" font-weight="700" fill="#0F172A">SciDrawing Open Workflow: AI Agent Scientific Figures to Editable SVG / PPTX</text>
+  <text x="36" y="66" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#475569">Prompt → 2D / 2.5D / real-3D original assets + *.anchors.json → free_canvas native overlays → atomic 5-format strict deliver (or zero-YAML review)</text>
 
   <!-- Right Top Summary Pill -->
-  <rect x="1096" y="24" width="308" height="30" rx="15" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
-  <text x="1250" y="43" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#334155">Figure IR v1.1.0 · 28 MCP (8 core) · 11 Skills</text>
+  <rect x="1102" y="22" width="302" height="30" rx="15" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1253" y="41" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#334155">free_canvas · 28 MCP (8 core) · 11 Skills</text>
 
   <!-- Subtle Header Divider -->
   <line x1="36" y1="82" x2="1404" y2="82" stroke="#F1F5F9" stroke-width="1.5"/>
 
   <!-- STAGE 1 -->
   <rect x="36" y="102" width="242" height="226" rx="12" fill="#EEF6FC" stroke="#93C5FD" stroke-width="1.2"/>
-  <rect x="52" y="118" width="28" height="22" rx="11" fill="#0369A1"/>
-  <text x="66" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">1</text>
-  <text x="88" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Prompt + /grill-me</text>
+  <rect x="52" y="118" width="26" height="22" rx="11" fill="#0369A1"/>
+  <text x="65" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="86" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#0F172A">Prompt + /grill-me</text>
   <line x1="52" y1="150" x2="262" y2="150" stroke="#BFDBFE" stroke-width="1"/>
-  <text x="52" y="172" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• Describe mechanism or device</text>
-  <text x="62" y="191" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">No manual coordinates required</text>
-  <text x="52" y="216" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• figure-grill-interview skill</text>
-  <text x="62" y="235" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Up to 5 focused alignment turns</text>
+  <text x="52" y="172" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• Lock claims, width &amp; tiers</text>
+  <text x="62" y="191" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Up to 5 focused alignment turns</text>
+  <text x="52" y="216" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• Emit Figure Brief &amp; manifest</text>
+  <text x="62" y="235" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">text_manifest.json + probe</text>
   <rect x="52" y="254" width="210" height="58" rx="8" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1"/>
-  <text x="64" y="274" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#0369A1">Locked Figure Brief</text>
-  <text x="64" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Claims · evidence tiers · journal</text>
-  <text x="64" y="306" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Pure 2D vs 3D/CIF routing</text>
+  <text x="64" y="274" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#0369A1">Honest Modality Gate</text>
+  <text x="64" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Blocks real-3D if Blender missing</text>
+  <text x="64" y="306" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Never silently downgrades to 2.5D</text>
 
   <!-- Arrow 1 -> 2 -->
   <g data-arrow="true">
@@ -38,92 +38,88 @@
   </g>
 
   <!-- STAGE 2 -->
-  <rect x="316" y="102" width="242" height="226" rx="12" fill="#FDF6E7" stroke="#FCD34D" stroke-width="1.2"/>
-  <rect x="332" y="118" width="28" height="22" rx="11" fill="#B45309"/>
-  <text x="346" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">2</text>
-  <text x="368" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Agent MCP / Short YAML</text>
-  <line x1="332" y1="150" x2="542" y2="150" stroke="#FDE68A" stroke-width="1"/>
-  <text x="332" y="172" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• 28 MCP (8 core) + 11 Skills</text>
-  <text x="342" y="191" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">list_models · flow_build · edit</text>
-  <text x="332" y="216" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• 15–30 line reviewable YAML</text>
-  <text x="342" y="235" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Lowers cleanly to Figure IR v1.1.0</text>
-  <rect x="332" y="254" width="210" height="58" rx="8" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1"/>
-  <text x="344" y="274" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#B45309">Sandbox &amp; Provenance</text>
-  <text x="344" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Workspace sandbox + SHA-256</text>
-  <text x="344" y="306" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">schematic / data_derived / hypothetical</text>
+  <rect x="316" y="102" width="248" height="226" rx="12" fill="#FDF6E7" stroke="#FCD34D" stroke-width="1.2"/>
+  <rect x="332" y="118" width="26" height="22" rx="11" fill="#B45309"/>
+  <text x="345" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="366" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#0F172A">Original Assets + Anchors</text>
+  <line x1="332" y1="150" x2="548" y2="150" stroke="#FDE68A" stroke-width="1"/>
+  <text x="332" y="172" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• draw2d (2D / 2.5D SVG)</text>
+  <text x="342" y="191" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Canvas · IsoProjection · text-free</text>
+  <text x="332" y="216" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• studio3d &amp; open assets</text>
+  <text x="342" y="235" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Cycles · mesh · CIF · photos · SVG</text>
+  <rect x="332" y="254" width="216" height="58" rx="8" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1"/>
+  <text x="344" y="274" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#B45309">*.anchors.json (v1)</text>
+  <text x="344" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">SHA-256 bound UV landmarks</text>
+  <text x="344" y="306" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Domain-agnostic geometry SDKs</text>
 
   <!-- Arrow 2 -> 3 -->
   <g data-arrow="true">
-    <line x1="561" y1="215" x2="584" y2="215" stroke="#475569" stroke-width="1.8"/>
-    <polygon points="593,215 583.5,210.5 583.5,219.5" fill="#475569" data-arrowhead="end"/>
+    <line x1="567" y1="215" x2="590" y2="215" stroke="#475569" stroke-width="1.8"/>
+    <polygon points="599,215 589.5,210.5 589.5,219.5" fill="#475569" data-arrowhead="end"/>
   </g>
 
   <!-- STAGE 3 -->
-  <rect x="596" y="102" width="256" height="226" rx="12" fill="#ECF8F1" stroke="#86EFAC" stroke-width="1.2"/>
-  <rect x="612" y="118" width="28" height="22" rx="11" fill="#047857"/>
-  <text x="626" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">3</text>
-  <text x="648" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Dual-Modality Engine</text>
-  <line x1="612" y1="150" x2="836" y2="150" stroke="#BBF7D0" stroke-width="1"/>
-
-  <!-- Sub-track 3A: Pure 2D -->
-  <rect x="612" y="162" width="224" height="70" rx="8" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1"/>
-  <text x="624" y="181" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#047857">A. Pure 2D Vector (No Blender)</text>
-  <text x="624" y="199" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#334155">42 primitives (12 Nature editorial)</text>
-  <text x="624" y="216" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">67 offline molecules · 4 pastel palettes</text>
-
-  <!-- Sub-track 3B: 3D + 2D -->
-  <rect x="612" y="242" width="224" height="70" rx="8" fill="#FFFFFF" stroke="#BBF7D0" stroke-width="1"/>
-  <text x="624" y="261" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#0F766E">B. 3D + 2D Hybrid (CPU Laptop)</text>
-  <text x="624" y="279" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#334155">18 models · warm Cycles · real CIF</text>
-  <text x="624" y="296" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">15 layouts (free_canvas) × 7 styles</text>
+  <rect x="602" y="102" width="248" height="226" rx="12" fill="#ECF8F1" stroke="#86EFAC" stroke-width="1.2"/>
+  <rect x="618" y="118" width="26" height="22" rx="11" fill="#047857"/>
+  <text x="631" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="652" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#0F172A">free_canvas + Overlays</text>
+  <line x1="618" y1="150" x2="834" y2="150" stroke="#BBF7D0" stroke-width="1"/>
+  <text x="618" y="172" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• Auto-layout &amp; avoidance</text>
+  <text x="628" y="191" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">grid · right_of · end: auto leaders</text>
+  <text x="618" y="216" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• Anchor-bound native marks</text>
+  <text x="628" y="235" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Chem scripts · T-bar · colorbars</text>
+  <rect x="618" y="254" width="216" height="58" rx="8" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1"/>
+  <text x="630" y="274" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#047857">Dual Native Compilation</text>
+  <text x="630" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">SVG dy offsets ↔ PPTX baseline</text>
+  <text x="630" y="306" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Latin + CJK metrics guard clipping</text>
 
   <!-- Arrow 3 -> 4 -->
   <g data-arrow="true">
-    <line x1="855" y1="215" x2="878" y2="215" stroke="#475569" stroke-width="1.8"/>
-    <polygon points="887,215 877.5,210.5 877.5,219.5" fill="#475569" data-arrowhead="end"/>
+    <line x1="853" y1="215" x2="876" y2="215" stroke="#475569" stroke-width="1.8"/>
+    <polygon points="885,215 875.5,210.5 875.5,219.5" fill="#475569" data-arrowhead="end"/>
   </g>
 
   <!-- STAGE 4 -->
-  <rect x="890" y="102" width="242" height="226" rx="12" fill="#FDF1EC" stroke="#FDBA74" stroke-width="1.2"/>
-  <rect x="906" y="118" width="28" height="22" rx="11" fill="#C2410C"/>
-  <text x="920" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">4</text>
-  <text x="942" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Explore &amp; Auto-Audit</text>
-  <line x1="906" y1="150" x2="1116" y2="150" stroke="#FED7AA" stroke-width="1"/>
-  <text x="906" y="172" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• explore 4-up contact sheets</text>
-  <text x="916" y="191" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Compare view, palette &amp; layout</text>
-  <text x="906" y="216" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• inspect_render dual-bg check</text>
-  <text x="916" y="235" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Clip, whitespace &amp; alpha contrast</text>
-  <rect x="906" y="254" width="210" height="58" rx="8" fill="#FFFFFF" stroke="#FED7AA" stroke-width="1"/>
-  <text x="918" y="274" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#C2410C">critique_figure Gate</text>
-  <text x="918" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">L1–L5 checks · CVD · collisions</text>
-  <text x="918" y="306" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">paper_style.yaml across manuscript</text>
+  <rect x="888" y="102" width="242" height="226" rx="12" fill="#FDF1EC" stroke="#FDBA74" stroke-width="1.2"/>
+  <rect x="904" y="118" width="26" height="22" rx="11" fill="#C2410C"/>
+  <text x="917" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="938" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#0F172A">Critique &amp; PPTX Sync</text>
+  <line x1="904" y1="150" x2="1114" y2="150" stroke="#FED7AA" stroke-width="1"/>
+  <text x="904" y="172" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• critique_figure + CDP</text>
+  <text x="914" y="191" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">CVD · font floor · live glyph bboxes</text>
+  <text x="904" y="216" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• Crops &amp; round-trip sync</text>
+  <text x="914" y="235" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">inspect_crops · scidrawing sync</text>
+  <rect x="904" y="254" width="210" height="58" rx="8" fill="#FFFFFF" stroke="#FED7AA" stroke-width="1"/>
+  <text x="916" y="274" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#C2410C">Zero-YAML Direct Review</text>
+  <text x="916" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">scidrawing review / MCP tool</text>
+  <text x="916" y="306" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Checks PPTX, SVG, PDF &amp; rasters</text>
 
   <!-- Arrow 4 -> 5 -->
   <g data-arrow="true">
-    <line x1="1135" y1="215" x2="1158" y2="215" stroke="#475569" stroke-width="1.8"/>
-    <polygon points="1167,215 1157.5,210.5 1157.5,219.5" fill="#475569" data-arrowhead="end"/>
+    <line x1="1133" y1="215" x2="1156" y2="215" stroke="#475569" stroke-width="1.8"/>
+    <polygon points="1165,215 1155.5,210.5 1155.5,219.5" fill="#475569" data-arrowhead="end"/>
   </g>
 
   <!-- STAGE 5 -->
-  <rect x="1170" y="102" width="234" height="226" rx="12" fill="#F2EFFB" stroke="#C4B5FD" stroke-width="1.2"/>
-  <rect x="1186" y="118" width="28" height="22" rx="11" fill="#6D28D9"/>
-  <text x="1200" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">5</text>
-  <text x="1222" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Editable Publication</text>
-  <line x1="1186" y1="150" x2="1388" y2="150" stroke="#DDD6FE" stroke-width="1"/>
-  <text x="1186" y="172" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• Native SVG (0 &lt;image&gt;)</text>
-  <text x="1196" y="191" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Crisp paths for AI / Inkscape</text>
-  <text x="1186" y="216" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• Native PPTX (0 &lt;a:blip&gt;)</text>
-  <text x="1196" y="235" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Editable text, arrows &amp; molecules</text>
-  <rect x="1186" y="254" width="202" height="58" rx="8" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1"/>
-  <text x="1198" y="274" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#6D28D9">Print &amp; Reproducible Pack</text>
-  <text x="1198" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">300–600 DPI PNG / PDF</text>
-  <text x="1198" y="306" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Transparent PNGs + history revert</text>
+  <rect x="1168" y="102" width="236" height="226" rx="12" fill="#F2EFFB" stroke="#C4B5FD" stroke-width="1.2"/>
+  <rect x="1184" y="118" width="26" height="22" rx="11" fill="#6D28D9"/>
+  <text x="1197" y="133" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">5</text>
+  <text x="1218" y="134" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#0F172A">Atomic 5-Format Deliver</text>
+  <line x1="1184" y1="150" x2="1388" y2="150" stroke="#DDD6FE" stroke-width="1"/>
+  <text x="1184" y="172" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• scidrawing deliver --strict</text>
+  <text x="1194" y="191" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">SVG · PPTX · PDF · PNG · 600 TIFF</text>
+  <text x="1184" y="216" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#1E293B">• 3-Tier Editable Contract</text>
+  <text x="1194" y="235" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">T1: Native text, arrows &amp; legends</text>
+  <rect x="1184" y="254" width="204" height="58" rx="8" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1"/>
+  <text x="1196" y="274" font-family="Arial, Helvetica, sans-serif" font-size="11.5" font-weight="700" fill="#6D28D9">Honest Panel Editability</text>
+  <text x="1196" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">T2: 2D SVG vector / movable PPTX</text>
+  <text x="1196" y="306" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">T3: 3D script re-render / movable</text>
 
   <!-- Lossless Iteration Feedback Loop (Stage 4 -> Stage 2) -->
   <g data-arrow="true">
-    <path d="M 1011 328 V 366 Q 1011 378 999 378 H 449 Q 437 378 437 366 V 341" fill="none" stroke="#0369A1" stroke-width="1.6" stroke-dasharray="6 4"/>
-    <polygon points="437,331 432.5,342 441.5,342" fill="#0369A1" data-arrowhead="end"/>
+    <path d="M 1009 328 V 366 Q 1009 378 997 378 H 452 Q 440 378 440 366 V 341" fill="none" stroke="#0369A1" stroke-width="1.6" stroke-dasharray="6 4"/>
+    <polygon points="440,331 435.5,342 444.5,342" fill="#0369A1" data-arrowhead="end"/>
   </g>
   <rect x="462" y="362" width="524" height="30" rx="15" fill="#F0F9FF" stroke="#BAE6FD" stroke-width="1"/>
-  <text x="724" y="381" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#0369A1">Lossless iteration: pick / --set / revert · 0 3D re-renders for text · 57 regression suites</text>
+  <text x="724" y="381" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="600" fill="#0369A1">Lossless loop: PPTX drag edit → sync anchor offsets → atomic deliver across all 5 formats</text>
 </svg>

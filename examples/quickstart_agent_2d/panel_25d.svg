@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" width="96mm" height="66mm" viewBox="0 0 96 66">
+  <ns0:title>2.5D Isometric Solid-State Interphase Stack</ns0:title>
+  <ns0:desc>Original 2.5D vector baseplate generated with sci_fig.draw2d (no text baked in).</ns0:desc>
+  <ns0:defs>
+    <ns0:linearGradient x1="0" y1="0" x2="0" y2="1" id="lg_1">
+      <ns0:stop offset="0" stop-color="#405164" />
+      <ns0:stop offset="1" stop-color="#314255" />
+    </ns0:linearGradient>
+    <ns0:linearGradient x1="0" y1="0" x2="0" y2="1" id="lg_2">
+      <ns0:stop offset="0" stop-color="#364352" />
+      <ns0:stop offset="1" stop-color="#273443" />
+    </ns0:linearGradient>
+    <ns0:linearGradient x1="0" y1="0" x2="0" y2="1" id="lg_3">
+      <ns0:stop offset="0" stop-color="#0F6DA3" />
+      <ns0:stop offset="1" stop-color="#005E94" />
+    </ns0:linearGradient>
+    <ns0:linearGradient x1="0" y1="0" x2="0" y2="1" id="lg_4">
+      <ns0:stop offset="0" stop-color="#0F5A85" />
+      <ns0:stop offset="1" stop-color="#004B76" />
+    </ns0:linearGradient>
+    <ns0:linearGradient x1="0" y1="0" x2="0" y2="1" id="lg_5">
+      <ns0:stop offset="0" stop-color="#0F8166" />
+      <ns0:stop offset="1" stop-color="#007256" />
+    </ns0:linearGradient>
+    <ns0:linearGradient x1="0" y1="0" x2="0" y2="1" id="lg_6">
+      <ns0:stop offset="0" stop-color="#0F6A54" />
+      <ns0:stop offset="1" stop-color="#005B45" />
+    </ns0:linearGradient>
+    <ns0:linearGradient x1="0" y1="0" x2="0" y2="1" id="lg_7">
+      <ns0:stop offset="0" stop-color="#A9530F" />
+      <ns0:stop offset="1" stop-color="#994400" />
+    </ns0:linearGradient>
+    <ns0:linearGradient x1="0" y1="0" x2="0" y2="1" id="lg_8">
+      <ns0:stop offset="0" stop-color="#B95B0F" />
+      <ns0:stop offset="1" stop-color="#AA4C00" />
+    </ns0:linearGradient>
+    <ns0:linearGradient x1="0" y1="0" x2="0" y2="1" id="lg_9">
+      <ns0:stop offset="0" stop-color="#9C4D0F" />
+      <ns0:stop offset="1" stop-color="#8D3E00" />
+    </ns0:linearGradient>
+    <ns0:linearGradient x1="0" y1="0" x2="1" y2="0" id="lg_10">
+      <ns0:stop offset="0" stop-color="#58667A" />
+      <ns0:stop offset="0.32" stop-color="#8B97A8" />
+      <ns0:stop offset="0.68" stop-color="#64748B" />
+      <ns0:stop offset="1" stop-color="#465161" />
+    </ns0:linearGradient>
+  </ns0:defs>
+  <ns0:g id="backdrop" data-color-role="zone_tint">
+    <ns0:rect x="1.2" y="1.2" width="93.6" height="63.6" fill="#F8FAFC" rx="2.2" ry="2.2" stroke="#CBD5E1" stroke-width="0.25" />
+  </ns0:g>
+  <ns0:g id="ground_shadow" data-color-role="shading">
+    <ns0:polygon points="45.798,36.105 70.791,50.535 51.202,61.845 26.209,47.415" fill="#94A3B8" fill-opacity="0.28" />
+  </ns0:g>
+  <ns0:g id="device_stack">
+    <ns0:polygon points="29.248,46.635 50.864,59.115 50.864,53.46 29.248,40.98" fill="url(#lg_1)" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" data-color-role="shading" />
+    <ns0:polygon points="67.752,49.365 50.864,59.115 50.864,53.46 67.752,43.71" fill="url(#lg_2)" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" data-color-role="shading" />
+    <ns0:polygon points="46.136,31.23 67.752,43.71 50.864,53.46 29.248,40.98" fill="#5E6F82" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" />
+    <ns0:polyline points="29.248,40.98 50.864,53.46 67.752,43.71" fill="none" stroke="#FFFFFF" stroke-width="0.22" stroke-linecap="round" stroke-linejoin="round" opacity="0.45" data-color-role="shading" />
+    <ns0:line x1="50.8642" y1="53.46" x2="50.8642" y2="59.115" stroke="#FFFFFF" stroke-width="0.17" stroke-linecap="round" opacity="0.27" data-color-role="shading" />
+    <ns0:polygon points="29.248,40.98 50.864,53.46 50.864,50.145 29.248,37.665" fill="url(#lg_3)" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" data-color-role="shading" />
+    <ns0:polygon points="67.752,43.71 50.864,53.46 50.864,50.145 67.752,40.395" fill="url(#lg_4)" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" data-color-role="shading" />
+    <ns0:polygon points="46.136,27.915 67.752,40.395 50.864,50.145 29.248,37.665" fill="#2E8BC0" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" />
+    <ns0:polyline points="29.248,37.665 50.864,50.145 67.752,40.395" fill="none" stroke="#FFFFFF" stroke-width="0.22" stroke-linecap="round" stroke-linejoin="round" opacity="0.45" data-color-role="shading" />
+    <ns0:line x1="50.8642" y1="50.145" x2="50.8642" y2="53.46" stroke="#FFFFFF" stroke-width="0.17" stroke-linecap="round" opacity="0.27" data-color-role="shading" />
+    <ns0:polygon points="29.248,37.665 50.864,50.145 50.864,42.93 29.248,30.45" fill="url(#lg_5)" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" data-color-role="shading" />
+    <ns0:polygon points="67.752,40.395 50.864,50.145 50.864,42.93 67.752,33.18" fill="url(#lg_6)" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" data-color-role="shading" />
+    <ns0:polygon points="46.136,20.7 67.752,33.18 50.864,42.93 29.248,30.45" fill="#2E9F83" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" />
+    <ns0:polyline points="29.248,30.45 50.864,42.93 67.752,33.18" fill="none" stroke="#FFFFFF" stroke-width="0.22" stroke-linecap="round" stroke-linejoin="round" opacity="0.45" data-color-role="shading" />
+    <ns0:line x1="50.8642" y1="42.93" x2="50.8642" y2="50.145" stroke="#FFFFFF" stroke-width="0.17" stroke-linecap="round" opacity="0.27" data-color-role="shading" />
+    <ns0:g id="interphase_highlights" data-color-role="shading">
+      <ns0:polyline points="29.924,38.211 50.189,49.911 66.401,40.551" fill="none" stroke="#8CC0DC" stroke-width="0.32" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.75" />
+    </ns0:g>
+    <ns0:polygon points="57.958,30.352 55.424,35.812 55.424,30.743 57.958,25.282" fill="url(#lg_9)" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" data-color-role="shading" />
+    <ns0:polygon points="45.966,37.276 39.042,33.278 39.042,28.208 45.966,32.206" fill="url(#lg_8)" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" data-color-role="shading" />
+    <ns0:polygon points="55.424,35.812 45.966,37.276 45.966,32.206 55.424,30.743" fill="url(#lg_7)" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" data-color-role="shading" />
+    <ns0:polygon points="55.424,30.743 45.966,32.206 39.042,28.208 41.576,22.748 51.034,21.284 57.958,25.282" fill="#DD7B2E" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" />
+    <ns0:polygon points="52.894,26.745 52.828,27.186 52.629,27.613 52.306,28.014 51.866,28.376 51.325,28.689 50.697,28.942 50.003,29.129 49.263,29.244 48.5,29.282 47.737,29.244 46.997,29.129 46.303,28.942 45.675,28.689 45.134,28.376 44.694,28.014 44.371,27.613 44.172,27.186 44.106,26.745 44.106,21.48 44.172,21.921 44.371,22.348 44.694,22.749 45.134,23.111 45.675,23.424 46.303,23.677 46.997,23.864 47.737,23.979 48.5,24.017 49.263,23.979 50.003,23.864 50.697,23.677 51.325,23.424 51.866,23.111 52.306,22.749 52.629,22.348 52.828,21.921 52.894,21.48" fill="url(#lg_10)" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" data-color-role="shading" />
+    <ns0:polygon points="51.607,23.274 51.021,23.558 50.357,23.779 49.637,23.931 48.883,24.007 48.117,24.007 47.363,23.931 46.643,23.779 45.979,23.558 45.393,23.274 44.9,22.935 44.517,22.552 44.255,22.137 44.122,21.701 44.122,21.259 44.255,20.823 44.517,20.408 44.9,20.025 45.393,19.686 45.979,19.402 46.643,19.181 47.363,19.029 48.117,18.953 48.883,18.953 49.637,19.029 50.357,19.181 51.021,19.402 51.607,19.686 52.1,20.025 52.483,20.408 52.745,20.823 52.878,21.259 52.878,21.701 52.745,22.137 52.483,22.552 52.1,22.935" fill="#808DA0" stroke="#1E293B" stroke-width="0.2" stroke-linejoin="round" />
+  </ns0:g>
+  <ns0:g id="ion_beads" data-color-role="shading">
+    <ns0:circle cx="40.7318" cy="43.905" r="0.95" fill="#E69F00" stroke="#1E293B" stroke-width="0.16" />
+    <ns0:circle cx="42.7583" cy="36.885" r="0.95" fill="#E69F00" stroke="#1E293B" stroke-width="0.16" />
+    <ns0:circle cx="45.4603" cy="30.255" r="0.95" fill="#E69F00" stroke="#1E293B" stroke-width="0.16" />
+  </ns0:g>
+</ns0:svg>

@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "asset": "panel_25d.svg",
+  "asset_sha256": "68244c4631364fe7138f2ca3662a96d02c379590e31d6286fba9e2ed849a0092",
+  "space": "asset_uv_top_left",
+  "viewbox": [
+    0.0,
+    0.0,
+    96.0,
+    66.0
+  ],
+  "anchors": {
+    "collector_top": {
+      "uv": [
+        0.505208,
+        0.325455
+      ],
+      "visibility": "visible"
+    },
+    "cathode_right": {
+      "uv": [
+        0.565018,
+        0.502727
+      ],
+      "visibility": "visible"
+    },
+    "garnet_right": {
+      "uv": [
+        0.617792,
+        0.63125
+      ],
+      "visibility": "visible"
+    },
+    "sei_right": {
+      "uv": [
+        0.617792,
+        0.711023
+      ],
+      "visibility": "visible"
+    },
+    "anode_right": {
+      "uv": [
+        0.617792,
+        0.778977
+      ],
+      "visibility": "visible"
+    },
+    "sei_left": {
+      "uv": [
+        0.417253,
+        0.690341
+      ],
+      "visibility": "visible"
+    },
+    "anode_left": {
+      "uv": [
+        0.417253,
+        0.758295
+      ],
+      "visibility": "visible"
+    }
+  }
+}
