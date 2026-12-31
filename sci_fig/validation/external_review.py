@@ -25,7 +25,13 @@ from sci_fig.backends.external_svg import (
 )
 from sci_fig.compositor.chem_text import ALLOWED_FONT_FAMILIES, CJK_FONT_FAMILIES
 from sci_fig.export.chrome_session import _STYLE_URL_ATTRS, _URL_ATTRS
-from sci_fig.validation.color_audit import delta_e_lab, simulate_cvd_hex, wcag_contrast_ratio
+from sci_fig.validation.color_audit import (
+    delta_e_lab,
+    relative_luminance,
+    simulate_cvd_hex,
+    srgb_to_linear,
+    wcag_contrast_ratio,
+)
 from sci_fig.validation.publication_audit import (
     JOURNAL_PRESETS, _extract_pptx_run_font_name, _extract_pptx_run_font_pt,
     _get_svg_prop, _is_svg_element_hidden, _iter_pptx_shapes, _parse_svg_font_size_user,
@@ -153,7 +159,7 @@ def _review_image(path, spec, width, findings, *, check_text_residue=True, expec
     bg = np.median(border, axis=0).astype(int)
     mask = np.max(np.abs(data-bg), axis=2) > 12
     ys, xs = np.nonzero(mask)
-    margin = contrast = None
+    margin = contrast = ink_contrast = None
     occupancy = 0
     if xs.size:
         margin = min(int(xs.min()), int(ys.min()), im.width-1-int(xs.max()), im.height-1-int(ys.max()))
@@ -162,9 +168,32 @@ def _review_image(path, spec, width, findings, *, check_text_residue=True, expec
             findings.append(_finding("EDGE_CLIPPED", "Foreground reaches the edge.", "Inspect for clipping or increase margins."))
         if occupancy < .06:
             findings.append(_finding("EXCESSIVE_WHITESPACE", "The foreground occupies under 6% of the frame.", "Tighten the canvas."))
-        fg = np.median(data[mask], axis=0).astype(int)
-        contrast = wcag_contrast_ratio("#%02x%02x%02x" % tuple(fg), "#%02x%02x%02x" % tuple(bg))
-        if contrast < 1.5:
+        fg_pixels = data[mask]
+        fg = np.median(fg_pixels, axis=0).astype(int)
+        bg_hex = "#%02x%02x%02x" % tuple(bg)
+        contrast = wcag_contrast_ratio("#%02x%02x%02x" % tuple(fg), bg_hex)
+        # Compute high-contrast foreground ink stratum (>=80th percentile of distance from bg,
+        # covering >=0.5% of total sampled pixels) so clean figures with large pastel zone fills
+        # or pale PDMS cutaways + crisp dark ink do not falsely trigger LOW_CONTRAST.
+        min_ink_px = 0.005 * (im.width * im.height)
+        dists = np.linalg.norm(fg_pixels - bg, axis=1)
+        p80 = float(np.percentile(dists, 80))
+        strict_mask = dists > p80
+        ink_mask = strict_mask if int(np.count_nonzero(strict_mask)) >= min_ink_px else (dists >= p80)
+        if int(np.count_nonzero(ink_mask)) >= min_ink_px:
+            ink_fg = np.median(fg_pixels[ink_mask], axis=0).astype(int)
+            ink_contrast = wcag_contrast_ratio("#%02x%02x%02x" % tuple(ink_fg), bg_hex)
+        if contrast < 1.5 and (ink_contrast is None or ink_contrast < 3.0) and fg_pixels.shape[0] >= min_ink_px:
+            # Handle smooth pastel gradient fills where p80 lies inside the gradient while
+            # >=0.5% of total sampled pixels still carry >=3.0:1 WCAG ink contrast.
+            fg_lin = srgb_to_linear(fg_pixels.astype(np.float64) / 255.0)
+            fg_lum = 0.2126 * fg_lin[:, 0] + 0.7152 * fg_lin[:, 1] + 0.0722 * fg_lin[:, 2]
+            bg_lum = relative_luminance(bg_hex)
+            px_contrast = (np.maximum(fg_lum, bg_lum) + 0.05) / (np.minimum(fg_lum, bg_lum) + 0.05)
+            hc_mask = px_contrast >= 3.0
+            if int(np.count_nonzero(hc_mask)) >= min_ink_px:
+                ink_contrast = float(np.median(px_contrast[hc_mask]))
+        if contrast < 1.5 and (ink_contrast is None or ink_contrast < 3.0):
             findings.append(_finding("LOW_CONTRAST", "Median foreground and estimated background have low contrast.",
                                      "Check text and boundaries on both white and grey."))
     quant = rgb.quantize(colors=12)
@@ -186,6 +215,7 @@ def _review_image(path, spec, width, findings, *, check_text_residue=True, expec
             "target_width_mm": width or spec["max_width_mm"], "effective_ppi": round(ppi, 2),
             "sample_pixels": list(im.size), "edge_margin_sample_px": margin, "foreground_bbox_fraction": round(occupancy, 4),
             "foreground_background_contrast": round(contrast, 2) if contrast is not None else None,
+            "foreground_ink_contrast": round(ink_contrast, 2) if ink_contrast is not None else None,
             **extra, **_palette(colors, findings)}
 
 
@@ -342,7 +372,7 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
     if external:
         findings.append(_finding("SVG_EXTERNAL_LINK", "External reference detected.", "Embed the asset or use a local fragment.", "error"))
 
-    def visit(el, parent_size, family, matrix, group_id="", cur_vb_h=vb[3], dy_state=None, in_script=False, following_siblings=(), sibling_start_idx=0):
+    def visit(el, parent_size, family, matrix, group_id="", cur_vb_h=vb[3], dy_state=None, in_script=False, following_siblings=(), sibling_start_idx=0, in_non_cat_role=False):
         tag = el.tag.rsplit("}", 1)[-1]
         if (
             tag in ("defs", "metadata", "script", "style", "linearGradient", "radialGradient", "stop")
@@ -355,6 +385,7 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
                 sync_invisible_tspan_layout(el, parent_size, vb_h=cur_vb_h, dy_state=dy_state)
             return
         tags[tag] += 1
+        eff_non_cat_role = in_non_cat_role or (el is not root and el.get("data-color-role") in ("shading", "zone_tint"))
         matrix = _mat2_mul(matrix, _parse_svg_transform_mat2(el.get("transform")))
         if el is not root and tag == "svg":
             nvb_raw = (el.get("viewBox") or "").replace(",", " ").split()
@@ -386,13 +417,14 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
         size = _parse_svg_font_size_user(_get_svg_prop(el, "font-size"), parent_size)
         size = parent_size if size is None else size
         family = _get_svg_prop(el, "font-family") or family
-        for prop in ("stroke", "fill"):
-            color = _get_svg_prop(el, prop)
-            if color:
-                try:
-                    colors["#%02x%02x%02x" % ImageColor.getrgb(color)[:3]] += 1
-                except ValueError:
-                    continue
+        if not eff_non_cat_role:
+            for prop in ("stroke", "fill"):
+                color = _get_svg_prop(el, prop)
+                if color:
+                    try:
+                        colors["#%02x%02x%02x" % ImageColor.getrgb(color)[:3]] += 1
+                    except ValueError:
+                        continue
         bs = (_get_svg_prop(el, "baseline-shift") or "").strip().lower()
         if tag == "text":
             child_dy_state = {"cur_dy": 0.0}
@@ -434,6 +466,7 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
                 is_script,
                 children if is_text_ctx else (),
                 (idx + 1) if is_text_ctx else 0,
+                eff_non_cat_role,
             )
         if tag=="text":
             points = sizes[first:] or [size*mm*72/25.4*min(math.hypot(*matrix[:2]),math.hypot(*matrix[2:]))]

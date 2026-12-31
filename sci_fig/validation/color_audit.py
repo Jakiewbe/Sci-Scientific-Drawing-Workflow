@@ -275,8 +275,12 @@ def audit_color_semantics(ir: Dict[str, Any], base_dir: Optional[Path] = None) -
                 "target_id": oid, "message": str(exc), "suggested_patch": {},
             })
             continue
-        external_colors[oid] = {"all": sorted(svg.colors | svg.gradient_colors), "chromatic": svg.chromatic_colors,
-                                "gradient_stop_count_distinct": len(svg.gradient_colors)}
+        external_colors[oid] = {
+            "all": sorted(svg.colors | svg.gradient_colors | svg.role_excluded_colors),
+            "chromatic": svg.chromatic_colors,
+            "gradient_stop_count_distinct": len(svg.gradient_colors),
+            "role_excluded_count": len(svg.role_excluded_colors),
+        }
         # Retain the worst example and count per rule/severity for dense sampled bands.
         summaries = {}
         palette = svg.chromatic_colors

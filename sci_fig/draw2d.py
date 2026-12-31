@@ -28,6 +28,17 @@ from sci_fig.anchors import (
 
 _HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _VALID_ID_RE = re.compile(r"^[^\s#'\"()<>\\]+$")
+VALID_COLOR_ROLES = frozenset(("shading", "zone_tint"))
+
+
+def _validate_color_role(color_role: Optional[str]) -> Optional[str]:
+    if color_role is None:
+        return None
+    if not isinstance(color_role, str) or color_role not in VALID_COLOR_ROLES:
+        raise ValueError(
+            f"color_role must be None or one of {sorted(VALID_COLOR_ROLES)}, got {color_role!r}"
+        )
+    return color_role
 
 
 # ---------------------------------------------------------------------------
@@ -64,7 +75,12 @@ def mix_hex(hex_a: str, hex_b: str, t: float) -> str:
 
 
 def shade_hex(hex_color: str, factor: float) -> str:
-    """Darken (`0 <= factor < 1`) or lighten (`factor > 1`, blending toward white) a `#RRGGBB` color."""
+    """Scale brightness of `#RRGGBB` by a multiplicative `factor >= 0` (NOT a signed delta).
+
+    - `0 <= factor < 1`: darken channels multiplicatively (`channel * factor`).
+    - `factor == 1`: unchanged.
+    - `factor > 1`: lighten toward `#FFFFFF` by `min(1.0, factor - 1.0)`.
+    """
     f = float(factor)
     if not math.isfinite(f) or f < 0.0:
         raise ValueError(f"shade_hex factor must be finite and >= 0, got {factor!r}")
@@ -264,6 +280,7 @@ class Canvas:
                 "width": f"{_fmt_num(w, 3)}mm",
                 "height": f"{_fmt_num(h, 3)}mm",
                 "viewBox": f"{_fmt_num(ox, 3)} {_fmt_num(oy, 3)} {_fmt_num(w, 3)} {_fmt_num(h, 3)}",
+                "data-scidrawing-source": "draw2d",
             },
         )
         if title:
@@ -273,6 +290,7 @@ class Canvas:
         self.defs = ET.SubElement(self.root, "defs")
 
         self._parent_stack: List[ET.Element] = [self.root]
+        self._parent_of: Dict[ET.Element, ET.Element] = {}
         self._used_ids: set[str] = set()
         self._def_counter: int = 0
         self._anchors: Dict[str, Dict[str, Any]] = {}
@@ -304,7 +322,27 @@ class Canvas:
             if c not in self._recorded_colors:
                 self._recorded_colors.append(c)
 
-    def _format_attrs(self, attrs: Mapping[str, Any]) -> Dict[str, str]:
+    def _effective_color_role(
+        self,
+        parent: Optional[ET.Element],
+        explicit_role: Optional[str],
+    ) -> Optional[str]:
+        if explicit_role is not None:
+            return explicit_role
+        cur: Optional[ET.Element] = self._target(parent)
+        while cur is not None:
+            role = cur.get("data-color-role")
+            if role in VALID_COLOR_ROLES:
+                return role
+            cur = self._parent_of.get(cur)
+        return None
+
+    def _format_attrs(
+        self,
+        attrs: Mapping[str, Any],
+        *,
+        record_colors: bool = True,
+    ) -> Dict[str, str]:
         out: Dict[str, str] = {}
         for k, v in attrs.items():
             if v is None:
@@ -313,7 +351,10 @@ class Canvas:
             if key == "id":
                 out[key] = self._register_id(str(v))
                 continue
-            if key in ("fill", "stroke", "stop-color"):
+            if key == "data-color-role":
+                out[key] = _validate_color_role(str(v)) or ""
+                continue
+            if record_colors and key in ("fill", "stroke", "stop-color"):
                 self._record_hex_if_color(v)
             if isinstance(v, bool):
                 out[key] = "true" if v else "false"
@@ -326,8 +367,27 @@ class Canvas:
     def _target(self, parent: Optional[ET.Element]) -> ET.Element:
         return self._parent_stack[-1] if parent is None else parent
 
-    def add(self, tag: str, *, parent: Optional[ET.Element] = None, **attrs: Any) -> ET.Element:
-        return ET.SubElement(self._target(parent), tag, self._format_attrs(attrs))
+    def add(
+        self,
+        tag: str,
+        *,
+        parent: Optional[ET.Element] = None,
+        color_role: Optional[str] = None,
+        **attrs: Any,
+    ) -> ET.Element:
+        validated_role = _validate_color_role(color_role)
+        if validated_role is None and "data_color_role" in attrs and attrs["data_color_role"] is not None:
+            validated_role = _validate_color_role(attrs["data_color_role"])
+        elif validated_role is None and "data-color-role" in attrs and attrs["data-color-role"] is not None:
+            validated_role = _validate_color_role(attrs["data-color-role"])
+        if validated_role is not None:
+            attrs = dict(attrs)
+            attrs["data_color_role"] = validated_role
+        eff_role = self._effective_color_role(parent, validated_role)
+        target = self._target(parent)
+        el = ET.SubElement(target, tag, self._format_attrs(attrs, record_colors=(eff_role is None)))
+        self._parent_of[el] = target
+        return el
 
     # --- Grouping & Clipping ---
 
@@ -338,12 +398,14 @@ class Canvas:
         transform: Optional[str] = None,
         opacity: Optional[float] = None,
         clip_path: Optional[str] = None,
+        color_role: Optional[str] = None,
         parent: Optional[ET.Element] = None,
         **attrs: Any,
     ) -> ET.Element:
         return self.add(
             "g",
             parent=parent,
+            color_role=color_role,
             id=id,
             transform=transform,
             opacity=opacity,
@@ -359,10 +421,23 @@ class Canvas:
         transform: Optional[str] = None,
         opacity: Optional[float] = None,
         clip_path: Optional[str] = None,
+        color_role: Optional[str] = None,
         **attrs: Any,
     ) -> Iterator[ET.Element]:
-        """Context manager pushing a `<g>` onto the active parent stack."""
-        g = self.group(id=id, transform=transform, opacity=opacity, clip_path=clip_path, **attrs)
+        """Context manager pushing a `<g>` onto the active parent stack.
+
+        Pass `color_role="shading"` or `color_role="zone_tint"` to mark decorative
+        2.5D shading layers or subtle background zone washes as non-categorical for
+        `L2_COLOR_CVD` while keeping all untagged semantic entities strictly audited.
+        """
+        g = self.group(
+            id=id,
+            transform=transform,
+            opacity=opacity,
+            clip_path=clip_path,
+            color_role=color_role,
+            **attrs,
+        )
         self._parent_stack.append(g)
         try:
             yield g
@@ -379,19 +454,27 @@ class Canvas:
         rx: float = 0.0,
         id: Optional[str] = None,
     ) -> str:
+        """Define a rectangular `<clipPath>` in `<defs>` and return `"url(#<id>)"` directly.
+
+        Pass the returned value directly to `clip_path=...` without wrapping in another `url(#...)`.
+        """
         cid = self._register_id(id, prefix="clip")
         cp = ET.SubElement(self.defs, "clipPath", {"id": cid})
         attrs: Dict[str, Any] = {"x": float(x), "y": float(y), "width": float(w), "height": float(h)}
         if rx > 0.0:
             attrs["rx"] = float(rx)
             attrs["ry"] = float(rx)
-        ET.SubElement(cp, "rect", self._format_attrs(attrs))
+        ET.SubElement(cp, "rect", self._format_attrs(attrs, record_colors=False))
         return f"url(#{cid})"
 
     def clip_circle(self, cx: float, cy: float, r: float, *, id: Optional[str] = None) -> str:
+        """Define a circular `<clipPath>` in `<defs>` and return `"url(#<id>)"` directly.
+
+        Pass the returned value directly to `clip_path=...` without wrapping in another `url(#...)`.
+        """
         cid = self._register_id(id, prefix="clip")
         cp = ET.SubElement(self.defs, "clipPath", {"id": cid})
-        ET.SubElement(cp, "circle", self._format_attrs({"cx": float(cx), "cy": float(cy), "r": float(r)}))
+        ET.SubElement(cp, "circle", self._format_attrs({"cx": float(cx), "cy": float(cy), "r": float(r)}, record_colors=False))
         return f"url(#{cid})"
 
     # --- Gradients ---
@@ -493,6 +576,7 @@ class Canvas:
         stroke_opacity: Optional[float] = None,
         dasharray: Optional[str] = None,
         transform: Optional[str] = None,
+        color_role: Optional[str] = None,
         id: Optional[str] = None,
         parent: Optional[ET.Element] = None,
         **attrs: Any,
@@ -518,7 +602,7 @@ class Canvas:
             if dasharray:
                 kw["stroke_dasharray"] = dasharray
         kw.update(attrs)
-        return self.add("rect", parent=parent, **kw)
+        return self.add("rect", parent=parent, color_role=color_role, **kw)
 
     def circle(
         self,
@@ -534,6 +618,7 @@ class Canvas:
         stroke_opacity: Optional[float] = None,
         dasharray: Optional[str] = None,
         transform: Optional[str] = None,
+        color_role: Optional[str] = None,
         id: Optional[str] = None,
         parent: Optional[ET.Element] = None,
         **attrs: Any,
@@ -556,7 +641,7 @@ class Canvas:
             if dasharray:
                 kw["stroke_dasharray"] = dasharray
         kw.update(attrs)
-        return self.add("circle", parent=parent, **kw)
+        return self.add("circle", parent=parent, color_role=color_role, **kw)
 
     def ellipse(
         self,
@@ -574,6 +659,7 @@ class Canvas:
         stroke_opacity: Optional[float] = None,
         dasharray: Optional[str] = None,
         transform: Optional[str] = None,
+        color_role: Optional[str] = None,
         id: Optional[str] = None,
         parent: Optional[ET.Element] = None,
         **attrs: Any,
@@ -601,7 +687,7 @@ class Canvas:
             if dasharray:
                 kw["stroke_dasharray"] = dasharray
         kw.update(attrs)
-        return self.add("ellipse", parent=parent, **kw)
+        return self.add("ellipse", parent=parent, color_role=color_role, **kw)
 
     def line(
         self,
@@ -617,6 +703,7 @@ class Canvas:
         stroke_opacity: Optional[float] = None,
         dasharray: Optional[str] = None,
         transform: Optional[str] = None,
+        color_role: Optional[str] = None,
         id: Optional[str] = None,
         parent: Optional[ET.Element] = None,
         **attrs: Any,
@@ -636,7 +723,7 @@ class Canvas:
             "id": id,
         }
         kw.update(attrs)
-        return self.add("line", parent=parent, **kw)
+        return self.add("line", parent=parent, color_role=color_role, **kw)
 
     def polyline(
         self,
@@ -651,6 +738,7 @@ class Canvas:
         stroke_opacity: Optional[float] = None,
         dasharray: Optional[str] = None,
         transform: Optional[str] = None,
+        color_role: Optional[str] = None,
         id: Optional[str] = None,
         parent: Optional[ET.Element] = None,
         **attrs: Any,
@@ -669,7 +757,7 @@ class Canvas:
             "id": id,
         }
         kw.update(attrs)
-        return self.add("polyline", parent=parent, **kw)
+        return self.add("polyline", parent=parent, color_role=color_role, **kw)
 
     def polygon(
         self,
@@ -684,6 +772,7 @@ class Canvas:
         stroke_opacity: Optional[float] = None,
         dasharray: Optional[str] = None,
         transform: Optional[str] = None,
+        color_role: Optional[str] = None,
         id: Optional[str] = None,
         parent: Optional[ET.Element] = None,
         **attrs: Any,
@@ -707,7 +796,7 @@ class Canvas:
             if dasharray:
                 kw["stroke_dasharray"] = dasharray
         kw.update(attrs)
-        return self.add("polygon", parent=parent, **kw)
+        return self.add("polygon", parent=parent, color_role=color_role, **kw)
 
     def path(
         self,
@@ -723,6 +812,7 @@ class Canvas:
         stroke_opacity: Optional[float] = None,
         dasharray: Optional[str] = None,
         transform: Optional[str] = None,
+        color_role: Optional[str] = None,
         id: Optional[str] = None,
         parent: Optional[ET.Element] = None,
         **attrs: Any,
@@ -747,7 +837,7 @@ class Canvas:
             if dasharray:
                 kw["stroke_dasharray"] = dasharray
         kw.update(attrs)
-        return self.add("path", parent=parent, **kw)
+        return self.add("path", parent=parent, color_role=color_role, **kw)
 
     # --- Named Anchors ---
 
@@ -799,6 +889,12 @@ class Canvas:
     def to_svg(self) -> str:
         """Render clean, indented UTF-8 SVG text."""
         root_copy = ET.fromstring(ET.tostring(self.root, encoding="unicode"))
+        root_copy.set("data-scidrawing-source", "draw2d")
+        has_text = any(el.tag.rsplit("}", 1)[-1] == "text" for el in root_copy.iter())
+        if not has_text:
+            root_copy.set("data-scidrawing-text-free", "true")
+        else:
+            root_copy.attrib.pop("data-scidrawing-text-free", None)
         # Remove empty <defs/> so output stays minimal
         defs_el = root_copy.find("defs")
         if defs_el is not None and len(defs_el) == 0:
@@ -814,7 +910,11 @@ class Canvas:
         validate_svg: bool = True,
         check_palette: bool = False,
     ) -> Dict[str, Any]:
-        """Write sanitizer-verified SVG and schema-v1 `*.anchors.json` sidecar with exact SHA-256."""
+        """Write sanitizer-verified SVG and schema-v1 `*.anchors.json` sidecar with exact SHA-256.
+
+        Returns metadata including `"svg_path"`, `"svg_sha256"`, `"anchors_path"`, `"anchor_count"`,
+        `"viewbox"`, plus `"anchors"` (dict of written anchors) whenever the sidecar is written.
+        """
         svg_p = Path(svg_path)
         svg_p.parent.mkdir(parents=True, exist_ok=True)
         svg_text = self.to_svg()
@@ -869,6 +969,8 @@ class Canvas:
             "anchor_count": len(self._anchors),
             "viewbox": list(self.viewbox),
         }
+        if written_anchors is not None:
+            result["anchors"] = self.anchors
         if check_palette:
             result["palette_audit"] = self.check_palette()
         return result
@@ -981,11 +1083,14 @@ class IsoProjection:
         bevel_opacity: float = 0.45,
         opacity: Optional[float] = None,
         fill_opacity: Optional[float] = None,
+        color_role: Optional[str] = None,
         parent: Optional[ET.Element] = None,
     ) -> Dict[str, Tuple[float, float]]:
         """Draw a 3-face shaded isometric rectangular box using `<polygon>` elements only."""
         if dx <= 0 or dy <= 0 or dz <= 0:
             raise ValueError(f"iso_box extents (dx, dy, dz) must be positive, got ({dx}, {dy}, {dz})")
+        top_role = _validate_color_role(color_role)
+        wall_role = top_role or "shading"
         is_hex = _HEX_RE.fullmatch(fill) is not None
         auto_top, auto_left, auto_right = iso_face_shades(fill) if is_hex else (fill, fill, fill)
         tf = top_fill or auto_top
@@ -1007,9 +1112,9 @@ class IsoProjection:
         right_face = self.project_many([(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)])
         top_face = self.project_many([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)])
 
-        canvas.polygon(left_face, fill=lf, stroke=stroke, stroke_width=stroke_width, opacity=opacity, fill_opacity=fill_opacity, parent=parent)
-        canvas.polygon(right_face, fill=rf, stroke=stroke, stroke_width=stroke_width, opacity=opacity, fill_opacity=fill_opacity, parent=parent)
-        canvas.polygon(top_face, fill=tf, stroke=stroke, stroke_width=stroke_width, opacity=opacity, fill_opacity=fill_opacity, parent=parent)
+        canvas.polygon(left_face, fill=lf, stroke=stroke, stroke_width=stroke_width, opacity=opacity, fill_opacity=fill_opacity, color_role=wall_role, parent=parent)
+        canvas.polygon(right_face, fill=rf, stroke=stroke, stroke_width=stroke_width, opacity=opacity, fill_opacity=fill_opacity, color_role=wall_role, parent=parent)
+        canvas.polygon(top_face, fill=tf, stroke=stroke, stroke_width=stroke_width, opacity=opacity, fill_opacity=fill_opacity, color_role=top_role, parent=parent)
 
         if bevel_color and bevel_opacity > 0.0:
             canvas.polyline(
@@ -1017,6 +1122,7 @@ class IsoProjection:
                 stroke=bevel_color,
                 stroke_width=max(0.12, stroke_width * 1.1),
                 opacity=bevel_opacity,
+                color_role=wall_role,
                 parent=parent,
             )
             p_top = self.project(x1, y1, z1)
@@ -1029,6 +1135,7 @@ class IsoProjection:
                 stroke=bevel_color,
                 stroke_width=max(0.10, stroke_width * 0.85),
                 opacity=bevel_opacity * 0.6,
+                color_role=wall_role,
                 parent=parent,
             )
 
@@ -1056,6 +1163,7 @@ class IsoProjection:
         stroke_width: float = 0.18,
         opacity: Optional[float] = None,
         fill_opacity: Optional[float] = None,
+        color_role: Optional[str] = None,
         parent: Optional[ET.Element] = None,
     ) -> Dict[str, Tuple[float, float]]:
         """Extrude an arbitrary 2D polygon footprint vertically from `z0` to `z0 + dz`."""
@@ -1063,6 +1171,8 @@ class IsoProjection:
             raise ValueError("iso_prism footprint_xy requires at least 3 vertices.")
         if dz <= 0:
             raise ValueError(f"iso_prism dz must be positive, got {dz!r}")
+        top_role = _validate_color_role(color_role)
+        wall_role = top_role or "shading"
 
         pts = [(float(x), float(y)) for x, y in footprint_xy]
         area = _polygon_signed_area(pts)
@@ -1116,6 +1226,7 @@ class IsoProjection:
                 stroke_width=stroke_width,
                 opacity=opacity,
                 fill_opacity=fill_opacity,
+                color_role=wall_role,
                 parent=parent,
             )
 
@@ -1127,6 +1238,7 @@ class IsoProjection:
             stroke_width=stroke_width,
             opacity=opacity,
             fill_opacity=fill_opacity,
+            color_role=top_role,
             parent=parent,
         )
 
@@ -1155,6 +1267,7 @@ class IsoProjection:
         stroke_width: float = 0.18,
         opacity: Optional[float] = None,
         fill_opacity: Optional[float] = None,
+        color_role: Optional[str] = None,
         parent: Optional[ET.Element] = None,
     ) -> Dict[str, Tuple[float, float]]:
         """Draw a smooth isometric vertical cylinder using `<polygon>` elements only."""
@@ -1163,6 +1276,8 @@ class IsoProjection:
         segs = max(12, int(segments))
         if r <= 0 or h <= 0:
             raise ValueError(f"iso_cylinder radius and height must be positive, got ({radius!r}, {height!r})")
+        top_role = _validate_color_role(color_role)
+        wall_role = top_role or "shading"
 
         z1 = float(z0) + h
         auto_top, auto_left, auto_right = iso_face_shades(fill) if _HEX_RE.fullmatch(fill) else (fill, fill, fill)
@@ -1207,6 +1322,7 @@ class IsoProjection:
             stroke_width=stroke_width,
             opacity=opacity,
             fill_opacity=fill_opacity,
+            color_role=wall_role,
             parent=parent,
         )
 
@@ -1225,6 +1341,7 @@ class IsoProjection:
             stroke_width=stroke_width,
             opacity=opacity,
             fill_opacity=fill_opacity,
+            color_role=top_role,
             parent=parent,
         )
 
@@ -1239,6 +1356,7 @@ class IsoProjection:
 __all__ = [
     "Canvas",
     "IsoProjection",
+    "VALID_COLOR_ROLES",
     "audit_palette",
     "compose_transforms",
     "hex_to_rgb",
