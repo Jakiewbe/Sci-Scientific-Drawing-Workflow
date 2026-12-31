@@ -14,7 +14,7 @@ from sci_fig.backends.external_svg import (
     inspect_and_sanitize_external_svg,
 )
 from sci_fig.draw2d import Canvas, IsoProjection, shade_hex
-from sci_fig.validation.color_audit import audit_color_semantics
+from sci_fig.validation.color_audit import audit_color_semantics, wcag_contrast_ratio
 from sci_fig.validation.external_review import review_external_figure
 
 
@@ -132,6 +132,46 @@ def test_review_truly_washed_out_pale_rasters_still_trigger_low_contrast(tmp_pat
     rep_synth = review_external_figure(_save_300dpi_rgb(tmp_path / "pale_tri_bright.png", im_synth), journal="nature_double")
     assert "LOW_CONTRAST" in {f["code"] for f in rep_synth["findings"]}, rep_synth
     assert rep_synth["metrics"]["foreground_ink_contrast"] < 3.0
+
+    # Case F: white bg + 3 colors all with real WCAG < 1.5 (#FFD800, #00EEFF, #00F500)
+    # whose per-channel RGB median (#00EE00) would synthesize WCAG >= 1.5 -> MUST trigger LOW_CONTRAST!
+    tri_low = ("#FFD800", "#00EEFF", "#00F500")
+    assert all(wcag_contrast_ratio(c, "#FFFFFF") < 1.5 for c in tri_low)
+    assert wcag_contrast_ratio("#00EE00", "#FFFFFF") >= 1.5
+    im_tri_low = Image.new("RGB", (w, h), "#FFFFFF")
+    d_tri_low = ImageDraw.Draw(im_tri_low)
+    d_tri_low.rectangle((180, 200, 680, 900), fill=tri_low[0])
+    d_tri_low.rectangle((820, 200, 1320, 900), fill=tri_low[1])
+    d_tri_low.rectangle((1460, 200, 1960, 900), fill=tri_low[2])
+    rep_tri_low = review_external_figure(
+        _save_300dpi_rgb(tmp_path / "tri_low_rgb_median_trap.png", im_tri_low), journal="nature_double"
+    )
+    assert "LOW_CONTRAST" in {f["code"] for f in rep_tri_low["findings"]}, rep_tri_low
+    assert rep_tri_low["metrics"]["foreground_background_contrast"] < 1.5
+
+    # Case G: pastel bg + 0.45% black dots + 0.25% pale-gray patch (borrowing pale pixels cannot clear 0.5%!)
+    # Actual px_contrast >= 3.0 fraction is 0.45% < 0.5% -> MUST STILL trigger LOW_CONTRAST!
+    im_045 = Image.new("RGB", (w, h), "#FFFFFF")
+    d_045 = ImageDraw.Draw(im_045)
+    d_045.rectangle((180, 150, 1960, 1020), fill="#EAF7F2")
+    d_045.rectangle((260, 240, 367, 347), fill="#000000")  # 108*108 = 11664 / 2592000 = 0.45%
+    d_045.rectangle((460, 240, 539, 319), fill="#D8D8D8")  # 80*80 = 6400 / 2592000 = 0.25% (< 1.5 contrast)
+    rep_045 = review_external_figure(
+        _save_300dpi_rgb(tmp_path / "pastel_045pct_dots.png", im_045), journal="nature_double"
+    )
+    assert "LOW_CONTRAST" in {f["code"] for f in rep_045["findings"]}, rep_045
+
+    # Case H: pastel bg + >= 1.5% crisp #192E43 ink -> PASS without LOW_CONTRAST
+    im_18pct = Image.new("RGB", (2200, 1200), "#FFFFFF")
+    d_18pct = ImageDraw.Draw(im_18pct)
+    d_18pct.rectangle((180, 150, 2000, 1020), fill="#EAF7F2")
+    d_18pct.rectangle((300, 280, 520, 495), fill="#192E43")  # ~1.81% of frame
+    rep_18pct = review_external_figure(
+        _save_300dpi_rgb(tmp_path / "pastel_18pct_ink.png", im_18pct), journal="nature_double"
+    )
+    assert "LOW_CONTRAST" not in {f["code"] for f in rep_18pct["findings"]}, rep_18pct
+    assert rep_18pct["status"] == "PASS", rep_18pct
+    assert rep_18pct["metrics"]["foreground_ink_contrast"] >= 3.0
 
 
 # ---------------------------------------------------------------------------
@@ -280,9 +320,9 @@ def test_filled_outlined_glyph_paths_are_always_caught(tmp_path: Path):
     assert insp_pat.outlined_text_detected
     assert insp_pat.text_mode == "outlined_paths"
 
-    # 6. Deduplicated decorative defs: 20 lines reusing 1 <marker> triangle -> no_text (counted once!)
+    # 6. Deduplicated decorative defs: 20 lines (with fill="none") reusing 1 <marker> triangle -> no_text (counted once!)
     lines_with_marker = "".join(
-        f'<line x1="5" y1="{2 + i * 2}" x2="90" y2="{2 + i * 2}" stroke="#192E43" stroke-width="0.4" marker-end="url(#arr)"/>'
+        f'<line x1="5" y1="{2 + i * 2}" x2="90" y2="{2 + i * 2}" fill="none" stroke="#192E43" stroke-width="0.4" marker-end="url(#arr)"/>'
         for i in range(20)
     )
     svg_marker_reuse = tmp_path / "marker_reused_20.svg"
@@ -317,6 +357,40 @@ def test_filled_outlined_glyph_paths_are_always_caught(tmp_path: Path):
     insp_p20 = inspect_and_sanitize_external_svg(svg_pat_reuse, "p20")
     assert not insp_p20.outlined_text_detected
     assert insp_p20.text_mode == "no_text"
+
+    # 8. 20 <use> instances of a filled <polygon> glyph MUST trigger outlined_paths
+    poly_uses = "".join(f'<use href="#poly_glyph" x="{2 + i * 4.5:.1f}" y="10"/>' for i in range(20))
+    svg_use_poly = tmp_path / "outlined_use_polygon.svg"
+    svg_use_poly.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30">'
+        '<defs><polygon id="poly_glyph" points="0,0 2,0 2,4 0,4"/></defs>'
+        f'<g fill="#111111">{poly_uses}</g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_use_poly = inspect_and_sanitize_external_svg(svg_use_poly, "use_poly")
+    assert insp_use_poly.outlined_text_detected
+    assert insp_use_poly.text_mode == "outlined_paths"
+
+    # 9. <marker> containing 20 short <path> glyphs inheriting fill from <svg>/<g> ancestor
+    # referenced by <line fill="none" marker-end="url(#m)"/> MUST trigger outlined_paths!
+    marker_glyphs = "".join(
+        f'<path d="M {1 + i * 4} 2 L {3 + i * 4} 2 L {2 + i * 4} 6 Z"/>'
+        for i in range(20)
+    )
+    svg_marker_inh = tmp_path / "marker_inherited_fill_20.svg"
+    svg_marker_inh.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" fill="#192E43">'
+        '<defs><g fill="#0072B2"><marker id="m_glyphs" markerWidth="100" markerHeight="20" refX="0" refY="10">'
+        f"{marker_glyphs}"
+        "</marker></g></defs>"
+        '<line x1="5" y1="20" x2="95" y2="20" fill="none" stroke="#192E43" stroke-width="0.5" marker-end="url(#m_glyphs)"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_m_inh = inspect_and_sanitize_external_svg(svg_marker_inh, "m_inh")
+    assert insp_m_inh.outlined_text_detected
+    assert insp_m_inh.text_mode == "outlined_paths"
 
 
 def test_external_svg_sanitizer_enforces_strict_data_attribute_allowlist(tmp_path: Path):
@@ -557,10 +631,10 @@ def test_canvas_save_returns_anchors_key_and_dx_docstrings(tmp_path: Path):
     assert "anchors" in res_empty_explicit
     assert res_empty_explicit["anchors"] == {}
 
-    # No anchors and no anchors_path -> sidecar not written, "anchors" omitted
+    # No anchors and no anchors_path -> sidecar not written, "anchors" still present as {}
     res_no_anc = c_empty.save(tmp_path / "empty_b.svg")
     assert res_no_anc["anchors_path"] is None
-    assert "anchors" not in res_no_anc
+    assert "anchors" in res_no_anc and res_no_anc["anchors"] == {}
 
     # Docstring clarity for shade_hex and clip_rect
     assert "multiplicative" in (shade_hex.__doc__ or "").lower()

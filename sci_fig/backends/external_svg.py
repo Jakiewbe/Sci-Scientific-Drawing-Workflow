@@ -987,6 +987,24 @@ def _inspect_content(
     seen_decorative_paths: set[int] = set()
     vx, vy, vw, vh = view_box
     visits = 0
+    base_style = {"fill": "#000", "stroke": "none", "color": "#000"}
+    def_inherited: dict[int, tuple[dict[str, str], float, str | None]] = {}
+
+    def _collect_def_styles(
+        el: ET.Element,
+        inherited: dict[str, str],
+        parent_size: float,
+        color_role: str | None,
+    ) -> None:
+        if el.tag in {"marker", "pattern"}:
+            def_inherited[id(el)] = (inherited, parent_size, color_role)
+        computed_el = inherited | {k: v for k, v in el.attrib.items() if k in _PROPERTIES and v != "inherit"}
+        size_el = _size(el.attrib["font-size"], parent_size) if el.get("font-size") not in (None, "inherit") else parent_size
+        eff_role = el.get("data-color-role") or color_role
+        for child in el:
+            _collect_def_styles(child, computed_el, size_el, eff_role)
+
+    _collect_def_styles(root, base_style, 16.0, None)
 
     def walk(el: ET.Element, inherited: dict, parent_size: float, transforms: tuple[str, ...],
              refs: frozenset[str], *, referenced: bool = False, in_script: bool = False,
@@ -995,7 +1013,8 @@ def _inspect_content(
              sibling_start_idx: int = 0,
              affine: tuple[float, float, float, float, float, float] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
              color_role: str | None = None,
-             in_decorative: bool = False) -> None:
+             in_decorative: bool = False,
+             in_use: bool = False) -> None:
         nonlocal visits, glyph_like_paths
         visits += 1
         if visits > 200_000 or len(refs) > 32:
@@ -1070,6 +1089,13 @@ def _inspect_content(
                             glyph_like_paths += 1
                     else:
                         glyph_like_paths += 1
+            elif tag == "polygon" and in_use and not in_decorative:
+                fill_val = computed.get("fill", "#000").strip().lower()
+                if (
+                    fill_val not in ("none", "transparent")
+                    and _nonzero(computed.get("fill-opacity", "1"))
+                ):
+                    glyph_like_paths += 1
             painted = False
             channel_opacity = ("fill-opacity", "stroke-opacity")
             for channel, opacity in zip(("fill", "stroke"), channel_opacity):
@@ -1087,17 +1113,21 @@ def _inspect_content(
                 if ref:
                     target = ids[ref["id"]]
                     if target.tag == "pattern" and ref["id"] not in refs:
+                        p_style, p_size, p_role = def_inherited.get(
+                            id(target), (base_style, 16.0, None)
+                        )
                         walk(
                             target,
-                            computed,
-                            size,
+                            p_style,
+                            p_size,
                             transforms,
                             refs | {ref["id"]},
                             referenced=True,
                             in_script=is_script,
                             affine=affine,
-                            color_role=eff_color_role,
+                            color_role=p_role or eff_color_role,
                             in_decorative=True,
+                            in_use=False,
                         )
                     seen = {ref["id"]}
                     while target.tag in {"linearGradient", "radialGradient"}:
@@ -1206,22 +1236,28 @@ def _inspect_content(
                     affine=use_affine,
                     color_role=eff_color_role,
                     in_decorative=in_decorative,
+                    in_use=True,
                 )
         if visible and tag in _PAINTED:
             for marker in ("marker-start", "marker-mid", "marker-end"):
                 ref = _URL.search(computed.get(marker, ""))
                 if ref and ref["id"] not in refs:
+                    m_el = ids[ref["id"]]
+                    m_style, m_size, m_role = def_inherited.get(
+                        id(m_el), (base_style, 16.0, None)
+                    )
                     walk(
-                        ids[ref["id"]],
-                        computed,
-                        size,
+                        m_el,
+                        m_style,
+                        m_size,
                         transforms,
                         refs | {ref["id"]},
                         referenced=True,
                         in_script=is_script,
                         affine=affine,
-                        color_role=eff_color_role,
+                        color_role=m_role,
                         in_decorative=True,
+                        in_use=False,
                     )
         children = list(el)
         for idx, child in enumerate(children):
@@ -1239,9 +1275,10 @@ def _inspect_content(
                 affine=affine,
                 color_role=eff_color_role,
                 in_decorative=in_decorative,
+                in_use=in_use,
             )
 
-    walk(root, {"fill": "#000", "stroke": "none", "color": "#000"}, 16, (), frozenset())
+    walk(root, base_style, 16, (), frozenset())
     return texts, colors, gradient_colors, edge_warnings, role_excluded_colors, glyph_like_paths
 
 

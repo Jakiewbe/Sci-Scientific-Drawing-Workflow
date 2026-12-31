@@ -907,8 +907,8 @@ class Canvas:
     ) -> Dict[str, Any]:
         """Write sanitizer-verified SVG and schema-v1 `*.anchors.json` sidecar with exact SHA-256.
 
-        Returns metadata including `"svg_path"`, `"svg_sha256"`, `"anchors_path"`, `"anchor_count"`,
-        `"viewbox"`, plus `"anchors"` (dict of written anchors) whenever the sidecar is written.
+        Returns metadata including `"svg_path"`, `"svg_sha256"`, `"anchors_path"` (`str | None`),
+        `"anchor_count"`, `"viewbox"`, and `"anchors"` (dict of marked anchors, `{}` when empty).
         """
         svg_p = Path(svg_path)
         svg_p.parent.mkdir(parents=True, exist_ok=True)
@@ -963,9 +963,8 @@ class Canvas:
             "anchors_path": str(written_anchors) if written_anchors is not None else None,
             "anchor_count": len(self._anchors),
             "viewbox": list(self.viewbox),
+            "anchors": dict(self.anchors),
         }
-        if written_anchors is not None:
-            result["anchors"] = self.anchors
         if check_palette:
             result["palette_audit"] = self.check_palette()
         return result

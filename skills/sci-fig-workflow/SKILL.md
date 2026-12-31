@@ -35,12 +35,12 @@ Run `probe` (`scidrawing probe --redact-paths` / MCP `probe` — CLI already out
 Compose `layout: free_canvas` `flow.yaml`. Bind native `overlays` via `anchors_file: panel.anchors.json` + `{ref: <step_id>, anchor: <name>, offset_mm: [dx, dy]}` (`anchor` XOR `at`). Keep text, formulas (`CO_{2}`), arrows, legends & colorbars native.
 - **M1 `anchors_file` rule**: `fit: contain` (no `crop_uv`/`auto_trim`/`remove_bg`/`clip`) applies to **`image`/`photo` steps ONLY** (`plot_svg` rejects `fit` and uses `preserve_aspect: true` by default).
 - **Overlay Cheatsheet** (required keys):
-  - `text`: `pos`, `text`, `font_size_pt` (`>=7.0`/`8.0` strict); opt `align`, `w_mm`, `bg_color`, `bg_opacity`, `halo`
+  - `text`: `pos`, `text`; opt `font_size_pt` (`>=7.0`/`8.0`), `align`, `w_mm`, `bg_color`, `bg_opacity`, `halo`
   - `arrow`: `from`, `to`; opt `bend_mm`, `dashed`, `bidirectional`, `head_style: arrow|tbar|none` (`tbar` = inhibition `⊣`), `start_head_style`
-  - `elbow_callout`: `target`, `end` (or `end: auto`); opt `elbow`, `side`, `dot`, `halo`
+  - `elbow_callout`: `target`, `end` (`auto`), `text`; opt `elbow`, `side`, `dot`, `halo`
   - `legend`: `pos`, `entries: [{kind: swatch|circle|line|dashed|arrow, label, color}]`; opt `direction` (`horizontal`|`vertical`), `cols`
   - `divider` (`from`, `to`), `colorbar` (`pos`, `w_mm`, `h_mm`, `stops`, `ticks`), `zoom_connector` (`from_box`, `to_ref`)
-  - `scale_bar` (`pos`, `length_mm`, `label`), `ring` (`pos`, `r`/`rx`/`ry`), `box` (`pos`, `w`, `h`)
+  - `scale_bar` (`pos`, `length_mm`; opt `label`), `ring` (`pos`, `r`/`rx`/`ry`), `box` (`pos`, `w`, `h`)
 
 ```yaml
 layout: free_canvas

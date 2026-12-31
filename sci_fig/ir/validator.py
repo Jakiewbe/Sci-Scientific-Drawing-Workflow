@@ -474,6 +474,17 @@ def validate_ir_v1(
             errors.append(f"OVERLAY_INVALID {item['id']} ring outside canvas")
         if item["type"] == "arrow" and item.get("bend_mm") is not None and not math.isfinite(float(item["bend_mm"])):
             errors.append(f"OVERLAY_INVALID {item['id']} bend_mm must be finite")
+        if item["type"] == "arrow":
+            from sci_fig.compositor.open_canvas import _arrow_tbar_segments
+            for _, ((lx, ly), (rx, ry)) in _arrow_tbar_segments(item):
+                if (
+                    min(lx, rx) < -1e-6
+                    or max(lx, rx) > canvas["width"] + 1e-6
+                    or min(ly, ry) < -1e-6
+                    or max(ly, ry) > canvas["height"] + 1e-6
+                ):
+                    errors.append(f"OVERLAY_INVALID {item['id']} outside canvas")
+                    break
         if item["type"] == "ring" and (item.get("rx_mm", 0) <= 0 or item.get("ry_mm", 0) <= 0):
             errors.append(f"OVERLAY_INVALID {item['id']} ring radii must be positive")
         if item["type"] == "scale_bar" and item.get("y2_mm") != item["y_mm"]:

@@ -322,7 +322,7 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects, *, auto_ids=None
         binding = raw.get(key)
         if not isinstance(binding, dict):
             continue
-        extra_b = sorted(binding.keys() - _BINDING_KEYS)
+        extra_b = sorted(binding.keys() - _BINDING_KEYS, key=str)
         if extra_b:
             raise ValueError(
                 f"OVERLAY_INVALID {ctx} field '{key}': Unknown option(s): {extra_b}. "
@@ -351,7 +351,10 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects, *, auto_ids=None
                     f"OVERLAY_INVALID {ctx}: {key} references named anchor {anchor_name!r} on step {ref_step!r}, "
                     "which does not declare 'anchors_file'."
                 )
-            resolved_anchor = step_anchors[ref_step].resolve(anchor_name, allow_occluded=allow_occluded)
+            try:
+                resolved_anchor = step_anchors[ref_step].resolve(anchor_name, allow_occluded=allow_occluded)
+            except ValueError as exc:
+                raise ValueError(f"OVERLAY_INVALID {ctx}: {exc}") from exc
             uv = [resolved_anchor.uv[0], resolved_anchor.uv[1]]
         else:
             uv = binding.get("at")
@@ -365,7 +368,7 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects, *, auto_ids=None
         bindings[key] = canon_binding
         raw[key] = list(anchored(bindings[key], rects))
 
-    extra = sorted(raw.keys() - _ALL_OVERLAY_KEYS)
+    extra = sorted(raw.keys() - _ALL_OVERLAY_KEYS, key=str)
     if extra:
         raise ValueError(
             f"OVERLAY_INVALID {ctx}: Unknown option(s): {extra}. {_overlay_guidance(kind)}."
@@ -483,7 +486,7 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects, *, auto_ids=None
                     raise ValueError(
                         f"OVERLAY_INVALID {ctx} entries[{ei}]: each entry must be a mapping. {_overlay_guidance(kind)}."
                     )
-                extra_e = sorted(entry.keys() - {"kind", "label", "color", "fill"})
+                extra_e = sorted(entry.keys() - {"kind", "label", "color", "fill"}, key=str)
                 if extra_e:
                     raise ValueError(
                         f"OVERLAY_INVALID {ctx} entries[{ei}]: Unknown option(s): {extra_e}. "
@@ -499,7 +502,7 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects, *, auto_ids=None
         obj["to_ref"] = node_id(raw.get("to_ref"))
         box = raw.get("from_box")
         if isinstance(box, dict):
-            extra_fb = sorted(box.keys() - {"ref", "uv"})
+            extra_fb = sorted(box.keys() - {"ref", "uv"}, key=str)
             if extra_fb:
                 raise ValueError(
                     f"OVERLAY_INVALID {ctx} from_box: Unknown option(s): {extra_fb}. Valid keys: ref, uv."

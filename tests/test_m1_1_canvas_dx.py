@@ -14,6 +14,7 @@ Covers all 4 high-frequency canvas / overlay / init DX fixes:
 """
 from __future__ import annotations
 
+import json
 import math
 import re
 from pathlib import Path
@@ -29,12 +30,14 @@ from pptx.util import Mm
 from sci_fig.anchors import build_anchors_payload, sha256_file, write_anchors_sidecar
 from sci_fig.asset_specs import asset_to_ir
 from sci_fig.cli import main as cli_main
-from sci_fig.compositor.auto_layout import _callout_geometry
-from sci_fig.compositor.canvas_layout import _parts, resolve_callout_side
-from sci_fig.compositor.open_canvas import pptx_mark
+from sci_fig.compositor.auto_layout import _callout_geometry, _inspect_violations
+from sci_fig.compositor.canvas_layout import _parts, canvas_marks, resolve_callout_side
+from sci_fig.compositor.layout_guard import outside_canvas
+from sci_fig.compositor.open_canvas import mark_bounds, pptx_mark
 from sci_fig.deliver import deliver_figure
 from sci_fig.draw2d import Canvas, shade_hex
 from sci_fig.flow_specs import build_flow, flow_to_ir, load_flow_spec
+from sci_fig.ir.validator import validate_ir_v1
 from sci_fig.pptx_bridge import init_from_folder, sync_from_pptx
 from sci_fig.validation.critique import audit_figure_project
 from sci_fig.validation.external_review import review_external_figure
@@ -486,6 +489,98 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
     )
     assert len(none_head_style_parts) == 1 and none_head_style_parts[0]["type"] == "arrow"
 
+    # T-bar cap bounding box extends beyond canvas: (15, 3) -> (75, 3) with width_pt=1.2, head_size=5
+    # reaches y = 3 - 5.503 = -2.503 mm -> mark_bounds / outside_canvas / canvas_marks / auto_layout / audit --strict MUST flag!
+    clip_arrow = {
+        "id": "clip_tbar",
+        "type": "arrow",
+        "z_index": 5,
+        "x_mm": 15.0,
+        "y_mm": 3.0,
+        "x2_mm": 75.0,
+        "y2_mm": 3.0,
+        "width_pt": 1.2,
+        "head_style": "tbar",
+        "head_size": 5.0,
+        "color": "#192E43",
+    }
+    bb = mark_bounds(clip_arrow, "Arial")
+    assert bb[1] < -2.4, f"Expected T-bar cap top < -2.4 mm, got {bb}"
+    assert outside_canvas(bb, 180.0, 90.0)
+
+    # Curved T-bar arrow whose perpendicular cap extends outside top canvas edge
+    clip_curved = dict(clip_arrow, id="clip_tbar_curved", y_mm=6.0, y2_mm=6.0, bend_mm=-4.0, head_size=6.0)
+    assert outside_canvas(mark_bounds(clip_curved, "Arial"), 180.0, 90.0)
+
+    # Compile a clean project, then verify validate_ir_v1 / canvas_marks / auto_layout / audit --strict all catch it
+    clip_ir = _ir_with_overlay({
+        "id": "clip_tbar",
+        "type": "arrow",
+        "unit": "mm",
+        "from": [15, 3],
+        "to": [75, 3],
+        "width_pt": 1.2,
+        "head_style": "tbar",
+        "head_size": 5.0,
+    })
+    ir_errs = validate_ir_v1(clip_ir, base_dir=tmp_path)
+    assert any("clip_tbar" in e and "outside canvas" in e for e in ir_errs), ir_errs
+    with pytest.raises(ValueError, match="outside canvas"):
+        list(canvas_marks(clip_ir, tmp_path))
+    viol = _inspect_violations(clip_ir, {}, "Arial", 7.0)
+    assert any("outside_canvas" in m and "clip_tbar" in m for m in viol["messages"]), viol
+
+    ok_yaml = tmp_path / "tbar_ok_for_audit.yaml"
+    ok_yaml.write_text(
+        "layout: free_canvas\n"
+        "title: T-bar Clip Audit\n"
+        "canvas: [180.0, 90.0]\n"
+        "style: flat\n"
+        "steps:\n"
+        "  - id: s1\n"
+        "    unit: mm\n"
+        "    x: 10.0\n"
+        "    y: 5.0\n"
+        "    w: 160.0\n"
+        "    h: 80.0\n"
+        "    asset: {model: plot_svg, svg_file: base.svg, plotting_tool: draw2d}\n"
+        "overlays:\n"
+        "  - id: clip_tbar\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    from: [15.0, 20.0]\n"
+        "    to: [75.0, 20.0]\n"
+        "    width_pt: 1.2\n"
+        "    head_style: tbar\n"
+        "    head_size: 1.2\n",
+        encoding="utf-8",
+    )
+    clip_proj = tmp_path / "tbar_clip.project"
+    build_flow(ok_yaml, clip_proj, quality="preview")
+    # Mutate figure_ir.json to place T-bar cap outside canvas (y=-2.50 mm) and verify audit --strict fails cleanly
+    ir_file = clip_proj / "figure_ir.json"
+    ir_mut = json.loads(ir_file.read_text(encoding="utf-8"))
+    ir_mut["layout"]["overlays"][0].update({"y_mm": 3.0, "y2_mm": 3.0, "head_size": 5.0})
+    ir_file.write_text(json.dumps(ir_mut, indent=2), encoding="utf-8")
+    clip_audit = audit_figure_project(clip_proj, journal_preset="nature_double", base_dir=tmp_path)
+    assert clip_audit["overall_status"] == "FAIL", clip_audit["issues"]
+    assert any(
+        i["code"] in ("OVERLAY_INVALID", "OVERLAY_OUT_OF_CANVAS") and "clip_tbar" in (i["message"] + i["target_id"])
+        for i in clip_audit["issues"]
+    ), clip_audit["issues"]
+    assert cli_main(["audit", str(clip_proj), "--journal", "nature_double", "--base-dir", str(tmp_path), "--strict"]) == 1
+
+    # Direct Figure IR JSON Schema rejects head_style / start_head_style on non-arrow overlays (e.g. divider)
+    div_ir = _ir_with_overlay({"id": "div_ok", "type": "divider", "unit": "mm", "from": [10, 20], "to": [50, 20]})
+    div_ir["layout"]["overlays"][0]["head_style"] = "tbar"
+    div_errs = validate_ir_v1(div_ir, base_dir=tmp_path)
+    assert any(e.startswith("SCHEMA ") for e in div_errs), div_errs
+
+    div_ir_start = _ir_with_overlay({"id": "div_ok2", "type": "divider", "unit": "mm", "from": [10, 20], "to": [50, 20]})
+    div_ir_start["layout"]["overlays"][0]["start_head_style"] = "tbar"
+    div_errs_start = validate_ir_v1(div_ir_start, base_dir=tmp_path)
+    assert any(e.startswith("SCHEMA ") for e in div_errs_start), div_errs_start
+
 
 # ---------------------------------------------------------------------------
 # 2. Actionable overlay validation errors & plot_svg fit hint
@@ -635,6 +730,55 @@ def test_actionable_overlay_validation_errors_and_plot_svg_fit_hint(tmp_path: Pa
             [{"id": "bad_list_ov2", "type": []}],
         )
     assert "Invalid overlay type" in str(exc_list_type_plain.value)
+
+    # 2h. Mixed int/str unknown keys in overlay / binding / legend entry / zoom_connector raise ValueError (never TypeError)
+    with pytest.raises(ValueError) as exc_mixed_ov:
+        _compile_ir(
+            base_steps,
+            [{"id": "mix_ov", "type": "text", "pos": [20, 20], "text": "Hi", 1: "x", "bad": "y"}],
+        )
+    assert "overlay id=mix_ov (type=text)" in str(exc_mixed_ov.value)
+    assert "Unknown option(s)" in str(exc_mixed_ov.value)
+
+    with pytest.raises(ValueError) as exc_mixed_bind:
+        _compile_ir(
+            base_steps,
+            [{"id": "mix_b", "type": "text", "pos": {"ref": "p1", "at": [0.5, 0.5], 1: "x", "bad": "y"}, "text": "Hi"}],
+        )
+    assert "overlay id=mix_b (type=text)" in str(exc_mixed_bind.value)
+
+    # 2i. Missing and occluded named anchor resolve errors include overlay id and type context
+    svg_with_anc = tmp_path / "panel_anc.svg"
+    anc_file = tmp_path / "panel_anc.anchors.json"
+    c_anc = Canvas(100.0, 50.0)
+    c_anc.rect(5.0, 5.0, 90.0, 40.0, fill="#0072B2")
+    c_anc.mark_anchor("hidden_site", 50.0, 25.0, visibility="occluded")
+    c_anc.save(svg_with_anc, anchors_path=anc_file, validate_svg=True)
+    anc_steps = [
+        {
+            "id": "p_anc",
+            "unit": "mm",
+            "x": 10,
+            "y": 5,
+            "w": 160,
+            "h": 80,
+            "anchors_file": anc_file.name,
+            "asset": {"model": "plot_svg", "svg_file": svg_with_anc.name},
+        }
+    ]
+    with pytest.raises(ValueError) as exc_missing_anc:
+        _compile_ir(
+            anc_steps,
+            [{"id": "call_missing", "type": "elbow_callout", "target": {"ref": "p_anc", "anchor": "nonexistent"}, "end": [50, 20], "text": "Tip"}],
+        )
+    assert "overlay id=call_missing (type=elbow_callout)" in str(exc_missing_anc.value)
+
+    with pytest.raises(ValueError) as exc_occ_anc:
+        _compile_ir(
+            anc_steps,
+            [{"id": "call_occ", "type": "elbow_callout", "target": {"ref": "p_anc", "anchor": "hidden_site"}, "end": [50, 20], "text": "Tip"}],
+        )
+    assert "overlay id=call_occ (type=elbow_callout)" in str(exc_occ_anc.value)
 
 
 # ---------------------------------------------------------------------------
@@ -933,6 +1077,46 @@ def test_init_from_folder_title_ids_anchors_and_build(tmp_path: Path, monkeypatc
     assert copied_anc_rel != "assets/panel.anchors.json"
     assert copied_anc_rel.startswith("assets/panel_") and copied_anc_rel.endswith(".anchors.json")
     assert (out_ext / copied_anc_rel).read_bytes() == (src_ext / "panel.anchors.json").read_bytes()
+
+    # Cross-directory copy PermissionError on asset #1 warns & skips while asset #2 still scaffolds a valid flow.yaml
+    src_cp = tmp_path / "src_copy_perm"
+    out_cp = tmp_path / "out_copy_perm"
+    src_cp.mkdir()
+    _make_highres_png(src_cp / "a_blocked.png", (1200, 800), "#0072B2")
+    _make_highres_png(src_cp / "b_healthy.png", (1200, 800), "#D55E00")
+    orig_read_bytes = Path.read_bytes
+
+    def _perm_copy_read(self: Path) -> bytes:
+        if self.name == "a_blocked.png":
+            raise PermissionError("access denied copying asset")
+        return orig_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", _perm_copy_read)
+    try:
+        res_cp = init_from_folder(
+            src_cp,
+            out_yaml=out_cp / "flow.yaml",
+            journal="nature_double",
+            build_preview=False,
+        )
+    finally:
+        monkeypatch.setattr(Path, "read_bytes", orig_read_bytes)
+    assert any("a_blocked.png" in w and "during copy" in w for w in res_cp["warnings"]), res_cp["warnings"]
+    flow_cp = load_flow_spec(Path(res_cp["flow_yaml"]))
+    assert [s["id"] for s in flow_cp["steps"]] == ["b_healthy"]
+    assert (out_cp / flow_cp["steps"][0]["asset"]["image_file"]).is_file()
+
+    # If ALL assets fail copy with PermissionError, init_from_folder raises ValueError cleanly
+    src_cp_all = tmp_path / "src_copy_all_fail"
+    out_cp_all = tmp_path / "out_copy_all_fail"
+    src_cp_all.mkdir()
+    _make_highres_png(src_cp_all / "a_blocked.png", (1200, 800), "#0072B2")
+    monkeypatch.setattr(Path, "read_bytes", _perm_copy_read)
+    try:
+        with pytest.raises(ValueError, match="No readable open assets"):
+            init_from_folder(src_cp_all, out_yaml=out_cp_all / "flow.yaml", journal="nature_double", build_preview=False)
+    finally:
+        monkeypatch.setattr(Path, "read_bytes", orig_read_bytes)
 
 
 # ---------------------------------------------------------------------------

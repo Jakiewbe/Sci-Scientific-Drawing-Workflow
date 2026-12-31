@@ -22,7 +22,7 @@ from sci_fig.compositor.compiler import (
     _port_coords,
 )
 from sci_fig.compositor.layout_guard import measure_text_width_mm, outside_canvas, segment_intersects_bbox
-from sci_fig.compositor.open_canvas import mark_bounds
+from sci_fig.compositor.open_canvas import _arrow_tbar_segments, mark_bounds
 from sci_fig.ir.ssot import resolve_ssot_layout
 from sci_fig.ir.validator import validate_ir_v1
 from sci_fig.validation.color_audit import audit_color_semantics
@@ -95,6 +95,12 @@ def _audit_layout_bounds(ir: Dict[str, Any]) -> List[Dict[str, Any]]:
                 issues.append({"layer": "L4_LAYOUT", "code": "OVERLAY_TEXT_OUT_OF_CANVAS", "severity": "error",
                                "target_id": item["id"], "message": "Text exceeds the canvas at print size.",
                                "suggested_patch": {"hint": "Move the text inward or shorten the label"}})
+            elif item.get("type") == "arrow" and _arrow_tbar_segments(item) and outside_canvas(
+                mark_bounds(item, fig_font, cjk_font=fig_cjk), w, h
+            ):
+                issues.append({"layer": "L4_LAYOUT", "code": "OVERLAY_OUT_OF_CANVAS", "severity": "error",
+                               "target_id": item["id"], "message": "Arrow T-bar cap extends beyond the canvas.",
+                               "suggested_patch": {"hint": "Move the arrow inward or reduce head_size"}})
     for n in ir.get("layout", {}).get("nodes", []):
         nid = str(n.get("node_id", "<unknown>"))
         vals = (n.get("x_mm"), n.get("y_mm"), n.get("w_mm"), n.get("h_mm"))

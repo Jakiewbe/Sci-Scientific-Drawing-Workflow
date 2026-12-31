@@ -412,7 +412,8 @@
               {"if": {"properties": {"type": {"const": "legend"}}}, "then": {"required": ["entries"]}},
               {"if": {"properties": {"type": {"const": "text"}}}, "then": {"required": ["text"]}},
               {"if": {"properties": {"type": {"const": "box"}}}, "then": {"required": ["w_mm", "h_mm"]}},
-              {"if": {"properties": {"type": {"enum": ["arrow", "scale_bar", "divider"]}}}, "then": {"required": ["x2_mm", "y2_mm"]}}
+              {"if": {"properties": {"type": {"enum": ["arrow", "scale_bar", "divider"]}}}, "then": {"required": ["x2_mm", "y2_mm"]}},
+              {"if": {"properties": {"type": {"not": {"const": "arrow"}}}}, "then": {"not": {"anyOf": [{"required": ["head_style"]}, {"required": ["start_head_style"]}]}}}
             ]
           }
         },

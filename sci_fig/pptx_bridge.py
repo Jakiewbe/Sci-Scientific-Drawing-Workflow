@@ -308,6 +308,12 @@ def init_from_folder(
         ) as exc:
             warnings.append(f"Skipping unreadable asset '{asset_path.name}': {exc}")
             continue
+        try:
+            rel_path = _resolve_asset_rel_path(asset_path, yaml_path.parent)
+        except OSError as exc:
+            warnings.append(f"Skipping unreadable asset '{asset_path.name}' during copy: {exc}")
+            continue
+        info["rel_path"] = rel_path
         inspected.append((asset_path, info))
 
     if not inspected:
@@ -420,7 +426,7 @@ def init_from_folder(
         for asset_path, info, w_mm, h_mm in items:
             letter = _panel_letter(panel_idx)
             step_id = assigned_step_ids[panel_idx]
-            rel_path = _resolve_asset_rel_path(asset_path, yaml_path.parent)
+            rel_path = info["rel_path"]
             if _has_cjk(asset_path.name):
                 cjk_detected = True
 

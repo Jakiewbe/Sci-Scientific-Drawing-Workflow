@@ -168,31 +168,29 @@ def _review_image(path, spec, width, findings, *, check_text_residue=True, expec
             findings.append(_finding("EDGE_CLIPPED", "Foreground reaches the edge.", "Inspect for clipping or increase margins."))
         if occupancy < .06:
             findings.append(_finding("EXCESSIVE_WHITESPACE", "The foreground occupies under 6% of the frame.", "Tighten the canvas."))
+        total_pixels = im.width * im.height
         fg_pixels = data[mask]
-        fg = np.median(fg_pixels, axis=0).astype(int)
         bg_hex = "#%02x%02x%02x" % tuple(bg)
-        contrast = wcag_contrast_ratio("#%02x%02x%02x" % tuple(fg), bg_hex)
-        # Compute high-contrast foreground ink stratum (>=80th percentile of distance from bg,
-        # covering >=0.5% of total sampled pixels) using exact per-pixel WCAG contrast so
-        # per-channel RGB medians can never synthesize nonexistent high-contrast colors.
-        min_ink_px = 0.005 * (im.width * im.height)
+        # Compute exact per-pixel WCAG contrast against estimated background so
+        # per-channel RGB medians can never synthesize nonexistent contrast.
         fg_lin = srgb_to_linear(fg_pixels.astype(np.float64) / 255.0)
         fg_lum = 0.2126 * fg_lin[:, 0] + 0.7152 * fg_lin[:, 1] + 0.0722 * fg_lin[:, 2]
         bg_lum = relative_luminance(bg_hex)
         px_contrast = (np.maximum(fg_lum, bg_lum) + 0.05) / (np.minimum(fg_lum, bg_lum) + 0.05)
-        dists = np.linalg.norm(fg_pixels - bg, axis=1)
-        p80 = float(np.percentile(dists, 80))
-        strict_mask = dists > p80
-        ink_mask = strict_mask if int(np.count_nonzero(strict_mask)) >= min_ink_px else (dists >= p80)
-        if int(np.count_nonzero(ink_mask)) >= min_ink_px:
-            ink_contrast = float(np.median(px_contrast[ink_mask]))
-        if contrast < 1.5 and (ink_contrast is None or ink_contrast < 3.0) and fg_pixels.shape[0] >= min_ink_px:
-            # Handle smooth pastel gradient fills where p80 lies inside the gradient while
-            # >=0.5% of total sampled pixels still carry >=3.0:1 WCAG ink contrast.
-            hc_mask = px_contrast >= 3.0
-            if int(np.count_nonzero(hc_mask)) >= min_ink_px:
-                ink_contrast = float(np.median(px_contrast[hc_mask]))
-        if contrast < 1.5 and (ink_contrast is None or ink_contrast < 3.0):
+        contrast = float(np.median(px_contrast))
+
+        high_mask = px_contrast >= 3.0
+        high_fraction = int(np.count_nonzero(high_mask)) / float(total_pixels)
+        if high_fraction >= 0.005:
+            ink_contrast = float(np.median(px_contrast[high_mask]))
+        else:
+            dists = np.linalg.norm(fg_pixels - bg, axis=1)
+            p80 = float(np.percentile(dists, 80))
+            strict_mask = dists > p80
+            ink_top20_mask = strict_mask if np.any(strict_mask) else (dists >= p80)
+            if np.any(ink_top20_mask):
+                ink_contrast = float(np.median(px_contrast[ink_top20_mask]))
+        if contrast < 1.5 and not (high_fraction >= 0.005 and ink_contrast is not None and ink_contrast >= 3.0):
             findings.append(_finding("LOW_CONTRAST", "Median foreground and estimated background have low contrast.",
                                      "Check text and boundaries on both white and grey."))
     quant = rgb.quantize(colors=12)

@@ -196,10 +196,6 @@ def _text_layout(item, font, cjk_font=None):
     return wrapped, bounds, pad
 
 
-def mark_bounds(item, font, cjk_font=None):
-    return _text_layout(item, font, cjk_font=cjk_font)[1]
-
-
 def _resolve_overlay_arrow_heads(item):
     end_style = item.get("head_style", "arrow")
     if "start_head_style" in item and item["start_head_style"] is not None:
@@ -209,6 +205,77 @@ def _resolve_overlay_arrow_heads(item):
     else:
         start_style = "none"
     return start_style, end_style
+
+
+def _arrow_tbar_segments(item):
+    """Return `[(role, ((lx, ly), (rx, ry))), ...]` for any T-bar caps on an arrow overlay."""
+    if item.get("type") != "arrow":
+        return []
+    start_style, end_style = _resolve_overlay_arrow_heads(item)
+    if start_style != "tbar" and end_style != "tbar":
+        return []
+    from sci_fig.compositor.svg_arrows import _quad_eval, _unit_vec, tbar_endpoints
+
+    p0 = (float(item["x_mm"]), float(item["y_mm"]))
+    p2 = (float(item["x2_mm"]), float(item["y2_mm"]))
+    bend = item.get("bend_mm")
+    if bend:
+        p1 = ((p0[0] + p2[0]) * 0.5, (p0[1] + p2[1]) * 0.5 + float(bend))
+        pts = [_quad_eval(p0, p1, p2, i / 24.0) for i in range(25)]
+        path_len = sum(
+            math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+            for i in range(1, len(pts))
+        )
+        dir_s = _unit_vec(p0[0] - p1[0], p0[1] - p1[1]) or _unit_vec(p0[0] - p2[0], p0[1] - p2[1])
+        dir_e = _unit_vec(p2[0] - p1[0], p2[1] - p1[1]) or _unit_vec(p2[0] - p0[0], p2[1] - p0[1])
+    else:
+        dx, dy = p2[0] - p0[0], p2[1] - p0[1]
+        path_len = math.hypot(dx, dy)
+        unit = _unit_vec(dx, dy)
+        dir_s = (-unit[0], -unit[1]) if unit is not None else None
+        dir_e = unit
+
+    stroke_mm = float(item.get("width_pt", 1)) * 25.4 / 72.0
+    factor = float(item.get("head_size", 1))
+    segments = []
+    for role, hstyle, tip, direction in (
+        ("start", start_style, p0, dir_s),
+        ("end", end_style, p2, dir_e),
+    ):
+        if hstyle != "tbar" or direction is None:
+            continue
+        seg = tbar_endpoints(
+            tip,
+            direction,
+            stroke_width_mm=stroke_mm,
+            head_size=factor,
+            path_length=path_len,
+        )
+        if seg is not None:
+            segments.append((role, seg))
+    return segments
+
+
+def mark_bounds(item, font, cjk_font=None):
+    if item.get("type") == "arrow":
+        tbar_segs = _arrow_tbar_segments(item)
+        if tbar_segs:
+            if item.get("text") or item.get("label"):
+                x0, y0, x1, y1 = _text_layout(item, font, cjk_font=cjk_font)[1]
+            else:
+                xs = [float(item["x_mm"]), float(item["x2_mm"])]
+                ys = [float(item["y_mm"]), float(item["y2_mm"])]
+                if item.get("bend_mm"):
+                    xs.append((xs[0] + xs[1]) * 0.5)
+                    ys.append((ys[0] + ys[1]) * 0.5 + float(item["bend_mm"]) * 0.5)
+                x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+            for _, ((lx, ly), (rx, ry)) in tbar_segs:
+                x0 = min(x0, lx, rx)
+                y0 = min(y0, ly, ry)
+                x1 = max(x1, lx, rx)
+                y1 = max(y1, ly, ry)
+            return (x0, y0, x1, y1)
+    return _text_layout(item, font, cjk_font=cjk_font)[1]
 
 
 def svg_mark(item, parent, defs, markers, font, sizes, boxes, cjk_font=None):
@@ -393,7 +460,6 @@ def pptx_mark(item, slide, font, sizes, cjk_font=None):
             dash.set("val", "dash")
             line.append(dash)
         if kind == "arrow":
-            from sci_fig.compositor.svg_arrows import _quad_eval, _unit_vec, tbar_endpoints
             start_style, end_style = _resolve_overlay_arrow_heads(item)
             factor = float(item.get("head_size", 1))
             size = "sm" if factor < 1 else ("lg" if factor > 1 else "med")
@@ -410,48 +476,13 @@ def pptx_mark(item, slide, font, sizes, cjk_font=None):
                 tail = OxmlElement("a:tailEnd")
                 tail.set("type", "none")
                 line.append(tail)
-            if start_style == "tbar" or end_style == "tbar":
-                p0 = (float(x), float(y))
-                p2 = (float(item["x2_mm"]), float(item["y2_mm"]))
-                bend = item.get("bend_mm")
-                if bend:
-                    p1 = ((p0[0] + p2[0]) * 0.5, (p0[1] + p2[1]) * 0.5 + float(bend))
-                    pts = [_quad_eval(p0, p1, p2, i / 24.0) for i in range(25)]
-                    path_len = sum(
-                        math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
-                        for i in range(1, len(pts))
-                    )
-                    dir_s = _unit_vec(p0[0] - p1[0], p0[1] - p1[1]) or _unit_vec(p0[0] - p2[0], p0[1] - p2[1])
-                    dir_e = _unit_vec(p2[0] - p1[0], p2[1] - p1[1]) or _unit_vec(p2[0] - p0[0], p2[1] - p0[1])
-                else:
-                    dx, dy = p2[0] - p0[0], p2[1] - p0[1]
-                    path_len = math.hypot(dx, dy)
-                    unit = _unit_vec(dx, dy)
-                    dir_s = (-unit[0], -unit[1]) if unit is not None else None
-                    dir_e = unit
-                stroke_mm = float(stroke) * 25.4 / 72.0
-                for role, hstyle, tip, direction in (
-                    ("start", start_style, p0, dir_s),
-                    ("end", end_style, p2, dir_e),
-                ):
-                    if hstyle != "tbar" or direction is None:
-                        continue
-                    seg = tbar_endpoints(
-                        tip,
-                        direction,
-                        stroke_width_mm=stroke_mm,
-                        head_size=factor,
-                        path_length=path_len,
-                    )
-                    if seg is None:
-                        continue
-                    (lx, ly), (rx, ry) = seg
-                    cap = _add_pptx_connector(
-                        slide, f"__scidrawing_tbar_{role}:{name}", (lx, ly, rx, ry), dashed=False, arrow=False
-                    )
-                    cap.line.color.rgb = RGBColor(*hex_to_rgb(ink))
-                    cap.line.width = Pt(stroke)
-                    cap.line._get_or_add_ln().set("cap", "flat")
+            for role, ((lx, ly), (rx, ry)) in _arrow_tbar_segments(item):
+                cap = _add_pptx_connector(
+                    slide, f"__scidrawing_tbar_{role}:{name}", (lx, ly, rx, ry), dashed=False, arrow=False
+                )
+                cap.line.color.rgb = RGBColor(*hex_to_rgb(ink))
+                cap.line.width = Pt(stroke)
+                cap.line._get_or_add_ln().set("cap", "flat")
     if item.get("text") or item.get("label"):
         eff_cjk = item.get("cjk_font_family") or cjk_font or _figure_cjk.get()
         text, bounds, pad, _y_base, _x_svg, eff_ls, inset_x = _text_layout_detail(item, font, cjk_font=eff_cjk)

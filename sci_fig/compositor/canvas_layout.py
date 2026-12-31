@@ -217,6 +217,16 @@ def canvas_marks(ir, base, chrome=None):
                 b = m.get(axis+"2_mm",a+(m.get(span,0) if m["type"]=="box" else 0))
                 if min(a-m.get(r,0),b)<-1e-6 or max(a+m.get(r,0),b)>size[key]+1e-6:
                     raise ValueError(f"OVERLAY_INVALID {m['id']} outside canvas")
+            if m["type"] == "arrow":
+                from sci_fig.compositor.open_canvas import _arrow_tbar_segments
+                for _, ((lx, ly), (rx, ry)) in _arrow_tbar_segments(m):
+                    if (
+                        min(lx, rx) < -1e-6
+                        or max(lx, rx) > size["width"] + 1e-6
+                        or min(ly, ry) < -1e-6
+                        or max(ly, ry) > size["height"] + 1e-6
+                    ):
+                        raise ValueError(f"OVERLAY_INVALID {m['id']} outside canvas")
             yield m
 
 
