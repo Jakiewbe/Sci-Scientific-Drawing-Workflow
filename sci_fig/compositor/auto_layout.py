@@ -16,7 +16,7 @@ from PIL import Image, ImageOps
 from sci_fig.asset_specs import allowed, color, load_asset_spec, number, resolve_spec_path
 from sci_fig.backends.external_svg import _view_box as _svg_view_box, resolve_external_svg_file
 from sci_fig.backends.open_assets import IMAGE_TYPES, read_asset, resolve_asset
-from sci_fig.compositor.canvas_layout import _parts, layer_rects, resolve_mark
+from sci_fig.compositor.canvas_layout import _parts, layer_rects, resolve_callout_side, resolve_mark
 from sci_fig.compositor.chem_text import figure_cjk_context as _figure_cjk_context
 from sci_fig.compositor.layout_guard import (
     BBox,
@@ -1033,7 +1033,7 @@ def _callout_geometry(
     x, y = float(m["x_mm"]), float(m["y_mm"])
     u, v = float(m["x2_mm"]), float(m["y2_mm"])
     pt = float(m.get("font_size_pt", 9.0))
-    side = m.get("side", "right" if u >= x else "left")
+    side = resolve_callout_side(m)
     if side in ("left", "right"):
         knee = (x + math.copysign(min(abs(v - y), 0.75 * abs(u - x)), u - x), v)
         start = (u + (1.0 if side == "right" else -1.0), v)
@@ -1876,7 +1876,7 @@ def _clamp_overlay_to_canvas(
         u, v = float(item["x2_mm"]), float(item["y2_mm"])
         pt = float(item.get("font_size_pt", 9.0))
         tw, above, below, _ = _callout_text_metrics(item, font, cjk_font=cjk_font)
-        side = item.get("side", "right" if u >= tx else "left")
+        side = resolve_callout_side(item)
 
         # Flip side if current side cannot physically fit
         if side == "right" and W - _EDGE_PAD_MM - 1.0 - tw < _EDGE_PAD_MM:
@@ -2022,7 +2022,7 @@ def _best_local_escape_callout(
     """Find minimal-displacement conflict-free (u, v, side, elbow) for a movable elbow_callout."""
     tx, ty = float(item["x_mm"]), float(item["y_mm"])
     ou, ov = float(item["x2_mm"]), float(item["y2_mm"])
-    oside = item.get("side", "right" if ou >= tx else "left")
+    oside = resolve_callout_side(item)
     pt = float(item.get("font_size_pt", 9.0))
     tw, above, below, th = _callout_text_metrics(item, font, cjk_font=cjk_font)
     v_off = pt * 0.24 + 1.0

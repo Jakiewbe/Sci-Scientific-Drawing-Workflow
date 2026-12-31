@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import io
+import math
 import xml.etree.ElementTree as ET
 
 from PIL import Image
@@ -199,6 +200,17 @@ def mark_bounds(item, font, cjk_font=None):
     return _text_layout(item, font, cjk_font=cjk_font)[1]
 
 
+def _resolve_overlay_arrow_heads(item):
+    end_style = item.get("head_style", "arrow")
+    if "start_head_style" in item and item["start_head_style"] is not None:
+        start_style = item["start_head_style"]
+    elif item.get("bidirectional"):
+        start_style = end_style if end_style != "none" else "arrow"
+    else:
+        start_style = "none"
+    return start_style, end_style
+
+
 def svg_mark(item, parent, defs, markers, font, sizes, boxes, cjk_font=None):
     from sci_fig.compositor.svg_arrows import append_svg_arrow_line, append_svg_arrow_quad
     name, kind = item["id"], item["type"]
@@ -228,7 +240,7 @@ def svg_mark(item, parent, defs, markers, font, sizes, boxes, cjk_font=None):
     elif kind != "text":
         if kind == "arrow":
             head_size = float(item.get("head_size", 1))
-            bidir = bool(item.get("bidirectional"))
+            start_style, end_style = _resolve_overlay_arrow_heads(item)
             dashed = bool(item.get("dashed"))
             if item.get("bend_mm"):
                 cx, cy = (x + item["x2_mm"]) / 2, (y + item["y2_mm"]) / 2 + float(item["bend_mm"])
@@ -243,8 +255,10 @@ def svg_mark(item, parent, defs, markers, font, sizes, boxes, cjk_font=None):
                     color=ink,
                     stroke_width_mm=stroke_mm,
                     head_size=head_size,
-                    arrow_end=True,
-                    arrow_start=bidir,
+                    arrow_end=end_style != "none",
+                    arrow_start=start_style != "none",
+                    head_style=end_style,
+                    start_head_style=start_style,
                     dashed=dashed,
                     group_id=name,
                 )
@@ -258,8 +272,10 @@ def svg_mark(item, parent, defs, markers, font, sizes, boxes, cjk_font=None):
                     color=ink,
                     stroke_width_mm=stroke_mm,
                     head_size=head_size,
-                    arrow_end=True,
-                    arrow_start=bidir,
+                    arrow_end=end_style != "none",
+                    arrow_start=start_style != "none",
+                    head_style=end_style,
+                    start_head_style=start_style,
                     dashed=dashed,
                     group_id=name,
                 )
@@ -377,12 +393,65 @@ def pptx_mark(item, slide, font, sizes, cjk_font=None):
             dash.set("val", "dash")
             line.append(dash)
         if kind == "arrow":
-            factor = item.get("head_size", 1)
+            from sci_fig.compositor.svg_arrows import _quad_eval, _unit_vec, tbar_endpoints
+            start_style, end_style = _resolve_overlay_arrow_heads(item)
+            factor = float(item.get("head_size", 1))
             size = "sm" if factor < 1 else ("lg" if factor > 1 else "med")
-            for side in (["headEnd", "tailEnd"] if item.get("bidirectional") else ["tailEnd"]):
-                head = OxmlElement("a:"+side)
+            if start_style == "arrow":
+                head = OxmlElement("a:headEnd")
                 head.attrib.update({"type": "triangle", "w": size, "len": size})
                 line.append(head)
+            if end_style == "arrow":
+                tail = OxmlElement("a:tailEnd")
+                tail.attrib.update({"type": "triangle", "w": size, "len": size})
+                line.append(tail)
+            else:
+                # Explicit OOXML type="none" draws zero arrowhead while preserving native arrow identity.
+                tail = OxmlElement("a:tailEnd")
+                tail.set("type", "none")
+                line.append(tail)
+            if start_style == "tbar" or end_style == "tbar":
+                p0 = (float(x), float(y))
+                p2 = (float(item["x2_mm"]), float(item["y2_mm"]))
+                bend = item.get("bend_mm")
+                if bend:
+                    p1 = ((p0[0] + p2[0]) * 0.5, (p0[1] + p2[1]) * 0.5 + float(bend))
+                    pts = [_quad_eval(p0, p1, p2, i / 24.0) for i in range(25)]
+                    path_len = sum(
+                        math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+                        for i in range(1, len(pts))
+                    )
+                    dir_s = _unit_vec(p0[0] - p1[0], p0[1] - p1[1]) or _unit_vec(p0[0] - p2[0], p0[1] - p2[1])
+                    dir_e = _unit_vec(p2[0] - p1[0], p2[1] - p1[1]) or _unit_vec(p2[0] - p0[0], p2[1] - p0[1])
+                else:
+                    dx, dy = p2[0] - p0[0], p2[1] - p0[1]
+                    path_len = math.hypot(dx, dy)
+                    unit = _unit_vec(dx, dy)
+                    dir_s = (-unit[0], -unit[1]) if unit is not None else None
+                    dir_e = unit
+                stroke_mm = float(stroke) * 25.4 / 72.0
+                for role, hstyle, tip, direction in (
+                    ("start", start_style, p0, dir_s),
+                    ("end", end_style, p2, dir_e),
+                ):
+                    if hstyle != "tbar" or direction is None:
+                        continue
+                    seg = tbar_endpoints(
+                        tip,
+                        direction,
+                        stroke_width_mm=stroke_mm,
+                        head_size=factor,
+                        path_length=path_len,
+                    )
+                    if seg is None:
+                        continue
+                    (lx, ly), (rx, ry) = seg
+                    cap = _add_pptx_connector(
+                        slide, f"{name}_tbar_{role}", (lx, ly, rx, ry), dashed=False, arrow=False
+                    )
+                    cap.line.color.rgb = RGBColor(*hex_to_rgb(ink))
+                    cap.line.width = Pt(stroke)
+                    cap.line._get_or_add_ln().set("cap", "flat")
     if item.get("text") or item.get("label"):
         eff_cjk = item.get("cjk_font_family") or cjk_font or _figure_cjk.get()
         text, bounds, pad, _y_base, _x_svg, eff_ls, inset_x = _text_layout_detail(item, font, cjk_font=eff_cjk)
