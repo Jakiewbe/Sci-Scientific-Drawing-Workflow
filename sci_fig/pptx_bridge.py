@@ -9,6 +9,7 @@ import shutil
 from pathlib import Path
 from statistics import median
 from typing import Any
+from xml.etree import ElementTree as ET
 
 from PIL import Image, ImageOps
 from pptx import Presentation
@@ -239,8 +240,17 @@ def init_from_folder(
 
     inspected: list[tuple[Path, dict[str, Any]]] = []
     for asset_path in candidates:
-        info = _inspect_open_asset(asset_path)
+        try:
+            info = _inspect_open_asset(asset_path)
+        except (OSError, ValueError, Image.UnidentifiedImageError, ET.ParseError) as exc:
+            warnings.append(f"Skipping unreadable asset '{asset_path.name}': {exc}")
+            continue
         inspected.append((asset_path, info))
+
+    if not inspected:
+        raise ValueError(
+            f"No readable open assets ({sorted(_ALL_SUPPORTED_EXTS)}) found in {src_dir}"
+        )
 
     n = len(inspected)
     if cols is not None:

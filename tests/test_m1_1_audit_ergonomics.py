@@ -128,7 +128,7 @@ def test_review_truly_washed_out_pale_rasters_still_trigger_low_contrast(tmp_pat
 
 
 def test_draw2d_120_curved_stroke_only_paths_classify_as_no_text(tmp_path: Path):
-    """A text-free draw2d SVG with 120 curved fill='none' <path> tails must be text_mode=='no_text'."""
+    """Text-free draw2d SVGs with 120 curved fill='none' <path> tails (hex or rgba stroke) classify as no_text."""
     c = Canvas(120.0, 60.0, title="Bilayer tails")
     for i in range(120):
         x = 4.0 + (i % 60) * 1.85
@@ -140,14 +140,26 @@ def test_draw2d_120_curved_stroke_only_paths_classify_as_no_text(tmp_path: Path)
     svg_path = tmp_path / "bilayer_tails.svg"
     c.save(svg_path)
     raw = svg_path.read_text(encoding="utf-8")
-    assert 'data-scidrawing-source="draw2d"' in raw
-    assert 'data-scidrawing-text-free="true"' in raw
+    assert "data-scidrawing-" not in raw
 
     insp = inspect_and_sanitize_external_svg(svg_path, "tails")
     assert not insp.outlined_text_detected
     assert insp.text_mode == "no_text"
-    assert insp.root.get("data-scidrawing-source") == "draw2d"
-    assert insp.root.get("data-scidrawing-text-free") == "true"
+
+    # Also verify 120 curved fill="none" paths with CSS rgba(0,0,0,0.5) stroke classify as no_text
+    c_rgba = Canvas(120.0, 60.0, title="Bilayer tails rgba")
+    for i in range(120):
+        x = 4.0 + (i % 60) * 1.85
+        y0 = 18.0 if i < 60 else 42.0
+        dy = 10.0 if i < 60 else -10.0
+        d = f"M {x:.2f} {y0:.2f} Q {x + 0.6:.2f} {y0 + dy * 0.5:.2f} {x:.2f} {y0 + dy:.2f}"
+        c_rgba.path(d, fill="none", stroke="rgba(0,0,0,0.5)", stroke_width=0.22)
+
+    svg_rgba = tmp_path / "bilayer_tails_rgba.svg"
+    c_rgba.save(svg_rgba)
+    insp_rgba = inspect_and_sanitize_external_svg(svg_rgba, "tails_rgba")
+    assert not insp_rgba.outlined_text_detected
+    assert insp_rgba.text_mode == "no_text"
 
 
 def test_stroke_only_paths_inherited_or_zero_fill_opacity_are_never_outlined_text(tmp_path: Path):
@@ -180,222 +192,73 @@ def test_stroke_only_paths_inherited_or_zero_fill_opacity_are_never_outlined_tex
     assert insp_b.text_mode == "no_text"
 
 
-def test_draw2d_filled_schematic_paths_no_text_while_real_outlined_glyphs_still_fail(tmp_path: Path):
-    """Verified text-free draw2d geometry passes as no_text, while real filled glyph paths STILL trigger outlined_paths."""
-    # 1. Legitimate draw2d filled curved vesicles/droplets (scattered, stroked, zero text)
-    c = Canvas(120.0, 80.0)
-    for idx in range(30):
-        cx = 10.0 + (idx % 6) * 18.0
-        cy = 10.0 + (idx // 6) * 14.0
-        d = f"M {cx - 4:.2f} {cy:.2f} Q {cx:.2f} {cy - 5:.2f} {cx + 4:.2f} {cy:.2f} Q {cx:.2f} {cy + 4:.2f} {cx - 4:.2f} {cy:.2f} Z"
-        c.path(d, fill="#0072B2", stroke="#192E43", stroke_width=0.25)
-    svg_geom = tmp_path / "draw2d_vesicles.svg"
-    c.save(svg_geom)
-    insp_geom = inspect_and_sanitize_external_svg(svg_geom, "ves")
-    assert not insp_geom.outlined_text_detected
-    assert insp_geom.text_mode == "no_text"
+def test_filled_outlined_glyph_paths_are_always_caught(tmp_path: Path):
+    """24 filled <path> glyphs (bare, with colored bg rects, stroked, or <use>-expanded) MUST trigger outlined_paths."""
+    glyph_paths = [
+        f'<path d="M {4 + i * 3.5:.1f} 12 L {6 + i * 3.5:.1f} 12 L {5 + i * 3.5:.1f} 16 Z" fill="#111111"/>'
+        for i in range(24)
+    ]
 
-    # 2. External non-draw2d SVG with 25 filled short paths (no text) -> MUST STILL trigger outlined_paths!
-    glyphs = "".join(
-        f'<path d="M {4 + i * 3} 10 L {5 + i * 3} 14 L {3 + i * 3} 14 Z" fill="#111111"/>'
-        for i in range(25)
-    )
-    svg_out = tmp_path / "outlined_generic.svg"
-    svg_out.write_text(
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30">{glyphs}</svg>',
+    # 1. Bare 24 filled glyph paths
+    svg_bare = tmp_path / "outlined_bare.svg"
+    svg_bare.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30">{"".join(glyph_paths)}</svg>',
         encoding="utf-8",
     )
-    insp_out = inspect_and_sanitize_external_svg(svg_out, "out")
-    assert insp_out.outlined_text_detected
-    assert insp_out.text_mode == "outlined_paths"
+    insp_bare = inspect_and_sanitize_external_svg(svg_bare, "bare")
+    assert insp_bare.outlined_text_detected
+    assert insp_bare.text_mode == "outlined_paths"
 
-    # 3. Real Matplotlib/Illustrator glyph IDs MUST STILL trigger even if draw2d tags are spoofed!
-    svg_spoof_id = tmp_path / "spoof_id.svg"
-    svg_spoof_id.write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30" '
-        'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
+    # 2. Filled glyph paths over colored background rects AND with visible/invisible strokes
+    svg_bg_stroked = tmp_path / "outlined_bg_stroked.svg"
+    svg_bg_stroked.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30">'
+        '<rect x="0" y="0" width="100" height="30" fill="#EAF7F2" data-color-role="zone_tint"/>'
+        + "".join(
+            p.replace('fill="#111111"/>', 'fill="#111111" stroke="rgba(0,0,0,0.5)" stroke-width="0.3"/>')
+            for p in glyph_paths
+        )
+        + "</svg>",
+        encoding="utf-8",
+    )
+    insp_bg = inspect_and_sanitize_external_svg(svg_bg_stroked, "bg")
+    assert insp_bg.outlined_text_detected
+    assert insp_bg.text_mode == "outlined_paths"
+
+    # 3. Matplotlib <use>-expanded filled glyph paths (>= 20)
+    uses = "".join(f'<use href="#g_glyph" x="{4 + i * 3.5:.1f}" y="12"/>' for i in range(24))
+    svg_use = tmp_path / "outlined_use.svg"
+    svg_use.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30">'
+        '<defs><path id="g_glyph" d="M 0 0 L 2 0 L 1 4 Z"/></defs>'
+        f'<g fill="#111111">{uses}</g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_use = inspect_and_sanitize_external_svg(svg_use, "use")
+    assert insp_use.outlined_text_detected
+    assert insp_use.text_mode == "outlined_paths"
+
+    # 4. Real Matplotlib/Illustrator glyph IDs always trigger outlined_paths
+    svg_id = tmp_path / "outlined_glyph_id.svg"
+    svg_id.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30">'
         '<path id="DejaVuSans-41" d="M 4 10 L 6 14 L 2 14 Z" fill="#000"/>'
         "</svg>",
         encoding="utf-8",
     )
-    insp_spoof_id = inspect_and_sanitize_external_svg(svg_spoof_id, "sid")
-    assert insp_spoof_id.outlined_text_detected
-    assert insp_spoof_id.text_mode == "outlined_paths"
-
-    # 4. Baseline-aligned varied unstroked closed glyph cluster MUST STILL trigger even with spoofed draw2d tags!
-    cluster = []
-    for i in range(22):
-        x = 5.0 + i * 3.2
-        variant = i % 5
-        if variant == 0:
-            d = f"M {x:.1f} 12 L {x + 1.2:.1f} 12 L {x + 1.6:.1f} 16 L {x:.1f} 16 Z"
-        elif variant == 1:
-            d = f"M {x:.1f} 12.2 C {x + 1.5:.1f} 12.2 {x + 1.8:.1f} 15.8 {x:.1f} 16 Z"
-        elif variant == 2:
-            d = f"M {x:.1f} 12.5 L {x + 2.0:.1f} 12.5 L {x + 1.0:.1f} 16 Z"
-        elif variant == 3:
-            d = f"M {x:.1f} 11.8 L {x + 0.9:.1f} 11.8 L {x + 0.9:.1f} 16 L {x:.1f} 16 Z"
-        else:
-            d = f"M {x:.1f} 12.1 Q {x + 1.9:.1f} 14.0 {x + 0.2:.1f} 16 L {x + 1.8:.1f} 16 Z"
-        cluster.append(f'<path d="{d}" fill="#111111"/>')
-    svg_spoof_cluster = tmp_path / "spoof_cluster.svg"
-    svg_spoof_cluster.write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
-        'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
-        + "".join(cluster)
-        + "</svg>",
-        encoding="utf-8",
-    )
-    insp_cluster = inspect_and_sanitize_external_svg(svg_spoof_cluster, "cl")
-    assert insp_cluster.outlined_text_detected
-    assert insp_cluster.text_mode == "outlined_paths"
-
-    # 4b. Invisible-stroke bypass attempts (stroke-width="0" and stroke-opacity="0") MUST STILL trigger!
-    for suffix, extra_attr in (
-        ("sw0", 'stroke="#111111" stroke-width="0"'),
-        ("sw0px", 'stroke="#111111" stroke-width="0px"'),
-        ("so0", 'stroke="#111111" stroke-opacity="0"'),
-    ):
-        svg_inv_stroke = tmp_path / f"spoof_inv_stroke_{suffix}.svg"
-        svg_inv_stroke.write_text(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
-            'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
-            + "".join(p.replace('fill="#111111"/>', f'fill="#111111" {extra_attr}/>') for p in cluster)
-            + "</svg>",
-            encoding="utf-8",
-        )
-        insp_inv = inspect_and_sanitize_external_svg(svg_inv_stroke, f"inv_{suffix}")
-        assert insp_inv.outlined_text_detected, f"Invisible stroke ({extra_attr}) bypassed outlined_paths detection"
-        assert insp_inv.text_mode == "outlined_paths"
-
-    # 4c. Fill-alias bypass attempt (#000, #000000, black, rgb(0,0,0)) MUST bucket identically and trigger!
-    fill_aliases = ("#000", "#000000", "black", "rgb(0,0,0)")
-    aliased_cluster = [
-        p.replace('fill="#111111"', f'fill="{fill_aliases[idx % len(fill_aliases)]}"')
-        for idx, p in enumerate(cluster)
-    ]
-    svg_alias_cluster = tmp_path / "spoof_fill_aliases.svg"
-    svg_alias_cluster.write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
-        'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
-        + "".join(aliased_cluster)
-        + "</svg>",
-        encoding="utf-8",
-    )
-    insp_alias = inspect_and_sanitize_external_svg(svg_alias_cluster, "alias")
-    assert insp_alias.outlined_text_detected, "Fill alias alternation bypassed outlined_paths detection"
-    assert insp_alias.text_mode == "outlined_paths"
-
-    # 4d. Zero-alpha gradient stroke & rgba(...,0) / #00000000 MUST still trigger outlined_paths,
-    # while visible fractional rgba(0,0,0,0.5) stroke on valid stroked draw2d shapes MUST pass as no_text!
-    svg_zero_grad = tmp_path / "spoof_zero_alpha_grad.svg"
-    svg_zero_grad.write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
-        'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
-        "<defs>"
-        '<linearGradient id="zero_alpha_grad">'
-        '<stop offset="0" stop-color="#111111" stop-opacity="0"/>'
-        '<stop offset="1" stop-color="#000000" stop-opacity="0"/>'
-        "</linearGradient>"
-        '<linearGradient id="zero_chain_grad" href="#zero_alpha_grad"/>'
-        "</defs>"
-        + "".join(
-            p.replace('fill="#111111"/>', 'fill="#111111" stroke="url(#zero_chain_grad)" stroke-width="0.5"/>')
-            for p in cluster
-        )
-        + "</svg>",
-        encoding="utf-8",
-    )
-    insp_zgrad = inspect_and_sanitize_external_svg(svg_zero_grad, "zgrad")
-    assert insp_zgrad.outlined_text_detected, "Zero-alpha gradient stroke bypassed outlined_paths detection"
-    assert insp_zgrad.text_mode == "outlined_paths"
-
-    for suffix, inv_stroke in (
-        ("rgba0", 'stroke="rgba(0,0,0,0)" stroke-width="0.5"'),
-        ("hex8_0", 'stroke="#11111100" stroke-width="0.5"'),
-    ):
-        svg_rgba0 = tmp_path / f"spoof_{suffix}.svg"
-        svg_rgba0.write_text(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
-            'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
-            + "".join(p.replace('fill="#111111"/>', f'fill="#111111" {inv_stroke}/>') for p in cluster)
-            + "</svg>",
-            encoding="utf-8",
-        )
-        insp_r0 = inspect_and_sanitize_external_svg(svg_rgba0, suffix)
-        assert insp_r0.outlined_text_detected, f"Invisible {inv_stroke} bypassed outlined_paths detection"
-        assert insp_r0.text_mode == "outlined_paths"
-
-    # Genuine outlined text cluster even WITH visible stroke="rgba(0,0,0,0.5)" MUST STILL be caught as outlined_paths!
-    svg_stroked_word = tmp_path / "spoof_stroked_word_rgba.svg"
-    svg_stroked_word.write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
-        'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
-        + "".join(
-            p.replace('fill="#111111"/>', 'fill="#0072B2" stroke="rgba(0,0,0,0.5)" stroke-width="0.35"/>')
-            for p in cluster[:10]
-        )
-        + "</svg>",
-        encoding="utf-8",
-    )
-    insp_sword = inspect_and_sanitize_external_svg(svg_stroked_word, "sword")
-    assert insp_sword.outlined_text_detected, "Genuine stroked outlined word bypassed outlined_paths detection"
-    assert insp_sword.text_mode == "outlined_paths"
-
-    # Non-text stroked shapes: 24 identical repeated stroked icons along a baseline (< 5 distinct shapes)
-    # + 120 curved fill="none" paths with stroke="rgba(0,0,0,0.5)" MUST pass cleanly as no_text!
-    repeated_icons = "".join(
-        f'<path d="M {4.0 + i * 3.8:.1f} 12 Q {5.2 + i * 3.8:.1f} 9 {6.4 + i * 3.8:.1f} 12 '
-        f'Q {5.2 + i * 3.8:.1f} 15 {4.0 + i * 3.8:.1f} 12 Z" '
-        'fill="#0072B2" stroke="rgba(0,0,0,0.5)" stroke-width="0.35"/>'
-        for i in range(24)
-    )
-    svg_rep_icons = tmp_path / "valid_repeated_stroked_icons.svg"
-    svg_rep_icons.write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
-        'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
-        + repeated_icons
-        + "</svg>",
-        encoding="utf-8",
-    )
-    insp_rep = inspect_and_sanitize_external_svg(svg_rep_icons, "rep")
-    assert not insp_rep.outlined_text_detected, "Repeated non-text stroked icons falsely triggered outlined_paths"
-    assert insp_rep.text_mode == "no_text"
-
-    curved_rgba_tails = "".join(
-        f'<path d="M {2.0 + (i % 60) * 1.6:.1f} {10 if i < 60 else 28} '
-        f'Q {2.6 + (i % 60) * 1.6:.1f} {14 if i < 60 else 24} '
-        f'{2.0 + (i % 60) * 1.6:.1f} {18 if i < 60 else 20}" '
-        'fill="none" stroke="rgba(0,0,0,0.5)" stroke-width="0.25"/>'
-        for i in range(120)
-    )
-    svg_rgba_curves = tmp_path / "valid_rgba_curves.svg"
-    svg_rgba_curves.write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
-        'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
-        + curved_rgba_tails
-        + "</svg>",
-        encoding="utf-8",
-    )
-    insp_rcurves = inspect_and_sanitize_external_svg(svg_rgba_curves, "rcurves")
-    assert not insp_rcurves.outlined_text_detected, "Curved fill='none' rgba-stroked paths falsely triggered outlined_paths"
-    assert insp_rcurves.text_mode == "no_text"
-
-    # 5. Canvas with a <text> element must NOT tag data-scidrawing-text-free="true"
-    c_txt = Canvas(60.0, 30.0)
-    t = c_txt.add("text", x=10, y=15, font_family="Arial", font_size=4)
-    t.text = "Hello"
-    assert 'data-scidrawing-text-free="true"' not in c_txt.to_svg()
+    insp_id = inspect_and_sanitize_external_svg(svg_id, "gid")
+    assert insp_id.outlined_text_detected
+    assert insp_id.text_mode == "outlined_paths"
 
 
 def test_external_svg_sanitizer_enforces_strict_data_attribute_allowlist(tmp_path: Path):
-    """Only strictly validated data-color-role / data-scidrawing-* values are permitted."""
+    """Only strictly validated non-root data-color-role values are permitted; removed data-scidrawing-* are rejected."""
     bad_cases = [
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" data-color-role="zone_tint"><rect width="5" height="5" fill="#D62728"/></svg>',
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="5" height="5" data-color-role="bypass"/></svg>',
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" data-scidrawing-source="illustrator"><rect width="5" height="5"/></svg>',
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" data-scidrawing-text-free="yes"><rect width="5" height="5"/></svg>',
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g data-scidrawing-source="draw2d"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" data-scidrawing-source="draw2d"><rect width="5" height="5"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" data-scidrawing-text-free="true"><rect width="5" height="5"/></svg>',
     ]
     for idx, xml in enumerate(bad_cases):
         p = tmp_path / f"bad_{idx}.svg"

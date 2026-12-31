@@ -36,11 +36,10 @@ _ATTRIBUTES = _PROPERTIES | frozenset("""
     href gradientUnits gradientTransform spreadMethod offset clipPathUnits
     maskUnits maskContentUnits markerUnits markerWidth markerHeight refX refY orient
     patternUnits patternContentUnits patternTransform overflow data-script
-    data-color-role data-scidrawing-source data-scidrawing-text-free
+    data-color-role
     {http://www.w3.org/XML/1998/namespace}space
 """.split())
 _COLOR_ROLES = frozenset(("shading", "zone_tint"))
-_PATH_TOKEN = re.compile(r"[MmZzLlHhVvCcSsQqTtAa]|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 _DECLARATION = re.compile(r"<!\s*(?:DOCTYPE|ENTITY)\b", re.I)
 _FORBIDDEN_VALUE = re.compile(r"javascript\s*:|vbscript\s*:|data\s*:\s*text/html|@import|[\\\x00-\x08\x0e-\x1f]", re.I)
 _ID = r"[^\s#'\"()<>\\]+"
@@ -966,179 +965,6 @@ def _normalize_baseline_shifts(
     return trusted_script_dys
 
 
-def _path_geometry_transformed(
-    d: str,
-    affine: tuple[float, float, float, float, float, float],
-) -> tuple[float, float, float, float, tuple[float, float, str, float, float]] | None:
-    """Return transformed `(min_x, min_y, max_x, max_y, shape_sig)` for an SVG path `d`."""
-    tokens = _PATH_TOKEN.findall(d)
-    if not tokens:
-        return None
-    pts: list[tuple[float, float]] = []
-    cmds: list[str] = []
-    cx = cy = sx = sy = 0.0
-    cmd = ""
-    i = 0
-    n = len(tokens)
-    while i < n:
-        tok = tokens[i]
-        if tok.isalpha():
-            cmd = tok
-            cmds.append(tok.upper())
-            i += 1
-            if cmd in ("Z", "z"):
-                cx, cy = sx, sy
-            continue
-        if not cmd:
-            break
-        try:
-            if cmd in ("M", "m", "L", "l", "T", "t"):
-                if i + 1 >= n:
-                    break
-                x, y = float(tokens[i]), float(tokens[i + 1])
-                i += 2
-                if cmd.islower():
-                    cx, cy = cx + x, cy + y
-                else:
-                    cx, cy = x, y
-                if cmd in ("M", "m"):
-                    sx, sy = cx, cy
-                    cmd = "l" if cmd == "m" else "L"
-                pts.append((cx, cy))
-            elif cmd in ("H", "h"):
-                x = float(tokens[i])
-                i += 1
-                cx = cx + x if cmd == "h" else x
-                pts.append((cx, cy))
-            elif cmd in ("V", "v"):
-                y = float(tokens[i])
-                i += 1
-                cy = cy + y if cmd == "v" else y
-                pts.append((cx, cy))
-            elif cmd in ("C", "c"):
-                if i + 5 >= n:
-                    break
-                nums = [float(tokens[i + k]) for k in range(6)]
-                i += 6
-                if cmd == "c":
-                    pts.append((cx + nums[0], cy + nums[1]))
-                    pts.append((cx + nums[2], cy + nums[3]))
-                    cx, cy = cx + nums[4], cy + nums[5]
-                else:
-                    pts.append((nums[0], nums[1]))
-                    pts.append((nums[2], nums[3]))
-                    cx, cy = nums[4], nums[5]
-                pts.append((cx, cy))
-            elif cmd in ("S", "s", "Q", "q"):
-                if i + 3 >= n:
-                    break
-                nums = [float(tokens[i + k]) for k in range(4)]
-                i += 4
-                if cmd.islower():
-                    pts.append((cx + nums[0], cy + nums[1]))
-                    cx, cy = cx + nums[2], cy + nums[3]
-                else:
-                    pts.append((nums[0], nums[1]))
-                    cx, cy = nums[2], nums[3]
-                pts.append((cx, cy))
-            elif cmd in ("A", "a"):
-                if i + 6 >= n:
-                    break
-                x, y = float(tokens[i + 5]), float(tokens[i + 6])
-                i += 7
-                cx, cy = (cx + x, cy + y) if cmd == "a" else (x, y)
-                pts.append((cx, cy))
-            else:
-                i += 1
-        except ValueError:
-            break
-    if not pts:
-        return None
-    a, b, c, d_m, e, f = affine
-    xs = [a * px + c * py + e for px, py in pts]
-    ys = [b * px + d_m * py + f for px, py in pts]
-    if not all(math.isfinite(v) for v in xs + ys):
-        return None
-    x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
-    w, h = x1 - x0, y1 - y0
-    if w <= 0.0 or h <= 0.0:
-        return None
-    norm_cx = round(((sum(xs) / len(xs)) - x0) / w, 1)
-    norm_cy = round(((sum(ys) / len(ys)) - y0) / h, 1)
-    shape_sig = (round(w, 2), round(h, 2), "".join(cmds), norm_cx, norm_cy)
-    return (x0, y0, x1, y1, shape_sig)
-
-
-def _has_glyph_text_cluster(
-    filled_short_paths: list[tuple[str, tuple[float, float, float, float, float, float]]],
-    view_box: tuple[float, float, float, float],
-) -> bool:
-    """Detect baseline-aligned clusters of >=8 small closed paths with >=5 distinct normalized shapes."""
-    _, _, vw, vh = view_box
-    if vw <= 0 or vh <= 0 or len(filled_short_paths) < 8:
-        return False
-    geom_items: list[tuple[float, float, float, float, float, float, tuple[float, float, str, float, float]]] = []
-    for d, affine in filled_short_paths:
-        if "z" not in d.lower():
-            continue
-        geom = _path_geometry_transformed(d, affine)
-        if geom is None:
-            continue
-        x0, y0, x1, y1, shape_sig = geom
-        w, h = x1 - x0, y1 - y0
-        if not (0.0 < w <= 0.15 * vw and 0.0 < h <= 0.15 * vh):
-            continue
-        geom_items.append((x0, y0, x1, y1, w, h, shape_sig))
-
-    def _check_axis(
-        items: list[tuple[float, float, float, float, float, float, tuple[float, float, str, float, float]]],
-        vertical: bool,
-    ) -> bool:
-        if len(items) < 8:
-            return False
-        # Sort by baseline coordinate (y1 for horizontal text, x1 for vertical text).
-        ordered = sorted(items, key=(lambda it: (it[2], it[1])) if vertical else (lambda it: (it[3], it[0])))
-        bands: list[list[tuple[float, float, float, float, float, float, tuple[float, float, str, float, float]]]] = []
-        for it in ordered:
-            base = it[2] if vertical else it[3]
-            size = it[4] if vertical else it[5]
-            placed = False
-            for band in reversed(bands):
-                ref = band[-1]
-                ref_base = ref[2] if vertical else ref[3]
-                ref_size = ref[4] if vertical else ref[5]
-                tol = 0.6 * max(size, ref_size, 1e-3)
-                if abs(base - ref_base) <= tol and abs(size - ref_size) <= 0.9 * max(size, ref_size, 1e-3):
-                    band.append(it)
-                    placed = True
-                    break
-            if not placed:
-                bands.append([it])
-        for band in bands:
-            if len(band) < 8:
-                continue
-            band.sort(key=(lambda it: it[1]) if vertical else (lambda it: it[0]))
-            advances = sorted(it[5] if vertical else it[4] for it in band)
-            med_adv = advances[len(advances) // 2]
-            if med_adv <= 0:
-                continue
-            run = [band[0]]
-            for nxt in band[1:]:
-                prev = run[-1]
-                gap = (nxt[1] - prev[3]) if vertical else (nxt[0] - prev[2])
-                if -0.6 * med_adv <= gap <= 3.5 * med_adv:
-                    run.append(nxt)
-                else:
-                    if len(run) >= 8 and len({g[6] for g in run}) >= 5:
-                        return True
-                    run = [nxt]
-            if len(run) >= 8 and len({g[6] for g in run}) >= 5:
-                return True
-        return False
-
-    return _check_axis(geom_items, vertical=False) or _check_axis(geom_items, vertical=True)
-
-
 def _inspect_content(
     root: ET.Element,
     ids: dict[str, ET.Element],
@@ -1150,14 +976,14 @@ def _inspect_content(
     set[str],
     list[dict[str, object]],
     set[str],
-    list[tuple[str, tuple[float, float, float, float, float, float]]],
+    int,
 ]:
     texts: list[SvgText] = []
     colors: set[str] = set()
     gradient_colors: set[str] = set()
     role_excluded_colors: set[str] = set()
     edge_warnings: list[dict[str, object]] = []
-    filled_short_paths: list[tuple[str, tuple[float, float, float, float, float, float]]] = []
+    glyph_like_paths = 0
     vx, vy, vw, vh = view_box
     visits = 0
 
@@ -1169,7 +995,7 @@ def _inspect_content(
              affine: tuple[float, float, float, float, float, float] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
              color_role: str | None = None,
              in_decorative: bool = False) -> None:
-        nonlocal visits
+        nonlocal visits, glyph_like_paths
         visits += 1
         if visits > 200_000 or len(refs) > 32:
             _reject("SVG reference expansion exceeds inspection limits")
@@ -1236,7 +1062,7 @@ def _inspect_content(
                     and fill_val not in ("none", "transparent")
                     and _nonzero(computed.get("fill-opacity", "1"))
                 ):
-                    filled_short_paths.append((d_attr, affine))
+                    glyph_like_paths += 1
             painted = False
             channel_opacity = ("fill-opacity", "stroke-opacity")
             for channel, opacity in zip(("fill", "stroke"), channel_opacity):
@@ -1409,7 +1235,7 @@ def _inspect_content(
             )
 
     walk(root, {"fill": "#000", "stroke": "none", "color": "#000"}, 16, (), frozenset())
-    return texts, colors, gradient_colors, edge_warnings, role_excluded_colors, filled_short_paths
+    return texts, colors, gradient_colors, edge_warnings, role_excluded_colors, glyph_like_paths
 
 
 def inspect_and_sanitize_external_svg(
@@ -1463,10 +1289,6 @@ def inspect_and_sanitize_external_svg(
                 _reject(f"unsupported data-script value: {value}")
             if attr == "data-color-role" and (el is root or value not in _COLOR_ROLES):
                 _reject(f"unsupported data-color-role value: {value}")
-            if attr == "data-scidrawing-source" and (el is not root or value != "draw2d"):
-                _reject(f"unsupported data-scidrawing-source value: {value}")
-            if attr == "data-scidrawing-text-free" and (el is not root or value not in ("true", "false")):
-                _reject(f"unsupported data-scidrawing-text-free value: {value}")
             if attr == "href":
                 if el.tag == "image":
                     if not re.fullmatch(r"data:image/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}", value):
@@ -1523,20 +1345,9 @@ def inspect_and_sanitize_external_svg(
         gradient_colors,
         edge_warnings,
         role_excluded_colors,
-        filled_short_paths,
+        glyph_like_paths,
     ) = _inspect_content(root, ids, view_box, trusted_script_dys)
-    glyph_like_paths = len(filled_short_paths)
-    is_draw2d_text_free = (
-        root.get("data-scidrawing-source") == "draw2d"
-        and root.get("data-scidrawing-text-free") == "true"
-        and not texts
-    )
-    if not texts:
-        if is_draw2d_text_free:
-            if glyph_like_paths >= 8:
-                outlined |= _has_glyph_text_cluster(filled_short_paths, view_box)
-        elif glyph_like_paths >= 20:
-            outlined = True
+    outlined |= not texts and glyph_like_paths >= 20
 
     for el in root.iter():
         for attr, value in el.attrib.items():

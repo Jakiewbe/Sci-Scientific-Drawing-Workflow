@@ -280,7 +280,6 @@ class Canvas:
                 "width": f"{_fmt_num(w, 3)}mm",
                 "height": f"{_fmt_num(h, 3)}mm",
                 "viewBox": f"{_fmt_num(ox, 3)} {_fmt_num(oy, 3)} {_fmt_num(w, 3)} {_fmt_num(h, 3)}",
-                "data-scidrawing-source": "draw2d",
             },
         )
         if title:
@@ -891,12 +890,6 @@ class Canvas:
     def to_svg(self) -> str:
         """Render clean, indented UTF-8 SVG text."""
         root_copy = ET.fromstring(ET.tostring(self.root, encoding="unicode"))
-        root_copy.set("data-scidrawing-source", "draw2d")
-        has_text = any(el.tag.rsplit("}", 1)[-1] == "text" for el in root_copy.iter())
-        if not has_text:
-            root_copy.set("data-scidrawing-text-free", "true")
-        else:
-            root_copy.attrib.pop("data-scidrawing-text-free", None)
         # Remove empty <defs/> so output stays minimal
         defs_el = root_copy.find("defs")
         if defs_el is not None and len(defs_el) == 0:
