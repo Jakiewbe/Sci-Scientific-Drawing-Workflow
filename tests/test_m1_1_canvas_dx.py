@@ -361,6 +361,74 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
     assert rt_by_id["a_tbar_end"]["text"] == "Updated Label"
     assert rt_by_id["a"]["text"] == "Blocks"
 
+    # Legacy PPTX collision disambiguation: BOTH explicit text overlay 'a_tbar_end' AND later-drawn legacy
+    # bare-line T-bar cap ALSO named 'a_tbar_end' on the same slide (emulating a pre-namespace legacy PPTX)
+    legacy_coll_yaml = tmp_path / "legacy_collision_disambig.yaml"
+    legacy_coll_yaml.write_text(
+        "layout: free_canvas\n"
+        "title: Legacy Collision Disambiguation\n"
+        "canvas: [183.0, 90.0]\n"
+        "style: flat\n"
+        "steps:\n"
+        "  - id: bg\n"
+        "    unit: mm\n"
+        "    x: 11.5\n"
+        "    y: 5.0\n"
+        "    w: 160.0\n"
+        "    h: 80.0\n"
+        "    asset: {model: plot_svg, svg_file: signaling.svg, plotting_tool: draw2d}\n"
+        "overlays:\n"
+        "  - id: a_tbar_end\n"
+        "    type: text\n"
+        "    unit: mm\n"
+        "    pos: [120.0, 20.0]\n"
+        "    text: 'Original Label'\n"
+        "    font_size_pt: 8.0\n"
+        "  - id: a\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    from: [48.0, 38.0]\n"
+        "    to: [112.0, 38.0]\n"
+        "    head_style: tbar\n"
+        "    color: '#192E43'\n",
+        encoding="utf-8",
+    )
+    lc_proj = tmp_path / "legacy_coll.project"
+    lc_built = build_flow(legacy_coll_yaml, lc_proj, quality="preview")
+
+    def _make_legacy_colliding_pptx(out_p: Path, *, nudge_cap: bool = False, edit_text: bool = False) -> Path:
+        p = Presentation(str(lc_built["pptx_path"]))
+        for sh in p.slides[0].shapes:
+            if sh.name == "__scidrawing_tbar_end:a":
+                sh.name = "a_tbar_end"
+                if nudge_cap:
+                    sh.left += Mm(5.0)
+                    sh.top += Mm(2.0)
+            elif edit_text and sh.name == "a_tbar_end" and sh.has_text_frame:
+                sh.text_frame.clear()
+                sh.text_frame.paragraphs[0].add_run().text = "Edited Text Box"
+        p.save(str(out_p))
+        return out_p
+
+    # Case 1: untouched colliding legacy PPTX -> 0 spurious changes & 0 warnings
+    lc_untouched = _make_legacy_colliding_pptx(tmp_path / "lc_untouched.pptx")
+    lc_noop = sync_from_pptx(lc_untouched, legacy_coll_yaml, dry_run=True, backup=False)
+    assert lc_noop["changes"] == [] and lc_noop["warnings"] == [], lc_noop
+
+    # Case 2: nudge ONLY the legacy bare-line cap 'a_tbar_end' -> 0 changes & detached-cap warning!
+    lc_nudged = _make_legacy_colliding_pptx(tmp_path / "lc_cap_nudged.pptx", nudge_cap=True)
+    lc_cap_res = sync_from_pptx(lc_nudged, legacy_coll_yaml, dry_run=True, backup=False)
+    assert lc_cap_res["changes"] == [], lc_cap_res
+    assert any("a_tbar_end" in w and "'a'" in w for w in lc_cap_res["warnings"]), lc_cap_res
+
+    # Case 3: edit ONLY the user text shape 'a_tbar_end' -> text syncs cleanly with 0 warnings!
+    lc_text_ed = _make_legacy_colliding_pptx(tmp_path / "lc_text_edited.pptx", edit_text=True)
+    lc_txt_res = sync_from_pptx(lc_text_ed, legacy_coll_yaml, backup=False)
+    assert lc_txt_res["updated_overlays"] == ["a_tbar_end"], lc_txt_res
+    assert lc_txt_res["warnings"] == [], lc_txt_res
+    lc_reloaded = load_flow_spec(legacy_coll_yaml)
+    assert next(ov for ov in lc_reloaded["overlays"] if ov["id"] == "a_tbar_end")["text"] == "Edited Text Box"
+
     # Shift straight T-bar shaft by (+4.0, +2.0) mm and curved T-bar shaft by (+3.0, -2.0) mm
     edit_prs = Presentation(str(pptx_path))
     for sh in edit_prs.slides[0].shapes:
