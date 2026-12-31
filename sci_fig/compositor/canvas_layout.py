@@ -218,9 +218,8 @@ def canvas_marks(ir, base, chrome=None):
                 if min(a-m.get(r,0),b)<-1e-6 or max(a+m.get(r,0),b)>size[key]+1e-6:
                     raise ValueError(f"OVERLAY_INVALID {m['id']} outside canvas")
             if m["type"] == "arrow":
-                from sci_fig.compositor.layout_guard import outside_canvas
-                from sci_fig.compositor.open_canvas import tbar_cap_bounds
-                if any(outside_canvas(cap_bb, size["width"], size["height"]) for cap_bb in tbar_cap_bounds(m)):
+                from sci_fig.compositor.open_canvas import box_outside_canvas_exact, tbar_cap_bounds
+                if any(box_outside_canvas_exact(cap_bb, size["width"], size["height"]) for cap_bb in tbar_cap_bounds(m)):
                     raise ValueError(f"OVERLAY_INVALID {m['id']} outside canvas")
             yield m
 

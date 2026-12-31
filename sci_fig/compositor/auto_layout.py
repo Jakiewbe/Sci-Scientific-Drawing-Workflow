@@ -26,7 +26,7 @@ from sci_fig.compositor.layout_guard import (
     segment_intersects_bbox,
     segments_intersect,
 )
-from sci_fig.compositor.open_canvas import _text_layout, mark_bounds, tbar_cap_bounds
+from sci_fig.compositor.open_canvas import _text_layout, box_outside_canvas_exact, mark_bounds, tbar_cap_bounds
 from sci_fig.modeling import set_fields
 from sci_fig.validation.publication_audit import JOURNAL_PRESETS
 
@@ -1142,8 +1142,12 @@ def _collect_overlay_state(
                         if bx < -1e-6 or by < -1e-6 or bx + bw > W + 1e-6 or by + bh > H + 1e-6:
                             oob_list.append((oid, f"outside_canvas: {part['id']} box"))
                     if part["type"] == "arrow":
+                        if not (part.get("text") or part.get("label")):
+                            shaft_bb = mark_bounds(part, font, cjk_font=eff_cjk)
+                            if outside_canvas(shaft_bb, W, H):
+                                oob_list.append((oid, f"outside_canvas: {part['id']} shaft {tuple(round(v, 2) for v in shaft_bb)}"))
                         for cap_bb in tbar_cap_bounds(part):
-                            if outside_canvas(cap_bb, W, H):
+                            if box_outside_canvas_exact(cap_bb, W, H):
                                 oob_list.append((oid, f"outside_canvas: {part['id']} tbar cap {tuple(round(v, 2) for v in cap_bb)}"))
 
     return text_boxes, leader_segs, fonts_seen, oob_list

@@ -450,6 +450,24 @@ def test_filled_outlined_glyph_paths_are_always_caught(tmp_path: Path):
     assert not insp_m_use_reuse.outlined_text_detected
     assert insp_m_use_reuse.text_mode == "no_text"
 
+    # 12. <marker> containing 20 <use> of a square with consecutive duplicate vertex ("0,0 4,0 4,4 4,4 0,4")
+    # deduplicates to 4 vertices (< 5) -> MUST stay no_text!
+    dup_sq_uses = "".join(f'<use href="#dup_sq" x="{1 + i * 4}" y="2"/>' for i in range(20))
+    svg_dup_sq = tmp_path / "marker_use_dup_square_20.svg"
+    svg_dup_sq.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" fill="#0072B2">'
+        '<defs>'
+        '<polygon id="dup_sq" points="0,0 4,0 4,4 4,4 0,4"/>'
+        f'<marker id="m_dup_sq" markerWidth="100" markerHeight="20" refX="0" refY="10">{dup_sq_uses}</marker>'
+        "</defs>"
+        '<line x1="5" y1="20" x2="95" y2="20" fill="none" stroke="#192E43" stroke-width="0.5" marker-end="url(#m_dup_sq)"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_dup_sq = inspect_and_sanitize_external_svg(svg_dup_sq, "dup_sq")
+    assert not insp_dup_sq.outlined_text_detected
+    assert insp_dup_sq.text_mode == "no_text"
+
 
 def test_external_svg_sanitizer_enforces_strict_data_attribute_allowlist(tmp_path: Path):
     """Only strictly validated non-root data-color-role values are permitted; removed data-scidrawing-* are rejected."""

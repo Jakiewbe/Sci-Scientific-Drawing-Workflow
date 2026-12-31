@@ -33,7 +33,7 @@ from sci_fig.cli import main as cli_main
 from sci_fig.compositor.auto_layout import _callout_geometry, _inspect_violations
 from sci_fig.compositor.canvas_layout import _parts, canvas_marks, resolve_callout_side
 from sci_fig.compositor.layout_guard import boxes_overlap, outside_canvas
-from sci_fig.compositor.open_canvas import mark_bounds, pptx_mark, tbar_cap_bounds
+from sci_fig.compositor.open_canvas import box_outside_canvas_exact, mark_bounds, pptx_mark, tbar_cap_bounds
 from sci_fig.deliver import deliver_figure
 from sci_fig.draw2d import Canvas, shade_hex
 from sci_fig.flow_specs import build_flow, flow_to_ir, load_flow_spec
@@ -531,7 +531,45 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
     clip_curved = dict(clip_arrow, id="clip_tbar_curved", y_mm=6.0, y2_mm=6.0, bend_mm=-4.0, head_size=6.0)
     assert any(outside_canvas(cb, 180.0, 90.0) for cb in tbar_cap_bounds(clip_curved))
 
-    # Verify validate_ir_v1 / canvas_marks / auto_layout / audit --strict all catch BOTH top-clip and stroke-overhang
+    # Exact tol=0.0 sub-0.05mm cap overhang: (15, 0.198) -> (75, 0.198), width_pt=0.2, head_size=1.0
+    # cap reaches y = 0.198 - 0.208 - 0.03528 = -0.04528 mm (< 0.0, even though > -0.05!)
+    sub_tol_arrow = {
+        "id": "sub_tol_tbar",
+        "type": "arrow",
+        "z_index": 5,
+        "x_mm": 15.0,
+        "y_mm": 0.198,
+        "x2_mm": 75.0,
+        "y2_mm": 0.198,
+        "width_pt": 0.2,
+        "head_style": "tbar",
+        "head_size": 1.0,
+        "color": "#192E43",
+    }
+    sub_tol_caps = tbar_cap_bounds(sub_tol_arrow)
+    assert len(sub_tol_caps) == 1 and -0.05 < sub_tol_caps[0][1] < -0.04, sub_tol_caps
+    assert box_outside_canvas_exact(sub_tol_caps[0], 180.0, 90.0)
+
+    # Unlabeled curved T-bar shaft apex outside canvas: (15, 10) -> (120, 10), bend_mm=-30 reaches y = -5.0 mm
+    curved_shaft_arrow = {
+        "id": "curved_shaft_tbar",
+        "type": "arrow",
+        "z_index": 5,
+        "x_mm": 15.0,
+        "y_mm": 10.0,
+        "x2_mm": 120.0,
+        "y2_mm": 10.0,
+        "bend_mm": -30.0,
+        "width_pt": 1.2,
+        "head_style": "tbar",
+        "head_size": 1.0,
+        "color": "#192E43",
+    }
+    shaft_bb = mark_bounds(curved_shaft_arrow, "Arial")
+    assert shaft_bb[1] <= -4.99, f"Expected curved shaft apex y <= -5.0 mm, got {shaft_bb}"
+    assert outside_canvas(shaft_bb, 180.0, 90.0)
+
+    # Verify validate_ir_v1 / canvas_marks / auto_layout / audit --strict catch top-clip, stroke-overhang, AND sub-0.05mm tol=0.0 overhang
     for ov_spec, oid in (
         (
             {"id": "clip_tbar", "type": "arrow", "unit": "mm", "from": [15, 3], "to": [75, 3], "width_pt": 1.2, "head_style": "tbar", "head_size": 5.0},
@@ -541,6 +579,10 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
             {"id": "edge_tbar", "type": "arrow", "unit": "mm", "from": [15, 20], "to": [179.9, 20], "width_pt": 1.2, "head_style": "tbar", "head_size": 1.0},
             "edge_tbar",
         ),
+        (
+            {"id": "sub_tol_tbar", "type": "arrow", "unit": "mm", "from": [15, 0.198], "to": [75, 0.198], "width_pt": 0.2, "head_style": "tbar", "head_size": 1.0},
+            "sub_tol_tbar",
+        ),
     ):
         clip_ir = _ir_with_overlay(ov_spec)
         ir_errs = validate_ir_v1(clip_ir, base_dir=tmp_path)
@@ -549,6 +591,21 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
             list(canvas_marks(clip_ir, tmp_path))
         viol = _inspect_violations(clip_ir, {}, "Arial", 7.0)
         assert any("outside_canvas" in m and oid in m for m in viol["messages"]), viol
+
+    # Verify unlabeled curved T-bar shaft apex (y=-5.0 mm) is caught by auto_layout AND critique
+    curved_shaft_ir = _ir_with_overlay({
+        "id": "curved_shaft_tbar",
+        "type": "arrow",
+        "unit": "mm",
+        "from": [15, 10],
+        "to": [120, 10],
+        "bend_mm": -30.0,
+        "width_pt": 1.2,
+        "head_style": "tbar",
+        "head_size": 1.0,
+    })
+    curved_viol = _inspect_violations(curved_shaft_ir, {}, "Arial", 7.0)
+    assert any("outside_canvas" in m and "curved_shaft_tbar" in m for m in curved_viol["messages"]), curved_viol
 
     ok_yaml = tmp_path / "tbar_ok_for_audit.yaml"
     ok_yaml.write_text(
@@ -577,12 +634,14 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
     )
     clip_proj = tmp_path / "tbar_clip.project"
     build_flow(ok_yaml, clip_proj, quality="preview")
-    # Mutate figure_ir.json for BOTH y=-2.50 mm clip AND x=180.1117 mm stroke overhang -> audit --strict fails cleanly
+    # Mutate figure_ir.json for top-clip, right stroke-overhang, sub-0.05mm tol=0.0 overhang, AND curved shaft apex y=-5mm
     ir_file = clip_proj / "figure_ir.json"
     base_ir_obj = json.loads(ir_file.read_text(encoding="utf-8"))
     for patch in (
         {"y_mm": 3.0, "y2_mm": 3.0, "head_size": 5.0},
         {"x2_mm": 179.9, "y_mm": 20.0, "y2_mm": 20.0, "head_size": 1.0},
+        {"y_mm": 0.198, "y2_mm": 0.198, "width_pt": 0.2, "head_size": 1.0},
+        {"x2_mm": 120.0, "y_mm": 10.0, "y2_mm": 10.0, "bend_mm": -30.0, "width_pt": 1.2, "head_size": 1.0},
     ):
         ir_mut = json.loads(json.dumps(base_ir_obj))
         ir_mut["layout"]["overlays"][0].update(patch)

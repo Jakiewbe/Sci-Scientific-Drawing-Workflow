@@ -275,7 +275,34 @@ def tbar_cap_bounds(item):
     return boxes
 
 
+def box_outside_canvas_exact(box, width: float, height: float) -> bool:
+    """Strict tol=0.0 canvas boundary check (`bx0 < 0 or by0 < 0 or bx1 > width or by1 > height`)."""
+    return box[0] < 0.0 or box[1] < 0.0 or box[2] > float(width) or box[3] > float(height)
+
+
+def _arrow_shaft_bounds(item):
+    """Return `(x0, y0, x1, y1)` geometric bbox of an arrow shaft including quadratic `bend_mm` apex."""
+    x0, y0 = float(item["x_mm"]), float(item["y_mm"])
+    x2, y2 = float(item["x2_mm"]), float(item["y2_mm"])
+    xs = [x0, x2]
+    ys = [y0, y2]
+    bend = item.get("bend_mm")
+    if bend:
+        bf = float(bend)
+        p1y = (y0 + y2) * 0.5 + bf
+        denom = y0 - 2.0 * p1y + y2  # == -2 * bend
+        if abs(denom) > 1e-12:
+            t_star = (y0 - p1y) / denom
+            if 0.0 < t_star < 1.0:
+                mt = 1.0 - t_star
+                ys.append(mt * mt * y0 + 2.0 * mt * t_star * p1y + t_star * t_star * y2)
+        ys.append((y0 + y2) * 0.5 + bf * 0.5)
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
 def mark_bounds(item, font, cjk_font=None):
+    if item.get("type") == "arrow" and not (item.get("text") or item.get("label")):
+        return _arrow_shaft_bounds(item)
     return _text_layout(item, font, cjk_font=cjk_font)[1]
 
 

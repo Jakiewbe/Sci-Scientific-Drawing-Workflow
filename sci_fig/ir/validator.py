@@ -475,9 +475,8 @@ def validate_ir_v1(
         if item["type"] == "arrow" and item.get("bend_mm") is not None and not math.isfinite(float(item["bend_mm"])):
             errors.append(f"OVERLAY_INVALID {item['id']} bend_mm must be finite")
         if item["type"] == "arrow":
-            from sci_fig.compositor.layout_guard import outside_canvas
-            from sci_fig.compositor.open_canvas import tbar_cap_bounds
-            if any(outside_canvas(cap_bb, canvas["width"], canvas["height"]) for cap_bb in tbar_cap_bounds(item)):
+            from sci_fig.compositor.open_canvas import box_outside_canvas_exact, tbar_cap_bounds
+            if any(box_outside_canvas_exact(cap_bb, canvas["width"], canvas["height"]) for cap_bb in tbar_cap_bounds(item)):
                 errors.append(f"OVERLAY_INVALID {item['id']} outside canvas")
         if item["type"] == "ring" and (item.get("rx_mm", 0) <= 0 or item.get("ry_mm", 0) <= 0):
             errors.append(f"OVERLAY_INVALID {item['id']} ring radii must be positive")

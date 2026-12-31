@@ -967,19 +967,38 @@ def _normalize_baseline_shifts(
 
 
 def _polygon_vertex_count(points_attr: str) -> int:
-    """Count distinct vertices in an SVG `<polygon points=...>` attribute (ignoring duplicate closing point)."""
+    """Count distinct non-degenerate vertices in an SVG `<polygon points=...>` attribute."""
     nums = _NUMBER_RE.findall(points_attr or "")
-    n_pairs = len(nums) // 2
-    if n_pairs >= 2:
+    pts: list[tuple[float, float]] = []
+    for i in range(0, len(nums) - 1, 2):
         try:
-            if (
-                abs(float(nums[0]) - float(nums[2 * n_pairs - 2])) < 1e-9
-                and abs(float(nums[1]) - float(nums[2 * n_pairs - 1])) < 1e-9
-            ):
-                n_pairs -= 1
+            x, y = float(nums[i]), float(nums[i + 1])
         except ValueError:
-            pass
-    return n_pairs
+            continue
+        if not pts or abs(x - pts[-1][0]) >= 1e-9 or abs(y - pts[-1][1]) >= 1e-9:
+            pts.append((x, y))
+    while len(pts) >= 2 and abs(pts[0][0] - pts[-1][0]) < 1e-9 and abs(pts[0][1] - pts[-1][1]) < 1e-9:
+        pts.pop()
+    changed = True
+    while changed and len(pts) >= 3:
+        changed = False
+        n = len(pts)
+        cleaned: list[tuple[float, float]] = []
+        for i in range(n):
+            p_prev = pts[(i - 1) % n]
+            p_cur = pts[i]
+            p_next = pts[(i + 1) % n]
+            ux, uy = p_cur[0] - p_prev[0], p_cur[1] - p_prev[1]
+            vx, vy = p_next[0] - p_cur[0], p_next[1] - p_cur[1]
+            cross = ux * vy - uy * vx
+            dot = ux * vx + uy * vy
+            seg_scale = math.hypot(ux, uy) * math.hypot(vx, vy)
+            if seg_scale > 0.0 and abs(cross) <= 1e-9 * seg_scale and dot > 0.0:
+                changed = True
+                continue
+            cleaned.append(p_cur)
+        pts = cleaned
+    return len(pts)
 
 
 def _inspect_content(
