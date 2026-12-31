@@ -186,7 +186,6 @@ def _inspect_open_asset(path: Path) -> dict[str, Any]:
             "ase.io",
             extra="crystal",
             feature="CIF crystal asset inspection",
-            exc_type=ValueError,
         ).read
 
         try:
@@ -302,10 +301,17 @@ def init_from_folder(
     gutter_y = 4.5 if narrow else 6.0
     label_band_h = 4.5
 
+    from sci_fig._optional_deps import MissingOptionalDependencyError
+
     inspected: list[tuple[Path, dict[str, Any]]] = []
+    missing_dep_errors: list[MissingOptionalDependencyError] = []
     for asset_path in candidates:
         try:
             info = _inspect_open_asset(asset_path)
+        except MissingOptionalDependencyError as exc:
+            missing_dep_errors.append(exc)
+            warnings.append(f"Skipping unreadable asset '{asset_path.name}': {exc}")
+            continue
         except (
             OSError,
             ValueError,
@@ -324,6 +330,8 @@ def init_from_folder(
         inspected.append((asset_path, info))
 
     if not inspected:
+        if missing_dep_errors:
+            raise missing_dep_errors[0]
         raise ValueError(
             f"No readable open assets ({sorted(_ALL_SUPPORTED_EXTS)}) found in {src_dir}"
         )

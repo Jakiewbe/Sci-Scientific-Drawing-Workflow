@@ -1132,7 +1132,10 @@ class TestPhase41ECliMcpFacade(unittest.TestCase):
                 _assert_no_host_paths(err_payload, ws)
 
     def test_setup_mcp_codex_preserves_unrelated_user_keys_in_scidrawing_table(self) -> None:
-        import tomllib
+        try:
+            import tomllib
+        except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
+            import tomli as tomllib  # type: ignore[no-redef]
         from sci_fig.setup_mcp import setup_mcp_client
 
         ws = self.root / "codex_preserve_ws"

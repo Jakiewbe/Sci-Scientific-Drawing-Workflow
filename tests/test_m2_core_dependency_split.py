@@ -661,3 +661,149 @@ def test_mesh_shoot_backend_priority_and_bpy_smoke_requires_no_host_trimesh():
         proc = _run_core_only_subprocess(script, cwd=ws)
         assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
         assert json.loads(proc.stdout.strip().splitlines()[-1])["ok"] is True
+
+
+def test_cli_parser_errors_exit_2_without_name_error():
+    from contextlib import redirect_stderr
+    import io
+    from sci_fig.cli import main as cli_main
+
+    with tempfile.TemporaryDirectory(prefix="m2_cli_parser_err_") as td:
+        ws = Path(td)
+        img = ws / "fig.png"
+        Image.new("RGB", (64, 64), (255, 255, 255)).save(img)
+        pptx_stub = ws / "deck.pptx"
+        pptx_stub.write_bytes(b"")
+        board_jpg = ws / "board.jpg"
+
+        # 1. review with same input and --out path -> SystemExit(2)
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf), pytest.raises(SystemExit) as exc1:
+            cli_main(["review", str(img), "--out", str(img)])
+        assert exc1.value.code == 2
+        assert "separate paths" in err_buf.getvalue()
+
+        # 2. review with --board on a .pptx -> SystemExit(2)
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf), pytest.raises(SystemExit) as exc2:
+            cli_main(["review", str(pptx_stub), "--board", str(board_jpg)])
+        assert exc2.value.code == 2
+        assert "--board requires a raster input" in err_buf.getvalue()
+
+        # 3. analyze-ref with --paper-style-out colliding with input -> SystemExit(2)
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf), pytest.raises(SystemExit) as exc3:
+            cli_main(["analyze-ref", str(img), "--paper-style-out", str(img)])
+        assert exc3.value.code == 2
+        assert "separate paths" in err_buf.getvalue()
+
+
+def test_cli_build_and_init_plus_mcp_figure_init_propagate_missing_optional_dependency():
+    with tempfile.TemporaryDirectory(prefix="m2_build_init_missing_") as td:
+        ws = Path(td)
+        cif_dir = ws / "cif_only"
+        cif_dir.mkdir()
+        (cif_dir / "sample.cif").write_text((ROOT / "sci_fig" / "lif.cif").read_text(encoding="utf-8"), encoding="utf-8")
+
+        mesh_dir = ws / "mesh_only"
+        mesh_dir.mkdir()
+        (mesh_dir / "cube.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+
+        script = f"""
+        import io
+        import json
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+
+        from sci_fig.asset_specs import asset_to_ir
+        from sci_fig.cli import main as cli_main
+        from sci_fig.mcp.server import McpServer
+
+        ws = Path({str(ws)!r})
+        cif_dir = ws / "cif_only"
+        mesh_dir = ws / "mesh_only"
+
+        def _run_cli(argv):
+            out_buf, err_buf = io.StringIO(), io.StringIO()
+            with redirect_stdout(out_buf), redirect_stderr(err_buf):
+                rc = cli_main(argv)
+            return rc, out_buf.getvalue(), err_buf.getvalue()
+
+        # 1. CLI build on CIF IR (ase blocked) -> rc=1, MISSING_OPTIONAL_DEPENDENCY, no Traceback
+        cif_ir = asset_to_ir({{"model": "crystal", "cif": "sample.cif"}}, cif_dir / "spec.yaml")
+        cif_ir_path = cif_dir / "crystal.ir.json"
+        cif_ir_path.write_text(json.dumps(cif_ir), encoding="utf-8")
+        rc, _, err = _run_cli(["build", str(cif_ir_path), "--out", str(ws / "out_cif"), "--backend", "vector2d"])
+        assert rc == 1, f"Expected rc=1, got {{rc}} err={{err}}"
+        assert "MISSING_OPTIONAL_DEPENDENCY" in err, err
+        assert 'pip install "sci-fig[crystal]"' in err, err
+        assert "Traceback" not in err, err
+
+        # 2. CLI build on external_mesh IR (trimesh blocked) -> rc=1, MISSING_OPTIONAL_DEPENDENCY, no Traceback
+        import hashlib
+        obj_sha = hashlib.sha256((mesh_dir / "cube.obj").read_bytes()).hexdigest()
+        mesh_ir = {{
+            "ir_version": "1.1.0",
+            "meta": {{"figure_id": "mesh", "title": "Mesh", "canvas_mm": {{"width": 84, "height": 90}}, "dpi": 300, "style_profile": "advanced_materials"}},
+            "scientific_entities": [{{"id": "subject", "name": "Mesh", "kind": "external_mesh", "evidence_type": "schematic", "evidence_ref": "source"}}],
+            "scientific_relations": [],
+            "evidence": [{{"id": "source", "tier": "schematic", "source": "cube.obj"}}],
+            "visual_direction": {{"narrative_flow": "single_asset", "modality": "hybrid_3d", "color_semantics": {{}}, "abstraction_level": "detail"}},
+            "geometry_nodes": [{{"object_id": "object", "entity_id": "subject", "generator": "external_mesh", "params": {{"mesh_file": "cube.obj", "mesh_sha256": obj_sha}}, "seed": 42, "evidence_type": "schematic"}}],
+            "scene_groups": [{{"group_id": "scene", "member_object_ids": ["object"], "render_granularity": "asset", "camera": {{"eye": [4.0, -8.0, 4.0], "target": [0, 0, 0], "fov_deg": 20.0, "resolution": [512, 512]}}}}],
+            "anchors": [],
+            "layout": {{"nodes": [{{"kind": "scene_group", "node_id": "view", "entity_id": "subject", "ref_id": "scene", "x_mm": 0, "y_mm": 0, "w_mm": 84, "h_mm": 90, "label": "Mesh", "style": {{"numbering": "none", "label_position": "bottom", "evidence_display": "none"}}}}], "connectors": [], "annotations": []}},
+            "constraints": {{"hard": {{"min_font_pt": 7, "forbid_text_overlap": True, "require_evidence_tagging": True, "forbid_hypothetical_overclaim": True}}, "soft": {{}}}},
+            "provenance": {{"engine_version": "0.4.2", "seeds": {{"global": 42}}, "journal_ai_policy_notice": "Check disclosure policy."}},
+            "edit_state": {{"locked_objects": [], "user_overrides": {{}}, "render_cache": {{}}, "revision_log": []}},
+        }}
+        mesh_ir_path = mesh_dir / "mesh.ir.json"
+        mesh_ir_path.write_text(json.dumps(mesh_ir), encoding="utf-8")
+        rc, _, err = _run_cli(["build", str(mesh_ir_path), "--out", str(ws / "out_mesh"), "--backend", "auto"])
+        assert rc == 1, f"Expected rc=1, got {{rc}} err={{err}}"
+        assert "MISSING_OPTIONAL_DEPENDENCY" in err, err
+        assert 'pip install "sci-fig[mesh]"' in err, err
+        assert "Traceback" not in err, err
+
+        # 3. CLI init on CIF-only dir -> rc=1, MISSING_OPTIONAL_DEPENDENCY + crystal hint
+        rc, _, err = _run_cli(["init", str(cif_dir), "--out", str(ws / "cif_flow.yaml")])
+        assert rc == 1, f"Expected rc=1, got {{rc}} err={{err}}"
+        assert "MISSING_OPTIONAL_DEPENDENCY" in err, err
+        assert 'pip install "sci-fig[crystal]"' in err, err
+        assert "Traceback" not in err, err
+
+        # 4. CLI init on mesh-only dir -> rc=1, MISSING_OPTIONAL_DEPENDENCY + mesh hint
+        rc, _, err = _run_cli(["init", str(mesh_dir), "--out", str(ws / "mesh_flow.yaml")])
+        assert rc == 1, f"Expected rc=1, got {{rc}} err={{err}}"
+        assert "MISSING_OPTIONAL_DEPENDENCY" in err, err
+        assert 'pip install "sci-fig[mesh]"' in err, err
+        assert "Traceback" not in err, err
+
+        # 5. MCP figure_init(source_dir=...) on CIF-only & mesh-only dirs -> structured MISSING_OPTIONAL_DEPENDENCY
+        srv = McpServer(ws, profile="core")
+        p_cif, err_cif = srv._call_tool_payload(
+            "figure_init", {{"source_dir": "cif_only", "out_path": "mcp_cif.yaml"}}
+        )
+        assert err_cif is True and p_cif["error_code"] == "MISSING_OPTIONAL_DEPENDENCY", p_cif
+        assert 'pip install "sci-fig[crystal]"' in p_cif["message"], p_cif
+
+        p_mesh, err_mesh = srv._call_tool_payload(
+            "figure_init", {{"source_dir": "mesh_only", "out_path": "mcp_mesh.yaml"}}
+        )
+        assert err_mesh is True and p_mesh["error_code"] == "MISSING_OPTIONAL_DEPENDENCY", p_mesh
+        assert 'pip install "sci-fig[mesh]"' in p_mesh["message"], p_mesh
+
+        # 6. MCP build on CIF IR (wrapped validation error) -> structured MISSING_OPTIONAL_DEPENDENCY
+        srv_full = McpServer(ws, profile="full")
+        p_bld, err_bld = srv_full._call_tool_payload(
+            "build", {{"ir_file": "cif_only/crystal.ir.json", "out_dir": "mcp_out_cif", "backend": "vector2d"}}
+        )
+        assert err_bld is True and p_bld["error_code"] == "MISSING_OPTIONAL_DEPENDENCY", p_bld
+        assert 'pip install "sci-fig[crystal]"' in p_bld["message"], p_bld
+
+        _assert_none_loaded()
+        print(json.dumps({{"ok": True}}))
+        """
+        proc = _run_core_only_subprocess(script, cwd=ws)
+        assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        assert json.loads(proc.stdout.strip().splitlines()[-1])["ok"] is True

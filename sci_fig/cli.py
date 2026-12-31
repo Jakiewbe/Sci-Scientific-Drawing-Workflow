@@ -401,13 +401,18 @@ def main(argv=None) -> int:
 
     args = parser.parse_args(argv)
     try:
-        return _dispatch(args)
+        return _dispatch(args, parser)
     except MissingOptionalDependencyError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
+    except ValueError as exc:
+        if "MISSING_OPTIONAL_DEPENDENCY" in str(exc):
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        raise
 
 
-def _dispatch(args: argparse.Namespace) -> int:
+def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if args.cmd == "probe":
         print(json.dumps(probe_capabilities(redact_paths=args.redact_paths), indent=2, ensure_ascii=False))
         return 0

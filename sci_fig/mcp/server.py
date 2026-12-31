@@ -114,9 +114,11 @@ def _classify_error_code(exc: Exception) -> str:
         return exc.code
     if isinstance(exc, MissingOptionalDependencyError):
         return exc.code
+    msg = str(exc)
+    if "MISSING_OPTIONAL_DEPENDENCY" in msg:
+        return "MISSING_OPTIONAL_DEPENDENCY"
     if isinstance(exc, FileNotFoundError):
         return "FILE_NOT_FOUND"
-    msg = str(exc)
     prefixes = (
         "MISSING_OPTIONAL_DEPENDENCY",
         "CONCURRENT_LOCK_TIMEOUT",

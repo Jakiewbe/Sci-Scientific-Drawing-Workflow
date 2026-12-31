@@ -46,6 +46,50 @@ def verify(workspace: Path) -> dict:
     (workspace / "flow.json").write_text(json.dumps(spec), encoding="utf8")
     exe = Path(sys.executable).with_name("scidrawing-mcp.exe" if sys.platform == "win32" else "scidrawing-mcp")
     checks = []
+
+    # 1. Verify --profile core exposes exact 8 core tools + 12 resources with zero host-path leaks
+    with subprocess.Popen([str(exe), "--workspace", str(workspace), "--profile", "core"], cwd=workspace,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as core_proc:
+        def core_req(method, params, label=None):
+            identifier = len(checks) + 1
+            body = {"jsonrpc": "2.0", "id": identifier, "method": method, "params": params}
+            start = perf_counter()
+            core_proc.stdin.write(json.dumps(body).encode() + b"\n")
+            core_proc.stdin.flush()
+            raw = core_proc.stdout.readline()
+            assert raw, f"No reply to core {method}"
+            response = json.loads(raw)
+            assert response["jsonrpc"] == "2.0" and response["id"] == identifier
+            assert "error" not in response, f"core:{method}"
+            text = raw.decode("utf8")
+            assert not re.search(r"(?<![\w:])[A-Za-z]:[\\/]|/(?:Users|home|tmp|var/tmp)/", text), label or f"core:{method}"
+            assert workspace.name not in text
+            checks.append({"request": label or f"core:{method}", "seconds": round(perf_counter()-start, 4),
+                           "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
+            return response["result"]
+
+        core_timeout = Timer(60, core_proc.kill)
+        core_timeout.start()
+        try:
+            core_init = core_req("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                "clientInfo": {"name": "release-check-core", "version": version}})
+            assert core_init["serverInfo"]["version"] == version
+            core_proc.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+            core_proc.stdin.flush()
+            core_tools = core_req("tools/list", {})["tools"]
+            assert len(core_tools) == len({t["name"] for t in core_tools}) == 8
+            for tool in core_tools:
+                validator_for(tool["inputSchema"]).check_schema(tool["inputSchema"])
+            core_catalog = core_req("resources/list", {})["resources"]
+            assert len(core_catalog) == 12 and {r["uri"] for r in core_catalog} == set(expected)
+            core_proc.stdin.close()
+            assert core_proc.wait(timeout=10) == 0
+        finally:
+            core_timeout.cancel()
+            if core_proc.poll() is None:
+                core_proc.kill()
+
+    # 2. Verify full profile (28 tools + 12 resources + end-to-end build/critique/review/sandbox)
     with subprocess.Popen([str(exe), "--workspace", str(workspace)], cwd=workspace,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
         def request(method, params, label=None):
@@ -106,10 +150,25 @@ def verify(workspace: Path) -> dict:
             timeout.cancel()
             if process.poll() is None:
                 process.kill()
-    return {"version": version, "checks": checks, "tools": len(tools), "resources": len(catalog),
-            "sandbox": rejected["error_code"], "host_paths": 0, "critique": critique["verdict"]}
+    return {
+        "version": version,
+        "checks": checks,
+        "core_tools": len(core_tools),
+        "full_tools": len(tools),
+        "tools": len(tools),
+        "resources": len(catalog),
+        "sandbox": rejected["error_code"],
+        "host_paths": 0,
+        "critique": critique["verdict"],
+    }
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="stdio-") as temp:
-        print(json.dumps(verify(Path(temp)), indent=2))
+        res = verify(Path(temp))
+        print(json.dumps(res, indent=2))
+        print(
+            f"WHEEL_SMOKE_PASS version={res['version']} core_tools={res['core_tools']} "
+            f"full_tools={res['full_tools']} resources={res['resources']} "
+            f"sandbox={res['sandbox']} host_paths={res['host_paths']} critique={res['critique']}"
+        )

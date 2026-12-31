@@ -76,7 +76,6 @@ def _mesh(path, raw, base):
         "trimesh",
         extra="mesh",
         feature="3D external mesh loading (external_mesh)",
-        exc_type=ValueError,
     )
 
     resources = {}
