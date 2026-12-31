@@ -34,16 +34,22 @@ def test_version_gallery_and_resources():
         assert read_skill(skill["id"]) == source.read_text(encoding="utf8")
     assert "57 automated stages" in (ROOT / "docs/agent_contract.md").read_text(encoding="utf8")
     assert "67 built-in molecules" in (ROOT / "REVIEW.md").read_text(encoding="utf8")
-    for lang in ("README.md", "README_EN.md"):
+    for lang, gallery_rel in (("README.md", "docs/gallery.md"), ("README_EN.md", "docs/gallery_en.md")):
         doc = (ROOT / lang).read_text(encoding="utf8")
         assert f"badge/version-{__version__}-" in doc
         assert "--object-id" not in doc and "lock build/perovskite.project device_stack" in doc
-        pairs = re.findall(r'<img src="(assets/gallery/journal_benchmarks/compare_[^"]+)"[^>]+width="100%"', doc)
+        assert gallery_rel in doc
+        for token in ("draw2d", "free_canvas", "BACKEND_UNAVAILABLE", "Tier 1", "Tier 2", "Tier 3"):
+            assert token in doc, f"missing Direction A token {token!r} in {lang}"
+        showcases = re.findall(r'<img src="(examples/open_showcase/\d\d_[^"]+/preview\.jpg)"', doc)
+        assert len(set(showcases)) == 5
+        gallery = (ROOT / gallery_rel).read_text(encoding="utf8")
+        pairs = re.findall(r'<img src="\.\./(assets/gallery/journal_benchmarks/compare_[^"]+)"[^>]+width="100%"', gallery)
         assert len(set(pairs)) == len(pairs) == 7
         assert {ROOT / name for name in pairs} == set((ROOT / "assets/gallery/journal_benchmarks").glob("compare_*.jpg"))
-        assert len(set(re.findall(r'https://doi.org/([^"]+)', doc))) == 7
+        assert len(set(re.findall(r'https://doi.org/([^"]+)', gallery))) == 7
         for section in ("editorial_2d", "disciplines"):
-            assert len(set(re.findall(fr'<img src="assets/gallery/{section}/(\d\d_[^"]+)"', doc))) == 15
+            assert len(set(re.findall(fr'<img src="\.\./assets/gallery/{section}/(\d\d_[^"]+)"', gallery))) == 15
 
 
 def _audit_svg(tmp_path, body):

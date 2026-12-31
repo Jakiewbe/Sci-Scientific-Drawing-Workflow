@@ -194,15 +194,37 @@ class Phase35ReleaseReadiness(unittest.TestCase):
             "New 3D renders remain a host-machine handoff",
             "OpenAlex",
         )
-        for doc in (ROOT / "README.md", ROOT / "README_EN.md", ROOT / "docs" / "quick_modeling_guide.md"):
+        for doc in (
+            ROOT / "README.md",
+            ROOT / "README_EN.md",
+            ROOT / "docs" / "gallery.md",
+            ROOT / "docs" / "gallery_en.md",
+            ROOT / "docs" / "quick_modeling_guide.md",
+        ):
             text = doc.read_text(encoding="utf-8")
             for bad in stale_patterns:
                 self.assertNotIn(bad, text, f"stale text {bad!r} in {doc.name}")
             if doc.name in ("README.md", "README_EN.md"):
                 for token in ("18%20Models", "42%202D%20Primitives", "15%20Layouts", "7%20Journal%20Styles", "28%20Tools", "11%20Skills", "57%20Suites"):
                     self.assertIn(token, text, f"missing badge count {token} in {doc.name}")
+                gallery_link = "docs/gallery.md" if doc.name == "README.md" else "docs/gallery_en.md"
+                self.assertIn(gallery_link, text, f"missing gallery archive link {gallery_link} in {doc.name}")
+                for token in ("draw2d", "free_canvas", "BACKEND_UNAVAILABLE", "Tier 1", "Tier 2", "Tier 3"):
+                    self.assertIn(token, text, f"missing Direction A content {token!r} in {doc.name}")
+                showcases = re.findall(r'<img src="(examples/open_showcase/\d\d_[^"]+/preview\.jpg)"', text)
+                self.assertEqual(len(set(showcases)), 5, f"expected 5 open_showcase previews in {doc.name}")
+            elif doc.name in ("gallery.md", "gallery_en.md"):
                 for preview in ("01_catalysis_editorial.jpg", "02_battery_sei_editorial.jpg", "03_ai4sci_pipeline_editorial.jpg"):
-                    self.assertIn(f'<img src="assets/gallery/editorial_2d/{preview}"', text)
+                    self.assertIn(f'<img src="../assets/gallery/editorial_2d/{preview}"', text)
+                pairs = re.findall(r'<img src="\.\./(assets/gallery/journal_benchmarks/compare_[^"]+)"[^>]+width="100%"', text)
+                self.assertEqual(len(set(pairs)), 7, f"expected 7 unique benchmark pairs in {doc.name}")
+                self.assertEqual(len(set(re.findall(r'https://doi.org/([^"]+)', text))), 7, f"expected 7 unique DOIs in {doc.name}")
+                for section in ("editorial_2d", "disciplines"):
+                    self.assertEqual(
+                        len(set(re.findall(fr'<img src="\.\./assets/gallery/{section}/(\d\d_[^"]+)"', text))),
+                        15,
+                        f"expected 15 {section} thumbnails in {doc.name}",
+                    )
             own_anchors = _markdown_anchors(text)
             for raw_link in re.findall(r"\]\(([^)]+)\)", text):
                 if raw_link.startswith(("http://", "https://", "mailto:")):

@@ -1,0 +1,264 @@
+title: Solid-State Li-Metal Interphase Engineering (60-Second Direction A Quickstart)
+layout: free_canvas
+canvas: [183.0, 92.0]
+style: flat
+font_family: Arial
+
+steps:
+  - id: stack_25d
+    unit: mm
+    x: 6.0
+    y: 16.0
+    w: 96.0
+    h: 66.0
+    z_index: 1
+    chrome: none
+    label_position: none
+    anchors_file: panel_25d.anchors.json
+    asset:
+      model: plot_svg
+      svg_file: panel_25d.svg
+      plotting_tool: sci_fig.draw2d
+
+overlays:
+  # --- Header & panel identifiers (native Tier-1 editable text) ---
+  - id: panel_a
+    type: text
+    unit: mm
+    z_index: 20
+    pos: [6.0, 9.5]
+    align: left
+    text: "a"
+    font_size_pt: 10.0
+    bold: true
+    color: "#0F172A"
+
+  - id: title_a
+    type: text
+    unit: mm
+    z_index: 20
+    pos: [12.0, 9.5]
+    align: left
+    text: "2.5D Li_7La_3Zr_2O_{12} Solid-State Stack"
+    font_size_pt: 8.8
+    bold: true
+    color: "#0F172A"
+
+  - id: panel_b
+    type: text
+    unit: mm
+    z_index: 20
+    pos: [110.0, 9.5]
+    align: left
+    text: "b"
+    font_size_pt: 10.0
+    bold: true
+    color: "#0F172A"
+
+  - id: title_b
+    type: text
+    unit: mm
+    z_index: 20
+    pos: [116.0, 9.5]
+    align: left
+    text: "Interphase Ion Regulation (Schematic)"
+    font_size_pt: 8.8
+    bold: true
+    color: "#0F172A"
+
+  # --- Anchor-bound callouts referencing panel_25d.anchors.json ---
+  - id: callout_collector
+    type: elbow_callout
+    unit: mm
+    z_index: 22
+    target: {ref: stack_25d, anchor: collector_top}
+    end: [74.5, 22.0]
+    text: "Al Collector"
+    side: right
+    dot: true
+    font_size_pt: 7.5
+    color: "#1E293B"
+    halo: true
+
+  - id: callout_cathode
+    type: elbow_callout
+    unit: mm
+    z_index: 22
+    target: {ref: stack_25d, anchor: cathode_right}
+    end: [74.5, 34.0]
+    text: "Cathode"
+    side: right
+    dot: true
+    font_size_pt: 7.5
+    color: "#1E293B"
+    halo: true
+
+  - id: callout_garnet
+    type: elbow_callout
+    unit: mm
+    z_index: 22
+    target: {ref: stack_25d, anchor: garnet_right}
+    end: [74.5, 48.0]
+    text: "Li_7La_3Zr_2O_{12}"
+    side: right
+    dot: true
+    font_size_pt: 7.5
+    color: "#1E293B"
+    halo: true
+
+  - id: callout_sei
+    type: elbow_callout
+    unit: mm
+    z_index: 22
+    target: {ref: stack_25d, anchor: sei_left}
+    end: [31.5, 58.5]
+    text: "LiF / Li_3N SEI"
+    side: left
+    dot: true
+    font_size_pt: 7.5
+    color: "#0072B2"
+    halo: true
+
+  - id: callout_anode
+    type: elbow_callout
+    unit: mm
+    z_index: 22
+    target: {ref: stack_25d, anchor: anode_left}
+    end: [31.5, 72.5]
+    text: "Li Anode"
+    side: left
+    dot: true
+    font_size_pt: 7.5
+    color: "#1E293B"
+    halo: true
+
+  # --- Right panel: Native Tier-1 mechanism diagram with T-bar inhibition arrow ---
+  - id: mech_frame
+    type: box
+    unit: mm
+    z_index: 2
+    pos: [109.0, 16.0]
+    w: 68.0
+    h: 52.0
+    corner_radius_mm: 2.2
+    fill: "#FFFFFF"
+    fill_opacity: 0.0
+    color: "#CBD5E1"
+    width_pt: 0.7
+
+  - id: node_source
+    type: box
+    unit: mm
+    z_index: 5
+    pos: [115.0, 22.0]
+    w: 25.0
+    h: 13.0
+    corner_radius_mm: 1.6
+    fill: "#E8F4FA"
+    fill_opacity: 1.0
+    color: "#0072B2"
+    width_pt: 0.8
+
+  - id: txt_source
+    type: text
+    unit: mm
+    z_index: 10
+    pos: [127.5, 28.5]
+    align: center
+    text: "LiF / Li_3N\nInterlayer"
+    font_size_pt: 7.5
+    bold: true
+    color: "#0072B2"
+
+  - id: node_fast
+    type: box
+    unit: mm
+    z_index: 5
+    pos: [148.0, 22.0]
+    w: 23.0
+    h: 13.0
+    corner_radius_mm: 1.6
+    fill: "#E8F6F0"
+    fill_opacity: 1.0
+    color: "#008A68"
+    width_pt: 0.8
+
+  - id: txt_fast
+    type: text
+    unit: mm
+    z_index: 10
+    pos: [159.5, 28.5]
+    align: center
+    text: "Fast Li^+\nFlux"
+    font_size_pt: 7.5
+    bold: true
+    color: "#008A68"
+
+  - id: node_dendrite
+    type: box
+    unit: mm
+    z_index: 5
+    pos: [148.0, 49.0]
+    w: 23.0
+    h: 13.0
+    corner_radius_mm: 1.6
+    fill: "#FEF2EC"
+    fill_opacity: 1.0
+    color: "#D55E00"
+    width_pt: 0.8
+
+  - id: txt_dendrite
+    type: text
+    unit: mm
+    z_index: 10
+    pos: [159.5, 55.5]
+    align: center
+    text: "Li Dendrite\n& e^- Leak"
+    font_size_pt: 7.5
+    bold: true
+    color: "#B44600"
+
+  - id: arrow_promote
+    type: arrow
+    unit: mm
+    z_index: 12
+    from: [140.5, 28.5]
+    to: [147.2, 28.5]
+    head_style: arrow
+    color: "#008A68"
+    width_pt: 1.2
+
+  - id: arrow_inhibit
+    type: arrow
+    unit: mm
+    z_index: 12
+    from: [127.5, 36.2]
+    to: [146.5, 55.5]
+    bend_mm: 7.0
+    head_style: tbar
+    color: "#D55E00"
+    width_pt: 1.4
+
+  - id: lbl_inhibit
+    type: text
+    unit: mm
+    z_index: 14
+    pos: [124.5, 57.0]
+    align: center
+    text: "Blocks\nside reaction"
+    font_size_pt: 7.2
+    color: "#B44600"
+
+  # --- Native editable legend bar ---
+  - id: main_legend
+    type: legend
+    unit: mm
+    z_index: 15
+    pos: [110.0, 75.5]
+    direction: horizontal
+    font_size_pt: 7.2
+    entries:
+      - {kind: swatch, label: "LLZO", color: "#008A68"}
+      - {kind: swatch, label: "LiF SEI", color: "#0072B2"}
+      - {kind: arrow, label: "Li^+ path", color: "#008A68"}
+      - {kind: line, label: "Inhibition", color: "#D55E00"}
