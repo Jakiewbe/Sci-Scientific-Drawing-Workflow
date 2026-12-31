@@ -96,6 +96,150 @@ def _resolve_head_dims(
     return h_len, h_hw, retract
 
 
+def resolve_arrow_head_styles(
+    head_style: str = "triangle",
+    start_head_style: Optional[str] = None,
+    *,
+    arrow_end: bool = True,
+    arrow_start: bool = False,
+) -> Tuple[str, str]:
+    """Normalize `(start_style, end_style)` into `{"none", "triangle", "dart", "tbar"}`."""
+    norm_end = "triangle" if head_style == "arrow" else str(head_style)
+    eff_end = "none" if (not arrow_end or norm_end == "none") else norm_end
+    if start_head_style is not None:
+        norm_start = "triangle" if start_head_style == "arrow" else str(start_head_style)
+        eff_start = norm_start
+    elif arrow_start:
+        eff_start = eff_end if eff_end != "none" else "triangle"
+    else:
+        eff_start = "none"
+    return eff_start, eff_end
+
+
+def tbar_endpoints(
+    tip: Point,
+    direction: Point,
+    *,
+    stroke_width_mm: float,
+    head_size: float = 1.0,
+    path_length: float = 0.0,
+) -> Optional[Tuple[Point, Point]]:
+    """Compute perpendicular T-bar cap endpoints at `tip` orthogonal to unit `direction`."""
+    if path_length <= 1e-6:
+        return None
+    sw = max(0.08, float(stroke_width_mm))
+    bar_hw = min(2.6 * float(head_size) * sw, path_length * 0.45)
+    if bar_hw <= 1e-4:
+        return None
+    nx, ny = -direction[1], direction[0]
+    return (
+        (tip[0] + nx * bar_hw, tip[1] + ny * bar_hw),
+        (tip[0] - nx * bar_hw, tip[1] - ny * bar_hw),
+    )
+
+
+def _tbar_path(
+    tip: Point,
+    direction: Point,
+    *,
+    stroke_width_mm: float,
+    head_size: float,
+    path_length: float,
+    color: str,
+    role: str = "end",
+) -> Optional[ET.Element]:
+    """Build an SVG 1.1 `<path>` perpendicular inhibition T-bar (`⊣`) at `tip`."""
+    seg = tbar_endpoints(
+        tip,
+        direction,
+        stroke_width_mm=stroke_width_mm,
+        head_size=head_size,
+        path_length=path_length,
+    )
+    if seg is None:
+        return None
+    (lx, ly), (rx, ry) = seg
+    return _el(
+        "path",
+        {
+            "d": f"M {lx:.2f} {ly:.2f} L {rx:.2f} {ry:.2f}",
+            "fill": "none",
+            "stroke": color,
+            "stroke-width": f"{stroke_width_mm:.4f}".rstrip("0").rstrip("."),
+            "stroke-linecap": "butt",
+            "data-arrowhead": role,
+            "data-head-style": "tbar",
+        },
+    )
+
+
+def _resolve_end_dims(
+    style: str,
+    stroke_width_mm: float,
+    head_size: float,
+    path_length: float,
+    *,
+    bidirectional: bool,
+    head_len_mm: Optional[float] = None,
+    head_hw_mm: Optional[float] = None,
+) -> Tuple[float, float, float]:
+    """Return `(head_len, head_hw, retract)` for a single end style."""
+    if style == "none":
+        return 0.0, 0.0, 0.0
+    if style == "tbar":
+        if path_length <= 1e-6:
+            return 0.0, 0.0, 0.0
+        sw = max(0.08, float(stroke_width_mm))
+        retract = min(sw * 0.35, path_length * 0.2)
+        return 0.0, 0.0, retract
+    return _resolve_head_dims(
+        stroke_width_mm,
+        head_size,
+        path_length,
+        bidirectional=bidirectional,
+        style=style,
+        head_len_mm=head_len_mm,
+        head_hw_mm=head_hw_mm,
+    )
+
+
+def _build_head_element(
+    tip: Point,
+    direction: Point,
+    *,
+    style: str,
+    head_len: float,
+    head_hw: float,
+    stroke_width_mm: float,
+    head_size: float,
+    path_length: float,
+    color: str,
+    role: str,
+    opacity: Optional[float] = None,
+) -> Optional[ET.Element]:
+    if style == "none":
+        return None
+    if style == "tbar":
+        el = _tbar_path(
+            tip,
+            direction,
+            stroke_width_mm=stroke_width_mm,
+            head_size=head_size,
+            path_length=path_length,
+            color=color,
+            role=role,
+        )
+    elif head_len > 1e-4:
+        el = _arrowhead_polygon(
+            tip, direction, head_len=head_len, head_hw=head_hw, color=color, style=style, role=role
+        )
+    else:
+        return None
+    if el is not None and opacity is not None:
+        el.set("opacity", f"{opacity:.2f}")
+    return el
+
+
 def _make_arrow_group(
     parent: ET.Element,
     *,
@@ -130,6 +274,7 @@ def append_svg_arrow_line(
     group_id: Optional[str] = None,
     shaft_id: Optional[str] = None,
     head_style: str = "triangle",
+    start_head_style: Optional[str] = None,
     head_len_mm: Optional[float] = None,
     head_hw_mm: Optional[float] = None,
     extra_group_attrs: Optional[Dict[str, str]] = None,
@@ -139,25 +284,37 @@ def append_svg_arrow_line(
     dx, dy = x2 - x1, y2 - y1
     length = math.hypot(dx, dy)
     unit = _unit_vec(dx, dy)
-    bidirectional = bool(arrow_start and arrow_end)
-    h_len, h_hw, retract = _resolve_head_dims(
+    eff_start, eff_end = resolve_arrow_head_styles(
+        head_style, start_head_style, arrow_end=arrow_end, arrow_start=arrow_start
+    )
+    bidirectional = bool(eff_start != "none" and eff_end != "none")
+    h_len_s, h_hw_s, retract_s = _resolve_end_dims(
+        eff_start,
         stroke_width_mm,
         head_size,
         length,
         bidirectional=bidirectional,
-        style=head_style,
+        head_len_mm=head_len_mm,
+        head_hw_mm=head_hw_mm,
+    )
+    h_len_e, h_hw_e, retract_e = _resolve_end_dims(
+        eff_end,
+        stroke_width_mm,
+        head_size,
+        length,
+        bidirectional=bidirectional,
         head_len_mm=head_len_mm,
         head_hw_mm=head_hw_mm,
     )
     sx1, sy1, sx2, sy2 = x1, y1, x2, y2
-    if unit is not None and retract > 0:
+    if unit is not None:
         ux, uy = unit
-        if arrow_start:
-            sx1 += ux * retract
-            sy1 += uy * retract
-        if arrow_end:
-            sx2 -= ux * retract
-            sy2 -= uy * retract
+        if retract_s > 0:
+            sx1 += ux * retract_s
+            sy1 += uy * retract_s
+        if retract_e > 0:
+            sx2 -= ux * retract_e
+            sy2 -= uy * retract_e
 
     line_attrs: Dict[str, str] = {
         "x1": f"{sx1:.2f}",
@@ -178,21 +335,37 @@ def append_svg_arrow_line(
         line_attrs["opacity"] = f"{opacity:.2f}"
     g.append(_el("line", line_attrs))
 
-    if unit is not None and h_len > 1e-4:
+    if unit is not None:
         ux, uy = unit
-        if arrow_start:
-            head_s = _arrowhead_polygon(
-                (x1, y1), (-ux, -uy), head_len=h_len, head_hw=h_hw, color=color, style=head_style, role="start"
-            )
-            if opacity is not None:
-                head_s.set("opacity", f"{opacity:.2f}")
+        head_s = _build_head_element(
+            (x1, y1),
+            (-ux, -uy),
+            style=eff_start,
+            head_len=h_len_s,
+            head_hw=h_hw_s,
+            stroke_width_mm=stroke_width_mm,
+            head_size=head_size,
+            path_length=length,
+            color=color,
+            role="start",
+            opacity=opacity,
+        )
+        if head_s is not None:
             g.append(head_s)
-        if arrow_end:
-            head_e = _arrowhead_polygon(
-                (x2, y2), (ux, uy), head_len=h_len, head_hw=h_hw, color=color, style=head_style, role="end"
-            )
-            if opacity is not None:
-                head_e.set("opacity", f"{opacity:.2f}")
+        head_e = _build_head_element(
+            (x2, y2),
+            (ux, uy),
+            style=eff_end,
+            head_len=h_len_e,
+            head_hw=h_hw_e,
+            stroke_width_mm=stroke_width_mm,
+            head_size=head_size,
+            path_length=length,
+            color=color,
+            role="end",
+            opacity=opacity,
+        )
+        if head_e is not None:
             g.append(head_e)
     return g
 
@@ -271,6 +444,7 @@ def append_svg_arrow_quad(
     group_id: Optional[str] = None,
     shaft_id: Optional[str] = None,
     head_style: str = "triangle",
+    start_head_style: Optional[str] = None,
     head_len_mm: Optional[float] = None,
     head_hw_mm: Optional[float] = None,
     extra_group_attrs: Optional[Dict[str, str]] = None,
@@ -283,17 +457,29 @@ def append_svg_arrow_quad(
     pts = [_quad_eval(p0, p1, p2, i / steps) for i in range(steps + 1)]
     total_len = sum(math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) for i in range(1, steps + 1))
 
-    bidirectional = bool(arrow_start and arrow_end)
-    h_len, h_hw, retract = _resolve_head_dims(
+    eff_start, eff_end = resolve_arrow_head_styles(
+        head_style, start_head_style, arrow_end=arrow_end, arrow_start=arrow_start
+    )
+    bidirectional = bool(eff_start != "none" and eff_end != "none")
+    h_len_s, h_hw_s, retract_s = _resolve_end_dims(
+        eff_start,
         stroke_width_mm,
         head_size,
         total_len,
         bidirectional=bidirectional,
-        style=head_style,
         head_len_mm=head_len_mm,
         head_hw_mm=head_hw_mm,
     )
-    q0, q1, q2 = _quad_trim(p0, p1, p2, retract if arrow_start else 0.0, retract if arrow_end else 0.0)
+    h_len_e, h_hw_e, retract_e = _resolve_end_dims(
+        eff_end,
+        stroke_width_mm,
+        head_size,
+        total_len,
+        bidirectional=bidirectional,
+        head_len_mm=head_len_mm,
+        head_hw_mm=head_hw_mm,
+    )
+    q0, q1, q2 = _quad_trim(p0, p1, p2, retract_s, retract_e)
 
     path_attrs: Dict[str, str] = {
         "d": f"M {q0[0]:.2f} {q0[1]:.2f} Q {q1[0]:.2f} {q1[1]:.2f} {q2[0]:.2f} {q2[1]:.2f}",
@@ -311,24 +497,41 @@ def append_svg_arrow_quad(
         path_attrs["opacity"] = f"{opacity:.2f}"
     g.append(_el("path", path_attrs))
 
-    if h_len > 1e-4:
-        if arrow_start:
-            dir_s = _unit_vec(p0[0] - p1[0], p0[1] - p1[1]) or _unit_vec(p0[0] - p2[0], p0[1] - p2[1])
-            if dir_s is not None:
-                head_s = _arrowhead_polygon(
-                    p0, dir_s, head_len=h_len, head_hw=h_hw, color=color, style=head_style, role="start"
-                )
-                if opacity is not None:
-                    head_s.set("opacity", f"{opacity:.2f}")
+    if eff_start != "none":
+        dir_s = _unit_vec(p0[0] - p1[0], p0[1] - p1[1]) or _unit_vec(p0[0] - p2[0], p0[1] - p2[1])
+        if dir_s is not None:
+            head_s = _build_head_element(
+                p0,
+                dir_s,
+                style=eff_start,
+                head_len=h_len_s,
+                head_hw=h_hw_s,
+                stroke_width_mm=stroke_width_mm,
+                head_size=head_size,
+                path_length=total_len,
+                color=color,
+                role="start",
+                opacity=opacity,
+            )
+            if head_s is not None:
                 g.append(head_s)
-        if arrow_end:
-            dir_e = _unit_vec(p2[0] - p1[0], p2[1] - p1[1]) or _unit_vec(p2[0] - p0[0], p2[1] - p0[1])
-            if dir_e is not None:
-                head_e = _arrowhead_polygon(
-                    p2, dir_e, head_len=h_len, head_hw=h_hw, color=color, style=head_style, role="end"
-                )
-                if opacity is not None:
-                    head_e.set("opacity", f"{opacity:.2f}")
+    if eff_end != "none":
+        dir_e = _unit_vec(p2[0] - p1[0], p2[1] - p1[1]) or _unit_vec(p2[0] - p0[0], p2[1] - p0[1])
+        if dir_e is not None:
+            head_e = _build_head_element(
+                p2,
+                dir_e,
+                style=eff_end,
+                head_len=h_len_e,
+                head_hw=h_hw_e,
+                stroke_width_mm=stroke_width_mm,
+                head_size=head_size,
+                path_length=total_len,
+                color=color,
+                role="end",
+                opacity=opacity,
+            )
+            if head_e is not None:
                 g.append(head_e)
     return g
 

@@ -1,0 +1,644 @@
+"""M1.1 Track 2 (canvas-dx) regression tests.
+
+Covers all 4 high-frequency canvas / overlay / init DX fixes:
+1. Biology/signaling inhibition T-bar (`head_style: tbar`, `start_head_style: tbar`,
+   `none`, backwards-compatible `bidirectional: true`) in SVG 1.1 (zero `<marker>`),
+   native editable PPTX (zero `<a:blip>` on arrow/T-bar shapes, native `<id>_tbar_*`),
+   strict publication audit (`audit --strict`), and `sync_from_pptx` round-trip.
+2. Actionable overlay validation errors including `overlay id=<oid> (type=<kind>)`,
+   offending/missing key, and valid/required keys, plus crisp `plot_svg` + `fit` hint.
+3. `elbow_callout` default `side` orientation honoring explicit `elbow -> end` arm
+   direction (preventing left-edge clipping when `end.x > elbow.x` and `end.x < target.x`).
+4. `init_from_folder` non-empty `title` fallback (e.g. `Path(".")`), non-colliding
+   overlay IDs (e.g. `panel_a.svg`), and automatic valid `*.anchors.json` sidecar binding.
+"""
+from __future__ import annotations
+
+import math
+import re
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+import pytest
+import yaml
+from PIL import Image, ImageDraw
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.util import Mm
+
+from sci_fig.anchors import build_anchors_payload, sha256_file, write_anchors_sidecar
+from sci_fig.asset_specs import asset_to_ir
+from sci_fig.cli import main as cli_main
+from sci_fig.compositor.auto_layout import _callout_geometry
+from sci_fig.compositor.canvas_layout import _parts, resolve_callout_side
+from sci_fig.compositor.open_canvas import pptx_mark
+from sci_fig.draw2d import Canvas
+from sci_fig.flow_specs import build_flow, flow_to_ir, load_flow_spec
+from sci_fig.pptx_bridge import init_from_folder, sync_from_pptx
+from sci_fig.validation.critique import audit_figure_project
+from tests.test_illustrator_svg11_compat import assert_illustrator_svg11_clean
+
+
+_A_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+
+
+def _make_clean_svg_baseplate(path: Path, *, with_anchors: bool = False) -> tuple[Path, Path | None]:
+    c = Canvas(width_mm=160.0, height_mm=80.0)
+    c.rect(4.0, 4.0, 152.0, 72.0, rx=3.0, fill="#FFFFFF", stroke="#334155", stroke_width=0.4)
+    c.rect(16.0, 26.0, 32.0, 24.0, rx=3.0, fill="#FFFFFF", stroke="#0072B2", stroke_width=0.6)
+    c.rect(112.0, 26.0, 32.0, 24.0, rx=3.0, fill="#FFFFFF", stroke="#D55E00", stroke_width=0.6)
+    c.mark_anchor("source_node", 32.0, 38.0)
+    c.mark_anchor("target_node", 128.0, 38.0)
+    anc_path = path.with_suffix(".anchors.json") if with_anchors else None
+    c.save(path, anchors_path=anc_path, validate_svg=True)
+    return path, anc_path
+
+
+def _make_highres_png(path: Path, size: tuple[int, int] = (1200, 800), color: str = "#1E3A5F") -> Path:
+    im = Image.new("RGB", size, color)
+    draw = ImageDraw.Draw(im)
+    w, h = size
+    draw.rectangle((w // 5, h // 5, 4 * w // 5, 4 * h // 5), outline="#E2E8F0", width=max(4, min(w, h) // 40))
+    im.save(path, dpi=(300, 300))
+    return path
+
+
+def _parse_simple_line_path(d_attr: str) -> tuple[tuple[float, float], tuple[float, float]]:
+    m = re.fullmatch(
+        r"\s*M\s+([-0-9.]+)[,\s]+([-0-9.]+)\s+L\s+([-0-9.]+)[,\s]+([-0-9.]+)\s*",
+        d_attr or "",
+    )
+    assert m is not None, f"Expected simple M x1 y1 L x2 y2 path, got {d_attr!r}"
+    return (float(m.group(1)), float(m.group(2))), (float(m.group(3)), float(m.group(4)))
+
+
+# ---------------------------------------------------------------------------
+# 1. Biology / Signaling Inhibition T-bar (`head_style` / `start_head_style`)
+# ---------------------------------------------------------------------------
+
+
+def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
+    svg_panel, _ = _make_clean_svg_baseplate(tmp_path / "signaling.svg", with_anchors=False)
+
+    flow_yaml = tmp_path / "flow.yaml"
+    flow_yaml.write_text(
+        "# Signaling pathway with T-bar inhibition arrows\n"
+        "layout: free_canvas\n"
+        "title: Signaling Inhibition Pathway\n"
+        "canvas: [183.0, 95.0]\n"
+        "style: flat\n"
+        "font_family: Arial\n"
+        "steps:\n"
+        "  - id: pathway_bg\n"
+        "    unit: mm\n"
+        "    x: 11.5\n"
+        "    y: 10.0\n"
+        "    w: 160.0\n"
+        "    h: 80.0\n"
+        "    z_index: 0\n"
+        "    asset:\n"
+        "      model: plot_svg\n"
+        "      svg_file: signaling.svg\n"
+        "      plotting_tool: draw2d\n"
+        "overlays:\n"
+        "  - id: panel_lbl\n"
+        "    type: text\n"
+        "    unit: mm\n"
+        "    pos: [12.0, 5.5]\n"
+        "    text: 'a  Inhibition Pathway'\n"
+        "    font_size_pt: 8.5\n"
+        "    bold: true\n"
+        "    align: left\n"
+        "    color: '#0F172A'\n"
+        "  - id: inh_straight\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    from: [48.0, 38.0]\n"
+        "    to: [112.0, 38.0]\n"
+        "    color: '#BE185D'\n"
+        "    width_pt: 1.2\n"
+        "    head_style: tbar\n"
+        "    head_size: 1.2\n"
+        "  - id: inh_curved\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    from: [48.0, 52.0]\n"
+        "    to: [112.0, 58.0]\n"
+        "    bend_mm: -10.0\n"
+        "    color: '#0E7490'\n"
+        "    width_pt: 1.1\n"
+        "    dashed: true\n"
+        "    head_style: tbar\n"
+        "  - id: inh_mutual\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    from: [48.0, 72.0]\n"
+        "    to: [112.0, 72.0]\n"
+        "    color: '#334155'\n"
+        "    width_pt: 1.0\n"
+        "    head_style: tbar\n"
+        "    start_head_style: tbar\n"
+        "  - id: classic_bidir\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    from: [48.0, 82.0]\n"
+        "    to: [112.0, 82.0]\n"
+        "    color: '#1D4ED8'\n"
+        "    width_pt: 1.0\n"
+        "    bidirectional: true\n",
+        encoding="utf-8",
+    )
+
+    proj_dir = tmp_path / "figure.project"
+    res = build_flow(flow_yaml, proj_dir, quality="final")
+    svg_path = Path(res["svg_path"])
+    pptx_path = Path(res["pptx_path"])
+    assert svg_path.is_file() and pptx_path.is_file()
+
+    # 1a. Illustrator SVG 1.1 cleanliness: zero <marker>, explicit perpendicular T-bar <path>
+    svg_text = svg_path.read_text(encoding="utf-8")
+    root = assert_illustrator_svg11_clean(svg_text, expect_arrows=4)
+
+    def _find_group(gid: str) -> ET.Element:
+        el = root.find(f".//*[@id='{gid}']")
+        assert el is not None, f"Missing SVG group id={gid!r}"
+        return el
+
+    # Straight horizontal T-bar -> bar must be vertical (dx == 0, dy > 0) and centered at (112, 38)
+    g_straight = _find_group("inh_straight")
+    tbar_end = g_straight.find("./*[@data-arrowhead='end']")
+    assert tbar_end is not None and tbar_end.get("data-head-style") == "tbar"
+    assert g_straight.find("./*[@data-arrowhead='start']") is None
+    (lx, ly), (rx, ry) = _parse_simple_line_path(tbar_end.get("d", ""))
+    assert abs(lx - rx) < 1e-2, f"Expected vertical T-bar for horizontal arrow, got {(lx, ly)} -> {(rx, ry)}"
+    assert abs((lx + rx) * 0.5 - 112.0) < 0.05
+    assert abs((ly + ry) * 0.5 - 38.0) < 0.05
+    assert math.hypot(rx - lx, ry - ly) > 1.5
+
+    # Curved quadratic T-bar -> bar must be orthogonal to end tangent (p2 - p1)
+    g_curved = _find_group("inh_curved")
+    tbar_curved = g_curved.find("./*[@data-arrowhead='end']")
+    assert tbar_curved is not None and tbar_curved.get("data-head-style") == "tbar"
+    (clx, cly), (crx, cry) = _parse_simple_line_path(tbar_curved.get("d", ""))
+    p1x, p1y = (48.0 + 112.0) * 0.5, (52.0 + 58.0) * 0.5 - 10.0  # (80, 45)
+    tx, ty = 112.0 - p1x, 58.0 - p1y  # (32, 13)
+    bx, by = crx - clx, cry - cly
+    dot = abs(tx * bx + ty * by) / (math.hypot(tx, ty) * math.hypot(bx, by))
+    assert dot < 0.02, f"Curved T-bar not orthogonal to Bezier tangent (|cos|={dot:.4f})"
+
+    # Double T-bar -> both start and end have data-head-style="tbar"
+    g_mutual = _find_group("inh_mutual")
+    assert g_mutual.find("./*[@data-arrowhead='start']").get("data-head-style") == "tbar"
+    assert g_mutual.find("./*[@data-arrowhead='end']").get("data-head-style") == "tbar"
+
+    # Backwards-compatible bidirectional: true -> two solid <polygon> arrowheads
+    g_bidir = _find_group("classic_bidir")
+    assert g_bidir.find("./{*}polygon[@data-arrowhead='start']") is not None
+    assert g_bidir.find("./{*}polygon[@data-arrowhead='end']") is not None
+
+    # 1b. Native editable PPTX: shaft without triangle head + native <id>_tbar_end / <id>_tbar_start lines
+    prs = Presentation(str(pptx_path))
+    slide = prs.slides[0]
+    shapes_by_name = {sh.name: sh for sh in slide.shapes if sh.name}
+    for expected_shape in (
+        "inh_straight",
+        "inh_straight_tbar_end",
+        "inh_curved",
+        "inh_curved_tbar_end",
+        "inh_mutual",
+        "inh_mutual_tbar_start",
+        "inh_mutual_tbar_end",
+        "classic_bidir",
+    ):
+        assert expected_shape in shapes_by_name, f"Missing PPTX shape {expected_shape!r}"
+        sh = shapes_by_name[expected_shape]
+        assert sh._element.find(f".//{_A_NS}blip") is None, f"Arrow/T-bar shape {expected_shape!r} must not be rasterized"
+
+    # Shaft for T-bar must NOT draw a triangle arrowhead at the T-bar end
+    for name in ("inh_straight", "inh_curved", "inh_mutual"):
+        ln = shapes_by_name[name]._element.find(f".//{_A_NS}ln")
+        assert ln is not None
+        tail = ln.find(f"{_A_NS}tailEnd")
+        assert tail is None or tail.get("type") == "none"
+        head = ln.find(f"{_A_NS}headEnd")
+        assert head is None or head.get("type") == "none"
+
+    # T-bar caps are native LINE connector shapes with zero triangle heads
+    for cap_name in ("inh_straight_tbar_end", "inh_curved_tbar_end", "inh_mutual_tbar_start", "inh_mutual_tbar_end"):
+        cap_sh = shapes_by_name[cap_name]
+        assert cap_sh.shape_type == MSO_SHAPE_TYPE.LINE
+        cap_ln = cap_sh._element.find(f".//{_A_NS}ln")
+        assert cap_ln.find(f"{_A_NS}tailEnd") is None
+        assert cap_ln.find(f"{_A_NS}headEnd") is None
+
+    # Direct pptx_mark test on a blank slide confirms literally zero <a:blip> anywhere on slide
+    blank_prs = Presentation()
+    blank_prs.slide_width = Mm(183)
+    blank_prs.slide_height = Mm(95)
+    blank_slide = blank_prs.slides.add_slide(blank_prs.slide_layouts[6])
+    pptx_mark(
+        {
+            "id": "pure_tbar",
+            "type": "arrow",
+            "x_mm": 20.0,
+            "y_mm": 40.0,
+            "x2_mm": 80.0,
+            "y2_mm": 40.0,
+            "color": "#BE185D",
+            "width_pt": 1.2,
+            "head_style": "tbar",
+            "start_head_style": "tbar",
+        },
+        blank_slide,
+        "Arial",
+        [],
+    )
+    assert blank_slide._element.find(f".//{_A_NS}blip") is None
+    blank_names = {sh.name for sh in blank_slide.shapes}
+    assert {"pure_tbar", "pure_tbar_tbar_start", "pure_tbar_tbar_end"} <= blank_names
+
+    # 1c. Strict publication audit passes cleanly (`audit --strict` -> exit 0, overall_status == PASS)
+    audit = audit_figure_project(proj_dir, journal_preset="nature_double", check_svg_geometry=True)
+    assert audit["overall_status"] == "PASS", f"Strict audit failed: {audit['issues']}"
+    assert cli_main(["audit", str(proj_dir), "--journal", "nature_double", "--strict"]) == 0
+
+    # 1d. sync_from_pptx round-trip: unedited -> zero drift; edited shaft -> updates coords & preserves head_style
+    noop = sync_from_pptx(pptx_path, flow_yaml, backup=False)
+    assert noop["changes"] == [], f"Expected zero drift on unedited T-bar PPTX, got {noop['changes']}"
+    assert noop["updated_overlays"] == []
+
+    # Shift straight T-bar shaft by (+4.0, +2.0) mm and curved T-bar shaft by (+3.0, -2.0) mm
+    edit_prs = Presentation(str(pptx_path))
+    for sh in edit_prs.slides[0].shapes:
+        if sh.name == "inh_straight":
+            sh.left += Mm(4.0)
+            sh.top += Mm(2.0)
+        elif sh.name == "inh_curved":
+            sh.left += Mm(3.0)
+            sh.top -= Mm(2.0)
+    edited_pptx = tmp_path / "edited.pptx"
+    edit_prs.save(str(edited_pptx))
+
+    synced = sync_from_pptx(edited_pptx, flow_yaml, backup=False)
+    assert set(synced["updated_overlays"]) == {"inh_straight", "inh_curved"}
+    assert "inh_mutual" in synced["unchanged"]
+
+    reloaded = yaml.safe_load(flow_yaml.read_text(encoding="utf-8"))
+    by_id = {ov["id"]: ov for ov in reloaded["overlays"]}
+    assert by_id["inh_straight"]["head_style"] == "tbar"
+    assert by_id["inh_straight"]["from"] == [52.0, 40.0]
+    assert by_id["inh_straight"]["to"] == [116.0, 40.0]
+    assert by_id["inh_curved"]["head_style"] == "tbar"
+    assert by_id["inh_curved"]["from"] == [51.0, 50.0]
+    assert by_id["inh_curved"]["to"] == [115.0, 56.0]
+    assert by_id["inh_mutual"]["head_style"] == "tbar"
+    assert by_id["inh_mutual"]["start_head_style"] == "tbar"
+
+    # Rebuilt project after sync still passes strict audit
+    proj_dir_2 = tmp_path / "figure_rebuilt.project"
+    build_flow(flow_yaml, proj_dir_2, quality="final")
+    audit2 = audit_figure_project(proj_dir_2, journal_preset="nature_double", check_svg_geometry=True)
+    assert audit2["overall_status"] == "PASS", f"Rebuilt audit failed: {audit2['issues']}"
+    assert cli_main(["audit", str(proj_dir_2), "--journal", "nature_double", "--strict"]) == 0
+
+
+def test_head_style_validation_and_headless_arrow(tmp_path: Path):
+    svg_panel, _ = _make_clean_svg_baseplate(tmp_path / "base.svg")
+
+    def _ir_with_overlay(ov: dict):
+        p = tmp_path / "f.yaml"
+        doc = {
+            "layout": "free_canvas",
+            "title": "Test",
+            "canvas": [180, 90],
+            "style": "flat",
+            "steps": [{"id": "s1", "unit": "mm", "x": 10, "y": 5, "w": 160, "h": 80, "asset": {"model": "plot_svg", "svg_file": "base.svg"}}],
+            "overlays": [ov],
+        }
+        p.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+        return flow_to_ir(load_flow_spec(p), p)
+
+    # Invalid head_style enum value rejected with overlay context
+    with pytest.raises(ValueError) as exc_bad_val:
+        _ir_with_overlay({"id": "a_bad", "type": "arrow", "unit": "mm", "from": [10, 10], "to": [50, 10], "head_style": "diamond"})
+    msg = str(exc_bad_val.value)
+    assert "overlay id=a_bad (type=arrow)" in msg
+    assert "head_style" in msg and "tbar" in msg
+
+    # head_style on non-arrow rejected with overlay context
+    with pytest.raises(ValueError) as exc_non_arrow:
+        _ir_with_overlay({"id": "d_bad", "type": "divider", "unit": "mm", "from": [10, 10], "to": [50, 10], "head_style": "tbar"})
+    msg2 = str(exc_non_arrow.value)
+    assert "overlay id=d_bad (type=divider)" in msg2
+    assert "head_style" in msg2
+
+    # head_style: none + start_head_style: tbar is accepted and passes through to IR
+    ir = _ir_with_overlay({
+        "id": "a_rev_tbar",
+        "type": "arrow",
+        "unit": "mm",
+        "from": [20, 30],
+        "to": [80, 30],
+        "head_style": "none",
+        "start_head_style": "tbar",
+    })
+    ov_ir = ir["layout"]["overlays"][0]
+    assert ov_ir["head_style"] == "none"
+    assert ov_ir["start_head_style"] == "tbar"
+
+
+# ---------------------------------------------------------------------------
+# 2. Actionable overlay validation errors & plot_svg fit hint
+# ---------------------------------------------------------------------------
+
+
+def test_actionable_overlay_validation_errors_and_plot_svg_fit_hint(tmp_path: Path):
+    _make_clean_svg_baseplate(tmp_path / "panel.svg")
+
+    def _compile_ir(steps: list[dict], overlays: list[dict]):
+        p = tmp_path / "flow.yaml"
+        doc = {
+            "layout": "free_canvas",
+            "title": "Validation Test",
+            "canvas": [180, 90],
+            "style": "flat",
+            "steps": steps,
+            "overlays": overlays,
+        }
+        p.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+        return flow_to_ir(load_flow_spec(p), p)
+
+    base_steps = [
+        {"id": "p1", "unit": "mm", "x": 10, "y": 5, "w": 160, "h": 80, "asset": {"model": "plot_svg", "svg_file": "panel.svg"}}
+    ]
+
+    # 2a. Unknown option on arrow includes overlay id, type, offending key, and valid keys
+    with pytest.raises(ValueError) as exc_unk:
+        _compile_ir(
+            base_steps,
+            [{"id": "flow_arr", "type": "arrow", "unit": "mm", "from": [10, 20], "to": [60, 20], "line_style": "dashed"}],
+        )
+    msg = str(exc_unk.value)
+    assert "overlay id=flow_arr (type=arrow)" in msg
+    assert "Unknown option(s)" in msg
+    assert "line_style" in msg
+    assert "from" in msg and "to" in msg and "head_style" in msg
+
+    # 2b. Missing coordinate pair on elbow_callout names id, type, missing key, and target/end requirement
+    with pytest.raises(ValueError) as exc_callout:
+        _compile_ir(
+            base_steps,
+            [{"id": "call_site", "type": "elbow_callout", "unit": "mm", "from": [20, 20], "to": [40, 40], "text": "Site"}],
+        )
+    msg = str(exc_callout.value)
+    assert "overlay id=call_site (type=elbow_callout)" in msg
+    assert "Expected an overlay coordinate pair" in msg
+    assert "'target'" in msg
+    assert "target" in msg and "end" in msg
+
+    # 2c. Missing coordinate pair on arrow names id, type, missing key 'to'
+    with pytest.raises(ValueError) as exc_arr_to:
+        _compile_ir(
+            base_steps,
+            [{"id": "half_arr", "type": "arrow", "unit": "mm", "from": [20, 20]}],
+        )
+    msg = str(exc_arr_to.value)
+    assert "overlay id=half_arr (type=arrow)" in msg
+    assert "Expected an overlay coordinate pair" in msg
+    assert "'to'" in msg
+
+    # 2d. Legend missing pos and invalid entry kind both give actionable context
+    with pytest.raises(ValueError) as exc_leg_pos:
+        _compile_ir(
+            base_steps,
+            [{"id": "leg_main", "type": "legend", "unit": "mm", "entries": [{"kind": "swatch", "label": "A", "color": "#1D4ED8"}]}],
+        )
+    msg = str(exc_leg_pos.value)
+    assert "overlay id=leg_main (type=legend)" in msg
+    assert "'pos'" in msg
+    assert "swatch|circle|line|dashed|arrow" in msg
+
+    with pytest.raises(ValueError) as exc_leg_kind:
+        _compile_ir(
+            base_steps,
+            [{
+                "id": "leg_bad_kind",
+                "type": "legend",
+                "unit": "mm",
+                "pos": [10, 10],
+                "entries": [{"kind": "rect", "label": "A", "color": "#1D4ED8"}],
+            }],
+        )
+    msg = str(exc_leg_kind.value)
+    assert "overlay id=leg_bad_kind (type=legend)" in msg
+    assert "rect" in msg
+    assert "swatch|circle|line|dashed|arrow" in msg
+
+    # 2e. plot_svg receiving 'fit' emits crisp hint (both via flow_to_ir and direct asset_to_ir)
+    bad_svg_steps = [
+        {
+            "id": "svg_step",
+            "unit": "mm",
+            "x": 10,
+            "y": 5,
+            "w": 160,
+            "h": 80,
+            "asset": {"model": "plot_svg", "svg_file": "panel.svg", "fit": "contain"},
+        }
+    ]
+    with pytest.raises(ValueError) as exc_fit_flow:
+        _compile_ir(bad_svg_steps, [])
+    msg_flow = str(exc_fit_flow.value)
+    assert "plot_svg does not accept 'fit'" in msg_flow
+    assert "preserve_aspect: true" in msg_flow
+    assert "image/photo" in msg_flow
+
+    with pytest.raises(ValueError) as exc_fit_asset:
+        asset_to_ir({"model": "plot_svg", "svg_file": "panel.svg", "fit": "contain"}, tmp_path / "flow.yaml")
+    msg_asset = str(exc_fit_asset.value)
+    assert "plot_svg does not accept 'fit'" in msg_asset
+    assert "preserve_aspect: true" in msg_asset
+
+
+# ---------------------------------------------------------------------------
+# 3. elbow_callout auto-side orientation with explicit elbow
+# ---------------------------------------------------------------------------
+
+
+def test_elbow_callout_auto_side_respects_explicit_elbow_arm_direction(tmp_path: Path):
+    # Blind Test #4 regression case: target.x=50, elbow.x=18, end.x=26
+    # end.x < target.x, BUT end.x > elbow.x -> text must align to the RIGHT (align='left', x=27)
+    mark_right = {
+        "id": "c_right",
+        "type": "elbow_callout",
+        "z_index": 5,
+        "x_mm": 50.0,
+        "y_mm": 30.0,
+        "elbow_mm": [18.0, 60.0],
+        "x2_mm": 26.0,
+        "y2_mm": 60.0,
+        "text": "Active Domain",
+        "font_size_pt": 8.0,
+    }
+    assert resolve_callout_side(mark_right) == "right"
+    parts_r = {p["id"]: p for p in _parts(mark_right, "Arial", {})}
+    assert parts_r["c_right_text"]["align"] == "left"
+    assert parts_r["c_right_text"]["x_mm"] == pytest.approx(27.0)
+    _, tbb_r, start_r = _callout_geometry(mark_right, "Arial", {})
+    assert start_r == pytest.approx((27.0, 60.0))
+    assert tbb_r[0] >= 26.0, f"Text bbox should extend rightward from end.x=26, got {tbb_r}"
+
+    # Symmetric mirror: target.x=50, elbow.x=82, end.x=74 -> end.x > target.x but end.x < elbow.x -> 'left'
+    mark_left = {
+        "id": "c_left",
+        "type": "elbow_callout",
+        "z_index": 5,
+        "x_mm": 50.0,
+        "y_mm": 30.0,
+        "elbow_mm": [82.0, 60.0],
+        "x2_mm": 74.0,
+        "y2_mm": 60.0,
+        "text": "Left Arm",
+        "font_size_pt": 8.0,
+    }
+    assert resolve_callout_side(mark_left) == "left"
+    parts_l = {p["id"]: p for p in _parts(mark_left, "Arial", {})}
+    assert parts_l["c_left_text"]["align"] == "right"
+    assert parts_l["c_left_text"]["x_mm"] == pytest.approx(73.0)
+
+    # Vertical arm (end.x == elbow.x) falls back to end.x >= target.x
+    mark_vert = {**mark_right, "id": "c_vert", "elbow_mm": [26.0, 45.0]}
+    assert resolve_callout_side(mark_vert) == "left"
+
+    # No explicit elbow -> preserves existing behavior (end.x >= target.x -> right, else left)
+    mark_no_elbow_l = {k: v for k, v in mark_right.items() if k != "elbow_mm"}
+    assert resolve_callout_side(mark_no_elbow_l) == "left"
+    mark_no_elbow_r = {**mark_no_elbow_l, "x2_mm": 65.0}
+    assert resolve_callout_side(mark_no_elbow_r) == "right"
+
+    # Explicit side always overrides auto orientation
+    assert resolve_callout_side({**mark_right, "side": "left"}) == "left"
+
+    # Full build_flow + strict audit verifies zero left-edge clipping on a narrow left margin
+    _make_clean_svg_baseplate(tmp_path / "bg.svg")
+    flow_yaml = tmp_path / "callout_flow.yaml"
+    flow_yaml.write_text(
+        "layout: free_canvas\n"
+        "title: Callout Orientation Check\n"
+        "canvas: [183.0, 90.0]\n"
+        "style: flat\n"
+        "steps:\n"
+        "  - id: bg\n"
+        "    unit: mm\n"
+        "    x: 11.5\n"
+        "    y: 5.0\n"
+        "    w: 160.0\n"
+        "    h: 80.0\n"
+        "    asset: {model: plot_svg, svg_file: bg.svg, plotting_tool: draw2d}\n"
+        "overlays:\n"
+        "  - id: near_left_callout\n"
+        "    type: elbow_callout\n"
+        "    unit: mm\n"
+        "    target: [55.0, 35.0]\n"
+        "    elbow: [4.0, 68.0]\n"
+        "    end: [10.0, 68.0]\n"
+        "    text: 'Long Biological Domain Label'\n"
+        "    font_size_pt: 8.0\n"
+        "    color: '#0F172A'\n",
+        encoding="utf-8",
+    )
+    proj = tmp_path / "callout.project"
+    res = build_flow(flow_yaml, proj, quality="final")
+    svg_root = ET.fromstring(Path(res["svg_path"]).read_text(encoding="utf-8"))
+    txt_el = svg_root.find(".//*[@id='near_left_callout_text']")
+    assert txt_el is not None
+    assert txt_el.get("text-anchor") == "start", "Text must align rightward (text-anchor='start') instead of clipping left"
+    audit = audit_figure_project(proj, journal_preset="nature_double", check_svg_geometry=True)
+    assert audit["overall_status"] == "PASS", f"Expected PASS without left clipping, got {audit['issues']}"
+    assert cli_main(["audit", str(proj), "--journal", "nature_double", "--strict"]) == 0
+
+
+# ---------------------------------------------------------------------------
+# 4. init_from_folder DX fixes (non-empty title, non-colliding IDs, anchors)
+# ---------------------------------------------------------------------------
+
+
+def test_init_from_folder_title_ids_anchors_and_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    work = tmp_path / "ws_init"
+    work.mkdir()
+
+    # Create assets whose names previously triggered collisions (panel_a.svg, lbl_panel_a.png)
+    svg_p, svg_anc = _make_clean_svg_baseplate(work / "panel_a.svg", with_anchors=True)
+    assert svg_anc is not None and svg_anc.is_file()
+
+    png_p = _make_highres_png(work / "hero_render.png", (1200, 800))
+    png_anc = work / "hero_render.anchors.json"
+    write_anchors_sidecar(
+        png_anc,
+        build_anchors_payload(
+            asset="hero_render.png",
+            asset_sha256=sha256_file(png_p),
+            size_px=[1200, 800],
+            anchors={"center_site": {"uv": [0.5, 0.5], "visibility": "visible"}},
+        ),
+    )
+
+    # Asset whose stem literally matches "lbl_panel_a" (tests two-pass collision avoidance)
+    _make_highres_png(work / "lbl_panel_a.png", (1200, 800), "#0F766E")
+
+    # Asset with a STALE (mismatched SHA-256) sidecar -> must warn & skip instead of breaking build_flow
+    stale_png = _make_highres_png(work / "stale_sample.png", (1200, 800), "#B45309")
+    write_anchors_sidecar(
+        work / "stale_sample.anchors.json",
+        build_anchors_payload(
+            asset=stale_png.name,
+            asset_sha256="0" * 64,
+            size_px=[1200, 800],
+            anchors={"bad": {"uv": [0.5, 0.5], "visibility": "visible"}},
+        ),
+    )
+
+    # Invoke with Path(".") to verify empty src_dir.name falls back to non-empty title!
+    monkeypatch.chdir(work)
+    res = init_from_folder(Path("."), journal="nature_double", build_preview=False)
+    flow_yaml = Path(res["flow_yaml"]).resolve()
+    assert flow_yaml.is_file()
+
+    flow = load_flow_spec(flow_yaml)
+    assert isinstance(flow["title"], str) and flow["title"].strip() == "Scientific figure"
+
+    step_ids = {s["id"] for s in flow["steps"]}
+    overlay_ids = {ov["id"] for ov in flow["overlays"]}
+    assert step_ids.isdisjoint(overlay_ids), f"Step and overlay IDs collided: {step_ids & overlay_ids}"
+    assert len(step_ids) == 4 and len(overlay_ids) == 4
+
+    steps_by_id = {s["id"]: s for s in flow["steps"]}
+    assert steps_by_id["panel_a"].get("anchors_file") == "panel_a.anchors.json"
+    assert steps_by_id["hero_render"].get("anchors_file") == "hero_render.anchors.json"
+    assert steps_by_id["hero_render"]["asset"]["fit"] == "contain"
+    assert "anchors_file" not in steps_by_id["stale_sample"]
+    assert any("stale_sample.anchors.json" in w for w in res["warnings"])
+
+    # Verify the generated flow.yaml builds cleanly end-to-end with build_flow!
+    proj_dir = work / "figure.project"
+    build_res = build_flow(flow_yaml, proj_dir, quality="preview")
+    assert Path(build_res["svg_path"]).is_file()
+    assert Path(build_res["pptx_path"]).is_file()
+    assert Path(build_res["png"]).is_file()
+
+    # Verify named anchor binding works immediately on auto-attached anchors_file
+    doc_raw = yaml.safe_load(flow_yaml.read_text(encoding="utf-8"))
+    doc_raw["overlays"].append(
+        {
+            "id": "call_from_anchor",
+            "type": "elbow_callout",
+            "unit": "mm",
+            "target": {"ref": "hero_render", "anchor": "center_site"},
+            "end": {"ref": "hero_render", "anchor": "center_site", "offset_mm": [8.0, -6.0]},
+            "text": "Auto-anchored",
+            "font_size_pt": 7.5,
+        }
+    )
+    flow_yaml.write_text(yaml.safe_dump(doc_raw, sort_keys=False), encoding="utf-8")
+    ir = flow_to_ir(load_flow_spec(flow_yaml), flow_yaml)
+    assert any(ov["id"] == "call_from_anchor" for ov in ir["layout"]["overlays"])

@@ -213,40 +213,137 @@ def _check_callout(callout):
         raise ValueError("leader must be boolean")
 
 
+_ARROW_HEAD_STYLES = ("arrow", "tbar", "none")
+_VALID_OVERLAY_TYPES = (
+    "text",
+    "arrow",
+    "box",
+    "divider",
+    "ring",
+    "scale_bar",
+    "legend",
+    "colorbar",
+    "elbow_callout",
+    "zoom_connector",
+)
+_ALL_OVERLAY_KEYS = frozenset(
+    (
+        "type kind id z_index unit units pos x y w h from to x1 y1 x2 y2 color fill "
+        "width_pt text font_size_pt bold align line_spacing w_mm bg_color bg_opacity "
+        "border_color border_width_pt corner_radius_mm pad_mm halo dashed bidirectional "
+        "bend_mm head_size head_style start_head_style label_offset_mm r rx ry "
+        "fill_opacity length_mm label bar_height_mm position cjk_font_family target "
+        "elbow end side dot arrow direction cols entries h_mm orientation stops ticks "
+        "title from_box to_ref box_color display_unit locked"
+    ).split()
+)
+_BINDING_KEYS = frozenset({"ref", "at", "anchor", "offset_mm", "allow_occluded"})
+_OVERLAY_TYPE_GUIDANCE = {
+    "text": (
+        "text requires 'pos' (or 'x'/'y', or pos: 'auto') and 'text'; "
+        "valid keys: pos, x, y, text, font_size_pt, bold, color, align, line_spacing, w_mm, "
+        "bg_color, bg_opacity, border_color, border_width_pt, corner_radius_mm, pad_mm, halo, "
+        "label_offset_mm, cjk_font_family, unit, z_index, locked"
+    ),
+    "arrow": (
+        "arrow requires 'from' and 'to'; "
+        "valid keys: from, to, x1, y1, x2, y2, color, width_pt, dashed, bidirectional, bend_mm, "
+        "head_size, head_style (arrow|tbar|none), start_head_style (none|arrow|tbar), text, label, "
+        "font_size_pt, bold, align, halo, label_offset_mm, cjk_font_family, unit, z_index, locked"
+    ),
+    "divider": (
+        "divider requires 'from' and 'to'; "
+        "valid keys: from, to, x1, y1, x2, y2, color, width_pt, dashed, text, label, "
+        "font_size_pt, bold, align, halo, label_offset_mm, cjk_font_family, unit, z_index, locked"
+    ),
+    "box": (
+        "box requires 'pos' (or 'x'/'y') and 'w', 'h'; "
+        "valid keys: pos, x, y, w, h, color, fill, fill_opacity, width_pt, dashed, corner_radius_mm, "
+        "text, label, font_size_pt, bold, align, halo, label_offset_mm, cjk_font_family, unit, z_index, locked"
+    ),
+    "ring": (
+        "ring requires 'pos' (or 'x'/'y') and positive 'r' (or 'rx'/'ry'); "
+        "valid keys: pos, x, y, r, rx, ry, color, fill, fill_opacity, width_pt, dashed, "
+        "text, label, font_size_pt, bold, align, halo, label_offset_mm, cjk_font_family, unit, z_index, locked"
+    ),
+    "scale_bar": (
+        "scale_bar requires 'pos' (or 'x'/'y') and positive 'length_mm'; "
+        "valid keys: pos, x, y, length_mm, color, width_pt, bar_height_mm, position (above|below), "
+        "label, text, font_size_pt, bold, align, halo, label_offset_mm, cjk_font_family, unit, z_index, locked"
+    ),
+    "elbow_callout": (
+        "elbow_callout requires 'target', 'end' (or end: 'auto'), and 'text'; "
+        "valid keys: target, elbow, end, side (left|right|top|bottom), text, dot, arrow, "
+        "color, width_pt, dashed, font_size_pt, bold, halo, line_spacing, cjk_font_family, unit, z_index, locked"
+    ),
+    "legend": (
+        "legend requires 'pos' and 'entries' (items with kind in swatch|circle|line|dashed|arrow, label, color); "
+        "valid keys: pos, entries, direction (horizontal|vertical), cols, color, width_pt, "
+        "font_size_pt, bold, line_spacing, bg_color, bg_opacity, border_color, border_width_pt, "
+        "corner_radius_mm, cjk_font_family, unit, z_index, locked"
+    ),
+    "colorbar": (
+        "colorbar requires 'pos', 'w_mm', 'h_mm', 'stops', and 'ticks'; "
+        "valid keys: pos, w_mm, h_mm, orientation (vertical|horizontal), stops, ticks, title, "
+        "display_unit, color, width_pt, font_size_pt, bold, line_spacing, cjk_font_family, unit, units, z_index, locked"
+    ),
+    "zoom_connector": (
+        "zoom_connector requires 'from_box' ({ref, uv} or [x, y, w, h]) and 'to_ref'; "
+        "valid keys: from_box, to_ref, color, box_color, width_pt, dashed, unit, z_index, locked"
+    ),
+}
+
+
+def _overlay_guidance(kind) -> str:
+    if kind in _OVERLAY_TYPE_GUIDANCE:
+        return _OVERLAY_TYPE_GUIDANCE[kind]
+    return f"valid overlay types: {', '.join(_VALID_OVERLAY_TYPES)}"
+
+
 def _canvas_element(raw, canvas, index, default_z, refs, rects, *, auto_ids=None, locked_ids=None, step_anchors=None):
     from sci_fig.compositor.canvas_layout import anchored, resolve_mark
     raw = dict(raw)
+    oid = raw.get("id", f"canvas_{index}")
+    kind = raw.get("type", raw.get("kind"))
+    ctx = f"overlay id={oid} (type={kind})"
+
     def node_id(ref):
         if not isinstance(ref, str) or ref not in refs:
-            raise ValueError(f"OVERLAY_INVALID unknown step.id {ref!r}. Use one of {list(refs)!r}.")
+            raise ValueError(f"OVERLAY_INVALID {ctx}: unknown step.id {ref!r}. Use one of {list(refs)!r}.")
         return refs[ref]
+
     bindings = {}
-    for key in ("pos","from","to","target","end","elbow"):
+    for key in ("pos", "from", "to", "target", "end", "elbow"):
         binding = raw.get(key)
-        if not isinstance(binding,dict):
+        if not isinstance(binding, dict):
             continue
-        allowed(binding,"ref at anchor offset_mm allow_occluded")
+        extra_b = sorted(binding.keys() - _BINDING_KEYS)
+        if extra_b:
+            raise ValueError(
+                f"OVERLAY_INVALID {ctx} field '{key}': Unknown option(s): {extra_b}. "
+                f"Valid binding keys: ref, at, anchor, offset_mm, allow_occluded."
+            )
         has_at = "at" in binding
         has_anchor = "anchor" in binding
         if has_at == has_anchor:
             raise ValueError(
-                f"OVERLAY_INVALID {key} binding must specify exactly one of 'at' or 'anchor' (mutually exclusive)."
+                f"OVERLAY_INVALID {ctx} {key} binding must specify exactly one of 'at' or 'anchor' (mutually exclusive)."
             )
         offset = binding.get("offset_mm", [0, 0])
         if not isinstance(offset, list) or len(offset) != 2 or any(type(v) not in (int, float) or not math.isfinite(v) for v in offset):
-            raise ValueError(f"{key}.offset_mm requires two finite numbers")
+            raise ValueError(f"OVERLAY_INVALID {ctx}: {key}.offset_mm requires two finite numbers")
         ref_step = binding.get("ref")
         nid = node_id(ref_step)
         if has_anchor:
             anchor_name = binding.get("anchor")
             if not isinstance(anchor_name, str) or not anchor_name.strip():
-                raise ValueError(f"OVERLAY_INVALID {key}.anchor must be a non-empty string.")
+                raise ValueError(f"OVERLAY_INVALID {ctx}: {key}.anchor must be a non-empty string.")
             allow_occluded = binding.get("allow_occluded", False)
             if type(allow_occluded) is not bool:
-                raise ValueError(f"OVERLAY_INVALID {key}.allow_occluded must be boolean.")
+                raise ValueError(f"OVERLAY_INVALID {ctx}: {key}.allow_occluded must be boolean.")
             if step_anchors is None or ref_step not in step_anchors:
                 raise ValueError(
-                    f"OVERLAY_INVALID {key} references named anchor {anchor_name!r} on step {ref_step!r}, "
+                    f"OVERLAY_INVALID {ctx}: {key} references named anchor {anchor_name!r} on step {ref_step!r}, "
                     "which does not declare 'anchors_file'."
                 )
             resolved_anchor = step_anchors[ref_step].resolve(anchor_name, allow_occluded=allow_occluded)
@@ -254,52 +351,108 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects, *, auto_ids=None
         else:
             uv = binding.get("at")
             if not isinstance(uv, list) or len(uv) != 2 or any(type(v) not in (int, float) or not math.isfinite(v) for v in uv):
-                raise ValueError(f"{key}.at requires two finite numbers")
+                raise ValueError(f"OVERLAY_INVALID {ctx}: {key}.at requires two finite numbers")
             if not all(0 <= v <= 1 for v in uv):
-                raise ValueError(f"{key}.at must be normalized to [0,1]")
+                raise ValueError(f"OVERLAY_INVALID {ctx}: {key}.at must be normalized to [0,1]")
         canon_binding = {"ref": nid, "at": list(uv)}
         if "offset_mm" in binding:
             canon_binding["offset_mm"] = list(offset)
         bindings[key] = canon_binding
         raw[key] = list(anchored(bindings[key], rects))
-    allowed(raw, "type kind id z_index unit units pos x y w h from to x1 y1 x2 y2 color fill width_pt text font_size_pt bold align line_spacing w_mm bg_color bg_opacity border_color border_width_pt corner_radius_mm pad_mm halo dashed bidirectional bend_mm head_size label_offset_mm r rx ry fill_opacity length_mm label bar_height_mm position cjk_font_family target elbow end side dot arrow direction cols entries h_mm orientation stops ticks title from_box to_ref box_color display_unit locked")
+
+    extra = sorted(raw.keys() - _ALL_OVERLAY_KEYS)
+    if extra:
+        raise ValueError(
+            f"OVERLAY_INVALID {ctx}: Unknown option(s): {extra}. {_overlay_guidance(kind)}."
+        )
     is_locked = raw.pop("locked", False)
     if type(is_locked) is not bool:
-        raise ValueError("OVERLAY_INVALID overlay locked must be boolean")
-    kind = raw.get("type", raw.get("kind"))
+        raise ValueError(f"OVERLAY_INVALID {ctx}: overlay locked must be boolean")
     unit = raw.get("unit", raw.get("units", "auto"))
-    if kind=="colorbar" and unit not in ("auto","relative","mm"):
+    if kind == "colorbar" and unit not in ("auto", "relative", "mm"):
         raw["display_unit"] = unit
-        unit = raw.get("units","mm")
-    if kind not in ("text", "arrow", "box", "divider", "ring", "scale_bar","legend","colorbar","elbow_callout","zoom_connector") or unit not in ("auto", "mm", "relative"):
-        raise ValueError("Invalid overlay type or unit")
+        unit = raw.get("units", "mm")
+    if kind not in _VALID_OVERLAY_TYPES:
+        raise ValueError(
+            f"OVERLAY_INVALID {ctx}: Invalid overlay type {kind!r}; choose from {', '.join(_VALID_OVERLAY_TYPES)}"
+            + choice_hint("type", kind, _VALID_OVERLAY_TYPES)
+        )
+    if unit not in ("auto", "mm", "relative"):
+        raise ValueError(
+            f"OVERLAY_INVALID {ctx}: Invalid overlay unit {unit!r}; choose from auto, mm, relative."
+        )
+    if "head_style" in raw or "start_head_style" in raw:
+        if kind != "arrow":
+            bad_head_keys = [k for k in ("head_style", "start_head_style") if k in raw]
+            raise ValueError(
+                f"OVERLAY_INVALID {ctx}: Unknown option(s): {bad_head_keys} "
+                f"(only supported on 'arrow' overlays). {_overlay_guidance(kind)}."
+            )
+        for hkey in ("head_style", "start_head_style"):
+            if hkey in raw and (not isinstance(raw[hkey], str) or raw[hkey] not in _ARROW_HEAD_STYLES):
+                raise ValueError(
+                    f"OVERLAY_INVALID {ctx}: Invalid {hkey}={raw[hkey]!r}; "
+                    f"choose from {', '.join(_ARROW_HEAD_STYLES)}"
+                    + choice_hint(hkey, raw[hkey], _ARROW_HEAD_STYLES)
+                )
     if raw.get("end") == "auto" and kind != "elbow_callout":
-        raise ValueError("OVERLAY_INVALID end: 'auto' is only supported on elbow_callout overlays")
+        raise ValueError(f"OVERLAY_INVALID {ctx}: end: 'auto' is only supported on elbow_callout overlays")
     if raw.get("pos") == "auto" and kind != "text":
-        raise ValueError("OVERLAY_INVALID pos: 'auto' is only supported on text overlays")
-    def point(pair):
+        raise ValueError(f"OVERLAY_INVALID {ctx}: pos: 'auto' is only supported on text overlays")
+
+    def point(pair, key_name="coordinate"):
         if not isinstance(pair, list) or len(pair) != 2:
-            raise ValueError("Expected an overlay coordinate pair")
+            raise ValueError(
+                f"OVERLAY_INVALID {ctx}: Expected an overlay coordinate pair for '{key_name}' "
+                f"(got {pair!r}). {_overlay_guidance(kind)}."
+            )
         result = []
         for v, limit in zip(pair, (canvas["width"], canvas["height"])):
-            number(v, 0, 1 if unit == "relative" else limit)
+            try:
+                number(v, 0, 1 if unit == "relative" else limit)
+            except ValueError as exc:
+                raise ValueError(
+                    f"OVERLAY_INVALID {ctx}: Expected an overlay coordinate pair for '{key_name}' "
+                    f"(got {pair!r}; {exc}). {_overlay_guidance(kind)}."
+                ) from exc
             result.append(v * limit if unit != "mm" and v <= 1 else v)
         return result
-    obj = dict(id=raw.get("id", f"canvas_{index}"), type=kind, z_index=raw.get("z_index", default_z))
+
+    obj = dict(id=oid, type=kind, z_index=raw.get("z_index", default_z))
     if is_locked and locked_ids is not None:
         locked_ids.add(obj["id"])
-    obj.update({k: raw[k] for k in ("color", "fill", "width_pt", "text", "font_size_pt", "bold", "align", "line_spacing", "w_mm", "bg_color", "bg_opacity", "border_color", "border_width_pt", "corner_radius_mm", "pad_mm", "halo", "dashed", "bidirectional", "bend_mm", "head_size", "label_offset_mm", "fill_opacity", "label", "bar_height_mm", "position", "cjk_font_family") if k in raw})
+    obj.update({
+        k: raw[k]
+        for k in (
+            "color", "fill", "width_pt", "text", "font_size_pt", "bold", "align",
+            "line_spacing", "w_mm", "bg_color", "bg_opacity", "border_color",
+            "border_width_pt", "corner_radius_mm", "pad_mm", "halo", "dashed",
+            "bidirectional", "bend_mm", "head_size", "head_style", "start_head_style",
+            "label_offset_mm", "fill_opacity", "label", "bar_height_mm", "position",
+            "cjk_font_family",
+        )
+        if k in raw
+    })
     if bindings:
         obj["bindings"] = bindings
+
     def coord(key, fallback=None):
-        return raw[key] if key in bindings else point(raw.get(key, fallback))
-    for field in ("side","dot","arrow","entries","direction","cols","orientation","stops","ticks","title","display_unit","h_mm","box_color"):
+        if key in bindings:
+            return raw[key]
+        val = raw.get(key)
+        if val is None and fallback is not None:
+            val = fallback
+        return point(val, key_name=key)
+
+    for field in ("side", "dot", "arrow", "entries", "direction", "cols", "orientation", "stops", "ticks", "title", "display_unit", "h_mm", "box_color"):
         if field in raw:
             obj[field] = raw[field]
     if kind in ("arrow", "divider"):
-        obj["x_mm"], obj["y_mm"] = coord("from", [raw.get("x1"),raw.get("y1")])
-        obj["x2_mm"], obj["y2_mm"] = coord("to", [raw.get("x2"),raw.get("y2")])
-    elif kind=="elbow_callout":
+        from_fb = [raw.get("x1"), raw.get("y1")] if ("x1" in raw or "y1" in raw) else None
+        to_fb = [raw.get("x2"), raw.get("y2")] if ("x2" in raw or "y2" in raw) else None
+        obj["x_mm"], obj["y_mm"] = coord("from", from_fb)
+        obj["x2_mm"], obj["y2_mm"] = coord("to", to_fb)
+    elif kind == "elbow_callout":
         obj["x_mm"], obj["y_mm"] = coord("target")
         if raw.get("end") == "auto":
             seed_x = min(max(obj["x_mm"] + 4.0, 2.0), max(2.0, canvas["width"] - 2.0))
@@ -311,50 +464,80 @@ def _canvas_element(raw, canvas, index, default_z, refs, rects, *, auto_ids=None
             obj["x2_mm"], obj["y2_mm"] = coord("end")
         if "elbow" in raw:
             obj["elbow_mm"] = coord("elbow")
-    elif kind in ("legend","colorbar"):
+    elif kind in ("legend", "colorbar"):
         obj["x_mm"], obj["y_mm"] = coord("pos")
-    elif kind=="zoom_connector":
+        if kind == "legend":
+            entries = raw.get("entries")
+            if not isinstance(entries, list) or not entries:
+                raise ValueError(
+                    f"OVERLAY_INVALID {ctx}: legend requires non-empty 'entries' list. {_overlay_guidance(kind)}."
+                )
+            valid_entry_kinds = ("swatch", "circle", "line", "dashed", "arrow")
+            for ei, entry in enumerate(entries):
+                if not isinstance(entry, dict):
+                    raise ValueError(
+                        f"OVERLAY_INVALID {ctx} entries[{ei}]: each entry must be a mapping. {_overlay_guidance(kind)}."
+                    )
+                extra_e = sorted(entry.keys() - {"kind", "label", "color", "fill"})
+                if extra_e:
+                    raise ValueError(
+                        f"OVERLAY_INVALID {ctx} entries[{ei}]: Unknown option(s): {extra_e}. "
+                        f"Valid entry keys: kind ({'|'.join(valid_entry_kinds)}), label, color, fill."
+                    )
+                ek = entry.get("kind")
+                if ek not in valid_entry_kinds:
+                    raise ValueError(
+                        f"OVERLAY_INVALID {ctx} entries[{ei}]: Invalid kind={ek!r}; "
+                        f"choose from {'|'.join(valid_entry_kinds)}."
+                    )
+    elif kind == "zoom_connector":
         obj["to_ref"] = node_id(raw.get("to_ref"))
         box = raw.get("from_box")
-        if isinstance(box,dict):
-            allowed(box,"ref uv")
+        if isinstance(box, dict):
+            extra_fb = sorted(box.keys() - {"ref", "uv"})
+            if extra_fb:
+                raise ValueError(
+                    f"OVERLAY_INVALID {ctx} from_box: Unknown option(s): {extra_fb}. Valid keys: ref, uv."
+                )
             uv = box.get("uv")
-            if (not isinstance(uv,list) or len(uv)!=4 or any(type(v) not in (int,float) for v in uv)
-                    or not (0<=uv[0]<uv[2]<=1 and 0<=uv[1]<uv[3]<=1)):
-                raise ValueError("zoom_connector requires increasing normalized uv bounds")
-            obj["source_uv"] = dict(ref=node_id(box.get("ref")),uv=uv)
-            obj = resolve_mark(obj,rects)
-        elif isinstance(box,list) and len(box)==4:
-            obj["x_mm"],obj["y_mm"] = point(box[:2])
-            obj["w_mm"],obj["h_mm"] = point(box[2:])
+            if (not isinstance(uv, list) or len(uv) != 4 or any(type(v) not in (int, float) for v in uv)
+                    or not (0 <= uv[0] < uv[2] <= 1 and 0 <= uv[1] < uv[3] <= 1)):
+                raise ValueError(f"OVERLAY_INVALID {ctx}: zoom_connector requires increasing normalized uv bounds")
+            obj["source_uv"] = dict(ref=node_id(box.get("ref")), uv=uv)
+            obj = resolve_mark(obj, rects)
+        elif isinstance(box, list) and len(box) == 4:
+            obj["x_mm"], obj["y_mm"] = point(box[:2], key_name="from_box[0:2]")
+            obj["w_mm"], obj["h_mm"] = point(box[2:], key_name="from_box[2:4]")
         else:
-            raise ValueError("zoom_connector requires from_box")
+            raise ValueError(f"OVERLAY_INVALID {ctx}: zoom_connector requires from_box. {_overlay_guidance(kind)}.")
     elif kind in ("text", "box"):
         if kind == "text" and raw.get("pos") == "auto":
             obj["x_mm"], obj["y_mm"] = canvas["width"] * 0.5, canvas["height"] * 0.5
             if auto_ids is not None:
                 auto_ids.add(obj["id"])
         else:
-            obj["x_mm"], obj["y_mm"] = coord("pos", [raw.get("x"), raw.get("y")])
+            pos_fb = [raw.get("x"), raw.get("y")] if ("x" in raw or "y" in raw) else None
+            obj["x_mm"], obj["y_mm"] = coord("pos", pos_fb)
         if kind == "box":
-            obj["w_mm"], obj["h_mm"] = point([raw.get("w"), raw.get("h")])
+            obj["w_mm"], obj["h_mm"] = point([raw.get("w"), raw.get("h")], key_name="w/h")
     elif kind == "ring":
-        obj["x_mm"], obj["y_mm"] = coord("pos", [raw.get("x"), raw.get("y")])
+        pos_fb = [raw.get("x"), raw.get("y")] if ("x" in raw or "y" in raw) else None
+        obj["x_mm"], obj["y_mm"] = coord("pos", pos_fb)
         if isinstance(raw.get("r"), list):
-            obj["rx_mm"], obj["ry_mm"] = point(raw["r"])
+            obj["rx_mm"], obj["ry_mm"] = point(raw["r"], key_name="r")
         elif "rx" in raw or "ry" in raw:
-            obj["rx_mm"] = point([raw.get("rx", raw.get("r")), raw.get("ry", raw.get("r"))])[0]
-            obj["ry_mm"] = point([raw.get("rx", raw.get("r")), raw.get("ry", raw.get("r"))])[1]
+            obj["rx_mm"], obj["ry_mm"] = point([raw.get("rx", raw.get("r")), raw.get("ry", raw.get("r"))], key_name="rx/ry")
         else:
             obj["rx_mm"] = obj["ry_mm"] = float(raw.get("r", 0)) * (canvas["width"] if unit == "relative" and raw.get("r", 0) <= 1 else 1)
         if obj["rx_mm"] <= 0 or obj["ry_mm"] <= 0:
-            raise ValueError("ring requires positive r or rx/ry")
+            raise ValueError(f"OVERLAY_INVALID {ctx}: ring requires positive r or rx/ry. {_overlay_guidance(kind)}.")
     else:
-        obj["x_mm"], obj["y_mm"] = coord("pos", [raw.get("x"), raw.get("y")])
+        pos_fb = [raw.get("x"), raw.get("y")] if ("x" in raw or "y" in raw) else None
+        obj["x_mm"], obj["y_mm"] = coord("pos", pos_fb)
         obj["x2_mm"] = obj["x_mm"] + float(raw.get("length_mm", 0))
         obj["y2_mm"] = obj["y_mm"]
         if obj["x2_mm"] <= obj["x_mm"]:
-            raise ValueError("scale_bar requires positive length_mm")
+            raise ValueError(f"OVERLAY_INVALID {ctx}: scale_bar requires positive length_mm. {_overlay_guidance(kind)}.")
     return obj
 
 
@@ -368,6 +551,11 @@ def _asset(step, flow_path, flow, i, data_dir):
     if not isinstance(spec.get("model"), str):
         raise ValueError(f"Missing model for step {i} Hint: YAML 写法：asset: {{model: molecule, smiles: CCO}}")
     set_fields(spec, step.get("set", {}).items())
+    if spec.get("model") == "plot_svg" and "fit" in spec:
+        raise ValueError(
+            f"Step {step.get('id', i)!r}: plot_svg does not accept 'fit'; "
+            "use preserve_aspect: true (default) — 'fit: contain' applies to image/photo steps."
+        )
     if flow.get("layout") == "continuous_process" and spec["model"] != "schematic_scene":
         raise ValueError(f"continuous_process step {i} requires model: schematic_scene")
     embed_paper_style(spec, path)

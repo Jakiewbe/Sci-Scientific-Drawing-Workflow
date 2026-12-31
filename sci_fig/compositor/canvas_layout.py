@@ -84,6 +84,18 @@ def _zoom_lines(box, dest, circle):
         yield (px,py), max(candidates, key=lambda q: side*q[int(horizontal)])
 
 
+def resolve_callout_side(m):
+    """Choose elbow_callout text side; honor arm direction (elbow -> end) when explicit elbow is given."""
+    side = m.get("side")
+    if side is not None:
+        return side
+    x, u = float(m["x_mm"]), float(m["x2_mm"])
+    elbow = m.get("elbow_mm")
+    if isinstance(elbow, (list, tuple)) and len(elbow) == 2 and abs(u - float(elbow[0])) > 1e-6:
+        return "right" if u >= float(elbow[0]) else "left"
+    return "right" if u >= x else "left"
+
+
 def _parts(m, font, rects, cjk_font=None):
     kind = m["type"]
     x,y = m["x_mm"],m["y_mm"]
@@ -97,7 +109,7 @@ def _parts(m, font, rects, cjk_font=None):
         return part(suffix,"text",a,b,text=value,align=align,color=ink,**text)
     if kind == "elbow_callout":
         u,v = m["x2_mm"],m["y2_mm"]
-        side = m.get("side","right" if u >= x else "left")
+        side = resolve_callout_side(m)
         if side in ("left","right"):
             knee = (x+math.copysign(min(abs(v-y),.75*abs(u-x)),u-x), v)
             start = (u+(1 if side=="right" else -1),v)
@@ -174,6 +186,12 @@ def _parts(m, font, rects, cjk_font=None):
         if title:
             yield label("_title",x+w/2,y-2-pt*.42,title)
     else:
+        if kind == "arrow" and not m.get("bend_mm"):
+            end_s = m.get("head_style", "arrow")
+            start_s = m.get("start_head_style", end_s if (m.get("bidirectional") and end_s != "none") else ("arrow" if m.get("bidirectional") else "none"))
+            if end_s == "none" and start_s == "none":
+                yield dict(m, type="divider", _source_type=kind)
+                return
         yield dict(m, _source_type=kind)
 
 

@@ -683,6 +683,11 @@ def asset_to_ir(spec: dict, spec_path: Path, *, prefix="", data_dir=None):
     elif gen == "external_svg":
         from sci_fig.backends.external_svg import resolve_external_svg_file
 
+        if "fit" in spec:
+            raise ValueError(
+                "plot_svg does not accept 'fit'; use preserve_aspect: true (default) — "
+                "'fit: contain' applies to image/photo steps."
+            )
         keys = "svg_file plotting_tool background preserve_aspect allow_outlined_text"
         svg_src = spec.get("svg_file")
         if not isinstance(svg_src, str) or not svg_src.strip():

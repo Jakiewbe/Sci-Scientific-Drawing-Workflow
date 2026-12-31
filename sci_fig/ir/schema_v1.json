@@ -394,6 +394,8 @@
               "bidirectional": {"type": "boolean"},
               "bend_mm": {"type": "number"},
               "head_size": {"type": "number", "exclusiveMinimum": 0},
+              "head_style": {"enum": ["arrow", "tbar", "none"]},
+              "start_head_style": {"enum": ["arrow", "tbar", "none"]},
               "label_offset_mm": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
               "rx_mm": {"type": "number", "exclusiveMinimum": 0},
               "ry_mm": {"type": "number", "exclusiveMinimum": 0},

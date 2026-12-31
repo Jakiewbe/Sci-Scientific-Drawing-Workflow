@@ -16,6 +16,7 @@ from pptx.enum.dml import MSO_FILL
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.enum.text import PP_ALIGN
 
+from sci_fig.anchors import load_anchors_sidecar, sha256_file
 from sci_fig.backends.external_svg import inspect_and_sanitize_external_svg
 from sci_fig.backends.open_assets import IMAGE_TYPES, MESH_TYPES
 from sci_fig.compositor.canvas_layout import canvas_marks, layer_rects
@@ -307,14 +308,33 @@ def init_from_folder(
     canvas_w_r = _r2(canvas_w)
     canvas_h_r = _r2(total_h + 0.5)
 
+    raw_title = (src_dir.name or "").strip()
+    flow_title = "Scientific figure" if raw_title in ("", ".", "..") else raw_title
+
+    # Pre-assign all step IDs first so panel letter overlay IDs can never collide with any step or IR node ID.
     used_step_ids: set[str] = set()
-    used_overlay_ids: set[str] = set()
+    assigned_step_ids: list[str] = []
+    flat_idx = 0
+    for _rh, items in row_layouts:
+        for asset_path, _info, _w_mm, _h_mm in items:
+            letter = _panel_letter(flat_idx)
+            assigned_step_ids.append(
+                _sanitize_id(asset_path.stem.lower(), f"panel_{letter}", used_step_ids)
+            )
+            flat_idx += 1
+
+    used_overlay_ids: set[str] = set(used_step_ids)
+    for idx_i in range(1, len(assigned_step_ids) + 1):
+        nid = f"s{idx_i}_view"
+        used_overlay_ids.update({nid, f"image_{nid}", f"label_{nid}", f"panel_{nid}", f"clip_image_{nid}"})
+
     steps: list[dict[str, Any]] = []
     overlays: list[dict[str, Any]] = []
     assets_report: list[dict[str, Any]] = []
     step_comments: dict[int, str] = {}
     has_3d_mesh = False
-    cjk_detected = _has_cjk(src_dir.name)
+    cjk_detected = _has_cjk(flow_title)
+    src_root = src_dir.resolve()
 
     cur_y = margin
     panel_idx = 0
@@ -322,7 +342,7 @@ def init_from_folder(
         cur_x = margin
         for asset_path, info, w_mm, h_mm in items:
             letter = _panel_letter(panel_idx)
-            step_id = _sanitize_id(asset_path.stem.lower(), f"panel_{letter}", used_step_ids)
+            step_id = assigned_step_ids[panel_idx]
             rel_path = _resolve_asset_rel_path(asset_path, yaml_path.parent)
             if _has_cjk(asset_path.name):
                 cjk_detected = True
@@ -335,6 +355,7 @@ def init_from_folder(
             kind = info["kind"]
             asset_block: dict[str, Any]
             eff_ppi: float | None = None
+            anchors_rel: str | None = None
             if kind == "image":
                 asset_block = {
                     "model": "image",
@@ -371,20 +392,39 @@ def init_from_folder(
                     "cif": rel_path,
                 }
 
-            steps.append(
-                {
-                    "id": step_id,
-                    "unit": "mm",
-                    "x": x_r,
-                    "y": y_r,
-                    "w": w_r,
-                    "h": h_r,
-                    "z_index": panel_idx,
-                    "asset": asset_block,
-                }
-            )
+            if kind in ("image", "svg"):
+                sidecar_cand = asset_path.with_name(f"{asset_path.stem}.anchors.json")
+                if sidecar_cand.is_file():
+                    try:
+                        asset_sha = sha256_file(asset_path)
+                        load_anchors_sidecar(
+                            sidecar_cand.resolve(),
+                            base_dir=src_root,
+                            expected_asset_sha256=asset_sha,
+                        )
+                        anchors_rel = _resolve_asset_rel_path(sidecar_cand, yaml_path.parent)
+                        if kind == "image":
+                            asset_block["fit"] = "contain"
+                    except ValueError as exc:
+                        warnings.append(
+                            f"Skipped invalid or stale anchor sidecar '{sidecar_cand.name}' for '{asset_path.name}': {exc}"
+                        )
 
-            lbl_id = _sanitize_id(f"panel_{letter}", f"panel_{panel_idx + 1}", used_overlay_ids)
+            step_entry: dict[str, Any] = {
+                "id": step_id,
+                "unit": "mm",
+                "x": x_r,
+                "y": y_r,
+                "w": w_r,
+                "h": h_r,
+                "z_index": panel_idx,
+                "asset": asset_block,
+            }
+            if anchors_rel is not None:
+                step_entry["anchors_file"] = anchors_rel
+            steps.append(step_entry)
+
+            lbl_id = _sanitize_id(f"lbl_{step_id}", f"lbl_{letter}", used_overlay_ids)
             lbl_x = _r2(max(1.0, cur_x + 0.5))
             lbl_y = _r2(cur_y + 2.2)
             overlays.append(
@@ -401,16 +441,17 @@ def init_from_folder(
                 }
             )
 
-            assets_report.append(
-                {
-                    "id": step_id,
-                    "panel": letter,
-                    "file": rel_path,
-                    "kind": kind,
-                    "box_mm": [x_r, y_r, w_r, h_r],
-                    "effective_ppi": eff_ppi,
-                }
-            )
+            report_entry: dict[str, Any] = {
+                "id": step_id,
+                "panel": letter,
+                "file": rel_path,
+                "kind": kind,
+                "box_mm": [x_r, y_r, w_r, h_r],
+                "effective_ppi": eff_ppi,
+            }
+            if anchors_rel is not None:
+                report_entry["anchors_file"] = anchors_rel
+            assets_report.append(report_entry)
             cur_x += w_mm + gutter_x
             panel_idx += 1
         cur_y += label_band_h + rh + gutter_y
@@ -426,7 +467,7 @@ def init_from_folder(
 
     flow_doc: dict[str, Any] = {
         "layout": "free_canvas",
-        "title": src_dir.name,
+        "title": flow_title,
         "canvas": [canvas_w_r, canvas_h_r],
         "style": "soft_3d" if has_3d_mesh else "flat",
         "font_family": base_ff,
@@ -1628,10 +1669,16 @@ def sync_from_pptx(
             canon = str(step.get("id") if step.get("id") is not None else idx + 1)
             expected_step_rects[canon] = _step_yaml_rect_mm(step, canvas_w, canvas_h)
 
+    tbar_helper_names = {
+        f"{str(ov.get('id') if ov.get('id') is not None else f'canvas_{idx}')}_{suffix}"
+        for idx, ov in enumerate(flow.get("overlays", []))
+        if isinstance(ov, dict) and ov.get("type", ov.get("kind")) == "arrow"
+        for suffix in ("tbar_start", "tbar_end")
+    }
     shapes_by_name: dict[str, tuple[Any, float, float, float, float]] = {}
     for entry in _iter_slide_shapes(slide.shapes):
         sh = entry[0]
-        if sh.name:
+        if sh.name and sh.name not in tbar_helper_names:
             shapes_by_name[sh.name] = entry
 
     step_updates: dict[str, dict[str, Any]] = {}
