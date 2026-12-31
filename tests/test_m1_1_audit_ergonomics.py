@@ -498,6 +498,50 @@ def test_filled_outlined_glyph_paths_are_always_caught(tmp_path: Path):
     assert not insp_spike_sq.outlined_text_detected
     assert insp_spike_sq.text_mode == "no_text"
 
+    # 15. Anisotropic scaling invariance: 6-vertex L-shape with x*1e10, y*1 and transform="scale(1e-10 1)"
+    # reused 20x via <use> MUST STILL count 6 vertices -> outlined_paths!
+    aniso_uses = "".join(f'<use href="#aniso_l" x="{2 + i * 4.5:.1f}" y="10"/>' for i in range(20))
+    svg_aniso_l = tmp_path / "outlined_use_aniso_l_20.svg"
+    svg_aniso_l.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30">'
+        '<defs><polygon id="aniso_l" points="0,0 1e10,0 1e10,3 3e10,3 3e10,4 0,4" transform="scale(1e-10 1)"/></defs>'
+        f'<g fill="#111111">{aniso_uses}</g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_aniso_l = inspect_and_sanitize_external_svg(svg_aniso_l, "aniso_l")
+    assert insp_aniso_l.outlined_text_detected
+    assert insp_aniso_l.text_mode == "outlined_paths"
+
+    # 16. Shear invariance: sheared 6-vertex L-shape (x' = x + 1e6*y, y' = y) with inverse shear matrix
+    # reused 20x via <use> MUST STILL count 6 vertices -> outlined_paths!
+    shear_uses = "".join(f'<use href="#shear_l" x="{2 + i * 4.5:.1f}" y="10"/>' for i in range(20))
+    svg_shear_l = tmp_path / "outlined_use_shear_l_20.svg"
+    svg_shear_l.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30">'
+        '<defs><polygon id="shear_l" points="0,0 1,0 3000001,3 3000003,3 4000003,4 4000000,4" transform="matrix(1 0 -1e6 1 0 0)"/></defs>'
+        f'<g fill="#111111">{shear_uses}</g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_shear_l = inspect_and_sanitize_external_svg(svg_shear_l, "shear_l")
+    assert insp_shear_l.outlined_text_detected
+    assert insp_shear_l.text_mode == "outlined_paths"
+
+    # 17. Perpendicular zero-area spike on square ("0,0 4,0 4,-2 4,0 4,4 0,4") reused 20x via <use> -> 4 vertices -> no_text!
+    perp_uses = "".join(f'<use href="#perp_sq" x="{4 + (i % 5) * 18}" y="{4 + (i // 5) * 10}"/>' for i in range(20))
+    svg_perp_sq = tmp_path / "grid_use_perp_spike_squares_20.svg"
+    svg_perp_sq.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">'
+        '<defs><polygon id="perp_sq" points="0,0 4,0 4,-2 4,0 4,4 0,4"/></defs>'
+        f'<g fill="#0072B2">{perp_uses}</g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_perp_sq = inspect_and_sanitize_external_svg(svg_perp_sq, "perp_sq")
+    assert not insp_perp_sq.outlined_text_detected
+    assert insp_perp_sq.text_mode == "no_text"
+
 
 def test_external_svg_sanitizer_enforces_strict_data_attribute_allowlist(tmp_path: Path):
     """Only strictly validated non-root data-color-role values are permitted; removed data-scidrawing-* are rejected."""

@@ -660,22 +660,35 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
     # unlabeled curved shaft apex y=-5mm, AND labeled curved shaft apex y=-5mm (with label inside canvas)
     ir_file = clip_proj / "figure_ir.json"
     base_ir_obj = json.loads(ir_file.read_text(encoding="utf-8"))
-    for patch in (
-        {"y_mm": 3.0, "y2_mm": 3.0, "head_size": 5.0},
-        {"x2_mm": 179.9, "y_mm": 20.0, "y2_mm": 20.0, "head_size": 1.0},
-        {"y_mm": 0.198, "y2_mm": 0.198, "width_pt": 0.2, "head_size": 1.0},
-        {"x2_mm": 120.0, "y_mm": 10.0, "y2_mm": 10.0, "bend_mm": -30.0, "width_pt": 1.2, "head_size": 1.0},
-        {"x2_mm": 120.0, "y_mm": 10.0, "y2_mm": 10.0, "bend_mm": -30.0, "width_pt": 1.2, "head_size": 1.0, "text": "A", "font_size_pt": 8.0, "label_offset_mm": [0, 20]},
+    for patch, expected_kind in (
+        ({"y_mm": 3.0, "y2_mm": 3.0, "head_size": 5.0}, "cap"),
+        ({"x2_mm": 179.9, "y_mm": 20.0, "y2_mm": 20.0, "head_size": 1.0}, "cap"),
+        ({"y_mm": 0.198, "y2_mm": 0.198, "width_pt": 0.2, "head_size": 1.0}, "cap"),
+        ({"x2_mm": 120.0, "y_mm": 10.0, "y2_mm": 10.0, "bend_mm": -30.0, "width_pt": 1.2, "head_size": 1.0}, "shaft"),
+        ({"x2_mm": 120.0, "y_mm": 10.0, "y2_mm": 10.0, "bend_mm": -30.0, "width_pt": 1.2, "head_size": 1.0, "text": "A", "font_size_pt": 8.0, "label_offset_mm": [0, 20]}, "labeled_shaft"),
     ):
         ir_mut = json.loads(json.dumps(base_ir_obj))
         ir_mut["layout"]["overlays"][0].update(patch)
         ir_file.write_text(json.dumps(ir_mut, indent=2), encoding="utf-8")
         clip_audit = audit_figure_project(clip_proj, journal_preset="nature_double")
         assert clip_audit["overall_status"] == "FAIL", clip_audit["issues"]
-        assert any(
-            i["code"] in ("OVERLAY_INVALID", "OVERLAY_OUT_OF_CANVAS") and "clip_tbar" in (i["message"] + i["target_id"])
-            for i in clip_audit["issues"]
-        ), clip_audit["issues"]
+        if expected_kind == "cap":
+            assert any(
+                i["code"] == "OVERLAY_OUT_OF_CANVAS" and i["target_id"] == "clip_tbar" and "T-bar cap" in i["message"]
+                for i in clip_audit["issues"]
+            ), clip_audit["issues"]
+            assert any(
+                i["code"] == "OVERLAY_INVALID" and "clip_tbar" in i["message"]
+                for i in clip_audit["issues"]
+            ), clip_audit["issues"]
+        else:
+            assert any(
+                i["code"] == "OVERLAY_OUT_OF_CANVAS" and i["target_id"] == "clip_tbar" and "shaft/curve" in i["message"]
+                for i in clip_audit["issues"]
+            ), clip_audit["issues"]
+            if expected_kind == "labeled_shaft":
+                assert not any(i["code"] == "OVERLAY_TEXT_OUT_OF_CANVAS" for i in clip_audit["issues"]), clip_audit["issues"]
+                assert not any("T-bar cap" in i["message"] for i in clip_audit["issues"]), clip_audit["issues"]
         assert cli_main(["audit", str(clip_proj), "--journal", "nature_double", "--strict"]) == 1
 
     # Labeled T-bar arrow (15, 20) -> (120, 20) with text "A" + standalone text "B" at (95, 24)

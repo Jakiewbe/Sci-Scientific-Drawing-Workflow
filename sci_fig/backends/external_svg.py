@@ -967,7 +967,7 @@ def _normalize_baseline_shifts(
 
 
 def _polygon_vertex_count(points_attr: str) -> int:
-    """Count distinct non-degenerate vertices in an SVG `<polygon points=...>` attribute."""
+    """Count distinct non-degenerate vertices in an SVG `<polygon points=...>` attribute (affine-invariant)."""
     nums = _NUMBER_RE.findall(points_attr or "")
     pts: list[tuple[float, float]] = []
     for i in range(0, len(nums) - 1, 2):
@@ -981,40 +981,53 @@ def _polygon_vertex_count(points_attr: str) -> int:
         return 0
     xs = [p[0] for p in pts]
     ys = [p[1] for p in pts]
-    scale = max(max(xs) - min(xs), max(ys) - min(ys))
-    if scale == 0.0:
+    x0, x1 = min(xs), max(xs)
+    y0, y1 = min(ys), max(ys)
+    dx, dy = x1 - x0, y1 - y0
+    if dx == 0.0 and dy == 0.0:
         return 1
-    eps = scale * 1e-9
+    if dx == 0.0 or dy == 0.0:
+        return 0
 
-    while True:
-        prev_len = len(pts)
-        # 1. Deduplicate consecutive identical vertices (including wrap-around closing vertex)
-        dedup: list[tuple[float, float]] = []
-        for p in pts:
-            if not dedup or math.hypot(p[0] - dedup[-1][0], p[1] - dedup[-1][1]) > eps:
-                dedup.append(p)
-        while len(dedup) >= 2 and math.hypot(dedup[0][0] - dedup[-1][0], dedup[0][1] - dedup[-1][1]) <= eps:
-            dedup.pop()
-        pts = dedup
-        if len(pts) < 3:
-            break
+    # Independently normalize axes into [0, 1]^2 (invertible diagonal affine map)
+    pts = [((x - x0) / dx, (y - y0) / dy) for x, y in pts]
+    n0 = len(pts)
+    shoelace = sum(
+        pts[i][0] * pts[(i + 1) % n0][1] - pts[(i + 1) % n0][0] * pts[i][1]
+        for i in range(n0)
+    )
+    if abs(shoelace) > 0.0:
+        ref_area = 0.5 * abs(shoelace)
+    else:
+        p0 = pts[0]
+        ref_area = 0.5 * max(
+            abs(
+                (pts[i][0] - p0[0]) * (pts[(i + 1) % n0][1] - p0[1])
+                - (pts[i][1] - p0[1]) * (pts[(i + 1) % n0][0] - p0[0])
+            )
+            for i in range(n0)
+        )
+    if ref_area <= 0.0:
+        return 0
+    area_tol = ref_area * 1e-12
 
-        # 2. Remove collinear vertices (both forward subdivisions and 180-deg collinear spikes)
-        cleaned: list[tuple[float, float]] = []
+    while len(pts) >= 3:
         n = len(pts)
+        kept: list[tuple[float, float]] = []
         for i in range(n):
-            p_prev = pts[(i - 1) % n]
+            p_prev = kept[-1] if kept else pts[-1]
             p_cur = pts[i]
-            p_next = pts[(i + 1) % n]
-            v1x, v1y = p_cur[0] - p_prev[0], p_cur[1] - p_prev[1]
-            v2x, v2y = p_next[0] - p_cur[0], p_next[1] - p_cur[1]
-            l1, l2 = math.hypot(v1x, v1y), math.hypot(v2x, v2y)
-            if l1 > 0.0 and l2 > 0.0 and abs((v1x / l1) * (v2y / l2) - (v1y / l1) * (v2x / l2)) <= 1e-9:
+            p_next = pts[i + 1] if i + 1 < n else (kept[0] if kept else pts[0])
+            tri = 0.5 * abs(
+                (p_cur[0] - p_prev[0]) * (p_next[1] - p_cur[1])
+                - (p_cur[1] - p_prev[1]) * (p_next[0] - p_cur[0])
+            )
+            if tri <= area_tol:
                 continue
-            cleaned.append(p_cur)
-        pts = cleaned
-        if len(pts) == prev_len or len(pts) < 3:
+            kept.append(p_cur)
+        if len(kept) == n:
             break
+        pts = kept
     return len(pts)
 
 
