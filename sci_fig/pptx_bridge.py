@@ -1880,17 +1880,26 @@ def sync_from_pptx(
                 tbar_helper_shapes[(owner_oid, role)] = (coll_name, bare_lines[-1])
         elif len(entries) == 1 and len(bare_lines) == 1:
             part_spec = expected_parts_by_id.get(coll_name)
-            emits_bare_line = (
-                part_spec is not None
-                and (
-                    part_spec.get("type") in ("divider", "scale_bar")
-                    or (part_spec.get("type") == "arrow" and not part_spec.get("bend_mm"))
-                )
-            )
-            if not emits_bare_line:
-                tbar_helper_shapes[(owner_oid, role)] = (coll_name, bare_lines[0])
+            if part_spec is not None and part_spec.get("_source_type") == "elbow_callout":
+                lx1, ly1 = float(part_spec["x_mm"]), float(part_spec["y_mm"])
+                lx2, ly2 = float(part_spec["x2_mm"]), float(part_spec["y2_mm"])
+                leader_box = (min(lx1, lx2), min(ly1, ly2), max(lx1, lx2), max(ly1, ly2))
+                if _box_dist(_entry_line_box_mm(bare_lines[0]), leader_box) <= _JITTER_MM:
+                    shapes_by_name[coll_name] = bare_lines[0]
+                else:
+                    tbar_helper_shapes[(owner_oid, role)] = (coll_name, bare_lines[0])
             else:
-                shapes_by_name[coll_name] = entries[0]
+                emits_bare_line = (
+                    part_spec is not None
+                    and (
+                        part_spec.get("type") in ("divider", "scale_bar")
+                        or (part_spec.get("type") == "arrow" and not part_spec.get("bend_mm"))
+                    )
+                )
+                if not emits_bare_line:
+                    tbar_helper_shapes[(owner_oid, role)] = (coll_name, bare_lines[0])
+                else:
+                    shapes_by_name[coll_name] = entries[0]
         else:
             shapes_by_name[coll_name] = entries[0]
 

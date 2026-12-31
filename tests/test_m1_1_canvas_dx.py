@@ -32,6 +32,7 @@ from sci_fig.cli import main as cli_main
 from sci_fig.compositor.auto_layout import _callout_geometry
 from sci_fig.compositor.canvas_layout import _parts, resolve_callout_side
 from sci_fig.compositor.open_canvas import pptx_mark
+from sci_fig.compositor.svg_arrows import tbar_endpoints
 from sci_fig.deliver import deliver_figure
 from sci_fig.draw2d import Canvas, shade_hex
 from sci_fig.flow_specs import build_flow, flow_to_ir, load_flow_spec
@@ -502,7 +503,11 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
         assert curv_cap["changes"] == [], (order_tag, curv_cap)
         assert any("a_tbar_end" in w and "'a'" in w for w in curv_cap["warnings"]), (order_tag, curv_cap)
 
-    # Case 6: Matching-height vertical divider 'a_tbar_end' at x=130 mm + legacy cap at x=112 mm dragged past to x=150 mm
+    # Case 6: True equal-height vertical divider 'a_tbar_end' at x=130 mm + legacy cap at x=112 mm dragged past to x=150 mm
+    cap_seg = tbar_endpoints((112.0, 38.0), (1.0, 0.0), stroke_width_mm=25.4 / 72.0, head_size=1.0, path_length=64.0)
+    assert cap_seg is not None
+    (_, cap_y0), (_, cap_y1) = cap_seg
+    div_y0, div_y1 = sorted((round(cap_y0, 4), round(cap_y1, 4)))
     div_yaml = tmp_path / "legacy_divider_drag_past.yaml"
     div_yaml.write_text(
         "layout: free_canvas\n"
@@ -528,17 +533,25 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
         "  - id: a_tbar_end\n"
         "    type: divider\n"
         "    unit: mm\n"
-        "    from: [130.0, 36.5]\n"
-        "    to: [130.0, 39.5]\n"
+        f"    from: [130.0, {div_y0}]\n"
+        f"    to: [130.0, {div_y1}]\n"
         "    color: '#334155'\n",
         encoding="utf-8",
     )
     div_built = build_flow(div_yaml, tmp_path / "legacy_div.project", quality="preview")
     div_prs = Presentation(str(div_built["pptx_path"]))
+    cap_height_mm = divider_height_mm = None
+    for sh in div_prs.slides[0].shapes:
+        if sh.name == "__scidrawing_tbar_end:a":
+            cap_height_mm = sh.height / 36000.0
+        elif sh.name == "a_tbar_end":
+            divider_height_mm = sh.height / 36000.0
+    assert cap_height_mm is not None and divider_height_mm is not None
+    assert abs(cap_height_mm - divider_height_mm) < 0.05, (cap_height_mm, divider_height_mm)
     for sh in div_prs.slides[0].shapes:
         if sh.name == "__scidrawing_tbar_end:a":
             sh.name = "a_tbar_end"
-            sh.left += Mm(38.0)  # Drag legacy cap from x=112 mm past matching-height divider (130 mm) to x=150 mm!
+            sh.left += Mm(38.0)  # Drag legacy cap from x=112 mm past equal-height divider (130 mm) to x=150 mm!
     div_dragged = tmp_path / "legacy_div_cap_dragged.pptx"
     div_prs.save(str(div_dragged))
     div_res = sync_from_pptx(div_dragged, div_yaml, dry_run=True, backup=False)
@@ -629,6 +642,37 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
     ec_prs.save(str(ec_pptx))
     ec_res = sync_from_pptx(ec_pptx, ec_yaml, dry_run=True, backup=False)
     assert ec_res["changes"] == [] and ec_res["warnings"] == [], ec_res
+
+    # Case 8b: Delete elbow_callout leader shape & drag legacy cap -> MUST still emit detached-cap warning!
+    ec_del_leader_prs = Presentation(str(ec_built["pptx_path"]))
+    leader_el = None
+    for sh in ec_del_leader_prs.slides[0].shapes:
+        if sh.name == "a_tbar_end":
+            leader_el = sh._element
+        elif sh.name == "__scidrawing_tbar_end:a":
+            sh.name = "a_tbar_end"
+            sh.left += Mm(5.0)
+            sh.top += Mm(2.0)
+    assert leader_el is not None
+    leader_el.getparent().remove(leader_el)
+    ec_del_leader_pptx = tmp_path / "legacy_ec_del_leader.pptx"
+    ec_del_leader_prs.save(str(ec_del_leader_pptx))
+    ec_del_leader_res = sync_from_pptx(ec_del_leader_pptx, ec_yaml, dry_run=True, backup=False)
+    assert ec_del_leader_res["changes"] == [], ec_del_leader_res
+    assert any("a_tbar_end" in w and "'a'" in w for w in ec_del_leader_res["warnings"]), ec_del_leader_res
+
+    # Case 8c: Delete ONLY the legacy cap (leaving untouched elbow_callout leader) -> zero false warnings!
+    ec_del_cap_prs = Presentation(str(ec_built["pptx_path"]))
+    cap_el = None
+    for sh in ec_del_cap_prs.slides[0].shapes:
+        if sh.name == "__scidrawing_tbar_end:a":
+            cap_el = sh._element
+    assert cap_el is not None
+    cap_el.getparent().remove(cap_el)
+    ec_del_cap_pptx = tmp_path / "legacy_ec_del_cap.pptx"
+    ec_del_cap_prs.save(str(ec_del_cap_pptx))
+    ec_del_cap_res = sync_from_pptx(ec_del_cap_pptx, ec_yaml, dry_run=True, backup=False)
+    assert ec_del_cap_res["changes"] == [] and ec_del_cap_res["warnings"] == [], ec_del_cap_res
 
     # Case 9: Large 64-bit integer z_index (9007199254740993 vs 9007199254740992) must NOT flatten via float()!
     bigz_yaml = tmp_path / "legacy_big_z_index.yaml"
