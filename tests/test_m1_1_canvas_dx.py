@@ -3,7 +3,7 @@
 Covers all 4 high-frequency canvas / overlay / init DX fixes:
 1. Biology/signaling inhibition T-bar (`head_style: tbar`, `start_head_style: tbar`,
    `none`, backwards-compatible `bidirectional: true`) in SVG 1.1 (zero `<marker>`),
-   native editable PPTX (zero `<a:blip>` on arrow/T-bar shapes, native `<id>_tbar_*`),
+   native editable PPTX (zero `<a:blip>` on arrow/T-bar shapes, native `__scidrawing_tbar_*:<id>`),
    strict publication audit (`audit --strict`), and `sync_from_pptx` round-trip.
 2. Actionable overlay validation errors including `overlay id=<oid> (type=<kind>)`,
    offending/missing key, and valid/required keys, plus crisp `plot_svg` + `fit` hint.
@@ -198,18 +198,18 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
     assert g_bidir.find("./{*}polygon[@data-arrowhead='start']") is not None
     assert g_bidir.find("./{*}polygon[@data-arrowhead='end']") is not None
 
-    # 1b. Native editable PPTX: shaft without triangle head + native <id>_tbar_end / <id>_tbar_start lines
+    # 1b. Native editable PPTX: shaft without triangle head + native __scidrawing_tbar_{start|end}:<id> lines
     prs = Presentation(str(pptx_path))
     slide = prs.slides[0]
     shapes_by_name = {sh.name: sh for sh in slide.shapes if sh.name}
     for expected_shape in (
         "inh_straight",
-        "inh_straight_tbar_end",
+        "__scidrawing_tbar_end:inh_straight",
         "inh_curved",
-        "inh_curved_tbar_end",
+        "__scidrawing_tbar_end:inh_curved",
         "inh_mutual",
-        "inh_mutual_tbar_start",
-        "inh_mutual_tbar_end",
+        "__scidrawing_tbar_start:inh_mutual",
+        "__scidrawing_tbar_end:inh_mutual",
         "classic_bidir",
     ):
         assert expected_shape in shapes_by_name, f"Missing PPTX shape {expected_shape!r}"
@@ -226,7 +226,12 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
         assert head is None or head.get("type") == "none"
 
     # T-bar caps are native LINE connector shapes with zero triangle heads
-    for cap_name in ("inh_straight_tbar_end", "inh_curved_tbar_end", "inh_mutual_tbar_start", "inh_mutual_tbar_end"):
+    for cap_name in (
+        "__scidrawing_tbar_end:inh_straight",
+        "__scidrawing_tbar_end:inh_curved",
+        "__scidrawing_tbar_start:inh_mutual",
+        "__scidrawing_tbar_end:inh_mutual",
+    ):
         cap_sh = shapes_by_name[cap_name]
         assert cap_sh.shape_type == MSO_SHAPE_TYPE.LINE
         cap_ln = cap_sh._element.find(f".//{_A_NS}ln")
@@ -257,7 +262,7 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
     )
     assert blank_slide._element.find(f".//{_A_NS}blip") is None
     blank_names = {sh.name for sh in blank_slide.shapes}
-    assert {"pure_tbar", "pure_tbar_tbar_start", "pure_tbar_tbar_end"} <= blank_names
+    assert {"pure_tbar", "__scidrawing_tbar_start:pure_tbar", "__scidrawing_tbar_end:pure_tbar"} <= blank_names
 
     # 1c. Strict publication audit passes cleanly (`audit --strict` -> exit 0, overall_status == PASS)
     audit = audit_figure_project(proj_dir, journal_preset="nature_double", check_svg_geometry=True)
@@ -273,19 +278,22 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
     # Moving ONLY a T-bar cap helper shape without moving its parent arrow shaft MUST emit an explicit warning
     cap_only_prs = Presentation(str(pptx_path))
     for sh in cap_only_prs.slides[0].shapes:
-        if sh.name == "inh_straight_tbar_end":
+        if sh.name == "__scidrawing_tbar_end:inh_straight":
             sh.left += Mm(5.0)
             sh.top += Mm(3.0)
     cap_only_pptx = tmp_path / "cap_only_moved.pptx"
     cap_only_prs.save(str(cap_only_pptx))
     cap_sync = sync_from_pptx(cap_only_pptx, flow_yaml, dry_run=True, backup=False)
-    assert any("inh_straight_tbar_end" in w and "inh_straight" in w for w in cap_sync["warnings"]), cap_sync
+    assert any("__scidrawing_tbar_end:inh_straight" in w and "inh_straight" in w for w in cap_sync["warnings"]), cap_sync
 
-    # Plain arrow 'a' + distinct explicit overlay 'a_tbar_end' -> editing 'a_tbar_end' in PPTX MUST sync back cleanly!
-    plain_yaml = tmp_path / "plain_arrow_collision.yaml"
-    plain_yaml.write_text(
+    # REAL T-bar arrow 'a' (with label) drawn AFTER explicit user overlay 'a_tbar_end':
+    # (a) untouched PPTX -> 0 spurious changes & 0 warnings;
+    # (b) editing 'a_tbar_end' syncs cleanly (zero collision with __scidrawing_tbar_end:a);
+    # (c) moving __scidrawing_tbar_end:a + editing 'a' label (WITHOUT moving shaft 'a') STILL emits detached-cap warning!
+    real_tbar_yaml = tmp_path / "real_tbar_namespace.yaml"
+    real_tbar_yaml.write_text(
         "layout: free_canvas\n"
-        "title: Plain Arrow Name Safety\n"
+        "title: Real T-bar Namespace Safety\n"
         "canvas: [183.0, 90.0]\n"
         "style: flat\n"
         "steps:\n"
@@ -297,35 +305,49 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
         "    h: 80.0\n"
         "    asset: {model: plot_svg, svg_file: signaling.svg, plotting_tool: draw2d}\n"
         "overlays:\n"
-        "  - id: a\n"
-        "    type: arrow\n"
-        "    unit: mm\n"
-        "    from: [48.0, 38.0]\n"
-        "    to: [112.0, 38.0]\n"
-        "    color: '#192E43'\n"
         "  - id: a_tbar_end\n"
         "    type: text\n"
         "    unit: mm\n"
         "    pos: [120.0, 20.0]\n"
         "    text: 'Original Label'\n"
-        "    font_size_pt: 8.0\n",
+        "    font_size_pt: 8.0\n"
+        "  - id: a\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    from: [48.0, 38.0]\n"
+        "    to: [112.0, 38.0]\n"
+        "    head_style: tbar\n"
+        "    text: 'Inhibits'\n"
+        "    font_size_pt: 8.0\n"
+        "    color: '#192E43'\n",
         encoding="utf-8",
     )
-    plain_proj = tmp_path / "plain_arrow.project"
-    plain_built = build_flow(plain_yaml, plain_proj, quality="preview")
-    plain_prs = Presentation(str(plain_built["pptx_path"]))
-    for sh in plain_prs.slides[0].shapes:
+    real_tbar_proj = tmp_path / "real_tbar.project"
+    real_tbar_built = build_flow(real_tbar_yaml, real_tbar_proj, quality="preview")
+    rt_noop = sync_from_pptx(Path(real_tbar_built["pptx_path"]), real_tbar_yaml, dry_run=True, backup=False)
+    assert rt_noop["changes"] == [] and rt_noop["warnings"] == [], rt_noop
+
+    rt_prs = Presentation(str(real_tbar_built["pptx_path"]))
+    for sh in rt_prs.slides[0].shapes:
         if sh.name == "a_tbar_end" and sh.has_text_frame:
             sh.text_frame.clear()
             sh.text_frame.paragraphs[0].add_run().text = "Updated Label"
             sh.left += Mm(4.0)
-    plain_edited = tmp_path / "plain_arrow_edited.pptx"
-    plain_prs.save(str(plain_edited))
-    plain_sync = sync_from_pptx(plain_edited, plain_yaml, backup=False)
-    assert "a_tbar_end" in plain_sync["updated_overlays"], plain_sync
-    plain_reloaded = load_flow_spec(plain_yaml)
-    a_tbar_ov = next(ov for ov in plain_reloaded["overlays"] if ov["id"] == "a_tbar_end")
-    assert a_tbar_ov["text"] == "Updated Label"
+        elif sh.name == "a_text" and sh.has_text_frame:
+            sh.text_frame.clear()
+            sh.text_frame.paragraphs[0].add_run().text = "Blocks"
+        elif sh.name == "__scidrawing_tbar_end:a":
+            sh.left += Mm(5.0)
+            sh.top += Mm(2.0)
+    rt_edited = tmp_path / "real_tbar_edited.pptx"
+    rt_prs.save(str(rt_edited))
+    rt_sync = sync_from_pptx(rt_edited, real_tbar_yaml, backup=False)
+    assert {"a_tbar_end", "a"} <= set(rt_sync["updated_overlays"]), rt_sync
+    assert any("__scidrawing_tbar_end:a" in w and "'a'" in w for w in rt_sync["warnings"]), rt_sync
+    rt_reloaded = load_flow_spec(real_tbar_yaml)
+    rt_by_id = {ov["id"]: ov for ov in rt_reloaded["overlays"]}
+    assert rt_by_id["a_tbar_end"]["text"] == "Updated Label"
+    assert rt_by_id["a"]["text"] == "Blocks"
 
     # Shift straight T-bar shaft by (+4.0, +2.0) mm and curved T-bar shaft by (+3.0, -2.0) mm
     edit_prs = Presentation(str(pptx_path))
@@ -828,8 +850,11 @@ def test_init_from_folder_title_ids_anchors_and_build(tmp_path: Path, monkeypatc
     (work_perm / "corrupt_sibling.png").write_bytes(b"not a valid png image payload")
     _make_highres_png(work_perm / "unreadable_open.png", (1200, 800), "#0F766E")
     _make_highres_png(work_perm / "bomb_sibling.png", (1200, 800), "#7C3AED")
-    (work_perm / "bad.glb").write_bytes(b"NOT_A_GLTF_HEADER")
-    (work_perm / "bad.cif").write_text("just plain prose without any cif block or tags\n", encoding="utf-8")
+    (work_perm / "bad.glb").write_bytes(b"glTF")
+    (work_perm / "empty_scene.gltf").write_text("{}", encoding="utf-8")
+    (work_perm / "garbage.obj").write_text("not a valid wavefront obj\n", encoding="utf-8")
+    (work_perm / "garbage.stl").write_bytes(b"not a valid stl payload")
+    (work_perm / "bad.cif").write_text("data_x\n_foo bar\n", encoding="utf-8")
     orig_is_file = Path.is_file
     orig_img_open = pb.Image.open
 
@@ -861,6 +886,9 @@ def test_init_from_folder_title_ids_anchors_and_build(tmp_path: Path, monkeypatc
     assert any("unreadable_open.png" in w and "access denied" in w for w in res_perm["warnings"])
     assert any("bomb_sibling.png" in w for w in res_perm["warnings"])
     assert any("bad.glb" in w for w in res_perm["warnings"])
+    assert any("empty_scene.gltf" in w for w in res_perm["warnings"])
+    assert any("garbage.obj" in w for w in res_perm["warnings"])
+    assert any("garbage.stl" in w for w in res_perm["warnings"])
     assert any("bad.cif" in w for w in res_perm["warnings"])
     flow_perm = load_flow_spec(Path(res_perm["flow_yaml"]))
     assert [s["id"] for s in flow_perm["steps"]] == ["perm_panel"]
@@ -1060,9 +1088,9 @@ def test_m1_1_cross_branch_pastel_curves_init_tbar_deliver(
     prs = Presentation(str(pptx_path))
     shapes_by_name = {sh.name: sh for sh in prs.slides[0].shapes if sh.name}
     assert "inh_tbar" in shapes_by_name
-    assert "inh_tbar_tbar_end" in shapes_by_name
-    assert shapes_by_name["inh_tbar_tbar_end"].shape_type == MSO_SHAPE_TYPE.LINE
-    for name in ("inh_tbar", "inh_tbar_tbar_end"):
+    assert "__scidrawing_tbar_end:inh_tbar" in shapes_by_name
+    assert shapes_by_name["__scidrawing_tbar_end:inh_tbar"].shape_type == MSO_SHAPE_TYPE.LINE
+    for name in ("inh_tbar", "__scidrawing_tbar_end:inh_tbar"):
         assert shapes_by_name[name]._element.find(f".//{_A_NS}blip") is None
 
     # 5. PPTX edit + deliver_figure(..., sync_pptx=edited) round-trip preserves {ref, anchor} + offset_mm
@@ -1096,6 +1124,7 @@ def test_m1_1_cross_branch_pastel_curves_init_tbar_deliver(
     assert rev_b["findings_summary"]["audit_errors"] == 0, rev_b["findings"]
     assert rev_b["findings_summary"]["audit_warnings"] == 0, rev_b["findings"]
     assert rev_b["sync"] is not None and rev_b["sync"]["yaml_written"] is True
+    assert rev_b["warnings"] == []
 
     reloaded = load_flow_spec(flow_yaml)
     ov_by_id = {ov["id"]: ov for ov in reloaded["overlays"]}
@@ -1126,4 +1155,25 @@ def test_m1_1_cross_branch_pastel_curves_init_tbar_deliver(
     assert "<marker" not in svg_b_text
     assert_illustrator_svg11_clean(svg_b_text, expect_arrows=1)
     prs_b = Presentation(str(out_dir / "figure_editable.pptx"))
-    assert "inh_tbar_tbar_end" in {sh.name for sh in prs_b.slides[0].shapes if sh.name}
+    assert "__scidrawing_tbar_end:inh_tbar" in {sh.name for sh in prs_b.slides[0].shapes if sh.name}
+
+    # Moving ONLY the T-bar cap in PPTX and calling deliver_figure(..., sync_pptx=...) surfaces the sync warning!
+    for sh in prs_b.slides[0].shapes:
+        if sh.name == "__scidrawing_tbar_end:inh_tbar":
+            sh.left += int(round(Mm(4.0)))
+            sh.top += int(round(Mm(2.0)))
+    cap_warn_pptx = work / "cap_warn.pptx"
+    prs_b.save(str(cap_warn_pptx))
+    rev_c = deliver_figure(
+        flow_yaml,
+        out_dir,
+        sync_pptx=cap_warn_pptx,
+        journal="nature_double",
+        formats=("pdf", "png", "tiff"),
+        dpi=300,
+        strict=True,
+        check_svg_geometry=True,
+    )
+    assert rev_c["delivery_ready"] is True, rev_c
+    assert any("__scidrawing_tbar_end:inh_tbar" in w and "inh_tbar" in w for w in rev_c["warnings"]), rev_c
+    assert rev_c["sync"]["warnings"] == rev_c["warnings"]

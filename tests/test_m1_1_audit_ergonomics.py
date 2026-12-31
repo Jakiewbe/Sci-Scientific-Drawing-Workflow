@@ -280,6 +280,44 @@ def test_filled_outlined_glyph_paths_are_always_caught(tmp_path: Path):
     assert insp_pat.outlined_text_detected
     assert insp_pat.text_mode == "outlined_paths"
 
+    # 6. Deduplicated decorative defs: 20 lines reusing 1 <marker> triangle -> no_text (counted once!)
+    lines_with_marker = "".join(
+        f'<line x1="5" y1="{2 + i * 2}" x2="90" y2="{2 + i * 2}" stroke="#192E43" stroke-width="0.4" marker-end="url(#arr)"/>'
+        for i in range(20)
+    )
+    svg_marker_reuse = tmp_path / "marker_reused_20.svg"
+    svg_marker_reuse.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">'
+        '<defs><marker id="arr" markerWidth="6" markerHeight="6" refX="3" refY="3">'
+        '<path d="M 0 0 L 6 3 L 0 6 Z" fill="#192E43"/>'
+        "</marker></defs>"
+        f"{lines_with_marker}"
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_m20 = inspect_and_sanitize_external_svg(svg_marker_reuse, "m20")
+    assert not insp_m20.outlined_text_detected
+    assert insp_m20.text_mode == "no_text"
+
+    # 7. Deduplicated decorative defs: 20 rects reusing 1 single-path <pattern> -> no_text (counted once!)
+    rects_with_pat = "".join(
+        f'<rect x="{2 + (i % 5) * 18}" y="{2 + (i // 5) * 10}" width="14" height="8" fill="url(#hatch_1)"/>'
+        for i in range(20)
+    )
+    svg_pat_reuse = tmp_path / "pattern_reused_20.svg"
+    svg_pat_reuse.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">'
+        '<defs><pattern id="hatch_1" width="4" height="4" patternUnits="userSpaceOnUse">'
+        '<path d="M 0 0 L 4 0 L 2 4 Z" fill="#0072B2"/>'
+        "</pattern></defs>"
+        f"{rects_with_pat}"
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_p20 = inspect_and_sanitize_external_svg(svg_pat_reuse, "p20")
+    assert not insp_p20.outlined_text_detected
+    assert insp_p20.text_mode == "no_text"
+
 
 def test_external_svg_sanitizer_enforces_strict_data_attribute_allowlist(tmp_path: Path):
     """Only strictly validated non-root data-color-role values are permitted; removed data-scidrawing-* are rejected."""

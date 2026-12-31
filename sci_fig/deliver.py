@@ -1043,6 +1043,7 @@ def deliver_figure(
 
         # 3. Optional staged PPTX sync (in flow_path.parent so all relative asset paths resolve identically)
         sync_info: Optional[Dict[str, Any]] = None
+        sync_warnings: List[str] = []
         effective_yaml = flow_path
         effective_flow_spec = source_flow_spec
 
@@ -1066,6 +1067,7 @@ def deliver_figure(
                 backup=False,
             )
             effective_flow_spec = load_flow_spec(staged_yaml)
+            sync_warnings = list(sync_res.get("warnings") or [])
             sync_info = {
                 "pptx_file": str(sync_path),
                 "slide_index": slide_index,
@@ -1073,6 +1075,7 @@ def deliver_figure(
                 "updated_steps": list(sync_res.get("updated_steps", [])),
                 "updated_overlays": list(sync_res.get("updated_overlays", [])),
                 "changes": list(sync_res.get("changes", [])),
+                "warnings": sync_warnings,
                 "yaml_written": False,
                 "backup_path": None,
             }
@@ -1241,6 +1244,7 @@ def deliver_figure(
             "hash_parity": mapped_parity,
             "text_manifest": text_manifest_report,
             "sync": sync_info,
+            "warnings": sync_warnings,
             "revision": build_res.get("rev"),
             "findings": combined_findings,
             "findings_summary": findings_summary,

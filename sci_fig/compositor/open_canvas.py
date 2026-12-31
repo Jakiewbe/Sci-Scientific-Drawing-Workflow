@@ -447,7 +447,7 @@ def pptx_mark(item, slide, font, sizes, cjk_font=None):
                         continue
                     (lx, ly), (rx, ry) = seg
                     cap = _add_pptx_connector(
-                        slide, f"{name}_tbar_{role}", (lx, ly, rx, ry), dashed=False, arrow=False
+                        slide, f"__scidrawing_tbar_{role}:{name}", (lx, ly, rx, ry), dashed=False, arrow=False
                     )
                     cap.line.color.rgb = RGBColor(*hex_to_rgb(ink))
                     cap.line.width = Pt(stroke)

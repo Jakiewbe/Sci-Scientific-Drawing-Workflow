@@ -984,6 +984,7 @@ def _inspect_content(
     role_excluded_colors: set[str] = set()
     edge_warnings: list[dict[str, object]] = []
     glyph_like_paths = 0
+    seen_decorative_paths: set[int] = set()
     vx, vy, vw, vh = view_box
     visits = 0
 
@@ -993,7 +994,8 @@ def _inspect_content(
              following_siblings: list[ET.Element] | tuple[ET.Element, ...] = (),
              sibling_start_idx: int = 0,
              affine: tuple[float, float, float, float, float, float] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
-             color_role: str | None = None) -> None:
+             color_role: str | None = None,
+             in_decorative: bool = False) -> None:
         nonlocal visits, glyph_like_paths
         visits += 1
         if visits > 200_000 or len(refs) > 32:
@@ -1061,7 +1063,13 @@ def _inspect_content(
                     and fill_val not in ("none", "transparent")
                     and _nonzero(computed.get("fill-opacity", "1"))
                 ):
-                    glyph_like_paths += 1
+                    if in_decorative:
+                        el_id = id(el)
+                        if el_id not in seen_decorative_paths:
+                            seen_decorative_paths.add(el_id)
+                            glyph_like_paths += 1
+                    else:
+                        glyph_like_paths += 1
             painted = False
             channel_opacity = ("fill-opacity", "stroke-opacity")
             for channel, opacity in zip(("fill", "stroke"), channel_opacity):
@@ -1089,6 +1097,7 @@ def _inspect_content(
                             in_script=is_script,
                             affine=affine,
                             color_role=eff_color_role,
+                            in_decorative=True,
                         )
                     seen = {ref["id"]}
                     while target.tag in {"linearGradient", "radialGradient"}:
@@ -1196,6 +1205,7 @@ def _inspect_content(
                     in_script=is_script,
                     affine=use_affine,
                     color_role=eff_color_role,
+                    in_decorative=in_decorative,
                 )
         if visible and tag in _PAINTED:
             for marker in ("marker-start", "marker-mid", "marker-end"):
@@ -1211,6 +1221,7 @@ def _inspect_content(
                         in_script=is_script,
                         affine=affine,
                         color_role=eff_color_role,
+                        in_decorative=True,
                     )
         children = list(el)
         for idx, child in enumerate(children):
@@ -1227,6 +1238,7 @@ def _inspect_content(
                 sibling_start_idx=(idx + 1) if next_in_text else 0,
                 affine=affine,
                 color_role=eff_color_role,
+                in_decorative=in_decorative,
             )
 
     walk(root, {"fill": "#000", "stroke": "none", "color": "#000"}, 16, (), frozenset())

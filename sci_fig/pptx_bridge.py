@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import io
 import math
+import os
 import re
 import shutil
 from pathlib import Path
@@ -170,30 +171,51 @@ def _inspect_open_asset(path: Path) -> dict[str, Any]:
             "view_box": list(inspection.view_box),
         }
     if ext in _SUPPORTED_MESH_EXTS:
+        from sci_fig.backends.open_assets import _mesh as _load_verified_mesh
+
         raw = path.read_bytes()
         if not raw:
             raise ValueError(f"Empty mesh file: {path.name}")
-        if ext == ".glb":
-            if not raw.startswith(b"glTF"):
-                raise ValueError(f"Invalid GLB header in {path.name}")
-        elif ext == ".gltf":
-            import json as _json
-
-            parsed = _json.loads(raw.decode("utf-8-sig"))
-            if not isinstance(parsed, dict):
-                raise ValueError(f"Invalid glTF JSON root in {path.name}")
+        _load_verified_mesh(Path(path.name), raw, path.parent)
         return {"kind": "mesh", "aspect": 1.0}
     if ext in _SUPPORTED_CIF_EXTS:
-        raw = path.read_bytes()
-        if not raw:
-            raise ValueError(f"Empty CIF file: {path.name}")
-        text = raw.decode("utf-8-sig")
-        if not text.strip():
-            raise ValueError(f"Blank CIF file: {path.name}")
-        if not re.search(r"(?m)^\s*(?:data_\S+|_\S+)", text):
-            raise ValueError(f"Invalid CIF structure in {path.name} (missing data_ block or CIF tags)")
+        import numpy as np
+        from ase.io import read as ase_read
+
+        try:
+            atoms = ase_read(str(path), format="cif")
+        except Exception as exc:
+            raise ValueError(f"Invalid CIF file {path.name}: {exc}") from exc
+        if atoms is None or len(atoms) == 0:
+            raise ValueError(f"CIF file {path.name} contains no atoms")
+        positions = np.asarray(atoms.get_positions(), dtype=float)
+        cell = np.asarray(atoms.cell.array, dtype=float)
+        if positions.size == 0 or not np.isfinite(positions).all() or not np.isfinite(cell).all():
+            raise ValueError(f"CIF file {path.name} has invalid or non-finite geometry")
         return {"kind": "cif", "aspect": 1.0}
     raise ValueError(f"Unsupported asset suffix: {ext}")
+
+
+def _write_asset_exclusive(dest: Path, payload: bytes) -> bool:
+    """Atomically create ``dest`` via ``O_CREAT | O_EXCL``; return True if created or identical bytes already exist."""
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(str(dest), flags, 0o666)
+    except FileExistsError:
+        try:
+            return dest.is_file() and dest.read_bytes() == payload
+        except OSError:
+            return False
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(payload)
+    except Exception:
+        try:
+            dest.unlink()
+        except OSError:
+            pass
+        raise
+    return True
 
 
 def _resolve_asset_rel_path(asset_path: Path, yaml_dir: Path) -> str:
@@ -206,23 +228,22 @@ def _resolve_asset_rel_path(asset_path: Path, yaml_dir: Path) -> str:
     dest_dir.mkdir(parents=True, exist_ok=True)
     src_bytes = src.read_bytes()
     dest = dest_dir / src.name
-    if dest.exists() and dest.read_bytes() != src_bytes:
-        digest = hashlib.sha256(src_bytes).hexdigest()[:8]
-        if src.name.lower().endswith(".anchors.json"):
-            base_stem = src.name[: -len(".anchors.json")]
-            suffix = ".anchors.json"
-        else:
-            base_stem = src.stem
-            suffix = src.suffix
-        candidate = dest_dir / f"{base_stem}_{digest}{suffix}"
-        counter = 2
-        while candidate.exists() and candidate.read_bytes() != src_bytes:
-            candidate = dest_dir / f"{base_stem}_{digest}_{counter}{suffix}"
-            counter += 1
-        dest = candidate
-    if not dest.exists():
-        shutil.copy2(src, dest)
-    return dest.relative_to(root).as_posix()
+    if _write_asset_exclusive(dest, src_bytes):
+        return dest.relative_to(root).as_posix()
+
+    digest = hashlib.sha256(src_bytes).hexdigest()[:8]
+    if src.name.lower().endswith(".anchors.json"):
+        base_stem = src.name[: -len(".anchors.json")]
+        suffix = ".anchors.json"
+    else:
+        base_stem = src.stem
+        suffix = src.suffix
+    candidate = dest_dir / f"{base_stem}_{digest}{suffix}"
+    counter = 2
+    while not _write_asset_exclusive(candidate, src_bytes):
+        candidate = dest_dir / f"{base_stem}_{digest}_{counter}{suffix}"
+        counter += 1
+    return candidate.relative_to(root).as_posix()
 
 
 FONT_PAIR_PRESETS: dict[str, tuple[str, str | None]] = {
@@ -1725,38 +1746,30 @@ def sync_from_pptx(
             canon = str(step.get("id") if step.get("id") is not None else idx + 1)
             expected_step_rects[canon] = _step_yaml_rect_mm(step, canvas_w, canvas_h)
 
-    explicit_overlay_ids = {
-        str(ov.get("id") if ov.get("id") is not None else f"canvas_{idx}")
-        for idx, ov in enumerate(flow.get("overlays", []))
-        if isinstance(ov, dict)
-    }
-    tbar_helper_owners: dict[str, tuple[str, str]] = {}
-    for idx, ov in enumerate(flow.get("overlays", [])):
-        if not isinstance(ov, dict) or ov.get("type", ov.get("kind")) != "arrow":
-            continue
-        oid = str(ov.get("id") if ov.get("id") is not None else f"canvas_{idx}")
-        start_style, end_style = _resolve_overlay_arrow_heads(expected_overlays_ir.get(oid) or ov)
-        for role, hstyle in (("start", start_style), ("end", end_style)):
-            if hstyle != "tbar":
-                continue
-            cap_name = f"{oid}_tbar_{role}"
-            if cap_name not in explicit_overlay_ids:
-                tbar_helper_owners[cap_name] = (oid, role)
-
+    _tbar_prefixes = (
+        ("__scidrawing_tbar_start:", "start"),
+        ("__scidrawing_tbar_end:", "end"),
+    )
     shapes_by_name: dict[str, tuple[Any, float, float, float, float]] = {}
-    tbar_cap_shapes: dict[str, tuple[Any, float, float, float, float]] = {}
+    tbar_helper_shapes: dict[tuple[str, str], tuple[str, tuple[Any, float, float, float, float]]] = {}
     for entry in _iter_slide_shapes(slide.shapes):
         sh = entry[0]
         if not sh.name:
             continue
-        if sh.name in tbar_helper_owners:
-            tbar_cap_shapes[sh.name] = entry
-        else:
+        matched_tbar = False
+        for prefix, role in _tbar_prefixes:
+            if sh.name.startswith(prefix):
+                owner_oid = sh.name[len(prefix):]
+                tbar_helper_shapes[(owner_oid, role)] = (sh.name, entry)
+                matched_tbar = True
+                break
+        if not matched_tbar:
             shapes_by_name[sh.name] = entry
 
     step_updates: dict[str, dict[str, Any]] = {}
     step_rendered_rects: dict[str, tuple[float, float, float, float]] = {}
     overlay_updates: dict[str, dict[str, Any]] = {}
+    shaft_moved_ids: set[str] = set()
     changes: list[dict[str, Any]] = []
     sync_warnings: list[str] = []
 
@@ -2126,6 +2139,8 @@ def sync_from_pptx(
                             patch["unit"] = "mm"
                         patch["from"] = from_val
                         patch["to"] = to_val
+            if "from" in patch or "to" in patch:
+                shaft_moved_ids.add(oid)
             matched_txt = shapes_by_name.get(f"{oid}_text")
             if matched_txt is not None and matched_txt[0].has_text_frame:
                 exp_w_txt = (
@@ -2210,11 +2225,17 @@ def sync_from_pptx(
             overlay_updates[oid] = patch
             changes.append({"kind": "overlay", "id": oid, "updates": patch})
 
-    # Detect standalone edits on T-bar cap helper shapes when the parent arrow shaft did not move.
-    for cap_name, (oid, role) in tbar_helper_owners.items():
-        if oid in overlay_updates or cap_name not in tbar_cap_shapes or oid not in expected_overlays_ir:
+    # Detect standalone edits on T-bar cap helper shapes when the parent arrow shaft did not move
+    # (even if the arrow's text/label was edited in the same PPTX).
+    for (oid, role), (cap_name, cap_entry) in tbar_helper_shapes.items():
+        if oid in shaft_moved_ids or oid not in expected_overlays_ir:
             continue
         ir_ov = expected_overlays_ir[oid]
+        if ir_ov.get("type") != "arrow":
+            continue
+        start_style, end_style = _resolve_overlay_arrow_heads(ir_ov)
+        if (role == "start" and start_style != "tbar") or (role == "end" and end_style != "tbar"):
+            continue
         p0 = (float(ir_ov["x_mm"]), float(ir_ov["y_mm"]))
         p2 = (float(ir_ov["x2_mm"]), float(ir_ov["y2_mm"]))
         bend = ir_ov.get("bend_mm")
@@ -2244,7 +2265,7 @@ def sync_from_pptx(
         if seg is None:
             continue
         (elx, ely), (erx, ery) = seg
-        sh, l_emu, t_emu, w_emu, h_emu = tbar_cap_shapes[cap_name]
+        sh, l_emu, t_emu, w_emu, h_emu = cap_entry
         ax1, ay1, ax2, ay2 = _connector_endpoints_mm(sh, l_emu, t_emu, w_emu, h_emu, scale=1.0)
         ax1, ay1, ax2, ay2 = ax1 * sx, ay1 * sy, ax2 * sx, ay2 * sy
         exp_box = (min(elx, erx), min(ely, ery), max(elx, erx), max(ely, ery))
