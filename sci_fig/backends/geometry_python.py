@@ -10,14 +10,25 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
-import trimesh
-from skimage.measure import marching_cubes
 
+from sci_fig._optional_deps import require_optional
 from sci_fig.backends.crystal_layout import compute_crystal_cif_layout
 from sci_fig.backends.material_library import resolve_material_spec
 from sci_fig.backends.generator_constraints import assert_generator_valid
 from sci_fig.backends.molecule_adapter import ELEMENT_COLORS, resolve_molecule_graph
 from sci_fig.projection import build_object_transform_matrix
+
+
+def _trimesh() -> Any:
+    return require_optional("trimesh", extra="mesh", feature="3D Python mesh generation")
+
+
+def _marching_cubes() -> Any:
+    return require_optional("skimage.measure", extra="mesh", feature="3D isosurface mesh generation").marching_cubes
+
+
+def _ndimage() -> Any:
+    return require_optional("scipy.ndimage", extra="mesh", feature="3D SDF mesh filtering")
 
 
 def _hex_to_rgba(hex_color: str, alpha: float = 1.0) -> List[float]:
@@ -26,13 +37,14 @@ def _hex_to_rgba(hex_color: str, alpha: float = 1.0) -> List[float]:
 
 
 def _make_pbr_mesh(
-    mesh: trimesh.Trimesh,
+    mesh: Any,
     mat_name: str,
     hex_color: str,
     metallic: float = 0.08,
     roughness: float = 0.42,
     alpha: float = 1.0,
-) -> trimesh.Trimesh:
+) -> Any:
+    trimesh = _trimesh()
     m = mesh.copy()
     mat = trimesh.visual.material.PBRMaterial(
         name=mat_name,
@@ -46,7 +58,8 @@ def _make_pbr_mesh(
     return m
 
 
-def _lathe(profile_rz: List[Tuple[float, float]], sections: int = 64) -> trimesh.Trimesh:
+def _lathe(profile_rz: List[Tuple[float, float]], sections: int = 64) -> Any:
+    trimesh = _trimesh()
     pts = np.asarray(profile_rz, dtype=np.float64)
     n_p = len(pts)
     angles = np.linspace(0.0, 2.0 * math.pi, sections, endpoint=False)
@@ -63,7 +76,9 @@ def _lathe(profile_rz: List[Tuple[float, float]], sections: int = 64) -> trimesh
     return mesh
 
 
-def _shell_cutaway(r_in: float, r_out: float, cut_octant: bool = True, res: int = 80, ext: float = 1.05) -> trimesh.Trimesh:
+def _shell_cutaway(r_in: float, r_out: float, cut_octant: bool = True, res: int = 80, ext: float = 1.05) -> Any:
+    trimesh = _trimesh()
+    marching_cubes = _marching_cubes()
     lin = np.linspace(-ext, ext, res)
     X, Y, Z = np.meshgrid(lin, lin, lin, indexing="ij")
     R = np.sqrt(X * X + Y * Y + Z * Z)
@@ -88,8 +103,9 @@ def _build_node_parts(
     allow_extensions: bool = False,
     trust_mode: str = "cli",
     approval_registry_path: Optional[Path] = None,
-) -> List[Tuple[str, trimesh.Trimesh, bool]]:
+) -> List[Tuple[str, Any, bool]]:
     """Build local-space (name, mesh, is_transparent) parts for one geometry_node."""
+    trimesh = _trimesh()
     gen = node["generator"]
     p = node.get("params", {})
     seed = int(node.get("seed", 42))
@@ -316,8 +332,8 @@ def _build_node_parts(
     if gen == "separation_membrane":
         # Smooth cylindrical honeycomb-pore nanofiltration membrane via 3D SDF
         # (replaces harsh grid-bar waffle look with realistic rounded nanopores).
-        from scipy import ndimage as _ndi
-        from skimage.measure import marching_cubes as _mc
+        _ndi = _ndimage()
+        _mc = _marching_cubes()
 
         w, d = float(p.get("width", 2.50)), float(p.get("depth", 1.65))
         mem_layers = p.get("layers") or [{"thickness": 0.14}, {"thickness": 0.17}]
@@ -428,6 +444,7 @@ def _build_node_parts(
         return parts
 
     if gen == "porous_sphere":
+        marching_cubes = _marching_cubes()
         radius = float(p.get("radius", 0.85))
         pore_count = max(1, int(p.get("pore_count", 28)))
         pore_radius = float(p.get("pore_radius", 0.19))
@@ -688,6 +705,7 @@ def _build_node_parts(
         return parts
 
     if gen == "hierarchical_porous":
+        marching_cubes = _marching_cubes()
         radius = float(p.get("radius", 0.88))
         macro_n = max(4, int(p.get("macro_pores", 16)))
         meso_n = max(6, int(p.get("meso_pores", 38)))
@@ -924,6 +942,7 @@ def build_scene_group_glb(
     approval_registry_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Assemble ALL member geometry_nodes of a scene_group with their exact T_object transforms -> .glb."""
+    trimesh = _trimesh()
     z_to_y = np.array(
         [[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]],
         dtype=np.float64,

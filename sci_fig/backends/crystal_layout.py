@@ -8,13 +8,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
-from ase.data import atomic_numbers, covalent_radii
-from ase.io import read as ase_read
-from scipy.spatial import ConvexHull, QhullError, cKDTree
 
+from sci_fig._optional_deps import require_optional
 from sci_fig.backends.material_library import validate_material_preset
 from sci_fig.backends.generator_constraints import crystal_atom_count_errors, crystal_supercell
+from sci_fig.backends.molecule_adapter import chemical_symbols as _CHEMICAL_SYMBOLS
 from sci_fig.ir.validator import resolve_scientific_data_file
+
+_ATOMIC_NUMBERS: Dict[str, int] = {sym: z for z, sym in enumerate(_CHEMICAL_SYMBOLS)}
 
 ELEMENT_PALETTE: Dict[str, str] = {
     "H": "#E2E8F0",
@@ -78,7 +79,7 @@ def polyhedra_param_errors(params: dict) -> list[str]:
     if type(radius_scale) not in (int, float) or not .1 <= radius_scale <= 1.:
         errors.append("ligand_radius_scale must be in [0.1, 1]")
     for field in ("center", "ligand"):
-        if not isinstance(spec.get(field), str) or spec[field] not in atomic_numbers:
+        if not isinstance(spec.get(field), str) or spec[field] not in _ATOMIC_NUMBERS:
             errors.append(f"{field} must be an element symbol")
     cutoff = spec.get("max_bond_A")
     if type(cutoff) not in (int, float) or not 0 < cutoff <= 20:
@@ -97,6 +98,14 @@ def polyhedra_param_errors(params: dict) -> list[str]:
 
 def compute_coordination_polyhedra(atoms, spec, origin, scale):
     """Use actual ASE sites, including neighboring periodic cells, in Å."""
+    scipy_spatial = require_optional(
+        "scipy.spatial",
+        extra="crystal",
+        feature="crystal coordination polyhedra (crystal_cif)",
+    )
+    ConvexHull = scipy_spatial.ConvexHull
+    QhullError = scipy_spatial.QhullError
+    cKDTree = scipy_spatial.cKDTree
     pos = atoms.get_positions(wrap=True)
     symbols = np.asarray(atoms.get_chemical_symbols())
     centers, ligands = pos[symbols == spec["center"]], pos[symbols == spec["ligand"]]
@@ -146,6 +155,11 @@ def compute_coordination_polyhedra(atoms, spec, origin, scale):
 
 def _complete_coordination_sites(atom_groups, polyhedra, spec):
     """Match displayed sites to the same periodic coordinates as the hulls."""
+    ConvexHull = require_optional(
+        "scipy.spatial",
+        extra="crystal",
+        feature="crystal coordination polyhedra (crystal_cif)",
+    ).ConvexHull
     vertices = np.concatenate([poly.vertices for poly in polyhedra])
     centers = np.asarray([poly.center for poly in polyhedra])
     envelope = ConvexHull(vertices).equations
@@ -197,7 +211,12 @@ def _resolve_cif_node_atoms(
     if cif_path is None:
         raise FileNotFoundError(f"CIF file not found or disallowed: {cif_ref}")
 
-    atoms = ase_read(str(cif_path))
+    ase_io = require_optional(
+        "ase.io",
+        extra="crystal",
+        feature="CIF crystal structure loading (crystal_cif)",
+    )
+    atoms = ase_io.read(str(cif_path))
     rep_eff = crystal_supercell(p)
     if rep_eff is None:
         raise ValueError(
@@ -220,6 +239,18 @@ def compute_crystal_cif_layout(
 ) -> CrystalLayout:
     """Single source of truth computing scaled local atom positions, radii, bonds & cell edges for `crystal_cif`."""
     p = node.get("params", {})
+    ase_data = require_optional(
+        "ase.data",
+        extra="crystal",
+        feature="CIF crystal structure layout (crystal_cif)",
+    )
+    cKDTree = require_optional(
+        "scipy.spatial",
+        extra="crystal",
+        feature="CIF crystal structure layout (crystal_cif)",
+    ).cKDTree
+    atomic_numbers = ase_data.atomic_numbers
+    covalent_radii = ase_data.covalent_radii
     atoms, rep_eff, cif_ref = _resolve_cif_node_atoms(
         node, evidence_map, entity_map, base_dir=base_dir
     )

@@ -634,7 +634,13 @@ def validate_ir_v1(
                     cif_path = resolve_scientific_data_file(ev.get("data_file", ""), base_dir=base_dir) if ev.get("data_file") else None
                     if cif_path is not None:
                         try:
-                            from ase.io import read as ase_read
+                            from sci_fig._optional_deps import require_optional
+
+                            ase_read = require_optional(
+                                "ase.io",
+                                extra="crystal",
+                                feature="CIF crystal structure validation (crystal_cif)",
+                            ).read
 
                             cif_atoms = ase_read(str(cif_path))
                             sc_errors = crystal_atom_count_errors(

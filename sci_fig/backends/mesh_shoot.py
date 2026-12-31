@@ -14,10 +14,10 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
-import trimesh
 import yaml
 from PIL import Image, ImageDraw, ImageFont
 
+from sci_fig._optional_deps import require_optional
 from sci_fig.asset_specs import asset_to_ir, camera as build_camera
 from sci_fig.backends.capabilities import select_cycles_runtime
 from sci_fig.backends.geometry_python import build_scene_group_glb
@@ -146,6 +146,7 @@ def _parse_aspect_ratio(aspect: Any) -> Optional[float]:
 
 def _extract_part_centroids_zup(glb_path: Path) -> Dict[str, List[float]]:
     """Extract named node/geometry centroids in Z-up space from the normalized glTF scene."""
+    trimesh = require_optional("trimesh", extra="mesh", feature="3D mesh studio shooting (mesh shoot)")
     scene = trimesh.load_scene(str(glb_path), process=False)
     centroids: Dict[str, List[float]] = {}
     for node_name in scene.graph.nodes_geometry:
@@ -386,6 +387,7 @@ def _project_cam_uv(pt3: Sequence[float], cam: Dict[str, Any]) -> Tuple[float, f
 
 def _scene_bounding_sphere_zup(glb_path: Path) -> Tuple[List[float], float]:
     """Compute Z-up center and bounding sphere radius from an exported Y-up glTF scene."""
+    trimesh = require_optional("trimesh", extra="mesh", feature="3D mesh studio shooting (mesh shoot)")
     scene = trimesh.load_scene(str(glb_path), process=False)
     parts = list(scene.dump())
     if not parts:
@@ -467,6 +469,8 @@ def shoot_external_mesh(
         seen_names.add(vname)
         if not (-360.0 <= float(az) <= 360.0) or not (-89.0 <= float(el) <= 89.0):
             raise ValueError(f"MESH_SHOOT_INVALID_ANGLE: view {vname!r} angles ({az}, {el}) out of range")
+
+    require_optional("trimesh", extra="mesh", feature="3D mesh studio shooting (mesh shoot)")
 
     if select_cycles_runtime("auto") is None:
         raise RuntimeError(

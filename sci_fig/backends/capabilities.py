@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
+from sci_fig._optional_deps import has_optional
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -203,11 +205,15 @@ def probe_capabilities(*, redact_paths: bool = False) -> Dict[str, Any]:
     sculta = find_sculta_bin()
     chrome = find_chrome_bin()
     powerpoint_ok = os.name == "nt" and Path(r"C:\Program Files\Microsoft Office\root\Office16\POWERPNT.EXE").is_file()
-    try:
-        import rdkit  # noqa: F401
-        rdkit_ok = True
-    except Exception:
-        rdkit_ok = False
+    optional_packages = {
+        "scipy": has_optional("scipy"),
+        "trimesh": has_optional("trimesh"),
+        "ase": has_optional("ase"),
+        "skimage": has_optional("skimage"),
+        "rdkit": has_optional("rdkit"),
+    }
+    rdkit_ok = optional_packages["rdkit"]
+    python_mesh_ok = optional_packages["trimesh"] and optional_packages["skimage"]
 
     def _bin_fields(path: Optional[Path]) -> Dict[str, Any]:
         if redact_paths:
@@ -216,7 +222,7 @@ def probe_capabilities(*, redact_paths: bool = False) -> Dict[str, Any]:
 
     return {
         "geometry": {
-            "python_mesh": {"available": True, "role": "primary_general_and_data_derived"},
+            "python_mesh": {"available": python_mesh_ok, "role": "primary_general_and_data_derived"},
             "sculta": {
                 "available": sculta is not None,
                 **_bin_fields(sculta),
@@ -261,6 +267,7 @@ def probe_capabilities(*, redact_paths: bool = False) -> Dict[str, Any]:
             "chrome_svg": chrome is not None,
             "illustrator_gui": False,
         },
+        "optional_packages": optional_packages,
     }
 
 

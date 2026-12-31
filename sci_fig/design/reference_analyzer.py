@@ -14,9 +14,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import yaml
 from PIL import Image
-from scipy import ndimage
-from scipy.cluster.vq import kmeans2
 
+from sci_fig._optional_deps import require_optional
 from sci_fig.validation.color_audit import delta_e_lab, relative_luminance, simulate_cvd_hex, srgb01_to_hex
 
 _CANVAS_PRESETS: Dict[str, Tuple[float, float]] = {
@@ -188,6 +187,11 @@ def _sort_reading_order(boxes: List[Tuple[int, int, int, int]], h: int) -> List[
 
 def _compute_layout_skeleton_uv(arr: np.ndarray, bg_rgb: np.ndarray) -> Dict[str, Any]:
     """Segment foreground panels via morphology + recursive XY gutter splitting into UV skeleton."""
+    ndimage = require_optional(
+        "scipy.ndimage",
+        extra="analysis",
+        feature="reference figure layout analysis (analyze-ref)",
+    )
     h, w, _ = arr.shape
     dist_bg = np.linalg.norm(arr - bg_rgb.reshape(1, 1, 3), axis=-1)
     fg_raw = dist_bg >= 20.0
@@ -337,6 +341,16 @@ def analyze_reference_image(image_path: Path, max_colors: int = 5) -> Dict[str, 
     image_path = Path(image_path)
     if not image_path.exists():
         raise FileNotFoundError(f"Reference image not found: {image_path}")
+    require_optional(
+        "scipy.ndimage",
+        extra="analysis",
+        feature="reference figure analysis (analyze-ref)",
+    )
+    kmeans2 = require_optional(
+        "scipy.cluster.vq",
+        extra="analysis",
+        feature="reference figure palette clustering (analyze-ref)",
+    ).kmeans2
 
     with Image.open(image_path) as im:
         orig_w, orig_h = im.size

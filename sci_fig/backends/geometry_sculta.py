@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
-import trimesh
 
+from sci_fig._optional_deps import require_optional
 from sci_fig.backends.capabilities import find_sculta_bin
 from sci_fig.backends.generator_constraints import (
     assert_generator_valid,
@@ -67,13 +67,14 @@ def eval_sculta_source(
     timeout_s: float = 15.0,
     strict: bool = True,
     transparent_part_alphas: Optional[Dict[str, float]] = None,
-) -> List[Tuple[str, trimesh.Trimesh, bool]]:
+) -> List[Tuple[str, Any, bool]]:
     """Run Sculta CLI on a Sculta-Pipe source string via stdin and return Z-up (name, mesh, is_transparent) parts."""
     sculta = find_sculta_bin()
     if sculta is None:
         raise RuntimeError(
             "SCULTA_NOT_FOUND Sculta binary not found; set SCULTA_BIN or compile vendor/sculta"
         )
+    trimesh = require_optional("trimesh", extra="mesh", feature="Sculta CAD mesh loading")
 
     alpha_overrides = transparent_part_alphas or {}
     with tempfile.TemporaryDirectory(prefix="scifig_sculta_") as td:
@@ -108,7 +109,7 @@ def eval_sculta_source(
             raise RuntimeError(f"SCULTA_EVAL_FAILED exit={proc.returncode}: {detail}")
 
         loaded = trimesh.load(str(out_glb), force="scene")
-        parts: List[Tuple[str, trimesh.Trimesh, bool]] = []
+        parts: List[Tuple[str, Any, bool]] = []
         for gname, geom in loaded.geometry.items():
             if not isinstance(geom, trimesh.Trimesh) or len(geom.faces) == 0:
                 continue
@@ -161,7 +162,7 @@ def eval_sculta_source(
 def build_sculta_node_parts(
     node: Dict[str, Any],
     colors: Dict[str, str],
-) -> List[Tuple[str, trimesh.Trimesh, bool]]:
+) -> List[Tuple[str, Any, bool]]:
     """Compile a built-in CAD-friendly geometry_node via Sculta pure-Rust CSG."""
     gen = node["generator"]
     p = node.get("params", {})

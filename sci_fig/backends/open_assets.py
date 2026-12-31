@@ -70,7 +70,14 @@ def _dependencies(path, data):
 
 def _mesh(path, raw, base):
     import numpy as np
-    import trimesh
+    from sci_fig._optional_deps import require_optional
+
+    trimesh = require_optional(
+        "trimesh",
+        extra="mesh",
+        feature="3D external mesh loading (external_mesh)",
+        exc_type=ValueError,
+    )
 
     resources = {}
     try:

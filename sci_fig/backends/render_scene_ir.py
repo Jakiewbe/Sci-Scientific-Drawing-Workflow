@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
-import trimesh
 
+from sci_fig._optional_deps import require_optional
 from sci_fig.backends.crystal_layout import compute_crystal_cif_layout, uniform_positive_scale
 from sci_fig.backends.geometry_python import _build_node_parts
 from sci_fig.projection import build_object_transform_matrix
@@ -360,7 +360,7 @@ def resolve_pbr_material_for_part(
 
 
 def _extract_trimesh_material(
-    mesh: trimesh.Trimesh,
+    mesh: Any,
     fallback_name: str,
     lookdev: Optional[Dict[str, Any]],
 ) -> MaterialSpec:
@@ -397,6 +397,7 @@ def load_glb_to_mesh_primitives(
     lookdev: Optional[Dict[str, Any]] = None,
 ) -> Tuple[List[MeshPrimitive], bool]:
     """Load an interchange `.glb` into Z-up `MeshPrimitive`s with dihedral sharp normals & Lookdev PBR."""
+    trimesh = require_optional("trimesh", extra="mesh", feature="3D glTF scene loading")
     sc = trimesh.load(str(glb_path), force="scene")
     yup_to_zup = np.array(
         [
@@ -509,7 +510,7 @@ def extract_analytic_node(
             AnalyticSphereBatch(name=part_name, centers=centers_world, radii=float(r_vis), material=mat_spec)
         )
 
-    def _add_mesh_part(pname: str, tmesh: trimesh.Trimesh, hex_c: str, met: float, rgh: float) -> None:
+    def _add_mesh_part(pname: str, tmesh: Any, hex_c: str, met: float, rgh: float) -> None:
         nonlocal has_trans
         gm = tmesh.copy()
         gm.apply_transform(T_obj)
@@ -520,29 +521,31 @@ def extract_analytic_node(
             has_trans = True
         mesh_prims.append(MeshPrimitive(name=f"{oid}__{pname}", vertices=v_f, faces=f_u, normals=n_f, material=mat_spec, flat_angle_deg=flat_angle_deg))
 
-    bond_m: List[trimesh.Trimesh] = []
-    for p0, p1 in layout.bonds:
-        vec = p1 - p0
-        dist = float(np.linalg.norm(vec))
-        if dist > 1e-4:
-            cyl = trimesh.creation.cylinder(radius=0.022, height=dist, sections=10)
-            cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
-            cyl.apply_translation(0.5 * (p0 + p1))
-            bond_m.append(cyl)
-    if bond_m:
-        _add_mesh_part("crystal_bonds", trimesh.util.concatenate(bond_m), "#CBD5E1", 0.30, 0.35)
+    if layout.bonds or layout.cell_edges:
+        trimesh = require_optional("trimesh", extra="mesh", feature="crystal bond and unit-cell mesh generation")
+        bond_m: List[Any] = []
+        for p0, p1 in layout.bonds:
+            vec = p1 - p0
+            dist = float(np.linalg.norm(vec))
+            if dist > 1e-4:
+                cyl = trimesh.creation.cylinder(radius=0.022, height=dist, sections=10)
+                cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
+                cyl.apply_translation(0.5 * (p0 + p1))
+                bond_m.append(cyl)
+        if bond_m:
+            _add_mesh_part("crystal_bonds", trimesh.util.concatenate(bond_m), "#CBD5E1", 0.30, 0.35)
 
-    frame_m: List[trimesh.Trimesh] = []
-    for p0, p1 in layout.cell_edges:
-        vec = p1 - p0
-        dist = float(np.linalg.norm(vec))
-        if dist > 1e-5:
-            cyl = trimesh.creation.cylinder(radius=0.012, height=dist, sections=8)
-            cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
-            cyl.apply_translation(0.5 * (p0 + p1))
-            frame_m.append(cyl)
-    if frame_m:
-        _add_mesh_part("unit_cell_box", trimesh.util.concatenate(frame_m), "#334155", 0.50, 0.40)
+        frame_m: List[Any] = []
+        for p0, p1 in layout.cell_edges:
+            vec = p1 - p0
+            dist = float(np.linalg.norm(vec))
+            if dist > 1e-5:
+                cyl = trimesh.creation.cylinder(radius=0.012, height=dist, sections=8)
+                cyl.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], vec / dist))
+                cyl.apply_translation(0.5 * (p0 + p1))
+                frame_m.append(cyl)
+        if frame_m:
+            _add_mesh_part("unit_cell_box", trimesh.util.concatenate(frame_m), "#334155", 0.50, 0.40)
 
     return sphere_batches, mesh_prims, has_trans
 

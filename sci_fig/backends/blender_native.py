@@ -180,7 +180,15 @@ def _grain_cells(width, depth, height, count, seed):
     needs neither SciPy nor a geometry plugin. Each cell has its own vertices.
     """
     import numpy as np
-    from scipy.spatial import ConvexHull, HalfspaceIntersection
+    from sci_fig._optional_deps import require_optional
+
+    scipy_spatial = require_optional(
+        "scipy.spatial",
+        extra="mesh",
+        feature="polycrystalline Voronoi grain mesh generation",
+    )
+    ConvexHull = scipy_spatial.ConvexHull
+    HalfspaceIntersection = scipy_spatial.HalfspaceIntersection
 
     rng = np.random.default_rng(seed % (1 << 64))
     size = np.array([width, depth, height])

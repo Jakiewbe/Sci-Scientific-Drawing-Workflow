@@ -118,7 +118,13 @@ def _collect_group_geometry_inputs(
                     }
         if linked_exts:
             import numpy as _np
-            import trimesh as _tm
+            from sci_fig._optional_deps import require_optional
+
+            _tm = require_optional(
+                "trimesh",
+                extra="mesh",
+                feature="Python mesh extension caching",
+            )
             out["extensions"] = linked_exts
             out["ext_runtime"] = {
                 "numpy": ".".join(_np.__version__.split(".")[:2]),

@@ -180,7 +180,14 @@ def _inspect_open_asset(path: Path) -> dict[str, Any]:
         return {"kind": "mesh", "aspect": 1.0}
     if ext in _SUPPORTED_CIF_EXTS:
         import numpy as np
-        from ase.io import read as ase_read
+        from sci_fig._optional_deps import require_optional
+
+        ase_read = require_optional(
+            "ase.io",
+            extra="crystal",
+            feature="CIF crystal asset inspection",
+            exc_type=ValueError,
+        ).read
 
         try:
             atoms = ase_read(str(path), format="cif")

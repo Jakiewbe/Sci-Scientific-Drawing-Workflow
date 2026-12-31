@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
-import trimesh
 
+from sci_fig._optional_deps import require_optional
 from sci_fig.backends.render_engines import _cycles_cmd, _run_safe
 from sci_fig.backends.render_ospray import render_scene_ir_with_ospray
 from sci_fig.backends.render_scene_ir import AnalyticSphereBatch, CameraSpec, MaterialSpec, RenderSceneIR
@@ -185,6 +185,7 @@ def find_python311_or_uv(explicit_python: Optional[Path] = None) -> Tuple[str, P
 
 
 def _smoke_test_bpy_python(venv_py: Path) -> Dict[str, Any]:
+    trimesh = require_optional("trimesh", extra="mesh", feature="bpy smoke-test mesh generation")
     with tempfile.TemporaryDirectory(prefix="sci_fig_bpy_smoke_") as td:
         td_p = Path(td)
         box = trimesh.creation.box(extents=[0.8, 0.8, 0.8])

@@ -1,0 +1,448 @@
+"""Milestone 2 Track A regression suite: Lightweight Core Dependency Split & Actionable Optional Extras."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+try:
+    import tomllib  # Python 3.11+
+except ModuleNotFoundError:  # pragma: no cover
+    tomllib = None  # type: ignore[assignment]
+
+
+_BLOCKER_PROLOGUE = textwrap.dedent(
+    """
+    import importlib.abc
+    import sys
+
+    BLOCKED = frozenset({"scipy", "trimesh", "ase", "skimage", "rdkit"})
+
+    class _HeavyDepBlocker(importlib.abc.MetaPathFinder):
+        def find_spec(self, fullname, path, target=None):
+            root = fullname.split(".", 1)[0]
+            if root in BLOCKED:
+                raise ModuleNotFoundError(
+                    f"Blocked optional heavy dependency in core-only test: {fullname!r}",
+                    name=fullname,
+                )
+            return None
+
+    for _mod in list(sys.modules):
+        if _mod.split(".", 1)[0] in BLOCKED:
+            del sys.modules[_mod]
+    sys.meta_path.insert(0, _HeavyDepBlocker())
+
+    def _assert_none_loaded():
+        loaded = sorted(m for m in sys.modules if m.split(".", 1)[0] in BLOCKED)
+        assert not loaded, f"Heavy optional dependencies leaked into sys.modules: {loaded}"
+    """
+)
+
+
+def _run_core_only_subprocess(script_body: str, *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ)
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{ROOT}{os.pathsep}{existing_pp}" if existing_pp else str(ROOT)
+    full_script = _BLOCKER_PROLOGUE + "\n" + textwrap.dedent(script_body)
+    return subprocess.run(
+        [sys.executable, "-c", full_script],
+        cwd=str(cwd or ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+
+
+def test_pyproject_core_split_and_optional_extras():
+    pyproject_path = ROOT / "pyproject.toml"
+    raw = pyproject_path.read_text(encoding="utf-8")
+    assert "License ::" not in raw, "PEP 639 forbids License :: classifiers alongside license expression"
+
+    assert tomllib is not None, "Python 3.11+ tomllib required in test runtime"
+    data = tomllib.loads(raw)
+    proj = data["project"]
+    assert proj["version"] == "0.4.2"
+    assert proj["license"] == "MIT AND GPL-3.0-or-later"
+
+    deps = proj["dependencies"]
+    dep_names = {d.split(">=")[0].split("<")[0].split("==")[0].strip().lower() for d in deps}
+    for forbidden in ("scipy", "trimesh", "ase", "scikit-image", "rdkit"):
+        assert forbidden not in dep_names, f"{forbidden} must NOT be in core dependencies"
+    for required in (
+        "numpy",
+        "pillow",
+        "python-pptx",
+        "pypdf",
+        "lxml",
+        "jsonschema",
+        "psutil",
+        "pyyaml",
+        "ruamel.yaml",
+    ):
+        assert required in dep_names, f"Core dependency {required} missing"
+
+    extras = proj["optional-dependencies"]
+    assert set(extras["mesh"]) == {"trimesh>=4.0", "scikit-image>=0.22", "scipy>=1.12"}
+    assert set(extras["crystal"]) == {"ase>=3.23", "scipy>=1.12"}
+    assert set(extras["analysis"]) == {"scipy>=1.12"}
+    assert set(extras["chemistry"]) == {"rdkit>=2023.9"}
+    assert set(extras["full"]) == {"trimesh>=4.0", "scikit-image>=0.22", "ase>=3.23", "scipy>=1.12"}
+    assert set(extras["all"]) == {"trimesh>=4.0", "scikit-image>=0.22", "ase>=3.23", "scipy>=1.12", "rdkit>=2023.9"}
+    assert "pytest>=8.0" in extras["dev"]
+
+    urls = proj["urls"]
+    for key in ("Homepage", "Repository", "Documentation", "Issues", "Changelog"):
+        assert key in urls and urls[key].startswith("https://")
+    assert "SVG/PPTX" in proj["description"] or "editable SVG/PPTX" in proj["description"]
+
+
+def test_core_only_imports_capabilities_and_pure_helpers():
+    script = """
+    import json
+    from PIL import Image
+
+    import sci_fig.cli
+    from sci_fig.mcp.server import _build_tool_specs
+    import sci_fig.draw2d
+    import sci_fig.studio3d
+    import sci_fig.anchors
+    import sci_fig.flow_specs
+    import sci_fig.deliver
+    import sci_fig.validation.external_review
+    import sci_fig.pptx_bridge
+    from sci_fig.backends.capabilities import probe_capabilities
+    from sci_fig.backends.molecule_adapter import (
+        VALID_CHEMICAL_SYMBOLS,
+        chemical_symbols,
+        has_rdkit,
+        resolve_molecule_graph,
+    )
+    from sci_fig.backends.image_prep import auto_trim_image, match_exposure_image
+
+    # Exercise core surfaces
+    specs = _build_tool_specs()
+    assert len(specs) == 28, f"Expected 28 MCP tools, got {len(specs)}"
+
+    caps = probe_capabilities(redact_paths=True)
+    assert set(("geometry", "render", "qa_viewers", "optional_packages")) <= set(caps.keys())
+    assert caps["geometry"]["python_mesh"]["available"] is False
+    assert caps["geometry"]["rdkit"]["available"] is False
+    assert caps["optional_packages"] == {
+        "scipy": False,
+        "trimesh": False,
+        "ase": False,
+        "skimage": False,
+        "rdkit": False,
+    }
+
+    # Pure-Python 119 IUPAC chemical_symbols table
+    assert len(chemical_symbols) == 119
+    assert chemical_symbols[0] == "X"
+    assert chemical_symbols[1] == "H"
+    assert chemical_symbols[6] == "C"
+    assert chemical_symbols[79] == "Au"
+    assert chemical_symbols[118] == "Og"
+    assert "Au" in VALID_CHEMICAL_SYMBOLS and "Og" in VALID_CHEMICAL_SYMBOLS
+    assert has_rdkit() is False
+    mol = resolve_molecule_graph({"smiles": "O=C=O"})
+    assert len(mol["atoms"]) == 3
+
+    # Pure NumPy+Pillow image preprocessing helpers
+    im = Image.new("RGBA", (80, 80), (255, 255, 255, 255))
+    for x in range(25, 55):
+        for y in range(25, 55):
+            im.putpixel((x, y), (40, 100, 180, 255))
+    trimmed = auto_trim_image(im, pad_px=2)
+    assert trimmed.size[0] < 80 and trimmed.size[1] < 80
+    exposed = match_exposure_image(trimmed, mode="auto")
+    assert exposed.size == trimmed.size
+
+    # Also verify lazy-decoupled heavy modules can be imported without pulling heavy deps
+    import sci_fig.backends.crystal_layout
+    import sci_fig.backends.extension_runner
+    import sci_fig.backends.geometry_python
+    import sci_fig.backends.geometry_sculta
+    import sci_fig.backends.material_meshes
+    import sci_fig.backends.mesh_shoot
+    import sci_fig.backends.render_scene_ir
+    import sci_fig.backends.runtime_installer
+    import sci_fig.design.reference_analyzer
+
+    _assert_none_loaded()
+    print(json.dumps({"ok": True, "tools": len(specs)}))
+    """
+    proc = _run_core_only_subprocess(script)
+    assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    payload = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert payload["ok"] is True
+
+
+def test_core_only_e2e_draw2d_free_canvas_deliver_and_review():
+    with tempfile.TemporaryDirectory(prefix="m2_core_e2e_") as td:
+        ws = Path(td)
+        script = f"""
+        import json
+        import math
+        from pathlib import Path
+        from PIL import Image
+
+        from sci_fig.cli import main as cli_main
+        from sci_fig.draw2d import Canvas, IsoProjection
+        from sci_fig.validation.external_review import review_external_figure
+
+        ws = Path({str(ws)!r})
+
+        # 1. Build 2.5D isometric asset + v1 anchors sidecar via draw2d
+        canvas = Canvas(
+            84.0,
+            58.0,
+            title="Core-Only Isometric Stack",
+            desc="Generated with zero scipy/trimesh/ase/skimage/rdkit",
+        )
+        iso = IsoProjection(origin=(42.0, 39.0), scale=4.0, angle_deg=30.0)
+        canvas.rect(1.0, 1.0, 82.0, 56.0, fill="#FFFFFF", stroke="#404448", stroke_width=0.25, rx=1.8)
+        with canvas.layer(id="iso_stack"):
+            base_pts = iso.iso_box(canvas, -3.0, -2.4, 0.0, 6.0, 4.8, 1.4, fill="#404448", stroke="#1C1F22")
+            mid_pts = iso.iso_box(canvas, -3.0, -2.4, 1.4, 6.0, 4.8, 1.7, fill="#0072B2", stroke="#1C1F22")
+            hex_fp = [(1.75 * math.cos(i * math.pi / 3.0), 1.75 * math.sin(i * math.pi / 3.0)) for i in range(6)]
+            iso.iso_prism(canvas, hex_fp, 3.1, 1.2, fill="#D55E00", stroke="#1C1F22")
+            top_pts = iso.iso_cylinder(canvas, 0.0, 0.0, 4.3, 0.95, 1.3, fill="#CC79A7", stroke="#1C1F22")
+
+        canvas.mark_anchor("cathode_top", *top_pts["top_center"], visibility="visible")
+        canvas.mark_anchor("electrolyte_edge", *mid_pts["right_center"], visibility="visible")
+        canvas.mark_anchor("anode_base", *base_pts["right_center"], visibility="visible")
+
+        svg_path = ws / "stack_25d.svg"
+        save_info = canvas.save(svg_path, check_palette=True)
+        assert Path(save_info["anchors_path"]).is_file()
+
+        # 2. Compose free_canvas flow.yaml referencing anchors_file
+        flow_yaml = ws / "flow.yaml"
+        flow_yaml.write_text(
+            "title: Core-only delivery test\\n"
+            "layout: free_canvas\\n"
+            "canvas_preset: nature_double\\n"
+            "canvas: [183.0, 96.0]\\n"
+            "style: flat\\n"
+            "font_family: Arial\\n"
+            "steps:\\n"
+            "  - id: stack_panel\\n"
+            "    unit: mm\\n"
+            "    x: 12.0\\n"
+            "    y: 22.0\\n"
+            "    w: 84.0\\n"
+            "    h: 58.0\\n"
+            "    anchors_file: stack_25d.anchors.json\\n"
+            "    asset:\\n"
+            "      model: plot_svg\\n"
+            "      svg_file: stack_25d.svg\\n"
+            "      plotting_tool: sci_fig.draw2d\\n"
+            "overlays:\\n"
+            "  - id: lbl_title\\n"
+            "    type: text\\n"
+            "    unit: mm\\n"
+            "    pos: [91.5, 9.0]\\n"
+            "    text: \\"Solid Electrolyte Stack (schematic)\\"\\n"
+            "    font_size_pt: 9.5\\n"
+            "    bold: true\\n"
+            "    color: '#0F172A'\\n"
+            "  - id: callout_top\\n"
+            "    type: elbow_callout\\n"
+            "    target: {{ref: stack_panel, anchor: cathode_top}}\\n"
+            "    end: {{ref: stack_panel, anchor: cathode_top, offset_mm: [52.0, -3.0]}}\\n"
+            "    text: \\"Top Collector\\"\\n"
+            "    font_size_pt: 8.5\\n"
+            "    color: '#192E43'\\n"
+            "    dot: true\\n"
+            "  - id: callout_mid\\n"
+            "    type: elbow_callout\\n"
+            "    target: {{ref: stack_panel, anchor: electrolyte_edge}}\\n"
+            "    end: {{ref: stack_panel, anchor: electrolyte_edge, offset_mm: [44.0, 0.0]}}\\n"
+            "    text: \\"Electrolyte Core\\"\\n"
+            "    font_size_pt: 8.5\\n"
+            "    color: '#192E43'\\n"
+            "    dot: true\\n"
+            "  - id: lbl_anode\\n"
+            "    type: text\\n"
+            "    pos: {{ref: stack_panel, anchor: anode_base, offset_mm: [58.0, 7.0]}}\\n"
+            "    text: \\"Anode Substrate\\"\\n"
+            "    font_size_pt: 8.5\\n"
+            "    color: '#192E43'\\n",
+            encoding="utf-8",
+        )
+
+        # 3. Run `scidrawing deliver --strict` via CLI entrypoint
+        out_dir = ws / "delivered"
+        import io
+        from contextlib import redirect_stdout
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = cli_main([
+                "deliver",
+                str(flow_yaml),
+                "--out",
+                str(out_dir),
+                "--journal",
+                "nature_double",
+                "--dpi",
+                "300",
+                "--strict",
+            ])
+        assert rc == 0, f"deliver --strict failed rc={{rc}} output={{buf.getvalue()}}"
+        deliver_res = json.loads(buf.getvalue())
+        assert deliver_res["delivery_ready"] is True, deliver_res
+
+        # 4. Run review_external_figure on SVG, PPTX, and PNG (including text-residue graceful skip)
+        svg_rev = review_external_figure(out_dir / "figure_editable.svg", journal="nature_double")
+        assert svg_rev["status"] == "PASS", svg_rev
+
+        pptx_rev = review_external_figure(out_dir / "figure_editable.pptx", journal="nature_double")
+        assert pptx_rev["status"] == "PASS", pptx_rev
+
+        png_candidates = sorted((out_dir / "exports").glob("*.png"))
+        assert png_candidates, "Expected exported PNG deliverable"
+        png_rev = review_external_figure(png_candidates[0], journal="nature_double")
+        assert png_rev["status"] == "PASS", png_rev
+        assert png_rev["metrics"]["text_residue"]["skipped"] is True
+        assert "sci-fig[analysis]" in png_rev["metrics"]["text_residue"]["skipped_reason"]
+
+        _assert_none_loaded()
+        print(json.dumps({{"ok": True, "delivery_ready": deliver_res["delivery_ready"]}}))
+        """
+        proc = _run_core_only_subprocess(script, cwd=ws)
+        assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        payload = json.loads(proc.stdout.strip().splitlines()[-1])
+        assert payload["ok"] is True
+        assert payload["delivery_ready"] is True
+
+
+def test_core_only_missing_optional_dependency_messages():
+    with tempfile.TemporaryDirectory(prefix="m2_missing_extras_") as td:
+        ws = Path(td)
+        # Prepare tiny valid fixture files inside temp workspace
+        ref_png = ws / "ref.png"
+        Image.new("RGB", (120, 90), (255, 255, 255)).save(ref_png)
+        cif_file = ws / "sample.cif"
+        cif_file.write_text((ROOT / "sci_fig" / "lif.cif").read_text(encoding="utf-8"), encoding="utf-8")
+        dummy_obj = ws / "cube.obj"
+        dummy_obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+
+        script = f"""
+        import json
+        from pathlib import Path
+        from PIL import Image
+
+        from sci_fig.backends.crystal_layout import compute_crystal_cif_layout
+        from sci_fig.backends.image_prep import detect_text_residue, remove_background_floodfill
+        from sci_fig.backends.mesh_shoot import shoot_external_mesh
+        from sci_fig.backends.open_assets import _mesh
+        from sci_fig.backends.geometry_python import build_scene_group_glb
+        from sci_fig.backends.render_vector2d import _extract_cif_2d_projection
+        from sci_fig.design.reference_analyzer import analyze_reference_image, extract_layout_skeleton
+        from sci_fig.pptx_bridge import _inspect_open_asset
+
+        ws = Path({str(ws)!r})
+        ref_png = ws / "ref.png"
+        cif_file = ws / "sample.cif"
+        dummy_obj = ws / "cube.obj"
+
+        def _expect_missing(fn, extra):
+            try:
+                fn()
+            except (RuntimeError, ValueError) as exc:
+                msg = str(exc)
+                assert "MISSING_OPTIONAL_DEPENDENCY" in msg, f"Missing tag in: {{msg!r}}"
+                assert f'pip install "sci-fig[{{extra}}]"' in msg, f"Missing install hint for {{extra}} in: {{msg!r}}"
+                return msg
+            raise AssertionError(f"Expected MISSING_OPTIONAL_DEPENDENCY for extra={{extra}}")
+
+        # 1. crystal extra
+        node = {{"object_id": "c1", "entity_id": "e1", "generator": "crystal_cif", "params": {{"supercell": [1, 1, 1]}}}}
+        ent_map = {{"e1": {{"id": "e1", "evidence_ref": "ev1", "evidence_type": "data_derived"}}}}
+        ev_map = {{"ev1": {{"id": "ev1", "data_file": "sample.cif"}}}}
+        _expect_missing(
+            lambda: compute_crystal_cif_layout(node, {{}}, ev_map, ent_map, base_dir=ws),
+            "crystal",
+        )
+        _expect_missing(
+            lambda: _extract_cif_2d_projection(node, {{}}, {{"eye": [3, -3, 2], "target": [0, 0, 0], "fov_deg": 35, "resolution": [256, 256]}}, ev_map, ent_map, base_dir=ws),
+            "crystal",
+        )
+        _expect_missing(lambda: _inspect_open_asset(cif_file), "crystal")
+
+        # 2. mesh extra
+        _expect_missing(lambda: _mesh(Path("cube.obj"), dummy_obj.read_bytes(), ws), "mesh")
+        _expect_missing(lambda: _inspect_open_asset(dummy_obj), "mesh")
+        _expect_missing(
+            lambda: build_scene_group_glb(
+                {{"group_id": "g1", "member_object_ids": ["s1"]}},
+                {{"s1": {{"object_id": "s1", "generator": "substrate_slab", "params": {{}}}}}},
+                {{}},
+                {{}},
+                {{}},
+                ws / "out.glb",
+                base_dir=ws,
+            ),
+            "mesh",
+        )
+        _expect_missing(
+            lambda: shoot_external_mesh(dummy_obj, ws / "shots", base_dir=ws),
+            "mesh",
+        )
+
+        # 3. analysis extra (analyze-ref + remove_bg)
+        _expect_missing(lambda: analyze_reference_image(ref_png), "analysis")
+        _expect_missing(lambda: extract_layout_skeleton(ref_png), "analysis")
+        im = Image.new("RGB", (64, 64), (255, 255, 255))
+        _expect_missing(lambda: remove_background_floodfill(im, mode="white"), "analysis")
+
+        # 4. detect_text_residue degrades gracefully when scipy is absent
+        res = detect_text_residue(im)
+        assert res["suspected"] is False
+        assert res["regions"] == []
+        assert res["warning"] is None
+        assert res["skipped"] is True
+        assert "sci-fig[analysis]" in res["skipped_reason"]
+
+        _assert_none_loaded()
+        print(json.dumps({{"ok": True}}))
+        """
+        proc = _run_core_only_subprocess(script, cwd=ws)
+        assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        payload = json.loads(proc.stdout.strip().splitlines()[-1])
+        assert payload["ok"] is True
+
+
+def test_detect_text_residue_and_capabilities_when_extras_installed():
+    from sci_fig.backends.capabilities import probe_capabilities
+    from sci_fig.backends.image_prep import detect_text_residue
+
+    caps = probe_capabilities(redact_paths=True)
+    opt = caps["optional_packages"]
+    assert opt["scipy"] is True
+    assert opt["trimesh"] is True
+    assert opt["ase"] is True
+    assert opt["skimage"] is True
+    assert caps["geometry"]["python_mesh"]["available"] is True
+
+    # With scipy installed, detect_text_residue runs normally (not skipped)
+    clean_img = Image.new("RGB", (240, 160), (255, 255, 255))
+    draw = ImageDraw.Draw(clean_img)
+    draw.ellipse((60, 30, 180, 130), fill=(35, 110, 175))
+    res = detect_text_residue(clean_img)
+    assert res.get("skipped") is not True
+    assert res["suspected"] is False
+    assert res["regions"] == []

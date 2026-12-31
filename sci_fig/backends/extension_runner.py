@@ -23,7 +23,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
-import trimesh
+
+from sci_fig._optional_deps import require_optional
 
 EXTENSION_API_VERSION = "1.0"
 ALLOWED_IMPORT_ROOTS = frozenset({"math", "numpy", "scipy", "trimesh", "typing", "__future__"})
@@ -391,6 +392,12 @@ def run_extension_script(
     if ast_errs:
         raise ValueError("; ".join(ast_errs))
 
+    trimesh = require_optional(
+        "trimesh",
+        extra="mesh",
+        feature="Python mesh extension execution",
+    )
+
     with tempfile.TemporaryDirectory(prefix="scifig_ext_") as td:
         tmp = Path(td)
         out_json = tmp / "ext_out.json"
@@ -466,7 +473,7 @@ def _canonical_parts_digest(parts: List[Dict[str, Any]]) -> str:
     h = hashlib.sha256()
     for pt in parts:
         h.update(str(pt["name"]).encode("utf-8"))
-        m: trimesh.Trimesh = pt["mesh"]
+        m: Any = pt["mesh"]
         vr = np.round(np.asarray(m.vertices, dtype=np.float64), 6)
         fr = np.asarray(m.faces, dtype=np.int64)
         h.update(vr.tobytes())

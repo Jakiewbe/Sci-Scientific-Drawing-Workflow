@@ -10,7 +10,8 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
 from PIL import Image
-from scipy import ndimage
+
+from sci_fig._optional_deps import has_optional, require_optional
 
 REMOVE_BG_MODES = frozenset({"none", "white", "edge"})
 MATCH_EXPOSURE_MODES = frozenset({"none", "auto"})
@@ -106,6 +107,11 @@ def remove_background_floodfill(
     dist = np.linalg.norm(rgb - target_rgb.reshape(1, 1, 3), axis=-1)
     candidate = (dist <= tol) | (alpha <= 5.0)
 
+    ndimage = require_optional(
+        "scipy.ndimage",
+        extra="analysis",
+        feature="flood-fill background removal (remove_bg)",
+    )
     # 4-connectivity ensures diagonal foreground outlines seal interior cavities cleanly.
     conn4 = ndimage.generate_binary_structure(2, 1)
     labeled, _ = ndimage.label(candidate, structure=conn4)
@@ -284,8 +290,15 @@ def _extract_glyph_candidates(
     grad_mag: np.ndarray,
     h: int,
     w: int,
+    ndimage: Any = None,
 ) -> List[Tuple[int, int, int, int]]:
     """Extract stroke-like glyph bounding boxes (x0, y0, x1, y1) from a binary contrast mask."""
+    if ndimage is None:
+        ndimage = require_optional(
+            "scipy.ndimage",
+            extra="analysis",
+            feature="raster text-residue detection",
+        )
     conn8 = np.ones((3, 3), dtype=int)
     labeled, count = ndimage.label(mask, structure=conn8)
     if count == 0:
@@ -517,6 +530,24 @@ def detect_text_residue(image: Image.Image) -> Dict[str, Any]:
     Uses deterministic local-contrast stroke extraction, connected-component glyph
     geometry filtering, and horizontal stroke-band transition density analysis.
     """
+    _skipped_payload = {
+        "suspected": False,
+        "regions": [],
+        "warning": None,
+        "skipped": True,
+        "skipped_reason": "scipy not installed; install sci-fig[analysis] to enable raster text-residue detection",
+    }
+    if not has_optional("scipy"):
+        return _skipped_payload
+    try:
+        ndimage = require_optional(
+            "scipy.ndimage",
+            extra="analysis",
+            feature="raster text-residue detection",
+        )
+    except RuntimeError:
+        return _skipped_payload
+
     rgba = image.convert("RGBA")
     bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
     rgb = Image.alpha_composite(bg, rgba).convert("RGB")
@@ -542,7 +573,7 @@ def detect_text_residue(image: Image.Image) -> Dict[str, Any]:
     for mask in (diff < -24.0, diff > 24.0):
         if int(np.count_nonzero(mask)) < 32:
             continue
-        boxes = _extract_glyph_candidates(mask, grad_mag, h, w)
+        boxes = _extract_glyph_candidates(mask, grad_mag, h, w, ndimage=ndimage)
         regions.extend(_cluster_text_lines(boxes, mask, gray, grad_mag, h, w))
 
     merged = _merge_overlapping_regions(regions)

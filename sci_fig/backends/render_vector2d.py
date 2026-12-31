@@ -458,9 +458,30 @@ def _extract_cif_2d_projection(
     if cif_path is None:
         raise ValueError(f"CRYSTAL_CIF_PROJECTION_FAILED node '{oid}' CIF data_file not found or disallowed: {cif_ref}")
 
-    from ase.data import atomic_numbers, covalent_radii
-    from ase.io import read as ase_read
-    from scipy.spatial import cKDTree
+    from sci_fig._optional_deps import require_optional
+
+    ase_data = require_optional(
+        "ase.data",
+        extra="crystal",
+        feature="CIF 2D crystal projection (crystal_cif)",
+        exc_type=ValueError,
+    )
+    ase_io = require_optional(
+        "ase.io",
+        extra="crystal",
+        feature="CIF 2D crystal projection (crystal_cif)",
+        exc_type=ValueError,
+    )
+    scipy_spatial = require_optional(
+        "scipy.spatial",
+        extra="crystal",
+        feature="CIF 2D crystal projection (crystal_cif)",
+        exc_type=ValueError,
+    )
+    atomic_numbers = ase_data.atomic_numbers
+    covalent_radii = ase_data.covalent_radii
+    ase_read = ase_io.read
+    cKDTree = scipy_spatial.cKDTree
 
     p = node.get("params", {})
     rep_eff = crystal_supercell(p)

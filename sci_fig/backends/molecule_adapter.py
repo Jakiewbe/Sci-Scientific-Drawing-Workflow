@@ -11,7 +11,27 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-from ase.data import chemical_symbols
+from sci_fig._optional_deps import has_optional
+
+# Standard 119-entry IUPAC symbol table (index == atomic number Z; 0 == dummy "X").
+chemical_symbols: Tuple[str, ...] = (
+    "X",
+    "H", "He",
+    "Li", "Be", "B", "C", "N", "O", "F", "Ne",
+    "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar",
+    "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn",
+    "Ga", "Ge", "As", "Se", "Br", "Kr",
+    "Rb", "Sr", "Y", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
+    "In", "Sn", "Sb", "Te", "I", "Xe",
+    "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd", "Tb", "Dy",
+    "Ho", "Er", "Tm", "Yb", "Lu",
+    "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi",
+    "Po", "At", "Rn",
+    "Fr", "Ra", "Ac", "Th", "Pa", "U", "Np", "Pu", "Am", "Cm", "Bk", "Cf",
+    "Es", "Fm", "Md", "No", "Lr",
+    "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn", "Nh", "Fl", "Mc",
+    "Lv", "Ts", "Og",
+)
 
 VALID_CHEMICAL_SYMBOLS = frozenset(chemical_symbols[1:]) | frozenset({"D", "T"})
 
@@ -295,11 +315,7 @@ _NON_SMILES_ALIASES = frozenset({
 
 
 def has_rdkit() -> bool:
-    try:
-        import rdkit  # noqa: F401
-        return True
-    except Exception:
-        return False
+    return has_optional("rdkit")
 
 
 def _validate_explicit_graph(atoms: Any, bonds: Any) -> Dict[str, Any]:

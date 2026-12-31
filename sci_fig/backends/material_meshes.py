@@ -1,12 +1,15 @@
 """Additional meshes for the short-form materials models, in Z-up scene units."""
+from __future__ import annotations
+
 import math
 import numpy as np
-from scipy import ndimage
-from skimage.measure import marching_cubes
-import trimesh
+
+from sci_fig._optional_deps import require_optional
 
 
 def section_mesh(field, extent):
+    marching_cubes = require_optional("skimage.measure", extra="mesh", feature="3D section mesh generation").marching_cubes
+    trimesh = require_optional("trimesh", extra="mesh", feature="3D section mesh generation")
     verts, faces, _, _ = marching_cubes(field, level=0, allow_degenerate=False)
     mesh = trimesh.Trimesh(verts*(2*extent/(len(field)-1))-extent,faces,process=True)
     if mesh.volume < 0:
@@ -27,6 +30,8 @@ def section_mesh(field, extent):
 
 
 def particle_parts(p, seed, colors, coated, paint):
+    ndimage = require_optional("scipy.ndimage", extra="mesh", feature="3D porous particle mesh generation")
+    trimesh = require_optional("trimesh", extra="mesh", feature="3D porous particle mesh generation")
     # A common implicit surface for both sides of the shell. Intersect solids
     # with the same two half-planes BEFORE meshing, so the cut faces are capped.
     r = p["core_radius" if coated else "radius"]
@@ -154,6 +159,7 @@ def particle_parts(p, seed, colors, coated, paint):
 
 def tube_furnace(p, seed, colors, paint):
     """Open cutaway on the viewer side, with a quartz through-tube and a ceramic boat."""
+    trimesh = require_optional("trimesh", extra="mesh", feature="3D tube furnace mesh generation")
     parts = []
     def add(name,mesh,color,metal=.12,rough=.39,alpha=1):
         parts.append((name,paint(mesh,name,color,metal,rough,alpha),alpha<1))
