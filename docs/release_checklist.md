@@ -1,4 +1,4 @@
-# SciDrawing Release Checklist (`0.5.0`)
+# SciDrawing Release Checklist (`0.5.1`)
 
 > **Human-Approval Gate**: Creating a GitHub Release, pushing git tags (`git push`), or uploading packages to PyPI / TestPyPI are external writes and **must only be executed after explicit human confirmation**.
 
@@ -27,7 +27,7 @@ python -m twine check --strict dist/*.whl dist/*.tar.gz
 #    Verifies MCP core (8 tools) / full (28 tools), 11 skills + 1 schema (12 resources), zero host-path leaks,
 #    and quickstart 2.5D strict delivery on the lightweight core install alone.
 python -m venv .venv_core_smoke
-.venv_core_smoke/Scripts/python.exe -m pip install dist/sci_fig-0.5.0-py3-none-any.whl
+.venv_core_smoke/Scripts/python.exe -m pip install dist/sci_drawing_workflow-0.5.1-py3-none-any.whl
 .venv_core_smoke/Scripts/scidrawing.exe probe --redact-paths
 .venv_core_smoke/Scripts/python.exe tests/release_wheel_smoke.py
 .venv_core_smoke/Scripts/python.exe examples/quickstart_agent_2d/generate.py
@@ -49,26 +49,26 @@ verify-gate artifact-seal dist/
 
 ## 3. Release & Publish Checklist (Requires Explicit Human Approval)
 
-- [ ] Confirm `pyproject.toml`, `sci_fig/__init__.py`, `CHANGELOG.md`, `README.md`, and `README_EN.md` all report version `0.5.0`.
+- [ ] Confirm `pyproject.toml`, `sci_fig/__init__.py`, `CHANGELOG.md`, `README.md`, and `README_EN.md` all report version `0.5.1`.
 - [ ] Confirm zero untracked temp files (`build/`, `dist/`, `*.tmp`) remain in git tracking.
 - [ ] Confirm no private/unpublished data, credentials, or local machine paths appear in tracked files or wheel contents (`unzip -l dist/*.whl`).
 - [ ] Confirm `LICENSE` (MIT) and `sci_fig/backends/_blender_worker.py` (GPL-3.0-or-later subprocess boundary) notices match `pyproject.toml`.
-- [ ] *(After human confirmation)* Push release commit and annotated tag `v0.5.0` to GitHub.
-- [ ] *(After human confirmation)* Draft GitHub Release `v0.5.0` from `CHANGELOG.md` and attach sealed `dist/*` artifacts.
+- [ ] *(After human confirmation)* Push release commit and annotated tag `v0.5.1` to GitHub.
+- [ ] *(After human confirmation)* Draft GitHub Release `v0.5.1` from `CHANGELOG.md` and attach sealed `dist/*` artifacts.
 - [ ] *(After human confirmation)* Publish to PyPI via **one** of:
-  - **GitHub Actions OIDC (`workflow_dispatch`, recommended)**: Manually trigger `Publish to PyPI` (`.github/workflows/publish-pypi.yml`) with both `tag = v0.5.0` and `commit_sha = cf7cc39b7a59f1b8553650ddf9d1ed141a4eae9c`. Creating a GitHub Release **never** auto-publishes to PyPI. The workflow checks out immutable `refs/tags/v0.5.0`, enforces `HEAD` and tag commit parity against `commit_sha` plus version parity, runs `twine check --strict`, verifies wheel-vs-tag SHA-256 and 4-entrypoint (`scidrawing`, `scidrawing-mcp`, `sci-fig`, `sci-fig-mcp`) parity, runs isolated core-only `tests/release_wheel_smoke.py` and CLI/MCP checks outside the checkout, generates `SHA256SUMS.txt`, and waits for the `pypi` environment approval before OIDC upload.
+  - **GitHub Actions OIDC (`workflow_dispatch`, recommended)**: Manually trigger `Publish to PyPI` (`.github/workflows/publish-pypi.yml`) with both `tag = v0.5.1` and `commit_sha = <merged-v0.5.1-commit-sha>` (the exact 40-char SHA of the merged `v0.5.1` tag commit on `main`). Creating a GitHub Release **never** auto-publishes to PyPI. The workflow checks out immutable `refs/tags/v0.5.1`, enforces `HEAD` and tag commit parity against `commit_sha` plus version parity, runs `twine check --strict`, verifies wheel-vs-tag SHA-256 and 4-entrypoint (`scidrawing`, `scidrawing-mcp`, `sci-fig`, `sci-fig-mcp`) parity, runs isolated core-only `tests/release_wheel_smoke.py` and CLI/MCP checks outside the checkout, generates `SHA256SUMS.txt`, and waits for the `pypi` environment approval before OIDC upload.
   - **Local `twine` (optional TestPyPI staging -> PyPI)**: Upload to TestPyPI first (`twine upload --repository testpypi dist/*.whl dist/*.tar.gz`), verify install, then publish to PyPI (`twine upload dist/*.whl dist/*.tar.gz`).
 
 ### PyPI Trusted Publisher & GitHub Environment Protection (OIDC)
 
 1. **GitHub Repository Environment (`pypi`)**: Before running `.github/workflows/publish-pypi.yml`, create the GitHub repository Environment named `pypi` and enable **Required reviewers** protection so every publish requires explicit human sign-off.
 2. **PyPI Trusted Publisher Settings** (zero stored API tokens; matches `.github/workflows/publish-pypi.yml`):
-   - **First-time release (Pending Publisher on PyPI Account -> Publishing -> Add a new pending publisher)**: requires all **5 fields** below (including `PyPI Project Name: sci-fig`).
-   - **Subsequent releases / existing project (`https://pypi.org/manage/project/sci-fig/settings/publishing/`)**: requires only the **4 repository/workflow fields** below (`PyPI Project Name` is implicit on the project's Publishing page).
+   - **First-time release (Pending Publisher on PyPI Account -> Publishing -> Add a new pending publisher)**: requires all **5 fields** below (including `PyPI Project Name: sci-drawing-workflow`).
+   - **Subsequent releases / existing project (`https://pypi.org/manage/project/sci-drawing-workflow/settings/publishing/`)**: requires only the **4 repository/workflow fields** below (`PyPI Project Name` is implicit on the project's Publishing page).
 
 | PyPI Field | Value | Scope |
 | --- | --- | --- |
-| **PyPI Project Name** | `sci-fig` | Pending Publisher only (5-field form) |
+| **PyPI Project Name** | `sci-drawing-workflow` | Pending Publisher only (5-field form) |
 | **Owner** | `Jakiewbe` | Both Pending & Existing Project |
 | **Repository name** | `Sci-Scientific-Drawing-Workflow` | Both Pending & Existing Project |
 | **Workflow name** | `publish-pypi.yml` | Both Pending & Existing Project |

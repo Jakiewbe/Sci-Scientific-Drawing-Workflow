@@ -1,4 +1,4 @@
-# SciDrawing Review Contract · 0.5.0
+# SciDrawing Review Contract · 0.5.1
 
 - **Architecture**: Direction A Agent-native open scientific figure workflow (`free_canvas`, thin domain-agnostic `draw2d`/`studio3d`/anchor SDKs, 67 built-in molecules, 15 pure-2D editorial + 15 discipline flows, unified CLI & MCP `core|full`, atomic `deliver`, five-format export, standalone `scidrawing review`). L3 built-in models/layouts (18/42/15/12) are frozen (bug fixes only); no discipline-specific constructors in public SDKs.
 - **Required Gates & Proof**:

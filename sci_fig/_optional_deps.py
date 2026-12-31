@@ -16,7 +16,7 @@ class MissingOptionalDependencyError(RuntimeError):
         self.module_name = module_name
         self.extra = extra
         self.feature = feature
-        self.install_hint = f'pip install "sci-fig[{extra}]"'
+        self.install_hint = f'pip install "sci-drawing-workflow[{extra}]"'
         root = module_name.split(".", 1)[0]
         message = (
             f"{self.code}: {feature} requires optional package '{root}'. "

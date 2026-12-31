@@ -535,7 +535,7 @@ def detect_text_residue(image: Image.Image) -> Dict[str, Any]:
         "regions": [],
         "warning": None,
         "skipped": True,
-        "skipped_reason": "scipy not installed; install sci-fig[analysis] to enable raster text-residue detection",
+        "skipped_reason": "scipy not installed; install sci-drawing-workflow[analysis] to enable raster text-residue detection",
     }
     if not has_optional("scipy"):
         return _skipped_payload

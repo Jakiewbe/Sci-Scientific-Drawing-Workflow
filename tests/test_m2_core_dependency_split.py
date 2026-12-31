@@ -74,7 +74,8 @@ def test_pyproject_core_split_and_optional_extras():
     assert tomllib is not None, "Python 3.11+ tomllib required in test runtime"
     data = tomllib.loads(raw)
     proj = data["project"]
-    assert proj["version"] == "0.5.0"
+    assert proj["name"] == "sci-drawing-workflow"
+    assert proj["version"] == "0.5.1"
     assert proj["license"] == "MIT AND GPL-3.0-or-later"
 
     deps = proj["dependencies"]
@@ -322,7 +323,7 @@ def test_core_only_e2e_draw2d_free_canvas_deliver_and_review():
         png_rev = review_external_figure(png_candidates[0], journal="nature_double")
         assert png_rev["status"] == "PASS", png_rev
         assert png_rev["metrics"]["text_residue"]["skipped"] is True
-        assert "sci-fig[analysis]" in png_rev["metrics"]["text_residue"]["skipped_reason"]
+        assert "sci-drawing-workflow[analysis]" in png_rev["metrics"]["text_residue"]["skipped_reason"]
 
         _assert_none_loaded()
         print(json.dumps({{"ok": True, "delivery_ready": deliver_res["delivery_ready"]}}))
@@ -370,7 +371,7 @@ def test_core_only_missing_optional_dependency_messages():
             except (RuntimeError, ValueError) as exc:
                 msg = str(exc)
                 assert "MISSING_OPTIONAL_DEPENDENCY" in msg, f"Missing tag in: {{msg!r}}"
-                assert f'pip install "sci-fig[{{extra}}]"' in msg, f"Missing install hint for {{extra}} in: {{msg!r}}"
+                assert f'pip install "sci-drawing-workflow[{{extra}}]"' in msg, f"Missing install hint for {{extra}} in: {{msg!r}}"
                 return msg
             raise AssertionError(f"Expected MISSING_OPTIONAL_DEPENDENCY for extra={{extra}}")
 
@@ -422,7 +423,7 @@ def test_core_only_missing_optional_dependency_messages():
         assert res["regions"] == []
         assert res["warning"] is None
         assert res["skipped"] is True
-        assert "sci-fig[analysis]" in res["skipped_reason"]
+        assert "sci-drawing-workflow[analysis]" in res["skipped_reason"]
 
         _assert_none_loaded()
         print(json.dumps({{"ok": True}}))
@@ -587,7 +588,7 @@ def test_cli_and_mcp_surface_missing_optional_dependency_without_traceback():
         stderr_txt = err_buf.getvalue()
         assert rc == 1, f"Expected rc=1, got {{rc}}"
         assert "MISSING_OPTIONAL_DEPENDENCY" in stderr_txt, stderr_txt
-        assert 'pip install "sci-fig[analysis]"' in stderr_txt, stderr_txt
+        assert 'pip install "sci-drawing-workflow[analysis]"' in stderr_txt, stderr_txt
         assert "Traceback" not in stderr_txt, stderr_txt
 
         # 2. MCP analyze-ref returns structured MISSING_OPTIONAL_DEPENDENCY
@@ -595,7 +596,7 @@ def test_cli_and_mcp_surface_missing_optional_dependency_without_traceback():
         payload_ref, is_err_ref = srv_full._call_tool_payload("analyze-ref", {{"image_path": "ref.png"}})
         assert is_err_ref is True, payload_ref
         assert payload_ref["error_code"] == "MISSING_OPTIONAL_DEPENDENCY", payload_ref
-        assert 'pip install "sci-fig[analysis]"' in payload_ref["message"], payload_ref
+        assert 'pip install "sci-drawing-workflow[analysis]"' in payload_ref["message"], payload_ref
 
         # 3. MCP figure_init(ref_image=...) returns structured MISSING_OPTIONAL_DEPENDENCY
         srv_core = McpServer(ws, profile="core")
@@ -604,7 +605,7 @@ def test_cli_and_mcp_surface_missing_optional_dependency_without_traceback():
         )
         assert is_err_init is True, payload_init
         assert payload_init["error_code"] == "MISSING_OPTIONAL_DEPENDENCY", payload_init
-        assert 'pip install "sci-fig[analysis]"' in payload_init["message"], payload_init
+        assert 'pip install "sci-drawing-workflow[analysis]"' in payload_init["message"], payload_init
 
         _assert_none_loaded()
         print(json.dumps({{"ok": True}}))
@@ -736,7 +737,7 @@ def test_cli_build_and_init_plus_mcp_figure_init_propagate_missing_optional_depe
         rc, _, err = _run_cli(["build", str(cif_ir_path), "--out", str(ws / "out_cif"), "--backend", "vector2d"])
         assert rc == 1, f"Expected rc=1, got {{rc}} err={{err}}"
         assert "MISSING_OPTIONAL_DEPENDENCY" in err, err
-        assert 'pip install "sci-fig[crystal]"' in err, err
+        assert 'pip install "sci-drawing-workflow[crystal]"' in err, err
         assert "Traceback" not in err, err
 
         # 2. CLI build on external_mesh IR (trimesh blocked) -> rc=1, MISSING_OPTIONAL_DEPENDENCY, no Traceback
@@ -754,7 +755,7 @@ def test_cli_build_and_init_plus_mcp_figure_init_propagate_missing_optional_depe
             "anchors": [],
             "layout": {{"nodes": [{{"kind": "scene_group", "node_id": "view", "entity_id": "subject", "ref_id": "scene", "x_mm": 0, "y_mm": 0, "w_mm": 84, "h_mm": 90, "label": "Mesh", "style": {{"numbering": "none", "label_position": "bottom", "evidence_display": "none"}}}}], "connectors": [], "annotations": []}},
             "constraints": {{"hard": {{"min_font_pt": 7, "forbid_text_overlap": True, "require_evidence_tagging": True, "forbid_hypothetical_overclaim": True}}, "soft": {{}}}},
-            "provenance": {{"engine_version": "0.5.0", "seeds": {{"global": 42}}, "journal_ai_policy_notice": "Check disclosure policy."}},
+            "provenance": {{"engine_version": "0.5.1", "seeds": {{"global": 42}}, "journal_ai_policy_notice": "Check disclosure policy."}},
             "edit_state": {{"locked_objects": [], "user_overrides": {{}}, "render_cache": {{}}, "revision_log": []}},
         }}
         mesh_ir_path = mesh_dir / "mesh.ir.json"
@@ -762,21 +763,21 @@ def test_cli_build_and_init_plus_mcp_figure_init_propagate_missing_optional_depe
         rc, _, err = _run_cli(["build", str(mesh_ir_path), "--out", str(ws / "out_mesh"), "--backend", "auto"])
         assert rc == 1, f"Expected rc=1, got {{rc}} err={{err}}"
         assert "MISSING_OPTIONAL_DEPENDENCY" in err, err
-        assert 'pip install "sci-fig[mesh]"' in err, err
+        assert 'pip install "sci-drawing-workflow[mesh]"' in err, err
         assert "Traceback" not in err, err
 
         # 3. CLI init on CIF-only dir -> rc=1, MISSING_OPTIONAL_DEPENDENCY + crystal hint
         rc, _, err = _run_cli(["init", str(cif_dir), "--out", str(ws / "cif_flow.yaml")])
         assert rc == 1, f"Expected rc=1, got {{rc}} err={{err}}"
         assert "MISSING_OPTIONAL_DEPENDENCY" in err, err
-        assert 'pip install "sci-fig[crystal]"' in err, err
+        assert 'pip install "sci-drawing-workflow[crystal]"' in err, err
         assert "Traceback" not in err, err
 
         # 4. CLI init on mesh-only dir -> rc=1, MISSING_OPTIONAL_DEPENDENCY + mesh hint
         rc, _, err = _run_cli(["init", str(mesh_dir), "--out", str(ws / "mesh_flow.yaml")])
         assert rc == 1, f"Expected rc=1, got {{rc}} err={{err}}"
         assert "MISSING_OPTIONAL_DEPENDENCY" in err, err
-        assert 'pip install "sci-fig[mesh]"' in err, err
+        assert 'pip install "sci-drawing-workflow[mesh]"' in err, err
         assert "Traceback" not in err, err
 
         # 5. MCP figure_init(source_dir=...) on CIF-only & mesh-only dirs -> structured MISSING_OPTIONAL_DEPENDENCY
@@ -785,13 +786,13 @@ def test_cli_build_and_init_plus_mcp_figure_init_propagate_missing_optional_depe
             "figure_init", {{"source_dir": "cif_only", "out_path": "mcp_cif.yaml"}}
         )
         assert err_cif is True and p_cif["error_code"] == "MISSING_OPTIONAL_DEPENDENCY", p_cif
-        assert 'pip install "sci-fig[crystal]"' in p_cif["message"], p_cif
+        assert 'pip install "sci-drawing-workflow[crystal]"' in p_cif["message"], p_cif
 
         p_mesh, err_mesh = srv._call_tool_payload(
             "figure_init", {{"source_dir": "mesh_only", "out_path": "mcp_mesh.yaml"}}
         )
         assert err_mesh is True and p_mesh["error_code"] == "MISSING_OPTIONAL_DEPENDENCY", p_mesh
-        assert 'pip install "sci-fig[mesh]"' in p_mesh["message"], p_mesh
+        assert 'pip install "sci-drawing-workflow[mesh]"' in p_mesh["message"], p_mesh
 
         # 6. MCP build on CIF IR (wrapped validation error) -> structured MISSING_OPTIONAL_DEPENDENCY
         srv_full = McpServer(ws, profile="full")
@@ -799,7 +800,7 @@ def test_cli_build_and_init_plus_mcp_figure_init_propagate_missing_optional_depe
             "build", {{"ir_file": "cif_only/crystal.ir.json", "out_dir": "mcp_out_cif", "backend": "vector2d"}}
         )
         assert err_bld is True and p_bld["error_code"] == "MISSING_OPTIONAL_DEPENDENCY", p_bld
-        assert 'pip install "sci-fig[crystal]"' in p_bld["message"], p_bld
+        assert 'pip install "sci-drawing-workflow[crystal]"' in p_bld["message"], p_bld
 
         # 7. MCP validate & audit preserve report contracts when trimesh is missing on external_mesh IR
         p_val, err_val = srv_full._call_tool_payload(

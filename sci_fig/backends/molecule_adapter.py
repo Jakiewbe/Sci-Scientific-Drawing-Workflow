@@ -450,7 +450,7 @@ def resolve_molecule_graph(params: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError(
                 f"MOLECULE_UNSUPPORTED SMILES '{smi}' requires RDKit (not installed) or explicit params.atoms/bonds; "
                 f"builtin verified SMILES without RDKit: {sorted(_BUILTIN_SMILES.keys())}. "
-                "Hint: install with `pip install \"sci-fig[chemistry]\"` or `pip install rdkit`, "
+                "Hint: install with `pip install \"sci-drawing-workflow[chemistry]\"` or `pip install rdkit`, "
                 "or use atoms: [{symbol: C, xy: [0, 0]}] and bonds: []"
             )
     else:

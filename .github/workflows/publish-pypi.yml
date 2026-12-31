@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Exact release tag to publish (e.g. v0.5.0)"
+        description: "Exact release tag to publish (e.g. v0.5.1)"
         required: true
         type: string
       commit_sha:
@@ -35,7 +35,7 @@ jobs:
           expected_sha = os.environ.get("EXPECTED_SHA", "")
           if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
               sys.exit(
-                  f"Invalid release tag {tag!r}: must strictly match ^v[0-9]+\\.[0-9]+\\.[0-9]+$ (e.g. v0.5.0)"
+                  f"Invalid release tag {tag!r}: must strictly match ^v[0-9]+\\.[0-9]+\\.[0-9]+$ (e.g. v0.5.1)"
               )
           if not re.fullmatch(r"[0-9a-f]{40}", expected_sha):
               sys.exit(
@@ -130,9 +130,9 @@ jobs:
           import zipfile
           from pathlib import Path
 
-          wheels = sorted(Path("dist").glob("sci_fig-*.whl"))
+          wheels = sorted(Path("dist").glob("sci_drawing_workflow-*.whl"))
           if len(wheels) != 1:
-              sys.exit(f"Expected exactly 1 sci_fig wheel in dist/, found: {wheels}")
+              sys.exit(f"Expected exactly 1 sci_drawing_workflow wheel in dist/, found: {wheels}")
           wheel_path = wheels[0]
 
           with Path("pyproject.toml").open("rb") as fh:
@@ -213,7 +213,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.verify_tag.outputs.version }}
         run: |
           set -euo pipefail
-          WHEEL_PATH="$(python -c 'from pathlib import Path; wheels = sorted(Path("dist").glob("sci_fig-*.whl")); assert len(wheels) == 1, wheels; print(wheels[0].resolve())')"
+          WHEEL_PATH="$(python -c 'from pathlib import Path; wheels = sorted(Path("dist").glob("sci_drawing_workflow-*.whl")); assert len(wheels) == 1, wheels; print(wheels[0].resolve())')"
           SMOKE_ROOT="/tmp/scidrawing_wheel_smoke"
           rm -rf "$SMOKE_ROOT"
           mkdir -p "$SMOKE_ROOT"
@@ -278,7 +278,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/sci-fig
+      url: https://pypi.org/p/sci-drawing-workflow
     permissions:
       id-token: write
     steps:

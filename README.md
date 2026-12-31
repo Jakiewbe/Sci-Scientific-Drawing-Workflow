@@ -48,10 +48,11 @@
 核心安装不依赖 `scipy`、`trimesh`、`ase`、`scikit-image` 或 Blender，即可运行 2D/2.5D `draw2d`、`free_canvas`、原生 SVG/PPTX 合成、严格交付、成品审稿、PPTX 双向同步与 MCP 服务。
 
 ```powershell
-# 1. 从本地仓库或打包 wheel 轻量安装核心包（PyPI 发布已就绪待上线，上线后可直接 pip install sci-fig）
+# 1. 从本地仓库或打包 wheel 轻量安装核心包（PyPI 发布已就绪待上线，上线后可直接 pip install sci-drawing-workflow）
 pip install -e .
-# 或本地 wheel：pip install dist/sci_fig-0.5.0-py3-none-any.whl
-# PyPI 上线后：pip install sci-fig
+# 或本地 wheel：pip install dist/sci_drawing_workflow-0.5.1-py3-none-any.whl
+# PyPI 上线后：pip install sci-drawing-workflow
+# （PyPI 分发包名为 sci-drawing-workflow；Python 导入名保持 sci_fig，命令行保持 scidrawing 与兼容别名 sci-fig）
 
 # 2. 一键接入 AI Coding Agent MCP（默认 --profile core 仅暴露 8 个核心工具；--profile full 暴露全部 28 个）
 #    支持 claude-code | codex | cursor | opencode | antigravity | claude-desktop | generic
@@ -73,12 +74,12 @@ scidrawing review finished.pptx --journal nature_double
 
 | 安装项 / 运行时 | 作用范围 | 安装或配置方式 |
 | --- | --- | --- |
-| 核心包（默认） | `draw2d` 2D/2.5D、`free_canvas`、SVG/PPTX、`deliver`、`review`、`sync`、MCP（8 核心 / 28 全量） | `pip install -e .`（PyPI 上线后：`pip install sci-fig`） |
-| `[mesh]` | 3D 网格解析、程序化网格生成、GLB 导出与 `scidrawing mesh shoot`（`trimesh`、`scikit-image`、`scipy`） | `pip install -e ".[mesh]"` / `"sci-fig[mesh]"` |
-| `[crystal]` | 真实 CIF 晶体解析、校验与 2D 晶体投影（`ase`、`scipy`）；3D CIF 网格与配位多面体渲染需同时安装 `[mesh]`（或 `[full]`） | `pip install -e ".[crystal]"` / `"sci-fig[crystal]"` |
-| `[analysis]` | 参考图色板与版式分析、洪泛 `remove_bg`、栅格残余文字检测（`scipy`） | `pip install -e ".[analysis]"` / `"sci-fig[analysis]"` |
-| `[chemistry]` | 除 67 种离线分子外的任意 SMILES 解析（`rdkit`） | `pip install -e ".[chemistry]"` / `"sci-fig[chemistry]"` |
-| `[full]` / `[all]` | 完整 Python 几何与分析依赖（`[all]` 含 `[chemistry]`） | `pip install -e ".[full]"` / `".[all]"` |
+| 核心包（默认） | `draw2d` 2D/2.5D、`free_canvas`、SVG/PPTX、`deliver`、`review`、`sync`、MCP（8 核心 / 28 全量） | `pip install -e .`（PyPI 上线后：`pip install sci-drawing-workflow`） |
+| `[mesh]` | 3D 网格解析、程序化网格生成、GLB 导出与 `scidrawing mesh shoot`（`trimesh`、`scikit-image`、`scipy`） | `pip install -e ".[mesh]"` / `"sci-drawing-workflow[mesh]"` |
+| `[crystal]` | 真实 CIF 晶体解析、校验与 2D 晶体投影（`ase`、`scipy`）；3D CIF 网格与配位多面体渲染需同时安装 `[mesh]`（或 `[full]`） | `pip install -e ".[crystal]"` / `"sci-drawing-workflow[crystal]"` |
+| `[analysis]` | 参考图色板与版式分析、洪泛 `remove_bg`、栅格残余文字检测（`scipy`） | `pip install -e ".[analysis]"` / `"sci-drawing-workflow[analysis]"` |
+| `[chemistry]` | 除 67 种离线分子外的任意 SMILES 解析（`rdkit`） | `pip install -e ".[chemistry]"` / `"sci-drawing-workflow[chemistry]"` |
+| `[full]` / `[all]` | 完整 Python 几何与分析依赖（`[all]` 含 `[chemistry]`） | `pip install -e ".[full]"` / `".[all]"` / `"sci-drawing-workflow[full]"` / `"sci-drawing-workflow[all]"` |
 | Chrome / Edge | 导出 PDF / PNG / 600 DPI TIFF、PPTX 嵌入外部 SVG、CDP 真机字形碰撞审计 | 本机安装，可用 `SCI_FIG_CHROME_BIN` 指定 |
 | Blender 4.3+ | 真 3D Cycles 渲染（`studio3d`、`mesh shoot`、三维素材）；支持纯 CPU | 安装 Blender 或 `scidrawing install-runtime bpy` |
 | PowerPoint（可选） | 仅 Windows COM 自动改字/重开核验需要；生成 `.pptx` 本身无需 Office | 可选 |
@@ -169,7 +170,7 @@ SciDrawing 不把整页平铺成死位图，也不夸大位图拆解能力，所
 ## 技术参考
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.5.0-1D4ED8?style=flat-square" alt="Version 0.5.0" />
+  <img src="https://img.shields.io/badge/version-0.5.1-1D4ED8?style=flat-square" alt="Version 0.5.1" />
   <img src="https://img.shields.io/badge/Open_Workflow-Free_Canvas_%C2%B7_Deliver_%C2%B7_Review-0F766E?style=flat-square" alt="Open workflow · Free canvas · Deliver · Review" />
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-15%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="15 Layouts · 7 Journal Styles" />

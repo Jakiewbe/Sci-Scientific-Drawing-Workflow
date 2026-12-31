@@ -22,8 +22,8 @@ import sci_fig
 from sci_fig.skills_catalog import list_skills, read_schema_v1, read_skill
 
 
-def verify(workspace: Path, expected_version: str = "0.5.0") -> dict:
-    version = metadata.version("sci-fig")
+def verify(workspace: Path, expected_version: str = "0.5.1") -> dict:
+    version = metadata.version("sci-drawing-workflow")
     assert sci_fig.__version__ == version == expected_version
     assert sys.prefix != sys.base_prefix
     assert Path(sci_fig.__file__).resolve().is_relative_to(Path(sys.prefix))
@@ -164,7 +164,7 @@ def verify(workspace: Path, expected_version: str = "0.5.0") -> dict:
 
 
 if __name__ == "__main__":
-    expected_version = sys.argv[1] if len(sys.argv) > 1 else "0.5.0"
+    expected_version = sys.argv[1] if len(sys.argv) > 1 else "0.5.1"
     with tempfile.TemporaryDirectory(prefix="stdio-") as temp:
         res = verify(Path(temp), expected_version=expected_version)
         print(json.dumps(res, indent=2))

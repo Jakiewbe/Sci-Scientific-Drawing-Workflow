@@ -3,8 +3,8 @@ requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sci-fig"
-version = "0.5.0"
+name = "sci-drawing-workflow"
+version = "0.5.1"
 description = "AI coding agent end-to-end scientific figure creation: prompt -> 2D/2.5D/real-3D original assets -> native editable SVG/PPTX -> publication delivery"
 keywords = [
   "scientific figures",

@@ -48,10 +48,11 @@
 The lightweight core installation requires **no `scipy`, `trimesh`, `ase`, `scikit-image`, or Blender**, and covers `draw2d` 2D/2.5D asset generation, `free_canvas` composition, native SVG/PPTX output, atomic `deliver`, standalone `review`, PPTX `sync`, and the MCP server.
 
 ```powershell
-# 1. Light core install from a local checkout or built wheel (PyPI publishing is staged; once live: pip install sci-fig)
+# 1. Light core install from a local checkout or built wheel (PyPI publishing is staged; once live: pip install sci-drawing-workflow)
 pip install -e .
-# or from a built wheel: pip install dist/sci_fig-0.5.0-py3-none-any.whl
-# once published to PyPI: pip install sci-fig
+# or from a built wheel: pip install dist/sci_drawing_workflow-0.5.1-py3-none-any.whl
+# once published to PyPI: pip install sci-drawing-workflow
+# (PyPI package name is sci-drawing-workflow; Python import stays sci_fig and CLI stays scidrawing / sci-fig)
 
 # 2. One-command MCP setup (--profile core exposes 8 core tools; --profile full exposes all 28)
 #    Supports claude-code | codex | cursor | opencode | antigravity | claude-desktop | generic
@@ -73,12 +74,12 @@ See [examples/quickstart_agent_2d/README.md](examples/quickstart_agent_2d/README
 
 | Extra / Runtime | Scope | Install / Configuration |
 | --- | --- | --- |
-| Core package (default) | `draw2d` 2D/2.5D, `free_canvas`, SVG/PPTX, `deliver`, `review`, `sync`, MCP (8 core / 28 full) | `pip install -e .` (`pip install sci-fig` once on PyPI) |
-| `[mesh]` | 3D mesh parsing, procedural mesh generation, GLB export, and `scidrawing mesh shoot` (`trimesh`, `scikit-image`, `scipy`) | `pip install -e ".[mesh]"` / `"sci-fig[mesh]"` |
-| `[crystal]` | Real CIF crystal parsing, validation, and 2D crystal projection (`ase`, `scipy`); 3D CIF mesh/polyhedra rendering also requires `[mesh]` (or `[full]`) | `pip install -e ".[crystal]"` / `"sci-fig[crystal]"` |
-| `[analysis]` | Reference-figure palette/layout analysis, flood-fill `remove_bg`, and raster text-residue detection (`scipy`) | `pip install -e ".[analysis]"` / `"sci-fig[analysis]"` |
-| `[chemistry]` | Arbitrary SMILES parsing beyond 67 offline molecules (`rdkit`) | `pip install -e ".[chemistry]"` / `"sci-fig[chemistry]"` |
-| `[full]` / `[all]` | Full Python geometry & analysis stack (`[all]` adds `[chemistry]`) | `pip install -e ".[full]"` / `".[all]"` |
+| Core package (default) | `draw2d` 2D/2.5D, `free_canvas`, SVG/PPTX, `deliver`, `review`, `sync`, MCP (8 core / 28 full) | `pip install -e .` (`pip install sci-drawing-workflow` once on PyPI) |
+| `[mesh]` | 3D mesh parsing, procedural mesh generation, GLB export, and `scidrawing mesh shoot` (`trimesh`, `scikit-image`, `scipy`) | `pip install -e ".[mesh]"` / `"sci-drawing-workflow[mesh]"` |
+| `[crystal]` | Real CIF crystal parsing, validation, and 2D crystal projection (`ase`, `scipy`); 3D CIF mesh/polyhedra rendering also requires `[mesh]` (or `[full]`) | `pip install -e ".[crystal]"` / `"sci-drawing-workflow[crystal]"` |
+| `[analysis]` | Reference-figure palette/layout analysis, flood-fill `remove_bg`, and raster text-residue detection (`scipy`) | `pip install -e ".[analysis]"` / `"sci-drawing-workflow[analysis]"` |
+| `[chemistry]` | Arbitrary SMILES parsing beyond 67 offline molecules (`rdkit`) | `pip install -e ".[chemistry]"` / `"sci-drawing-workflow[chemistry]"` |
+| `[full]` / `[all]` | Full Python geometry & analysis stack (`[all]` adds `[chemistry]`) | `pip install -e ".[full]"` / `".[all]"` / `"sci-drawing-workflow[full]"` / `"sci-drawing-workflow[all]"` |
 | Chrome / Edge | PDF / PNG / 600 DPI TIFF export, external SVG embedding in PPTX, CDP live glyph audit | Local install (`SCI_FIG_CHROME_BIN` optional) |
 | Blender 4.3+ | Real 3D Cycles rendering (`studio3d`, `mesh shoot`, 3D assets); CPU-only verified | Local install or `scidrawing install-runtime bpy` |
 | PowerPoint (optional) | Windows COM automated edit/reopen verification only; generating `.pptx` requires no Office | Optional |
@@ -169,7 +170,7 @@ To keep the homepage scannable, all **7 CC BY 4.0 published Fig. 1 comparisons**
 ## Technical Reference
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.5.0-1D4ED8?style=flat-square" alt="Version 0.5.0" />
+  <img src="https://img.shields.io/badge/version-0.5.1-1D4ED8?style=flat-square" alt="Version 0.5.1" />
   <img src="https://img.shields.io/badge/Open_Workflow-Free_Canvas_%C2%B7_Deliver_%C2%B7_Review-0F766E?style=flat-square" alt="Open workflow · Free canvas · Deliver · Review" />
   <img src="https://img.shields.io/badge/models-18%20Models%20%C2%B7%2042%202D%20Primitives-334155?style=flat-square" alt="18 Models · 42 2D Primitives" />
   <img src="https://img.shields.io/badge/layouts-15%20Layouts%20%C2%B7%207%20Journal%20Styles-0369A1?style=flat-square" alt="15 Layouts · 7 Journal Styles" />

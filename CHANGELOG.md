@@ -1,6 +1,13 @@
 # Changelog
 
-All notable changes to SciDrawing (`sci-fig`) are documented in this file.
+All notable changes to SciDrawing (`sci-drawing-workflow`, import package `sci_fig`) are documented in this file.
+
+## [0.5.1] — PyPI Distribution Rename (`sci-drawing-workflow`) & OIDC Publishing (2026-12-31)
+
+### Changed
+- **PyPI distribution name**: Renamed the PyPI distribution from `sci-fig` to `sci-drawing-workflow` (`pip install sci-drawing-workflow`, optional extras `pip install "sci-drawing-workflow[<extra>]"`).
+- **Backward-compatible runtime surfaces preserved**: Python import package remains `sci_fig`, CLI/MCP console scripts remain `scidrawing`, `scidrawing-mcp`, `sci-fig`, and `sci-fig-mcp`, and MCP resource URIs remain `sci-fig://...`.
+- **OIDC publishing workflow & docs**: Updated `.github/workflows/publish-pypi.yml` wheel matching and PyPI environment URL (`https://pypi.org/p/sci-drawing-workflow`), runtime install hints, release checklist, and wheel smoke tests for `0.5.1`.
 
 ## [0.5.0] — Direction A Core, Thin Creation SDKs & Lightweight Core Packaging (2026-12-31)
 
