@@ -7,6 +7,10 @@ on:
         description: "Exact release tag to publish (e.g. v0.5.0)"
         required: true
         type: string
+      commit_sha:
+        description: "Exact 40-char commit SHA that the tag must resolve to"
+        required: true
+        type: string
 
 permissions: {}
 
@@ -17,9 +21,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Validate release tag format
+      - name: Validate release tag and commit SHA format
         env:
           RELEASE_TAG: ${{ inputs.tag }}
+          EXPECTED_SHA: ${{ inputs.commit_sha }}
         run: |
           python3 - <<'PY'
           import os
@@ -27,11 +32,16 @@ jobs:
           import sys
 
           tag = os.environ.get("RELEASE_TAG", "")
+          expected_sha = os.environ.get("EXPECTED_SHA", "")
           if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
               sys.exit(
                   f"Invalid release tag {tag!r}: must strictly match ^v[0-9]+\\.[0-9]+\\.[0-9]+$ (e.g. v0.5.0)"
               )
-          print(f"Release tag format valid: {tag}")
+          if not re.fullmatch(r"[0-9a-f]{40}", expected_sha):
+              sys.exit(
+                  f"Invalid commit_sha {expected_sha!r}: must strictly match ^[0-9a-f]{{40}}$"
+              )
+          print(f"Release inputs valid: tag={tag}, commit_sha={expected_sha}")
           PY
 
       - name: Checkout immutable release tag
@@ -49,6 +59,7 @@ jobs:
         id: verify_tag
         env:
           RELEASE_TAG: ${{ inputs.tag }}
+          EXPECTED_SHA: ${{ inputs.commit_sha }}
         run: |
           python - <<'PY'
           import os
@@ -59,16 +70,23 @@ jobs:
           from pathlib import Path
 
           tag = os.environ.get("RELEASE_TAG", "")
+          expected_sha = os.environ.get("EXPECTED_SHA", "")
           if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
               sys.exit(f"Invalid release tag: {tag!r}")
+          if not re.fullmatch(r"[0-9a-f]{40}", expected_sha):
+              sys.exit(f"Invalid commit_sha: {expected_sha!r}")
 
           head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
           tag_sha = subprocess.check_output(
               ["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"], text=True
           ).strip()
-          if head_sha != tag_sha:
+          if head_sha != expected_sha:
               sys.exit(
-                  f"HEAD commit {head_sha} does not match immutable tag refs/tags/{tag} ({tag_sha})"
+                  f"HEAD commit {head_sha} does not match expected commit_sha {expected_sha}"
+              )
+          if tag_sha != expected_sha:
+              sys.exit(
+                  f"Immutable tag refs/tags/{tag} resolves to {tag_sha}, not expected commit_sha {expected_sha}"
               )
 
           expected_version = tag[1:]
@@ -90,8 +108,8 @@ jobs:
           with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
               out.write(f"version={expected_version}\n")
           print(
-              f"Verified immutable tag refs/tags/{tag} -> {head_sha} matches "
-              f"pyproject.toml and sci_fig.__version__ == {expected_version}"
+              f"Verified immutable tag refs/tags/{tag} -> {expected_sha} matches HEAD, "
+              f"pyproject.toml, and sci_fig.__version__ == {expected_version}"
           )
           PY
 
@@ -99,14 +117,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip build twine
           python -m build
-          python -m twine check --strict dist/*
+          python -m twine check --strict dist/*.whl dist/*.tar.gz
 
-      - name: Verify wheel-vs-checkout SHA-256 parity
+      - name: Verify wheel-vs-checkout SHA-256 and entrypoint parity
         run: |
           python - <<'PY'
+          import configparser
           import hashlib
           import subprocess
           import sys
+          import tomllib
           import zipfile
           from pathlib import Path
 
@@ -114,6 +134,9 @@ jobs:
           if len(wheels) != 1:
               sys.exit(f"Expected exactly 1 sci_fig wheel in dist/, found: {wheels}")
           wheel_path = wheels[0]
+
+          with Path("pyproject.toml").open("rb") as fh:
+              expected_scripts = dict(tomllib.load(fh)["project"]["scripts"])
 
           tracked_pkg = subprocess.check_output(
               ["git", "ls-files", "sci_fig"], text=True
@@ -129,6 +152,7 @@ jobs:
                   expected_map[wheel_rel] = Path(rel)
 
           mismatches = []
+          entry_points_raw = None
           with zipfile.ZipFile(wheel_path) as zf:
               actual_entries = {}
               for info in zf.infolist():
@@ -140,8 +164,29 @@ jobs:
                           disk_hash = hashlib.sha256(Path("LICENSE").read_bytes()).hexdigest()
                           if whl_hash != disk_hash:
                               mismatches.append(f"LICENSE hash mismatch: wheel={whl_hash} disk={disk_hash}")
+                      elif info.filename.endswith(".dist-info/entry_points.txt"):
+                          entry_points_raw = zf.read(info.filename).decode("utf-8")
                       continue
                   actual_entries[info.filename] = zf.read(info.filename)
+
+          if entry_points_raw is None:
+              sys.exit(f"Missing .dist-info/entry_points.txt in {wheel_path.name}")
+          ep = configparser.ConfigParser(interpolation=None)
+          ep.optionxform = str
+          ep.read_string(entry_points_raw)
+          if "console_scripts" not in ep:
+              sys.exit(f"Missing [console_scripts] section in {wheel_path.name} entry_points.txt")
+          actual_scripts = dict(ep["console_scripts"])
+          if actual_scripts != expected_scripts:
+              sys.exit(
+                  f"Entrypoint parity failed: wheel console_scripts={actual_scripts} "
+                  f"!= pyproject.toml scripts={expected_scripts}"
+              )
+          expected_cli_names = {"scidrawing", "scidrawing-mcp", "sci-fig", "sci-fig-mcp"}
+          if set(actual_scripts) != expected_cli_names:
+              sys.exit(
+                  f"Unexpected console_scripts set: {sorted(actual_scripts)} != {sorted(expected_cli_names)}"
+              )
 
           missing = sorted(set(expected_map) - set(actual_entries))
           extra = sorted(set(actual_entries) - set(expected_map))
@@ -158,8 +203,8 @@ jobs:
               )
 
           print(
-              f"Wheel/checkout SHA-256 parity PASS: wheel={wheel_path.name}, "
-              f"verified_files={len(expected_map)}, mismatches=0"
+              f"Wheel/checkout SHA-256 & entrypoint parity PASS: wheel={wheel_path.name}, "
+              f"verified_files={len(expected_map)}, console_scripts={sorted(actual_scripts)}, mismatches=0"
           )
           PY
 
@@ -193,9 +238,16 @@ jobs:
               assert importlib.util.find_spec(optional_mod) is None, (
                   f"Unexpected optional dependency installed in core-only venv: {optional_mod}"
               )
-          print("Core-only dependency isolation verified (scipy/trimesh/ase/skimage/rdkit absent)")
+          bin_dir = Path(sys.executable).parent
+          for cli_name in ("scidrawing", "scidrawing-mcp", "sci-fig", "sci-fig-mcp"):
+              exe = bin_dir / cli_name
+              assert exe.is_file(), f"Missing installed console script: {exe}"
+          print("Core-only dependency isolation & 4 CLI/MCP executables verified")
           PY
             "$SMOKE_ROOT/venv/bin/scidrawing" probe --redact-paths
+            "$SMOKE_ROOT/venv/bin/sci-fig" probe --redact-paths
+            "$SMOKE_ROOT/venv/bin/scidrawing-mcp" --help > /dev/null
+            "$SMOKE_ROOT/venv/bin/sci-fig-mcp" --help > /dev/null
             "$SMOKE_ROOT/venv/bin/python" "$SMOKE_ROOT/release_wheel_smoke.py" "$RELEASE_VERSION"
           )
 

@@ -21,7 +21,7 @@ python -c "import sci_fig; print(sci_fig.__version__)"
 # 2. Build sdist + wheel cleanly
 python -m pip install --upgrade build twine
 python -m build
-python -m twine check dist/*
+python -m twine check --strict dist/*.whl dist/*.tar.gz
 
 # 3. Core-only isolated wheel smoke test (no scipy/trimesh/ase/scikit-image/Blender)
 #    Verifies MCP core (8 tools) / full (28 tools), 11 skills + 1 schema (12 resources), zero host-path leaks,
@@ -56,8 +56,8 @@ verify-gate artifact-seal dist/
 - [ ] *(After human confirmation)* Push release commit and annotated tag `v0.5.0` to GitHub.
 - [ ] *(After human confirmation)* Draft GitHub Release `v0.5.0` from `CHANGELOG.md` and attach sealed `dist/*` artifacts.
 - [ ] *(After human confirmation)* Publish to PyPI via **one** of:
-  - **GitHub Actions OIDC (`workflow_dispatch`, recommended)**: Manually trigger `Publish to PyPI` (`.github/workflows/publish-pypi.yml`) with `tag = v0.5.0`. Creating a GitHub Release **never** auto-publishes to PyPI. The workflow checks out immutable `refs/tags/v0.5.0`, enforces tag/commit/version parity, runs `twine check --strict`, verifies wheel-vs-tag SHA-256 parity, runs isolated core-only `tests/release_wheel_smoke.py` outside the checkout, generates `SHA256SUMS.txt`, and waits for the `pypi` environment approval before OIDC upload.
-  - **Local `twine` (optional TestPyPI staging -> PyPI)**: Upload to TestPyPI first (`twine upload --repository testpypi dist/*`), verify install, then publish to PyPI (`twine upload dist/*`).
+  - **GitHub Actions OIDC (`workflow_dispatch`, recommended)**: Manually trigger `Publish to PyPI` (`.github/workflows/publish-pypi.yml`) with both `tag = v0.5.0` and `commit_sha = cf7cc39b7a59f1b8553650ddf9d1ed141a4eae9c`. Creating a GitHub Release **never** auto-publishes to PyPI. The workflow checks out immutable `refs/tags/v0.5.0`, enforces `HEAD` and tag commit parity against `commit_sha` plus version parity, runs `twine check --strict`, verifies wheel-vs-tag SHA-256 and 4-entrypoint (`scidrawing`, `scidrawing-mcp`, `sci-fig`, `sci-fig-mcp`) parity, runs isolated core-only `tests/release_wheel_smoke.py` and CLI/MCP checks outside the checkout, generates `SHA256SUMS.txt`, and waits for the `pypi` environment approval before OIDC upload.
+  - **Local `twine` (optional TestPyPI staging -> PyPI)**: Upload to TestPyPI first (`twine upload --repository testpypi dist/*.whl dist/*.tar.gz`), verify install, then publish to PyPI (`twine upload dist/*.whl dist/*.tar.gz`).
 
 ### PyPI Trusted Publisher & GitHub Environment Protection (OIDC)
 
