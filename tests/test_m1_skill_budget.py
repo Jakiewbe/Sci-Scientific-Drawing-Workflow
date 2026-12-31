@@ -125,3 +125,83 @@ def test_agent_contract_m1_parity_and_client_configs() -> None:
     )
     for token in m1_tokens:
         assert token in doc, f"Missing required M1 contract token {token!r} in docs/agent_contract.md"
+
+
+def test_m1_1_blind_test_polish_and_contract_sync() -> None:
+    workflow = read_skill("sci-fig-workflow")
+    assert len(workflow) <= 9000, f"sci-fig-workflow exceeded 9000-char budget: {len(workflow)}"
+    assert len(workflow) <= 8800, f"sci-fig-workflow exceeded 8800-char target: {len(workflow)}"
+
+    # 1. M1 anchors_file rule: fit: contain for image/photo ONLY; plot_svg rejects fit & uses preserve_aspect: true
+    assert "fit: contain" in workflow
+    assert "preserve_aspect: true" in workflow
+    assert re.search(r"image`?/?`?photo.*ONLY", workflow, re.IGNORECASE), (
+        "sci-fig-workflow must state fit: contain applies to image/photo steps ONLY"
+    )
+    assert re.search(r"plot_svg`?\s+rejects\s+`?fit`?", workflow, re.IGNORECASE), (
+        "sci-fig-workflow must state plot_svg rejects fit"
+    )
+
+    # 2. Journal font floor aligned to >= 7.0 pt (>= 6.0 pt only for custom/non-journal)
+    assert "7.0 pt" in workflow
+    assert "6.0 pt" in workflow
+    assert re.search(r"nature_double.*7\.0\s*pt", workflow, re.IGNORECASE | re.DOTALL)
+    assert ">=6 pt" not in workflow, "Stale >=6 pt blanket font floor must be replaced with >=7.0 pt journal floor"
+
+    # 3. Overlay Cheatsheet, inhibition T-bar, CLI/SDK facts, and Organic Biology 2D guidance
+    for token in (
+        "head_style",
+        "tbar",
+        "start_head_style",
+        "elbow_callout",
+        "legend",
+        "swatch",
+        "divider",
+        "colorbar",
+        "zoom_connector",
+        "from_box",
+        "to_ref",
+        "clip_rect",
+        "shade_hex",
+        "color_role",
+        "zone_tint",
+        "shading",
+        "Canvas.path",
+        "--json",
+    ):
+        assert token in workflow, f"Missing M1.1 polish token {token!r} in sci-fig-workflow"
+
+    # 4. Artwork vs Report Metadata Hygiene (ban pipeline/fallback notes stamped on figures)
+    assert re.search(r"NEVER\s+stamp.*pipeline.*artwork", workflow, re.IGNORECASE), (
+        "sci-fig-workflow must explicitly forbid stamping pipeline/fallback notes onto artwork"
+    )
+    for hygiene_token in ("(hypothetical)", "Schematic / Illustrative", "Cycles 3D script", "delivery report", "caption"):
+        assert hygiene_token in workflow, f"Missing artwork hygiene token {hygiene_token!r} in sci-fig-workflow"
+
+    # 5. figure-grill-interview font floor + artwork hygiene alignment
+    grill = read_skill("figure-grill-interview")
+    assert "7.0 pt" in grill, "figure-grill-interview must align journal font floor to >= 7.0 pt"
+    assert ("PNG/SVG" in grill or "图面" in grill) and ("交付报告" in grill or "报告" in grill), (
+        "figure-grill-interview must align artwork vs report metadata hygiene"
+    )
+
+    # 6. docs/agent_contract.md M1.1 parity sync
+    contract = (ROOT / "docs" / "agent_contract.md").read_text(encoding="utf-8")
+    assert "57 automated stages" in contract
+    for contract_token in (
+        "head_style",
+        "tbar",
+        "start_head_style",
+        "color_role",
+        "shading",
+        "zone_tint",
+        "data-color-role",
+        "fit: contain",
+        "plot_svg",
+        "preserve_aspect: true",
+        "7.0 pt",
+        "clip_rect()",
+        "shade_hex",
+    ):
+        assert contract_token in contract, f"Missing M1.1 contract token {contract_token!r} in docs/agent_contract.md"
+
