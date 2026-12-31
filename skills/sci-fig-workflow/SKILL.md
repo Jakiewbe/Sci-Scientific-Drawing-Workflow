@@ -18,7 +18,7 @@ Open scientific figure workflow, native-editable `free_canvas` SVG/PPTX composit
 ### 1. Brief, Font Floor & Artwork Hygiene
 - Under-specified? Load `sci-fig://skills/figure-grill-interview` (`Figure Brief`, <=5 questions).
 - Lock claim, reading path, width (`nature_single` 89 / `nature_double` 183 mm / `custom`), and evidence (`data_derived`: raw data/micrograph only; `schematic`; `hypothetical`: dashed).
-- **Font floor**: `nature_double`/journal presets enforce a **`>= 7.0 pt`** hard floor (`>= 6.0 pt` applies only to `custom`/non-journal profiles).
+- **Font floor**: `min_font_pt` error floor 5–6 pt; strict `rec_font_pt` **`>= 7.0 pt`** (`nature_*`/`acs_*`/`science_*`/`custom`), **`>= 8.0 pt`** (`ieee_*`/`thesis_a4`/`slide_16x9`).
 - **Artwork vs Report Metadata Hygiene**: NEVER stamp pipeline/fallback/compliance notes on rendered PNG/SVG artwork (ban `(hypothetical)`, duplicate `Schematic / Illustrative` stamps, or `(Cycles 3D script saved separately)`). Put provenance/fallback notes in the delivery report or caption; keep at most one subtle editorial disclosure.
 - Write `text_manifest.json` (v1):
 `{"version":1,"required_labels":["CO_{2}","500 nm"],"required_disclosures":["Schematic"],"forbidden_terms":["TBD"],"editability":{"native_overlays":["CO_{2}"],"panel_assets":["panel.svg"]}}`
@@ -35,7 +35,7 @@ Run `probe` (`scidrawing probe --redact-paths` / MCP `probe` — CLI already out
 Compose `layout: free_canvas` `flow.yaml`. Bind native `overlays` via `anchors_file: panel.anchors.json` + `{ref: <step_id>, anchor: <name>, offset_mm: [dx, dy]}` (`anchor` XOR `at`). Keep text, formulas (`CO_{2}`), arrows, legends & colorbars native.
 - **M1 `anchors_file` rule**: `fit: contain` (no `crop_uv`/`auto_trim`/`remove_bg`/`clip`) applies to **`image`/`photo` steps ONLY** (`plot_svg` rejects `fit` and uses `preserve_aspect: true` by default).
 - **Overlay Cheatsheet** (required keys):
-  - `text`: `pos`, `text`, `font_size_pt` (`>=7.0` journal); opt `align`, `w_mm`, `bg_color`, `bg_opacity`, `halo`
+  - `text`: `pos`, `text`, `font_size_pt` (`>=7.0`/`8.0` strict); opt `align`, `w_mm`, `bg_color`, `bg_opacity`, `halo`
   - `arrow`: `from`, `to`; opt `bend_mm`, `dashed`, `bidirectional`, `head_style: arrow|tbar|none` (`tbar` = inhibition `⊣`), `start_head_style`
   - `elbow_callout`: `target`, `end` (or `end: auto`); opt `elbow`, `side`, `dot`, `halo`
   - `legend`: `pos`, `entries: [{kind: swatch|circle|line|dashed|arrow, label, color}]`; opt `direction` (`horizontal`|`vertical`), `cols`
@@ -78,7 +78,7 @@ Load 10 specialist skills on demand (`figure-grill-interview` + 9 modular Design
 - `sci-fig://skills/visual-narrative-composition` — reading path, hierarchy, whitespace
 - `sci-fig://skills/semantic-color-lookdev` — CVD-safe palettes & lookdev
 - `sci-fig://skills/reference-analysis` — layout/style extraction
-- `sci-fig://skills/typography-chem-notation` — font floors (>=7.0 pt journal; >=6.0 pt custom), SI, WCAG
+- `sci-fig://skills/typography-chem-notation` — fonts (5–6 pt min; >=7.0/8.0 pt strict), SI, WCAG
 - `sci-fig://skills/publication-compliance` — widths, PPI, editability, disclosure
 - `sci-fig://skills/figure-critique-compliance` — L1–L5 audit & parity
 - `sci-fig://skills/optoelectronic-device-figures` — perovskite/QD/thin-film

@@ -142,11 +142,15 @@ def test_m1_1_blind_test_polish_and_contract_sync() -> None:
         "sci-fig-workflow must state plot_svg rejects fit"
     )
 
-    # 2. Journal font floor aligned to >= 7.0 pt (>= 6.0 pt only for custom/non-journal)
+    # 2. Accurate JOURNAL_PRESETS font floors (5-6 pt min_font_pt; >=7.0 pt nature/acs/science/custom; >=8.0 pt ieee/thesis/slide)
+    assert "min_font_pt" in workflow
+    assert "rec_font_pt" in workflow
     assert "7.0 pt" in workflow
-    assert "6.0 pt" in workflow
-    assert re.search(r"nature_double.*7\.0\s*pt", workflow, re.IGNORECASE | re.DOTALL)
-    assert ">=6 pt" not in workflow, "Stale >=6 pt blanket font floor must be replaced with >=7.0 pt journal floor"
+    assert "8.0 pt" in workflow
+    assert "5–6 pt" in workflow or "5-6 pt" in workflow
+    assert "ieee_" in workflow and "thesis_a4" in workflow and "slide_16x9" in workflow
+    assert "only to `custom`" not in workflow
+    assert ">=6 pt" not in workflow, "Stale >=6 pt blanket font floor must be replaced with accurate JOURNAL_PRESETS floors"
 
     # 3. Overlay Cheatsheet, inhibition T-bar, CLI/SDK facts, and Organic Biology 2D guidance
     for token in (
@@ -180,7 +184,9 @@ def test_m1_1_blind_test_polish_and_contract_sync() -> None:
 
     # 5. figure-grill-interview font floor + artwork hygiene alignment
     grill = read_skill("figure-grill-interview")
-    assert "7.0 pt" in grill, "figure-grill-interview must align journal font floor to >= 7.0 pt"
+    assert "min_font_pt" in grill and "rec_font_pt" in grill
+    assert "7.0 pt" in grill and "8.0 pt" in grill
+    assert "仅适用于 `custom`" not in grill
     assert ("PNG/SVG" in grill or "图面" in grill) and ("交付报告" in grill or "报告" in grill), (
         "figure-grill-interview must align artwork vs report metadata hygiene"
     )
@@ -188,6 +194,7 @@ def test_m1_1_blind_test_polish_and_contract_sync() -> None:
     # 6. docs/agent_contract.md M1.1 parity sync
     contract = (ROOT / "docs" / "agent_contract.md").read_text(encoding="utf-8")
     assert "57 automated stages" in contract
+    assert "only to `custom`" not in contract
     for contract_token in (
         "head_style",
         "tbar",
@@ -199,7 +206,13 @@ def test_m1_1_blind_test_polish_and_contract_sync() -> None:
         "fit: contain",
         "plot_svg",
         "preserve_aspect: true",
+        "min_font_pt",
+        "rec_font_pt",
         "7.0 pt",
+        "8.0 pt",
+        "ieee_*",
+        "thesis_a4",
+        "slide_16x9",
         "clip_rect()",
         "shade_hex",
     ):

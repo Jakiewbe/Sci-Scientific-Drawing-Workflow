@@ -978,6 +978,24 @@ def _has_visible_fill(computed: dict[str, str]) -> bool:
     return _paint(value, computed.get("color", "#000")) is not None
 
 
+def _has_visible_stroke(computed: dict[str, str], parent_size: float = 16.0) -> bool:
+    """Return True if a `<path>` paints a visible non-zero-width, non-transparent stroke."""
+    if not _nonzero(computed.get("stroke-opacity", "1")):
+        return False
+    sw = computed.get("stroke-width", "1").strip()
+    if not _nonzero(sw):
+        return False
+    sw_num = _size(sw, parent_size)
+    if math.isfinite(sw_num) and sw_num <= 0.0:
+        return False
+    value = computed.get("stroke", "none").strip()
+    if value.lower() in ("none", "transparent"):
+        return False
+    if _URL.search(value):
+        return True
+    return _paint(value, computed.get("color", "#000")) is not None
+
+
 def _path_bbox_transformed(
     d: str,
     affine: tuple[float, float, float, float, float, float],
@@ -1073,7 +1091,7 @@ def _path_bbox_transformed(
 
 
 def _has_glyph_text_cluster(
-    filled_short_paths: list[tuple[str, str, str, tuple[float, float, float, float, float, float]]],
+    filled_short_paths: list[tuple[str, str, bool, tuple[float, float, float, float, float, float]]],
     view_box: tuple[float, float, float, float],
 ) -> bool:
     """Detect baseline-aligned clusters of varied, small, unstroked closed glyph paths."""
@@ -1081,10 +1099,10 @@ def _has_glyph_text_cluster(
     if vw <= 0 or vh <= 0 or len(filled_short_paths) < 8:
         return False
     by_fill: dict[str, list[tuple[float, float, float, float, float, float, int]]] = {}
-    for d, fill_val, stroke_val, affine in filled_short_paths:
+    for d, norm_fill, has_visible_stroke, affine in filled_short_paths:
         if "z" not in d.lower():
             continue
-        if stroke_val.strip().lower() not in ("none", "transparent"):
+        if has_visible_stroke:
             continue
         bbox = _path_bbox_transformed(d, affine)
         if bbox is None:
@@ -1093,7 +1111,7 @@ def _has_glyph_text_cluster(
         w, h = x1 - x0, y1 - y0
         if not (0.0 < w <= 0.15 * vw and 0.0 < h <= 0.15 * vh):
             continue
-        by_fill.setdefault(fill_val.strip().lower(), []).append((x0, y0, x1, y1, w, h, len(d)))
+        by_fill.setdefault(norm_fill, []).append((x0, y0, x1, y1, w, h, len(d)))
 
     def _check_axis(items: list[tuple[float, float, float, float, float, float, int]], vertical: bool) -> bool:
         if len(items) < 8:
@@ -1155,14 +1173,14 @@ def _inspect_content(
     set[str],
     list[dict[str, object]],
     set[str],
-    list[tuple[str, str, str, tuple[float, float, float, float, float, float]]],
+    list[tuple[str, str, bool, tuple[float, float, float, float, float, float]]],
 ]:
     texts: list[SvgText] = []
     colors: set[str] = set()
     gradient_colors: set[str] = set()
     role_excluded_colors: set[str] = set()
     edge_warnings: list[dict[str, object]] = []
-    filled_short_paths: list[tuple[str, str, str, tuple[float, float, float, float, float, float]]] = []
+    filled_short_paths: list[tuple[str, str, bool, tuple[float, float, float, float, float, float]]] = []
     vx, vy, vw, vh = view_box
     visits = 0
 
@@ -1236,8 +1254,10 @@ def _inspect_content(
             if tag == "path" and not in_decorative:
                 d_attr = el.get("d", "")
                 if len(d_attr) <= 400 and _has_visible_fill(computed):
+                    fill_val = computed.get("fill", "#000")
+                    norm_fill = _paint(fill_val, computed["color"]) or fill_val.strip().lower()
                     filled_short_paths.append(
-                        (d_attr, computed.get("fill", "#000"), computed.get("stroke", "none"), affine)
+                        (d_attr, norm_fill, _has_visible_stroke(computed, size), affine)
                     )
             painted = False
             channel_opacity = ("fill-opacity", "stroke-opacity")

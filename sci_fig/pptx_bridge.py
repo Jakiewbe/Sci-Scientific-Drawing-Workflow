@@ -405,7 +405,7 @@ def init_from_folder(
                         anchors_rel = _resolve_asset_rel_path(sidecar_cand, yaml_path.parent)
                         if kind == "image":
                             asset_block["fit"] = "contain"
-                    except ValueError as exc:
+                    except (ValueError, OSError) as exc:
                         warnings.append(
                             f"Skipped invalid or stale anchor sidecar '{sidecar_cand.name}' for '{asset_path.name}': {exc}"
                         )

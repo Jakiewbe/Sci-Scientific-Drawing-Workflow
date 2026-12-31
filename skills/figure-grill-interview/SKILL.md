@@ -17,7 +17,7 @@ SciDrawing 是开放式科研绘图工作流与合成、审计框架。内置模
 
 按需合并提问，总计不超过 **5 个问题**（已由用户提供的信息直接确认，不重复发问）：
 
-1. **核心论点、阅读路径与投稿规格**：一句话确认核心科学结论、主体/配角因果顺序、目标期刊与栏宽（如 `nature_single` 89 mm / `nature_double` 183 mm）及中英文字体配对（`font_family` / `cjk_font_family`）；明确字号底线：期刊预设（如 `nature_double`）强制 `>= 7.0 pt`（`>= 6.0 pt` 仅适用于 `custom`/非期刊规格）。
+1. **核心论点、阅读路径与投稿规格**：一句话确认核心科学结论、主体/配角因果顺序、目标期刊与栏宽（如 `nature_single` 89 mm / `nature_double` 183 mm）及中英文字体配对（`font_family` / `cjk_font_family`）；明确字号底线：`min_font_pt` 硬错下限为 `5–6 pt`，严格审稿 `rec_font_pt` 要求 `>= 7.0 pt`（`nature_*`/`acs_*`/`science_*`/`custom`）或 `>= 8.0 pt`（`ieee_*`/`thesis_a4`/`slide_16x9`）。
 2. **证据分层与文字真值清单 (`text_manifest.json`)**：明确哪些内容属 `data_derived`（需可核验原始数据/实拍来源）、`schematic`（示意结构/条件，须带示意披露）、`hypothetical`（待验证假说，须用虚线与不确定措辞）；锁定必现标签、化学式、单位、必含披露词与禁用词。同时遵守**图面与报告元数据分离**：流程、3D 降级或合规备注只写入 Brief、交付报告或图注，严禁直接印在图面 PNG/SVG 上。
 3. **已有素材盘点与 Route 1–4 分配**：盘点实物照、显微图、外部 3D 网格、CIF、Origin SVG 或现有 PPTX；若属 Route 4 成品审稿则直接转审，跳过建模。
 4. **分面板模态与 Blender 环境核验**：为每个新绘面板选定 2D/2.5D 脚本（`sci_fig.draw2d`）、真实 3D 场景（`sci_fig.studio3d` + Blender）或外部资产导入。先调用 `probe` 检查本机环境：**若用户请求真实 3D 但本机缺少 Blender，必须明确回报 `BACKEND_UNAVAILABLE` 诊断与安装指引并暂停，征得用户书面同意后才可改用 2.5D 等轴测方案（严禁静默降级）**。

@@ -375,14 +375,16 @@ class Canvas:
         color_role: Optional[str] = None,
         **attrs: Any,
     ) -> ET.Element:
+        attrs = dict(attrs)
+        raw_dash = attrs.pop("data-color-role", None)
+        raw_under = attrs.pop("data_color_role", None)
         validated_role = _validate_color_role(color_role)
-        if validated_role is None and "data_color_role" in attrs and attrs["data_color_role"] is not None:
-            validated_role = _validate_color_role(attrs["data_color_role"])
-        elif validated_role is None and "data-color-role" in attrs and attrs["data-color-role"] is not None:
-            validated_role = _validate_color_role(attrs["data-color-role"])
+        if validated_role is None and raw_under is not None:
+            validated_role = _validate_color_role(raw_under)
+        if validated_role is None and raw_dash is not None:
+            validated_role = _validate_color_role(raw_dash)
         if validated_role is not None:
-            attrs = dict(attrs)
-            attrs["data_color_role"] = validated_role
+            attrs["data-color-role"] = validated_role
         eff_role = self._effective_color_role(parent, validated_role)
         target = self._target(parent)
         el = ET.SubElement(target, tag, self._format_attrs(attrs, record_colors=(eff_role is None)))
@@ -1090,7 +1092,9 @@ class IsoProjection:
         if dx <= 0 or dy <= 0 or dz <= 0:
             raise ValueError(f"iso_box extents (dx, dy, dz) must be positive, got ({dx}, {dy}, {dz})")
         top_role = _validate_color_role(color_role)
-        wall_role = top_role or "shading"
+        left_role = top_role if left_fill is not None else (top_role or "shading")
+        right_role = top_role if right_fill is not None else (top_role or "shading")
+        bevel_role = top_role or "shading"
         is_hex = _HEX_RE.fullmatch(fill) is not None
         auto_top, auto_left, auto_right = iso_face_shades(fill) if is_hex else (fill, fill, fill)
         tf = top_fill or auto_top
@@ -1112,8 +1116,8 @@ class IsoProjection:
         right_face = self.project_many([(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)])
         top_face = self.project_many([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)])
 
-        canvas.polygon(left_face, fill=lf, stroke=stroke, stroke_width=stroke_width, opacity=opacity, fill_opacity=fill_opacity, color_role=wall_role, parent=parent)
-        canvas.polygon(right_face, fill=rf, stroke=stroke, stroke_width=stroke_width, opacity=opacity, fill_opacity=fill_opacity, color_role=wall_role, parent=parent)
+        canvas.polygon(left_face, fill=lf, stroke=stroke, stroke_width=stroke_width, opacity=opacity, fill_opacity=fill_opacity, color_role=left_role, parent=parent)
+        canvas.polygon(right_face, fill=rf, stroke=stroke, stroke_width=stroke_width, opacity=opacity, fill_opacity=fill_opacity, color_role=right_role, parent=parent)
         canvas.polygon(top_face, fill=tf, stroke=stroke, stroke_width=stroke_width, opacity=opacity, fill_opacity=fill_opacity, color_role=top_role, parent=parent)
 
         if bevel_color and bevel_opacity > 0.0:
@@ -1122,7 +1126,7 @@ class IsoProjection:
                 stroke=bevel_color,
                 stroke_width=max(0.12, stroke_width * 1.1),
                 opacity=bevel_opacity,
-                color_role=wall_role,
+                color_role=bevel_role,
                 parent=parent,
             )
             p_top = self.project(x1, y1, z1)
@@ -1135,7 +1139,7 @@ class IsoProjection:
                 stroke=bevel_color,
                 stroke_width=max(0.10, stroke_width * 0.85),
                 opacity=bevel_opacity * 0.6,
-                color_role=wall_role,
+                color_role=bevel_role,
                 parent=parent,
             )
 
@@ -1172,7 +1176,6 @@ class IsoProjection:
         if dz <= 0:
             raise ValueError(f"iso_prism dz must be positive, got {dz!r}")
         top_role = _validate_color_role(color_role)
-        wall_role = top_role or "shading"
 
         pts = [(float(x), float(y)) for x, y in footprint_xy]
         area = _polygon_signed_area(pts)
@@ -1191,7 +1194,7 @@ class IsoProjection:
 
         z1 = float(z0) + float(dz)
         n = len(pts)
-        visible_walls: List[Tuple[float, List[Tuple[float, float]], str]] = []
+        visible_walls: List[Tuple[float, List[Tuple[float, float]], str, Optional[str]]] = []
         for i in range(n):
             ax, ay = pts[i]
             bx, by = pts[(i + 1) % n]
@@ -1212,13 +1215,17 @@ class IsoProjection:
                         if auto_wall_gradients
                         else wall_hex
                     )
+                    face_role = (top_role or "shading") if (left_fill is None and right_fill is None) else top_role
                 else:
-                    face_fill = lf if ny >= nx else rf
+                    use_left = ny >= nx
+                    face_fill = lf if use_left else rf
+                    is_auto = (left_fill is None) if use_left else (right_fill is None)
+                    face_role = (top_role or "shading") if is_auto else top_role
                 quad = self.project_many([(ax, ay, z0), (bx, by, z0), (bx, by, z1), (ax, ay, z1)])
-                visible_walls.append((mx + my, quad, face_fill))
+                visible_walls.append((mx + my, quad, face_fill, face_role))
 
         visible_walls.sort(key=lambda item: item[0])
-        for _, quad, face_fill in visible_walls:
+        for _, quad, face_fill, face_role in visible_walls:
             canvas.polygon(
                 quad,
                 fill=face_fill,
@@ -1226,7 +1233,7 @@ class IsoProjection:
                 stroke_width=stroke_width,
                 opacity=opacity,
                 fill_opacity=fill_opacity,
-                color_role=wall_role,
+                color_role=face_role,
                 parent=parent,
             )
 
@@ -1277,7 +1284,7 @@ class IsoProjection:
         if r <= 0 or h <= 0:
             raise ValueError(f"iso_cylinder radius and height must be positive, got ({radius!r}, {height!r})")
         top_role = _validate_color_role(color_role)
-        wall_role = top_role or "shading"
+        side_role = top_role if side_fill is not None else (top_role or "shading")
 
         z1 = float(z0) + h
         auto_top, auto_left, auto_right = iso_face_shades(fill) if _HEX_RE.fullmatch(fill) else (fill, fill, fill)
@@ -1322,7 +1329,7 @@ class IsoProjection:
             stroke_width=stroke_width,
             opacity=opacity,
             fill_opacity=fill_opacity,
-            color_role=wall_role,
+            color_role=side_role,
             parent=parent,
         )
 

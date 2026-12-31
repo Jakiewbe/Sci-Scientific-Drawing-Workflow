@@ -348,6 +348,45 @@ def test_head_style_validation_and_headless_arrow(tmp_path: Path):
     assert ov_ir["head_style"] == "none"
     assert ov_ir["start_head_style"] == "tbar"
 
+    # Explicit start_head_style=None in canvas_layout._parts must fall back cleanly (matching open_canvas.py)
+    none_bidir_parts = list(
+        _parts(
+            {
+                "id": "a_none_bidir",
+                "type": "arrow",
+                "x_mm": 10.0,
+                "y_mm": 10.0,
+                "x2_mm": 40.0,
+                "y2_mm": 10.0,
+                "head_style": "none",
+                "start_head_style": None,
+                "bidirectional": True,
+            },
+            "Arial",
+            {},
+        )
+    )
+    assert len(none_bidir_parts) == 1 and none_bidir_parts[0]["type"] == "arrow"
+
+    none_headless_parts = list(
+        _parts(
+            {
+                "id": "a_none_plain",
+                "type": "arrow",
+                "x_mm": 10.0,
+                "y_mm": 10.0,
+                "x2_mm": 40.0,
+                "y2_mm": 10.0,
+                "head_style": "none",
+                "start_head_style": None,
+                "bidirectional": False,
+            },
+            "Arial",
+            {},
+        )
+    )
+    assert len(none_headless_parts) == 1 and none_headless_parts[0]["type"] == "divider"
+
 
 # ---------------------------------------------------------------------------
 # 2. Actionable overlay validation errors & plot_svg fit hint
@@ -644,6 +683,26 @@ def test_init_from_folder_title_ids_anchors_and_build(tmp_path: Path, monkeypatc
     flow_yaml.write_text(yaml.safe_dump(doc_raw, sort_keys=False), encoding="utf-8")
     ir = flow_to_ir(load_flow_spec(flow_yaml), flow_yaml)
     assert any(ov["id"] == "call_from_anchor" for ov in ir["layout"]["overlays"])
+
+    # OSError while reading an adjacent *.anchors.json warns and skips instead of aborting init_from_folder
+    import sci_fig.pptx_bridge as pb
+
+    work_oserr = tmp_path / "ws_oserr"
+    work_oserr.mkdir()
+    _make_clean_svg_baseplate(work_oserr / "ok_panel.svg", with_anchors=True)
+    orig_loader = pb.load_anchors_sidecar
+
+    def _boom_oserror(*args, **kwargs):
+        raise OSError("permission denied")
+
+    monkeypatch.setattr(pb, "load_anchors_sidecar", _boom_oserror)
+    try:
+        res_err = init_from_folder(work_oserr, journal="nature_double", build_preview=False)
+    finally:
+        monkeypatch.setattr(pb, "load_anchors_sidecar", orig_loader)
+    assert any("ok_panel.anchors.json" in w and "permission denied" in w for w in res_err["warnings"])
+    flow_oserr = load_flow_spec(Path(res_err["flow_yaml"]))
+    assert "anchors_file" not in flow_oserr["steps"][0]
 
 
 # ---------------------------------------------------------------------------

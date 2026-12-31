@@ -250,6 +250,42 @@ def test_draw2d_filled_schematic_paths_no_text_while_real_outlined_glyphs_still_
     assert insp_cluster.outlined_text_detected
     assert insp_cluster.text_mode == "outlined_paths"
 
+    # 4b. Invisible-stroke bypass attempts (stroke-width="0" and stroke-opacity="0") MUST STILL trigger!
+    for suffix, extra_attr in (
+        ("sw0", 'stroke="#111111" stroke-width="0"'),
+        ("sw0px", 'stroke="#111111" stroke-width="0px"'),
+        ("so0", 'stroke="#111111" stroke-opacity="0"'),
+    ):
+        svg_inv_stroke = tmp_path / f"spoof_inv_stroke_{suffix}.svg"
+        svg_inv_stroke.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
+            'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
+            + "".join(p.replace('fill="#111111"/>', f'fill="#111111" {extra_attr}/>') for p in cluster)
+            + "</svg>",
+            encoding="utf-8",
+        )
+        insp_inv = inspect_and_sanitize_external_svg(svg_inv_stroke, f"inv_{suffix}")
+        assert insp_inv.outlined_text_detected, f"Invisible stroke ({extra_attr}) bypassed outlined_paths detection"
+        assert insp_inv.text_mode == "outlined_paths"
+
+    # 4c. Fill-alias bypass attempt (#000, #000000, black, rgb(0,0,0)) MUST bucket identically and trigger!
+    fill_aliases = ("#000", "#000000", "black", "rgb(0,0,0)")
+    aliased_cluster = [
+        p.replace('fill="#111111"', f'fill="{fill_aliases[idx % len(fill_aliases)]}"')
+        for idx, p in enumerate(cluster)
+    ]
+    svg_alias_cluster = tmp_path / "spoof_fill_aliases.svg"
+    svg_alias_cluster.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" '
+        'data-scidrawing-source="draw2d" data-scidrawing-text-free="true">'
+        + "".join(aliased_cluster)
+        + "</svg>",
+        encoding="utf-8",
+    )
+    insp_alias = inspect_and_sanitize_external_svg(svg_alias_cluster, "alias")
+    assert insp_alias.outlined_text_detected, "Fill alias alternation bypassed outlined_paths detection"
+    assert insp_alias.text_mode == "outlined_paths"
+
     # 5. Canvas with a <text> element must NOT tag data-scidrawing-text-free="true"
     c_txt = Canvas(60.0, 30.0)
     t = c_txt.add("text", x=10, y=15, font_family="Arial", font_size=4)
@@ -353,38 +389,79 @@ def test_color_role_zone_tint_and_shading_pass_audit_while_untagged_collisions_f
 
 
 def test_isoprojection_tags_shaded_walls_and_preserves_inter_solid_cvd_audit(tmp_path: Path):
-    """IsoProjection tags side walls/bevels as shading while keeping top faces strictly CVD-audited."""
-    c_ok = Canvas(90.0, 60.0)
+    """IsoProjection tags auto-derived walls as shading while keeping explicit wall & top faces strictly CVD-audited."""
+    c_auto = Canvas(90.0, 60.0)
     iso = IsoProjection(origin=(45.0, 40.0), scale=4.0)
-    # Explicit flat left/right/side wall shades should NOT self-collide with top faces!
-    iso.iso_box(
-        c_ok, -3.0, -2.0, 0.0, 3.0, 2.5, 1.5,
-        fill="#0072B2", left_fill="#00649D", right_fill="#005282", stroke="#192E43",
-    )
+    # Auto-derived side walls (no explicit left_fill/right_fill/side_fill) get automatic color_role="shading"
+    iso.iso_box(c_auto, -3.0, -2.0, 0.0, 3.0, 2.5, 1.5, fill="#0072B2", stroke="#192E43")
     hex_fp = [(2.0 + 1.1 * math.cos(i * math.pi / 3), 1.1 * math.sin(i * math.pi / 3)) for i in range(6)]
-    iso.iso_prism(
-        c_ok, hex_fp, 0.0, 1.4,
-        fill="#D55E00", left_fill="#BD5200", right_fill="#9A4300", stroke="#192E43",
-    )
-    iso.iso_cylinder(
-        c_ok, 0.0, 2.5, 0.0, 0.8, 1.2,
-        fill="#009E73", side_fill="#007E5C", stroke="#192E43",
-    )
-    svg_ok = tmp_path / "iso_flat_walls.svg"
-    save_ok = c_ok.save(svg_ok, check_palette=True)
-    assert save_ok["palette_audit"]["ok"], save_ok["palette_audit"]
-    issues_ok, _ = _audit_external_svg(tmp_path, svg_ok)
-    assert not issues_ok, issues_ok
+    iso.iso_prism(c_auto, hex_fp, 0.0, 1.4, fill="#D55E00", stroke="#192E43")
+    iso.iso_cylinder(c_auto, 0.0, 2.5, 0.0, 0.8, 1.2, fill="#009E73", stroke="#192E43")
+    svg_auto = tmp_path / "iso_auto_walls.svg"
+    save_auto = c_auto.save(svg_auto, check_palette=True)
+    assert save_auto["palette_audit"]["ok"], save_auto["palette_audit"]
+    issues_auto, _ = _audit_external_svg(tmp_path, svg_auto)
+    assert not issues_auto, issues_auto
 
-    # Verify XML has data-color-role="shading" on side walls and NOT on top faces
-    tree = ET.parse(svg_ok).getroot()
+    # Verify XML has data-color-role="shading" on auto-derived side walls and NOT on top faces
+    tree = ET.parse(svg_auto).getroot()
     polys = [el for el in tree.iter() if el.tag.rsplit("}", 1)[-1] == "polygon"]
     shaded_polys = [p for p in polys if p.get("data-color-role") == "shading"]
     untagged_polys = [p for p in polys if p.get("data-color-role") is None]
     assert len(shaded_polys) >= 5
     assert len(untagged_polys) == 3  # 1 top face per solid (box, prism, cylinder)
 
-    # Inter-solid red/green collision MUST still trigger hard CVD error
+    # Explicit caller-chosen distinct wall colors WITHOUT color_role MUST remain untagged and CVD-audited!
+    c_explicit = Canvas(90.0, 60.0)
+    iso_exp = IsoProjection(origin=(45.0, 40.0), scale=4.0)
+    iso_exp.iso_box(
+        c_explicit, -2.5, -1.5, 0.0, 2.5, 2.0, 1.5,
+        fill="#0072B2", left_fill="#CC3333", right_fill="#339933", stroke="#192E43",
+    )
+    svg_exp = tmp_path / "iso_explicit_cvd_walls.svg"
+    c_explicit.save(svg_exp)
+    exp_polys = [el for el in ET.parse(svg_exp).getroot().iter() if el.tag.rsplit("}", 1)[-1] == "polygon"]
+    assert all(p.get("data-color-role") is None for p in exp_polys)
+    issues_exp, _ = _audit_external_svg(tmp_path, svg_exp)
+    assert any(i["code"].startswith("CVD_") and i["severity"] == "error" for i in issues_exp), issues_exp
+
+    # Explicit walls on iso_prism / iso_cylinder also stay untagged when color_role is omitted
+    c_exp2 = Canvas(90.0, 60.0)
+    iso_exp2 = IsoProjection(origin=(45.0, 40.0), scale=4.0)
+    iso_exp2.iso_prism(
+        c_exp2, hex_fp, 0.0, 1.4,
+        fill="#0072B2", left_fill="#CC3333", right_fill="#339933", stroke="#192E43",
+    )
+    iso_exp2.iso_cylinder(
+        c_exp2, 0.0, 2.5, 0.0, 0.8, 1.2,
+        fill="#0072B2", side_fill="#339933", stroke="#192E43",
+    )
+    svg_exp2 = tmp_path / "iso_explicit_prism_cyl.svg"
+    c_exp2.save(svg_exp2)
+    exp2_polys = [el for el in ET.parse(svg_exp2).getroot().iter() if el.tag.rsplit("}", 1)[-1] == "polygon"]
+    assert all(p.get("data-color-role") is None for p in exp2_polys)
+
+    # Explicit caller-chosen wall colors WITH explicit color_role="shading" ARE tagged and excluded cleanly
+    c_optin = Canvas(90.0, 60.0)
+    iso_optin = IsoProjection(origin=(45.0, 40.0), scale=4.0)
+    iso_optin.iso_box(
+        c_optin, -2.5, -1.5, 0.0, 2.5, 2.0, 1.5,
+        fill="#0072B2", left_fill="#00649D", right_fill="#005282", stroke="#192E43",
+        color_role="shading",
+    )
+    iso_optin.iso_cylinder(
+        c_optin, 2.0, 0.0, 0.0, 0.8, 1.2,
+        fill="#009E73", side_fill="#007E5C", stroke="#192E43",
+        color_role="shading",
+    )
+    svg_optin = tmp_path / "iso_explicit_optin.svg"
+    c_optin.save(svg_optin)
+    optin_polys = [el for el in ET.parse(svg_optin).getroot().iter() if el.tag.rsplit("}", 1)[-1] == "polygon"]
+    assert all(p.get("data-color-role") == "shading" for p in optin_polys)
+    issues_optin, _ = _audit_external_svg(tmp_path, svg_optin)
+    assert not issues_optin, issues_optin
+
+    # Inter-solid red/green collision on top faces MUST still trigger hard CVD error
     c_bad = Canvas(70.0, 50.0)
     iso_bad = IsoProjection(origin=(35.0, 32.0), scale=3.5)
     iso_bad.iso_box(c_bad, -2.5, -1.0, 0.0, 2.0, 2.0, 1.5, fill="#D62728", stroke="#192E43")
@@ -393,6 +470,32 @@ def test_isoprojection_tags_shaded_walls_and_preserves_inter_solid_cvd_audit(tmp
     c_bad.save(svg_bad)
     issues_bad, _ = _audit_external_svg(tmp_path, svg_bad)
     assert any(i["code"].startswith("CVD_") and i["severity"] == "error" for i in issues_bad), issues_bad
+
+
+def test_canvas_add_deduplicates_color_role_attribute_keys():
+    """Canvas.add() pops both 'data-color-role' and 'data_color_role' before setting canonical 'data-color-role'."""
+    c = Canvas(40.0, 30.0)
+    el1 = c.add(
+        "rect",
+        x=1,
+        y=1,
+        width=10,
+        height=10,
+        fill="#EAF7F2",
+        color_role="zone_tint",
+        data_color_role="shading",
+        **{"data-color-role": "shading"},
+    )
+    assert el1.get("data-color-role") == "zone_tint"
+    assert "data_color_role" not in el1.attrib
+    assert list(el1.attrib.keys()).count("data-color-role") == 1
+
+    el2 = c.add("rect", x=12, y=1, width=10, height=10, fill="#475569", **{"data-color-role": "shading"})
+    assert el2.get("data-color-role") == "shading"
+    assert "data_color_role" not in el2.attrib
+    # Verify neither decorative role color leaked into categorical recorded colors
+    assert "#EAF7F2" not in c._recorded_colors
+    assert "#475569" not in c._recorded_colors
 
 
 def test_draw2d_invalid_color_role_raises():

@@ -187,8 +187,10 @@ def _parts(m, font, rects, cjk_font=None):
             yield label("_title",x+w/2,y-2-pt*.42,title)
     else:
         if kind == "arrow" and not m.get("bend_mm"):
-            end_s = m.get("head_style", "arrow")
-            start_s = m.get("start_head_style", end_s if (m.get("bidirectional") and end_s != "none") else ("arrow" if m.get("bidirectional") else "none"))
+            end_s = m.get("head_style") or "arrow"
+            start_s = m.get("start_head_style") or (
+                end_s if (m.get("bidirectional") and end_s != "none") else ("arrow" if m.get("bidirectional") else "none")
+            )
             if end_s == "none" and start_s == "none":
                 yield dict(m, type="divider", _source_type=kind)
                 return
