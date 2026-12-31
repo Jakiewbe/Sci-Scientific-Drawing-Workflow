@@ -286,6 +286,18 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
     cap_sync = sync_from_pptx(cap_only_pptx, flow_yaml, dry_run=True, backup=False)
     assert any("__scidrawing_tbar_end:inh_straight" in w and "inh_straight" in w for w in cap_sync["warnings"]), cap_sync
 
+    # Legacy PPTX cap helper name (`inh_straight_tbar_end`, no user overlay of that name) must ALSO emit warning
+    legacy_cap_prs = Presentation(str(pptx_path))
+    for sh in legacy_cap_prs.slides[0].shapes:
+        if sh.name == "__scidrawing_tbar_end:inh_straight":
+            sh.name = "inh_straight_tbar_end"
+            sh.left += Mm(5.0)
+            sh.top += Mm(3.0)
+    legacy_cap_pptx = tmp_path / "legacy_cap_moved.pptx"
+    legacy_cap_prs.save(str(legacy_cap_pptx))
+    legacy_cap_sync = sync_from_pptx(legacy_cap_pptx, flow_yaml, dry_run=True, backup=False)
+    assert any("inh_straight_tbar_end" in w and "inh_straight" in w for w in legacy_cap_sync["warnings"]), legacy_cap_sync
+
     # REAL T-bar arrow 'a' (with label) drawn AFTER explicit user overlay 'a_tbar_end':
     # (a) untouched PPTX -> 0 spurious changes & 0 warnings;
     # (b) editing 'a_tbar_end' syncs cleanly (zero collision with __scidrawing_tbar_end:a);

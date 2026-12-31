@@ -1750,6 +1750,24 @@ def sync_from_pptx(
         ("__scidrawing_tbar_start:", "start"),
         ("__scidrawing_tbar_end:", "end"),
     )
+    explicit_overlay_ids = {
+        str(ov.get("id") if ov.get("id") is not None else f"canvas_{idx}")
+        for idx, ov in enumerate(flow.get("overlays", []))
+        if isinstance(ov, dict)
+    }
+    legacy_tbar_owners: dict[str, tuple[str, str]] = {}
+    for idx, ov in enumerate(flow.get("overlays", [])):
+        if not isinstance(ov, dict) or ov.get("type", ov.get("kind")) != "arrow":
+            continue
+        oid = str(ov.get("id") if ov.get("id") is not None else f"canvas_{idx}")
+        start_style, end_style = _resolve_overlay_arrow_heads(expected_overlays_ir.get(oid) or ov)
+        for role, hstyle in (("start", start_style), ("end", end_style)):
+            if hstyle != "tbar":
+                continue
+            legacy_name = f"{oid}_tbar_{role}"
+            if legacy_name not in explicit_overlay_ids:
+                legacy_tbar_owners[legacy_name] = (oid, role)
+
     shapes_by_name: dict[str, tuple[Any, float, float, float, float]] = {}
     tbar_helper_shapes: dict[tuple[str, str], tuple[str, tuple[Any, float, float, float, float]]] = {}
     for entry in _iter_slide_shapes(slide.shapes):
@@ -1763,6 +1781,10 @@ def sync_from_pptx(
                 tbar_helper_shapes[(owner_oid, role)] = (sh.name, entry)
                 matched_tbar = True
                 break
+        if not matched_tbar and sh.name in legacy_tbar_owners:
+            owner_oid, role = legacy_tbar_owners[sh.name]
+            tbar_helper_shapes.setdefault((owner_oid, role), (sh.name, entry))
+            matched_tbar = True
         if not matched_tbar:
             shapes_by_name[sh.name] = entry
 
