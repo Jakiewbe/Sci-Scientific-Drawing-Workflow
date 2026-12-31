@@ -22,6 +22,7 @@ from typing import Any, Dict, Iterator, List, Optional
 
 import jsonschema
 
+from sci_fig._optional_deps import MissingOptionalDependencyError
 from sci_fig.backends.blender_native import (
     NATIVE_BLENDER_GENERATORS, is_native_blender_node, validate_native_blender_node,
 )
@@ -571,7 +572,7 @@ def validate_ir_v1(
                 elif (ir["visual_direction"]["modality"] in ("vector_2d", "2.5d")
                       or node.get("preferred_render_backend") == "vector2d"):
                     errors.append("BACKEND_UNSUPPORTED_FEATURE external_mesh requires 3D")
-            except (ValueError, OSError) as exc:
+            except (ValueError, OSError, MissingOptionalDependencyError) as exc:
                 errors.append(f"EXTERNAL_ASSET_INVALID '{oid}': {exc}")
         if node["generator"] == "external_svg":
             if ir_ver != "1.1.0":

@@ -801,6 +801,34 @@ def test_cli_build_and_init_plus_mcp_figure_init_propagate_missing_optional_depe
         assert err_bld is True and p_bld["error_code"] == "MISSING_OPTIONAL_DEPENDENCY", p_bld
         assert 'pip install "sci-fig[crystal]"' in p_bld["message"], p_bld
 
+        # 7. MCP validate & audit preserve report contracts when trimesh is missing on external_mesh IR
+        p_val, err_val = srv_full._call_tool_payload(
+            "validate", {{"ir_file": "mesh_only/mesh.ir.json"}}
+        )
+        assert err_val is False, p_val
+        assert p_val["valid"] is False, p_val
+        assert any("MISSING_OPTIONAL_DEPENDENCY" in e for e in p_val["errors"]), p_val
+
+        # Create a minimal project dir containing the external_mesh IR for MCP audit
+        mesh_proj = ws / "mesh_proj"
+        mesh_proj.mkdir()
+        (mesh_proj / "cube.obj").write_text((mesh_dir / "cube.obj").read_text(encoding="utf-8"), encoding="utf-8")
+        (mesh_proj / "figure_ir.json").write_text(json.dumps(mesh_ir), encoding="utf-8")
+        p_aud, err_aud = srv_full._call_tool_payload(
+            "audit", {{"project_dir": "mesh_proj", "base_dir": "mesh_proj"}}
+        )
+        assert err_aud is False, p_aud
+        assert p_aud["overall_status"] == "FAIL", p_aud
+
+        # 8. Existing empty dir literally named MISSING_OPTIONAL_DEPENDENCY -> FILE_NOT_FOUND (not hijacked)
+        tricky_dir = ws / "MISSING_OPTIONAL_DEPENDENCY"
+        tricky_dir.mkdir()
+        p_tricky, err_tricky = srv_full._call_tool_payload(
+            "audit", {{"project_dir": "MISSING_OPTIONAL_DEPENDENCY"}}
+        )
+        assert err_tricky is True, p_tricky
+        assert p_tricky["error_code"] == "FILE_NOT_FOUND", p_tricky
+
         _assert_none_loaded()
         print(json.dumps({{"ok": True}}))
         """
