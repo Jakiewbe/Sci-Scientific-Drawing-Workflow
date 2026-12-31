@@ -120,7 +120,6 @@ def _classify_error_code(exc: Exception) -> str:
     if isinstance(exc, (ValueError, RuntimeError)) and "MISSING_OPTIONAL_DEPENDENCY" in msg:
         return "MISSING_OPTIONAL_DEPENDENCY"
     prefixes = (
-        "MISSING_OPTIONAL_DEPENDENCY",
         "CONCURRENT_LOCK_TIMEOUT",
         "CONCURRENT_MODIFICATION",
         "LOCK_VIOLATION",

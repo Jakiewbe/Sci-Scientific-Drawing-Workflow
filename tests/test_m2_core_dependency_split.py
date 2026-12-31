@@ -819,8 +819,9 @@ def test_cli_build_and_init_plus_mcp_figure_init_propagate_missing_optional_depe
         )
         assert err_aud is False, p_aud
         assert p_aud["overall_status"] == "FAIL", p_aud
+        assert any("MISSING_OPTIONAL_DEPENDENCY" in json.dumps(issue) for issue in p_aud.get("issues", [])), p_aud
 
-        # 8. Existing empty dir literally named MISSING_OPTIONAL_DEPENDENCY -> FILE_NOT_FOUND (not hijacked)
+        # 8. Existing empty dir or PermissionError mentioning MISSING_OPTIONAL_DEPENDENCY is never misclassified
         tricky_dir = ws / "MISSING_OPTIONAL_DEPENDENCY"
         tricky_dir.mkdir()
         p_tricky, err_tricky = srv_full._call_tool_payload(
@@ -828,6 +829,12 @@ def test_cli_build_and_init_plus_mcp_figure_init_propagate_missing_optional_depe
         )
         assert err_tricky is True, p_tricky
         assert p_tricky["error_code"] == "FILE_NOT_FOUND", p_tricky
+
+        from sci_fig.mcp.server import _classify_error_code
+        assert (
+            _classify_error_code(PermissionError("MISSING_OPTIONAL_DEPENDENCY/report.json"))
+            != "MISSING_OPTIONAL_DEPENDENCY"
+        )
 
         _assert_none_loaded()
         print(json.dumps({{"ok": True}}))
