@@ -7,6 +7,8 @@ import math
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
@@ -966,68 +968,45 @@ def _normalize_baseline_shifts(
     return trusted_script_dys
 
 
+def _parse_svg_rational(token: str) -> Fraction | None:
+    try:
+        d = Decimal(token)
+    except InvalidOperation:
+        return None
+    if not d.is_finite():
+        return None
+    if abs(d.adjusted()) > 320 or len(token) > 64:
+        val = float(d)
+        if not math.isfinite(val):
+            return None
+        return Fraction(val)
+    return Fraction(d)
+
+
 def _polygon_vertex_count(points_attr: str) -> int:
-    """Count distinct non-degenerate vertices in an SVG `<polygon points=...>` attribute (affine-invariant)."""
+    """Count distinct non-collinear vertices of an SVG `<polygon>` using exact rational geometry."""
     nums = _NUMBER_RE.findall(points_attr or "")
-    pts: list[tuple[float, float]] = []
+    pts: list[tuple[Fraction, Fraction]] = []
     for i in range(0, len(nums) - 1, 2):
-        try:
-            x, y = float(nums[i]), float(nums[i + 1])
-        except ValueError:
-            continue
-        if math.isfinite(x) and math.isfinite(y):
+        x = _parse_svg_rational(nums[i])
+        y = _parse_svg_rational(nums[i + 1])
+        if x is not None and y is not None:
             pts.append((x, y))
-    if not pts:
-        return 0
-    xs = [p[0] for p in pts]
-    ys = [p[1] for p in pts]
-    x0, x1 = min(xs), max(xs)
-    y0, y1 = min(ys), max(ys)
-    dx, dy = x1 - x0, y1 - y0
-    if dx == 0.0 and dy == 0.0:
-        return 1
-    if dx == 0.0 or dy == 0.0:
-        return 0
-
-    # Independently normalize axes into [0, 1]^2 (invertible diagonal affine map)
-    pts = [((x - x0) / dx, (y - y0) / dy) for x, y in pts]
-    n0 = len(pts)
-    shoelace = sum(
-        pts[i][0] * pts[(i + 1) % n0][1] - pts[(i + 1) % n0][0] * pts[i][1]
-        for i in range(n0)
-    )
-    if abs(shoelace) > 0.0:
-        ref_area = 0.5 * abs(shoelace)
-    else:
-        p0 = pts[0]
-        ref_area = 0.5 * max(
-            abs(
-                (pts[i][0] - p0[0]) * (pts[(i + 1) % n0][1] - p0[1])
-                - (pts[i][1] - p0[1]) * (pts[(i + 1) % n0][0] - p0[0])
-            )
-            for i in range(n0)
-        )
-    if ref_area <= 0.0:
-        return 0
-    area_tol = ref_area * 1e-12
-
     while len(pts) >= 3:
         n = len(pts)
-        kept: list[tuple[float, float]] = []
+        kept: list[tuple[Fraction, Fraction]] = []
         for i in range(n):
             p_prev = kept[-1] if kept else pts[-1]
             p_cur = pts[i]
             p_next = pts[i + 1] if i + 1 < n else (kept[0] if kept else pts[0])
-            tri = 0.5 * abs(
-                (p_cur[0] - p_prev[0]) * (p_next[1] - p_cur[1])
-                - (p_cur[1] - p_prev[1]) * (p_next[0] - p_cur[0])
-            )
-            if tri <= area_tol:
+            if (p_cur[0] - p_prev[0]) * (p_next[1] - p_cur[1]) == (p_cur[1] - p_prev[1]) * (p_next[0] - p_cur[0]):
                 continue
             kept.append(p_cur)
         if len(kept) == n:
             break
         pts = kept
+    if len(pts) == 2 and pts[0] == pts[1]:
+        return 1
     return len(pts)
 
 

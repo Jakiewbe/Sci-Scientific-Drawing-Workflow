@@ -542,6 +542,48 @@ def test_filled_outlined_glyph_paths_are_always_caught(tmp_path: Path):
     assert not insp_perp_sq.outlined_text_detected
     assert insp_perp_sq.text_mode == "no_text"
 
+    # 18. Exact rational collinear point under large integer shear -> 4 vertices -> MUST stay no_text!
+    col_shear_uses = "".join(f'<use href="#col_shear_sq" x="{4 + (i % 5) * 18}" y="{4 + (i // 5) * 10}"/>' for i in range(20))
+    svg_col_shear = tmp_path / "grid_use_collinear_shear_20.svg"
+    svg_col_shear.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">'
+        '<defs><polygon id="col_shear_sq" points="0,0 4,4 1204,1208 1200,1204 900,903" transform="matrix(301 -1 -300 1 0 0)"/></defs>'
+        f'<g fill="#0072B2">{col_shear_uses}</g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_col_shear = inspect_and_sanitize_external_svg(svg_col_shear, "col_shear")
+    assert not insp_col_shear.outlined_text_detected
+    assert insp_col_shear.text_mode == "no_text"
+
+    # 19. Tiny real corner (tri_area=5e-13) preserved by exact rational arithmetic -> 5 vertices -> outlined_paths!
+    tiny_corner_uses = "".join(f'<use href="#tiny_corner" x="{2 + i * 4.5:.1f}" y="10"/>' for i in range(20))
+    svg_tiny_corner = tmp_path / "outlined_use_tiny_corner_20.svg"
+    svg_tiny_corner.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 30">'
+        '<defs><polygon id="tiny_corner" points="0,0 4,0 4,4 3.999999,4 3.999998,4.000001"/></defs>'
+        f'<g fill="#111111">{tiny_corner_uses}</g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_tiny_corner = inspect_and_sanitize_external_svg(svg_tiny_corner, "tiny_corner")
+    assert insp_tiny_corner.outlined_text_detected
+    assert insp_tiny_corner.text_mode == "outlined_paths"
+
+    # 20. Extreme exponent DoS guard ("1e-9999999,0 4,0 4,4 0,4") completes immediately -> 4 vertices -> no_text!
+    exp_uses = "".join(f'<use href="#exp_sq" x="{4 + (i % 5) * 18}" y="{4 + (i // 5) * 10}"/>' for i in range(20))
+    svg_exp_sq = tmp_path / "grid_use_extreme_exp_20.svg"
+    svg_exp_sq.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">'
+        '<defs><polygon id="exp_sq" points="1e-9999999,0 4,0 4,4 0,4"/></defs>'
+        f'<g fill="#0072B2">{exp_uses}</g>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    insp_exp_sq = inspect_and_sanitize_external_svg(svg_exp_sq, "exp_sq")
+    assert not insp_exp_sq.outlined_text_detected
+    assert insp_exp_sq.text_mode == "no_text"
+
 
 def test_external_svg_sanitizer_enforces_strict_data_attribute_allowlist(tmp_path: Path):
     """Only strictly validated non-root data-color-role values are permitted; removed data-scidrawing-* are rejected."""
