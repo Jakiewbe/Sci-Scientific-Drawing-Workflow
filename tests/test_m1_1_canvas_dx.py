@@ -502,7 +502,7 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
         assert curv_cap["changes"] == [], (order_tag, curv_cap)
         assert any("a_tbar_end" in w and "'a'" in w for w in curv_cap["warnings"]), (order_tag, curv_cap)
 
-    # Case 6: Vertical divider 'a_tbar_end' at x=130 mm + legacy cap at x=112 mm dragged past it to x=150 mm
+    # Case 6: Matching-height vertical divider 'a_tbar_end' at x=130 mm + legacy cap at x=112 mm dragged past to x=150 mm
     div_yaml = tmp_path / "legacy_divider_drag_past.yaml"
     div_yaml.write_text(
         "layout: free_canvas\n"
@@ -528,8 +528,8 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
         "  - id: a_tbar_end\n"
         "    type: divider\n"
         "    unit: mm\n"
-        "    from: [130.0, 20.0]\n"
-        "    to: [130.0, 60.0]\n"
+        "    from: [130.0, 36.5]\n"
+        "    to: [130.0, 39.5]\n"
         "    color: '#334155'\n",
         encoding="utf-8",
     )
@@ -538,12 +538,140 @@ def test_tbar_arrow_svg_pptx_strict_audit_and_sync_roundtrip(tmp_path: Path):
     for sh in div_prs.slides[0].shapes:
         if sh.name == "__scidrawing_tbar_end:a":
             sh.name = "a_tbar_end"
-            sh.left += Mm(38.0)  # Drag legacy cap from x=112 mm past divider (130 mm) all the way to x=150 mm!
+            sh.left += Mm(38.0)  # Drag legacy cap from x=112 mm past matching-height divider (130 mm) to x=150 mm!
     div_dragged = tmp_path / "legacy_div_cap_dragged.pptx"
     div_prs.save(str(div_dragged))
     div_res = sync_from_pptx(div_dragged, div_yaml, dry_run=True, backup=False)
     assert div_res["changes"] == [], f"Divider at x=130 must remain untouched when cap dragged to x=150, got {div_res}"
     assert any("a_tbar_end" in w and "'a'" in w for w in div_res["warnings"]), div_res
+
+    # Case 7: Tiny non-zero bend_mm (0.0000005) curved arrow 'a_tbar_end' drawn AFTER legacy T-bar cap -> untouched clean!
+    tiny_bend_yaml = tmp_path / "legacy_tiny_bend.yaml"
+    tiny_bend_yaml.write_text(
+        "layout: free_canvas\n"
+        "title: Legacy Tiny Bend Curved Arrow\n"
+        "canvas: [183.0, 90.0]\n"
+        "style: flat\n"
+        "steps:\n"
+        "  - id: bg\n"
+        "    unit: mm\n"
+        "    x: 11.5\n"
+        "    y: 5.0\n"
+        "    w: 160.0\n"
+        "    h: 80.0\n"
+        "    asset: {model: plot_svg, svg_file: signaling.svg, plotting_tool: draw2d}\n"
+        "overlays:\n"
+        "  - id: a\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    from: [48.0, 38.0]\n"
+        "    to: [112.0, 38.0]\n"
+        "    head_style: tbar\n"
+        "    color: '#192E43'\n"
+        "  - id: a_tbar_end\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    from: [48.0, 62.0]\n"
+        "    to: [112.0, 62.0]\n"
+        "    bend_mm: 0.0000005\n"
+        "    color: '#0E7490'\n",
+        encoding="utf-8",
+    )
+    tb_built = build_flow(tiny_bend_yaml, tmp_path / "legacy_tb.project", quality="preview")
+    tb_prs = Presentation(str(tb_built["pptx_path"]))
+    for sh in tb_prs.slides[0].shapes:
+        if sh.name == "__scidrawing_tbar_end:a":
+            sh.name = "a_tbar_end"
+    tb_pptx = tmp_path / "legacy_tb.pptx"
+    tb_prs.save(str(tb_pptx))
+    tb_res = sync_from_pptx(tb_pptx, tiny_bend_yaml, dry_run=True, backup=False)
+    assert tb_res["changes"] == [] and tb_res["warnings"] == [], tb_res
+
+    # Case 8: elbow_callout named 'a_tbar_end' (emits a bare-line leader named 'a_tbar_end') drawn AFTER legacy T-bar cap
+    ec_yaml = tmp_path / "legacy_elbow_callout.yaml"
+    ec_yaml.write_text(
+        "layout: free_canvas\n"
+        "title: Legacy Elbow Callout Collision\n"
+        "canvas: [183.0, 90.0]\n"
+        "style: flat\n"
+        "steps:\n"
+        "  - id: bg\n"
+        "    unit: mm\n"
+        "    x: 11.5\n"
+        "    y: 5.0\n"
+        "    w: 160.0\n"
+        "    h: 80.0\n"
+        "    asset: {model: plot_svg, svg_file: signaling.svg, plotting_tool: draw2d}\n"
+        "overlays:\n"
+        "  - id: a\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    from: [48.0, 38.0]\n"
+        "    to: [112.0, 38.0]\n"
+        "    head_style: tbar\n"
+        "    color: '#192E43'\n"
+        "  - id: a_tbar_end\n"
+        "    type: elbow_callout\n"
+        "    unit: mm\n"
+        "    target: [60.0, 58.0]\n"
+        "    end: [95.0, 72.0]\n"
+        "    text: 'Target Site'\n"
+        "    font_size_pt: 8.0\n"
+        "    color: '#0F172A'\n",
+        encoding="utf-8",
+    )
+    ec_built = build_flow(ec_yaml, tmp_path / "legacy_ec.project", quality="preview")
+    ec_prs = Presentation(str(ec_built["pptx_path"]))
+    for sh in ec_prs.slides[0].shapes:
+        if sh.name == "__scidrawing_tbar_end:a":
+            sh.name = "a_tbar_end"
+    ec_pptx = tmp_path / "legacy_ec.pptx"
+    ec_prs.save(str(ec_pptx))
+    ec_res = sync_from_pptx(ec_pptx, ec_yaml, dry_run=True, backup=False)
+    assert ec_res["changes"] == [] and ec_res["warnings"] == [], ec_res
+
+    # Case 9: Large 64-bit integer z_index (9007199254740993 vs 9007199254740992) must NOT flatten via float()!
+    bigz_yaml = tmp_path / "legacy_big_z_index.yaml"
+    bigz_yaml.write_text(
+        "layout: free_canvas\n"
+        "title: Legacy Large Integer z_index\n"
+        "canvas: [183.0, 90.0]\n"
+        "style: flat\n"
+        "steps:\n"
+        "  - id: bg\n"
+        "    unit: mm\n"
+        "    x: 11.5\n"
+        "    y: 5.0\n"
+        "    w: 160.0\n"
+        "    h: 80.0\n"
+        "    asset: {model: plot_svg, svg_file: signaling.svg, plotting_tool: draw2d}\n"
+        "overlays:\n"
+        "  - id: a\n"
+        "    type: arrow\n"
+        "    unit: mm\n"
+        "    z_index: 9007199254740993\n"
+        "    from: [48.0, 38.0]\n"
+        "    to: [112.0, 38.0]\n"
+        "    head_style: tbar\n"
+        "    color: '#192E43'\n"
+        "  - id: a_tbar_end\n"
+        "    type: divider\n"
+        "    unit: mm\n"
+        "    z_index: 9007199254740992\n"
+        "    from: [130.0, 36.5]\n"
+        "    to: [130.0, 39.5]\n"
+        "    color: '#334155'\n",
+        encoding="utf-8",
+    )
+    bigz_built = build_flow(bigz_yaml, tmp_path / "legacy_bigz.project", quality="preview")
+    bigz_prs = Presentation(str(bigz_built["pptx_path"]))
+    for sh in bigz_prs.slides[0].shapes:
+        if sh.name == "__scidrawing_tbar_end:a":
+            sh.name = "a_tbar_end"
+    bigz_pptx = tmp_path / "legacy_bigz.pptx"
+    bigz_prs.save(str(bigz_pptx))
+    bigz_res = sync_from_pptx(bigz_pptx, bigz_yaml, dry_run=True, backup=False)
+    assert bigz_res["changes"] == [] and bigz_res["warnings"] == [], bigz_res
 
     # Shift straight T-bar shaft by (+4.0, +2.0) mm and curved T-bar shaft by (+3.0, -2.0) mm
     edit_prs = Presentation(str(pptx_path))
