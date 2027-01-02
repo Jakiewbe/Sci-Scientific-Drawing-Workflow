@@ -27,7 +27,7 @@ from sci_fig.compositor.layout_guard import boxes_overlap
 from sci_fig.compositor.open_canvas import _resolve_overlay_arrow_heads, _text_layout, mark_bounds
 from sci_fig.compositor.svg_arrows import _quad_eval, _unit_vec, tbar_endpoints
 from sci_fig.flow_specs import CANVAS_PRESETS, build_flow, flow_to_ir, load_flow_spec
-from sci_fig.validation.publication_audit import JOURNAL_PRESETS
+from sci_fig.validation.publication_audit import JOURNAL_PRESETS, canonicalize_journal_preset, resolve_journal_preset
 from sci_fig.yaml_roundtrip import (
     HAS_RUAMEL,
     complete_overlay_mm_patch,
@@ -91,18 +91,23 @@ def _sanitize_id(raw: str, fallback: str, used: set[str]) -> str:
 
 
 def _journal_dimensions(journal: str) -> tuple[float, float, float]:
-    """Return ``(target_width_mm, max_height_mm, min_dpi)`` for a canvas or journal preset."""
-    if journal in CANVAS_PRESETS:
-        w, default_h = CANVAS_PRESETS[journal]
-        max_h = JOURNAL_PRESETS.get(journal, {}).get("max_height_mm", max(default_h, 240.0))
-        min_dpi = float(JOURNAL_PRESETS.get(journal, {}).get("min_dpi", 300))
+    """Return ``(target_width_mm, max_height_mm, min_dpi)`` for a canvas, built-in, or SciFigureAtlas journal preset."""
+    try:
+        canon = canonicalize_journal_preset(journal, allow_canvas=True)
+    except ValueError as exc:
+        raise ValueError(
+            f"Unsupported journal preset {journal!r}; choose from {sorted(set(CANVAS_PRESETS) | set(JOURNAL_PRESETS))} "
+            "or any SciFigureAtlas journal (e.g. 'cell_single', 'jacs_double', 'am_single')"
+        ) from exc
+    if canon in CANVAS_PRESETS:
+        w, default_h = CANVAS_PRESETS[canon]
+        max_h = JOURNAL_PRESETS.get(canon, {}).get("max_height_mm", max(default_h, 240.0))
+        min_dpi = float(JOURNAL_PRESETS.get(canon, {}).get("min_dpi", 300))
         return float(w), float(max_h), min_dpi
-    if journal in JOURNAL_PRESETS:
-        jp = JOURNAL_PRESETS[journal]
-        return float(jp["max_width_mm"]), float(jp["max_height_mm"]), float(jp.get("min_dpi", 300))
-    raise ValueError(
-        f"Unsupported journal preset {journal!r}; choose from {sorted(set(CANVAS_PRESETS) | set(JOURNAL_PRESETS))}"
-    )
+    jp = resolve_journal_preset(canon)
+    w_val = float(jp.get("target_width_mm") or jp.get("max_width_mm") or jp.get("min_width_mm") or 183.0)
+    h_val = float(jp.get("max_height_mm") or jp.get("max_height_advisory_mm") or 240.0)
+    return w_val, h_val, float(jp.get("min_dpi", 300))
 
 
 def _clamp(val: float, lo: float, hi: float) -> float:
@@ -1661,7 +1666,13 @@ def import_from_pptx(
 
 
 def _resolve_canvas_mm(flow: dict[str, Any]) -> tuple[float, float]:
-    raw = flow.get("canvas") or CANVAS_PRESETS.get(flow.get("canvas_preset"), (180.0, 110.0))
+    raw = flow.get("canvas")
+    if raw is None:
+        cp_name = flow.get("canvas_preset")
+        if cp_name:
+            from sci_fig.flow_specs import resolve_canvas_preset_mm
+            return resolve_canvas_preset_mm(cp_name)
+        return 180.0, 110.0
     return float(raw[0]), float(raw[1])
 
 

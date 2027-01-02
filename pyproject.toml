@@ -83,4 +83,5 @@ packages = [
 [tool.setuptools.package-data]
 "sci_fig" = ["lif.cif"]
 "sci_fig.ir" = ["schema_v1.json"]
+"sci_fig.validation" = ["scifigure_catalog.json"]
 "sci_fig._skills_data" = ["*/SKILL.md"]

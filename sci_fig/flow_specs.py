@@ -48,6 +48,36 @@ CANVAS_PRESETS = {
     "thesis_a4": (150.0, 95.0),
     "slide_16x9": (338.67, 190.5),
 }
+
+
+def resolve_canvas_preset_mm(preset: str) -> tuple[float, float]:
+    """Resolve a canvas preset OR any SciFigureAtlas journal preset into `(width_mm, height_mm)` without exceeding bounds."""
+    if preset in CANVAS_PRESETS:
+        w, h = CANVAS_PRESETS[preset]
+        return float(w), float(h)
+    from sci_fig.validation.publication_audit import canonicalize_journal_preset, resolve_journal_preset
+
+    canon = canonicalize_journal_preset(preset, allow_canvas=True)
+    if canon in CANVAS_PRESETS:
+        w, h = CANVAS_PRESETS[canon]
+        return float(w), float(h)
+    jp = resolve_journal_preset(canon)
+    w_raw = float(jp.get("target_width_mm") or jp.get("max_width_mm") or jp.get("min_width_mm") or 183.0)
+    max_w = jp.get("max_width_mm")
+    min_w = jp.get("min_width_mm")
+    w = round(w_raw, 1)
+    if max_w is not None and w > float(max_w) + 1e-9:
+        w = math.floor(float(max_w) * 10.0 + 1e-9) / 10.0
+    if min_w is not None and w < float(min_w) - 1e-9:
+        w = math.ceil(float(min_w) * 10.0 - 1e-9) / 10.0
+    max_h = jp.get("max_height_mm") or jp.get("max_height_advisory_mm")
+    raw_h = round(max(55.0, w * (0.78 if w < 110.0 else 0.58)), 1)
+    if max_h is not None:
+        h_cap = math.floor(float(max_h) * 10.0 + 1e-9) / 10.0
+        h = min(raw_h, h_cap)
+    else:
+        h = raw_h
+    return float(w), float(h)
 _NUMBERING = ("step", "panel_letter", "none")
 _CONNECTION_STYLES = ("auto", "solid_arrow", "dashed_arrow", "elbow_arrow", "curved_arrow", "reversible_arrow")
 
@@ -60,8 +90,16 @@ def load_flow_spec(path: Path) -> dict:
         flow["font_family"] = normalize_font_family(flow["font_family"])
     if flow.get("cjk_font_family") is not None:
         flow["cjk_font_family"] = normalize_cjk_font_family(flow["cjk_font_family"])
-    if flow.get("canvas_preset") is not None and flow["canvas_preset"] not in CANVAS_PRESETS:
-        raise ValueError(f"Unsupported canvas_preset {flow['canvas_preset']}")
+    if flow.get("canvas_preset") is not None:
+        cp_raw = flow["canvas_preset"]
+        if not isinstance(cp_raw, str):
+            raise ValueError(f"Unsupported canvas_preset {cp_raw!r}")
+        if cp_raw not in CANVAS_PRESETS:
+            from sci_fig.validation.publication_audit import canonicalize_journal_preset
+            try:
+                flow["canvas_preset"] = canonicalize_journal_preset(cp_raw, allow_canvas=True)
+            except ValueError as exc:
+                raise ValueError(f"Unsupported canvas_preset {cp_raw}") from exc
     if not isinstance(flow.get("overlays", []), list):
         raise ValueError("overlays must be a list")
     layout = flow.get("layout", "row")
@@ -679,7 +717,10 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None, autofix=F
     elif layout_mode in _FIXED_LAYOUTS:
         canvas, fixed_positions = _FIXED_LAYOUTS[layout_mode]
     elif layout_mode in ("free_grid", "mechanism_canvas", "free_canvas"):
-        raw_canvas = flow.get("canvas") or CANVAS_PRESETS.get(flow.get("canvas_preset"), [180, 110])
+        cp_name = flow.get("canvas_preset")
+        raw_canvas = flow.get("canvas")
+        if raw_canvas is None:
+            raw_canvas = resolve_canvas_preset_mm(cp_name) if cp_name else [180, 110]
         if not isinstance(raw_canvas, (list, tuple)) or len(raw_canvas) != 2 or any(type(v) not in (int, float) or v <= 0 for v in raw_canvas):
             raise ValueError("canvas must be [width_mm, height_mm]")
         canvas = {"width": float(raw_canvas[0]), "height": float(raw_canvas[1])}
@@ -1128,7 +1169,7 @@ def flow_to_ir(flow, flow_path, *, data_dir=None, resolved_steps=None, autofix=F
 
 
 def compile_flow_spec(flow, path, out, quality, style, changes, samples, paper_style, *,
-                      autofix=False, write_back=False, journal="nature_double"):
+                      autofix=False, write_back=False, journal="nature_double", dpi: int | None = None):
     """Compile the same IR for contact-sheet previews and full publication builds."""
     embed_paper_style(flow, path, paper_style)
     if style:
@@ -1162,6 +1203,16 @@ def compile_flow_spec(flow, path, out, quality, style, changes, samples, paper_s
         flow, path, data_dir=out, resolved_steps=resolved,
         autofix=autofix, journal=journal, solver_report=solver_report,
     )
+    eff_dpi = 300
+    try:
+        from sci_fig.validation.publication_audit import resolve_journal_preset
+
+        eff_dpi = max(eff_dpi, int(resolve_journal_preset(journal).get("min_dpi", 300)))
+    except ValueError:
+        pass
+    if dpi is not None:
+        eff_dpi = max(eff_dpi, int(dpi))
+    ir["meta"]["dpi"] = eff_dpi
     result = compile_spec(ir, out, quality, samples)
     if solver_report:
         result["autofix"] = solver_report
@@ -1176,20 +1227,21 @@ def compile_flow_spec(flow, path, out, quality, style, changes, samples, paper_s
 def build_flow(path: Path, out: Path, quality="final", style=None, changes=(), samples=None,
                paper_style=None, *, _spec=None, _reverted_from=None, debug_grid=False,
                autofix=False, write_back=False, journal="nature_double",
-               fast_preview: bool | None = None):
+               fast_preview: bool | None = None, dpi: int | None = None):
     flow = load_flow_spec(path) if _spec is None else _spec
     changes = tuple(changes)
     ir, result, snapshot = compile_flow_spec(
         flow, path, out, quality, style, changes, samples, paper_style,
-        autofix=autofix, write_back=write_back, journal=journal,
+        autofix=autofix, write_back=write_back, journal=journal, dpi=dpi,
     )
+    eff_dpi = int(ir.get("meta", {}).get("dpi", 300) or 300)
     # Keep quality="final" strictly isolated on fresh headless Chrome subprocesses.
     # Only preview PNG rasterization may use the persistent CDP fast-preview path.
     eff_fast_preview = False if quality == "final" else (True if fast_preview is None else bool(fast_preview))
     export_figure_project(
         out,
         formats=("png", "pdf"),
-        dpi=300,
+        dpi=eff_dpi,
         out_dir=out,
         allow_draft=quality == "preview",
         fast_preview=eff_fast_preview,
@@ -1203,8 +1255,9 @@ def build_flow(path: Path, out: Path, quality="final", style=None, changes=(), s
     saved = out/"flow_spec.json"
     if _reverted_from or path.resolve() != saved.resolve() or (out/".history/index.json").is_file():
         staged[saved] = json.dumps(snapshot, ensure_ascii=False, indent=2).encode()
-    staged[out/"figure.png"] = (out/"figure_300dpi.png").read_bytes()
-    with Image.open(out/"figure_300dpi.png") as image:
+    png_path = out / f"figure_{eff_dpi}dpi.png"
+    staged[out/"figure.png"] = png_path.read_bytes()
+    with Image.open(png_path) as image:
         if debug_grid:
             from sci_fig.compositor.canvas_layout import debug_grid as draw_grid
             draw_grid(image,ir,snapshot["steps"],out)

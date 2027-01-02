@@ -253,6 +253,7 @@ def audit_figure_project(
     base_dir: Optional[Path] = None,
     strict_aesthetic: bool = False,
     check_svg_geometry: bool = False,
+    export_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Run complete L1-L5 deterministic audit on a compiled figure.project/ directory.
 
@@ -403,6 +404,7 @@ def audit_figure_project(
             render_metrics=render_metrics,
             base_dir=resolve_base,
             check_svg_geometry=check_svg_geometry,
+            export_dir=export_dir,
         )
         issues.extend(pub_issues)
 

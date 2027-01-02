@@ -8,6 +8,7 @@ skeletons (exact mm slots + CVD-safe palette) with ZERO pixel copying.
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -496,13 +497,23 @@ def extract_layout_skeleton(
     Uses morphological foreground segmentation and recursive XY whitespace-gutter splitting
     to map panel boxes onto `canvas_preset` millimeters, paired with a CVD-safe color palette.
     """
-    if canvas_preset not in _CANVAS_PRESETS:
+    if not isinstance(canvas_preset, str) or re.search(r"[\x00-\x1f\x7f-\x9f]", canvas_preset):
         raise ValueError(
-            f"Unsupported canvas_preset {canvas_preset!r}; choose from {sorted(_CANVAS_PRESETS)}"
+            f"Unsupported canvas_preset {canvas_preset!r}; choose from {sorted(_CANVAS_PRESETS)} "
+            "or any SciFigureAtlas journal (e.g. 'cell_single', 'jacs_double', 'am_single')"
         )
+    from sci_fig.flow_specs import resolve_canvas_preset_mm
+
+    try:
+        cw_ch = resolve_canvas_preset_mm(canvas_preset)
+    except ValueError as exc:
+        raise ValueError(
+            f"Unsupported canvas_preset {canvas_preset!r}; choose from {sorted(_CANVAS_PRESETS)} "
+            "or any SciFigureAtlas journal (e.g. 'cell_single', 'jacs_double', 'am_single')"
+        ) from exc
     image_path = Path(image_path)
     brief = analyze_reference_image(image_path, max_colors=max_colors)
-    cw, ch = _CANVAS_PRESETS[canvas_preset]
+    cw, ch = cw_ch
 
     skel = brief["layout_skeleton"]
     uv_panels = list(skel["panels"])

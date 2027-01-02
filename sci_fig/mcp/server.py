@@ -36,7 +36,7 @@ from sci_fig.mcp.sandbox import SandboxError, WorkspaceSandbox
 from sci_fig.skills_catalog import list_skills, read_schema_v1, read_skill
 from sci_fig.validation.critique import audit_figure_project
 from sci_fig.validation.external_review import review_external_figure
-from sci_fig.validation.publication_audit import JOURNAL_PRESETS
+from sci_fig.validation.publication_audit import JOURNAL_PRESETS, canonicalize_journal_preset, is_valid_journal_preset
 from sci_fig.validation.render_audit import inspect_render_image
 
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -48,6 +48,11 @@ _MODALITY_CHOICES = ["vector_2d", "2.5d", "hybrid_3d", "full_3d"]
 _JOURNAL_CHOICES = sorted(JOURNAL_PRESETS.keys())
 _ALL_JOURNAL_CHOICES = sorted(set(JOURNAL_PRESETS.keys()) | set(CANVAS_PRESETS.keys()))
 _CANVAS_PRESET_CHOICES = sorted(CANVAS_PRESETS.keys())
+_JOURNAL_SCHEMA: Dict[str, Any] = {
+    "type": "string",
+    "minLength": 1,
+    "description": "Built-in preset (nature_single, nature_double, acs_single, ...) or any of 253 SciFigureAtlas journals (e.g. cell_single, jacs_double, am_single, science_2col).",
+}
 
 CORE_PROFILE_TOOLS: Tuple[str, ...] = (
     "figure_init",
@@ -210,7 +215,7 @@ def _build_facade_tool_specs() -> List[Dict[str, Any]]:
                     "source_dir": _path_schema(),
                     "pptx_file": _path_schema(),
                     "ref_image": _path_schema(),
-                    "journal": {"type": "string", "enum": _ALL_JOURNAL_CHOICES},
+                    "journal": _JOURNAL_SCHEMA,
                     "paper_style": {"type": "string", "minLength": 1},
                     "cols": {"type": "integer", "minimum": 1, "maximum": 12},
                     "font_pair": {"type": "string", "enum": ["en_nature", "en_serif", "cn_nature", "cn_sans"]},
@@ -234,7 +239,7 @@ def _build_facade_tool_specs() -> List[Dict[str, Any]]:
                     "autofix": {"type": "boolean"},
                     "write_back": {"type": "boolean"},
                     "quality": {"type": "string", "enum": ["preview", "final"]},
-                    "journal": {"type": "string", "enum": _ALL_JOURNAL_CHOICES},
+                    "journal": _JOURNAL_SCHEMA,
                     "paper_style": {"type": "string", "minLength": 1},
                     "changes": {"type": "array", "items": {"type": "string"}, "maxItems": 64},
                     "debug_grid": {"type": "boolean"},
@@ -263,7 +268,7 @@ def _build_facade_tool_specs() -> List[Dict[str, Any]]:
                     "backup": {"type": "boolean"},
                     "rebuild_out_dir": _path_schema(),
                     "quality": {"type": "string", "enum": ["preview", "final"]},
-                    "journal": {"type": "string", "enum": _ALL_JOURNAL_CHOICES},
+                    "journal": _JOURNAL_SCHEMA,
                     "mesh_file": _path_schema(),
                     "out_dir": _path_schema(),
                     "preset": {"type": "string", "enum": list(LOOKDEV_PRESETS)},
@@ -331,7 +336,7 @@ def _build_facade_tool_specs() -> List[Dict[str, Any]]:
                     "sync_pptx": _path_schema(),
                     "slide_index": {"type": "integer", "minimum": 0},
                     "manifest_file": _path_schema(),
-                    "journal": {"type": "string", "enum": _ALL_JOURNAL_CHOICES},
+                    "journal": _JOURNAL_SCHEMA,
                     "formats": {
                         "type": "array",
                         "items": {"type": "string", "enum": ["pdf", "png", "tiff", "tif"]},
@@ -455,7 +460,7 @@ def _build_tool_specs(profile: str = "full") -> List[Dict[str, Any]]:
                 "type": "object",
                 "properties": {
                     "project_dir": {"type": "string", "minLength": 1},
-                    "journal": {"type": "string", "enum": _JOURNAL_CHOICES},
+                    "journal": _JOURNAL_SCHEMA,
                     "base_dir": {"type": "string", "minLength": 1},
                     "out": {"type": "string", "minLength": 1},
                     "strict": {"type": "boolean"},
@@ -474,7 +479,7 @@ def _build_tool_specs(profile: str = "full") -> List[Dict[str, Any]]:
                     "max_colors": {"type": "integer", "minimum": 1, "maximum": 12},
                     "out": {"type": "string", "minLength": 1},
                     "skeleton_out": {"type": "string", "minLength": 1},
-                    "canvas_preset": {"type": "string", "enum": _CANVAS_PRESET_CHOICES},
+                    "canvas_preset": _JOURNAL_SCHEMA,
                 },
                 "required": ["image_path"],
                 "additionalProperties": False,
@@ -529,7 +534,7 @@ def _build_high_level_tool_specs() -> List[Dict[str, Any]]:
                 {
                     "autofix": {"type": "boolean"},
                     "write_back": {"type": "boolean"},
-                    "journal": {"type": "string", "enum": _ALL_JOURNAL_CHOICES},
+                    "journal": _JOURNAL_SCHEMA,
                     "debug_grid": {"type": "boolean"},
                 }
             )
@@ -575,11 +580,11 @@ def _build_high_level_tool_specs() -> List[Dict[str, Any]]:
     out.append({"name": "critique_figure", "description": "Inspect rendered pixels and audit available Figure IR with suggested fixes.",
                 "inputSchema": {"type": "object", "properties": {
                     "out_dir": _path_schema(), "image": _path_schema(),
-                    "journal": {"type": "string", "enum": _JOURNAL_CHOICES}},
+                    "journal": _JOURNAL_SCHEMA},
                     "required": ["out_dir"], "additionalProperties": False}})
     out.append({"name": "review_external_figure", "description": "Review a five-format project directory or finished PNG, TIFF, PDF, SVG or PPTX directly, without YAML or compilation.",
                 "inputSchema": {"type": "object", "properties": {
-                    "figure_file": _path_schema(), "journal": {"type": "string", "enum": [*_JOURNAL_CHOICES, "thesis_a4", "slide_16x9"]},
+                    "figure_file": _path_schema(), "journal": _JOURNAL_SCHEMA,
                     "target_width_mm": {"type": "number", "exclusiveMinimum": 0}},
                     "required": ["figure_file"], "additionalProperties": False}})
     return out
@@ -1252,9 +1257,21 @@ class McpServer:
             if not (image == out_dir or image.is_relative_to(out_dir)):
                 raise SandboxError("PATH_OUTSIDE_WORKSPACE", "inspect_render image must be inside out_dir")
         else:
-            candidates = ("figure_300dpi.png", "asset.png", "figure.png", "asset_preview.png", "figure_preview.png")
+            ir_dpi_cand: list[str] = []
+            ir_path = self.sandbox.resolve_path(str(out_dir / "figure_ir.json"), expect_dir=False)
+            if ir_path.is_file():
+                try:
+                    loaded_ir = json.loads(ir_path.read_text(encoding="utf-8"))
+                    meta_obj = loaded_ir.get("meta") if isinstance(loaded_ir, dict) else None
+                    raw_dpi = meta_obj.get("dpi") if isinstance(meta_obj, dict) else None
+                    if isinstance(raw_dpi, int) and not isinstance(raw_dpi, bool) and raw_dpi > 0:
+                        ir_dpi_cand.append(f"figure_{raw_dpi}dpi.png")
+                except (OSError, ValueError, TypeError):
+                    pass
+            dyn_pngs = sorted(p.name for p in out_dir.glob("figure_*dpi.png") if p.is_file())
+            candidates = (*ir_dpi_cand, "figure.png", "figure_300dpi.png", *dyn_pngs, "asset.png", "asset_preview.png", "figure_preview.png")
             image = None
-            for name in candidates:
+            for name in dict.fromkeys(candidates):
                 candidate = self.sandbox.resolve_path(str(out_dir / name), expect_dir=False)
                 if candidate.is_file():
                     image = candidate
@@ -1476,7 +1493,7 @@ class McpServer:
         ):
             raise SandboxError("PROTECTED_OUTPUT_PATH", "Output path cannot overwrite input reference image")
 
-        canvas_preset = journal if journal in CANVAS_PRESETS else "nature_double"
+        canvas_preset = journal
         brief = analyze_reference_image(ref_path)
         ps = reference_brief_to_paper_style(brief)
         save_paper_style(paper_style_yaml, ps)
@@ -1771,7 +1788,7 @@ class McpServer:
                 journal=journal,
             )
 
-        audit_journal = journal if journal in JOURNAL_PRESETS else "custom"
+        audit_journal = journal if is_valid_journal_preset(journal, allow_canvas=False) else "custom"
         rel_out = self.sandbox.to_rel_posix(out_dir)
         critique = self._tool_critique_figure(
             {"out_dir": args["out_dir"], "journal": audit_journal},
@@ -2044,6 +2061,24 @@ class McpServer:
                 },
                 True,
             )
+
+        # Centralized fail-closed journal / canvas_preset validation BEFORE any handler writes/builds/syncs
+        if isinstance(args, dict):
+            for field_name in ("journal", "canvas_preset"):
+                if field_name in args and args[field_name] is not None:
+                    allow_canvas = True if field_name == "canvas_preset" else (name not in ("audit", "critique_figure"))
+                    try:
+                        canon_j = canonicalize_journal_preset(str(args[field_name]), allow_canvas=allow_canvas)
+                    except ValueError as exc:
+                        return (
+                            {
+                                "ok": False,
+                                "error_code": "INVALID_ARGUMENTS",
+                                "message": sanitize(str(exc)),
+                            },
+                            True,
+                        )
+                    args = {**args, field_name: canon_j}
 
         handlers = {
             "figure_init": self._tool_figure_init,

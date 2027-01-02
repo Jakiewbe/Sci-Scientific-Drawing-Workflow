@@ -33,13 +33,32 @@ from sci_fig.validation.color_audit import (
     wcag_contrast_ratio,
 )
 from sci_fig.validation.publication_audit import (
-    JOURNAL_PRESETS, _extract_pptx_run_font_name, _extract_pptx_run_font_pt,
+    JOURNAL_PRESETS, resolve_journal_preset, _extract_pptx_run_font_name, _extract_pptx_run_font_pt,
     _get_svg_prop, _is_svg_element_hidden, _iter_pptx_shapes, _parse_svg_font_size_user,
     _parse_svg_length_mm, _parse_svg_transform_mat2, _mat2_mul,
 )
 
 PRESETS = {**JOURNAL_PRESETS, "thesis_a4": {"max_width_mm": 150, "rec_font_pt": 8},
            "slide_16x9": {"max_width_mm": 338.67, "rec_font_pt": 8}}
+
+
+def _resolve_review_preset(journal: str) -> dict | None:
+    if not isinstance(journal, str) or re.search(r"[\x00-\x1f\x7f-\x9f]", journal):
+        return None
+    key = journal.strip()
+    if key in PRESETS:
+        return PRESETS[key]
+    low = key.lower()
+    if low in PRESETS:
+        return PRESETS[low]
+    try:
+        return resolve_journal_preset(journal)
+    except ValueError:
+        return None
+
+
+def _ref_width_mm(spec: dict) -> float:
+    return float(spec.get("target_width_mm") or spec.get("max_width_mm") or spec.get("min_width_mm") or 183.0)
 
 _CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 _CSS_HEX_ESC_RE = re.compile(r"\\([0-9a-fA-F]{1,6})\s?")
@@ -108,10 +127,15 @@ def _finding(code, message, action, severity="warning"):
     return {"code": code, "severity": severity, "message": message, "suggested_action": action}
 
 
-def _check_ppi(ppi, findings, name):
-    if ppi < 300:
-        findings.append(_finding("EFFECTIVE_PPI_BELOW_FLOOR", f"{name} yields {ppi:.1f} PPI at its target size.",
-                                 f"Use at least {math.ceil(300 / ppi * 100)}% of the source pixel dimensions or reduce print size to {ppi/3:.1f}% for 300 PPI." if ppi > 0 else "Provide an image with positive pixel dimensions."))
+def _check_ppi(ppi, findings, name, *, min_dpi=300, rec_dpi=None):
+    floor = float(min_dpi or 300)
+    if ppi < floor:
+        findings.append(_finding("EFFECTIVE_PPI_BELOW_FLOOR", f"{name} yields {ppi:.1f} PPI at its target size (minimum {floor:g} PPI).",
+                                 f"Use at least {math.ceil(floor / ppi * 100)}% of the source pixel dimensions or reduce print size to {ppi * 100.0 / floor:.1f}% for {floor:g} PPI." if ppi > 0 else "Provide an image with positive pixel dimensions."))
+    elif rec_dpi is not None and float(rec_dpi) > floor and ppi < float(rec_dpi):
+        rec = float(rec_dpi)
+        findings.append(_finding("EFFECTIVE_PPI_BELOW_RECOMMENDED", f"{name} yields {ppi:.1f} PPI, below the journal's recommended {rec:g} PPI.",
+                                 f"Re-export at {rec:g} PPI for the target print width when submitting high-detail figures."))
 
 
 def _palette(colors, findings):
@@ -138,18 +162,26 @@ def _review_image(path, spec, width, findings, *, check_text_residue=True, expec
         mode = source.mode
         if mode not in ("RGB","RGBA"):
             findings.append(_finding("RASTER_COLOR_MODE",f"Raster mode is {mode}.","Supply an RGB or RGBA master."))
-        expected = expected_dpi if expected_dpi is not None else (600 if path.suffix.lower() in (".tiff",".tif") else 300)
+        ref_w = _ref_width_mm(spec)
+        expected = expected_dpi if expected_dpi is not None else (600 if path.suffix.lower() in (".tiff",".tif") else int(spec.get("min_dpi", 300)))
         if path.suffix.lower() in (".tiff",".tif",".png"):
             if not dpi or len(dpi)!=2 or any(not math.isfinite(v) or abs(v-expected)>1 for v in dpi):
                 findings.append(_finding("DPI_METADATA_MISMATCH",f"Expected {expected} DPI, found {dpi}.",
                                          "Export with matching resolution metadata."))
-            if (width or expected==600) and source.width+1 < expected*(width or spec["max_width_mm"])/25.4:
+            if (width or expected==600) and source.width+1 < expected*(width or ref_w)/25.4:
                 findings.append(_finding("RASTER_PIXEL_BUDGET", f"Too few pixels for {expected} DPI at target width.",
                                          "Render at the intended physical width."))
         im = ImageOps.exif_transpose(source)
         pixels = list(im.size)
-        ppi = im.width * 25.4 / (width or spec["max_width_mm"])
-        _check_ppi(ppi, findings, "Raster")
+        if width is not None:
+            max_w = spec.get("max_width_mm")
+            min_w = spec.get("min_width_mm")
+            if max_w is not None and float(width) > float(max_w) + 0.5:
+                findings.append(_finding("RASTER_WIDTH_EXCEEDED", f"Target width ({float(width):.1f} mm) exceeds selected column ({max_w} mm).", "Reduce target print width to fit journal column limit."))
+            if min_w is not None and float(width) < float(min_w) - 0.5:
+                findings.append(_finding("RASTER_WIDTH_BELOW_MIN", f"Target width ({float(width):.1f} mm) is below journal minimum ({min_w} mm).", "Increase target print width to meet journal minimum."))
+        ppi = im.width * 25.4 / (width or ref_w)
+        _check_ppi(ppi, findings, "Raster", min_dpi=spec.get("min_dpi", 300), rec_dpi=spec.get("rec_dpi"))
         im.thumbnail((1024, 1024))
         rgba = im.convert("RGBA")
         rgb = Image.new("RGB", im.size, "white")
@@ -209,7 +241,7 @@ def _review_image(path, spec, width, findings, *, check_text_residue=True, expec
                 "Strip baked-in raster text from the baseplate and add editable text labels via free_canvas overlays.",
             ))
     return {"format": "raster", "color_mode":mode, "pixels": pixels, "declared_dpi": dpi,
-            "target_width_mm": width or spec["max_width_mm"], "effective_ppi": round(ppi, 2),
+            "target_width_mm": width or ref_w, "effective_ppi": round(ppi, 2),
             "sample_pixels": list(im.size), "edge_margin_sample_px": margin, "foreground_bbox_fraction": round(occupancy, 4),
             "foreground_background_contrast": round(contrast, 2) if contrast is not None else None,
             "foreground_ink_contrast": round(ink_contrast, 2) if ink_contrast is not None else None,
@@ -228,8 +260,9 @@ def _typography(fonts, sizes, spec, findings):
             "median_font_pt": round(median(sizes), 2) if sizes else None}
 
 
-def _hierarchy(labels, findings):
+def _hierarchy(labels, findings, spec=None):
     roles = {"panel":[], "title":[], "annotation":[]}
+    panel_texts = []
     # Named panels disambiguate single-letter axis ticks (e.g. X, Y, R, S).
     named = any(name.lower().startswith("panel") and re.fullmatch(r"\(?[a-zA-Z]\)?[.)]?", value.strip())
                 for name, value, _ in labels)
@@ -237,10 +270,39 @@ def _hierarchy(labels, findings):
         panel = (not named or name.lower().startswith("panel")) and re.fullmatch(r"\(?[a-zA-Z]\)?[.)]?",value.strip())
         role = "panel" if panel else "title" if re.search("title|heading",name,re.I) else "annotation"
         roles[role].append(size)
+        if panel:
+            panel_texts.append((value.strip(), size))
     summary = {role:round(median(sizes),2) for role,sizes in roles.items() if sizes}
     if any(a+.05<b for a,b in zip(list(summary.values()),list(summary.values())[1:])):
         findings.append(_finding("FONT_HIERARCHY",f"Median font sizes by inferred role: {summary}.",
                                  "Check panel letters, titles and annotations in descending order."))
+    if isinstance(spec, dict) and panel_texts:
+        expected_policy = spec.get("panel_tag_case_policy") or spec.get("panel_tag_case")
+        letters = [(re.sub(r"[^A-Za-z]", "", txt), sz) for txt, sz in panel_texts]
+        letters = [(ch, sz) for ch, sz in letters if ch]
+        if expected_policy == "either_bold":
+            pass  # Official guideline explicitly permits either bold lowercase (a, b, c) or uppercase (A, B, C)
+        elif expected_policy in ("upper_bold", "paren_upper") and any(ch.islower() for ch, _ in letters):
+            findings.append(_finding(
+                "PANEL_LABEL_CASE_MISMATCH",
+                f"Detected lowercase panel label(s) where journal expects uppercase ({spec.get('panel_label_style', expected_policy)}).",
+                "Convert panel tags to uppercase bold letters (A, B, C).",
+            ))
+        elif expected_policy in ("lower_bold", "paren_lower") and any(ch.isupper() for ch, _ in letters):
+            findings.append(_finding(
+                "PANEL_LABEL_CASE_MISMATCH",
+                f"Detected uppercase panel label(s) where journal expects lowercase ({spec.get('panel_label_style', expected_policy)}).",
+                "Convert panel tags to lowercase bold letters (a, b, c).",
+            ))
+        req_panel_pt = spec.get("panel_label_font_pt")
+        if req_panel_pt is not None:
+            min_panel_pt = min(sz for _, sz in panel_texts)
+            if min_panel_pt < float(req_panel_pt) - 0.05:
+                findings.append(_finding(
+                    "PANEL_LABEL_FONT_TOO_SMALL",
+                    f"Panel label size is {min_panel_pt:.2f} pt, below journal requirement ({float(req_panel_pt):g} pt).",
+                    f"Increase panel label font size to at least {float(req_panel_pt):g} pt.",
+                ))
     return summary
 
 
@@ -312,7 +374,7 @@ def _review_pptx(path, spec, width, findings):
             images.append({"slide": page, "name": sh.name, "pixels": [pw, ph],
                            "visible_pixels": [round(vw, 2), round(vh, 2)], "size_mm": [round(w, 2), round(h, 2)],
                            "effective_ppi": round(ppi, 2), "stretched": stretched})
-            _check_ppi(ppi, findings, f"Slide {page}, picture {len(page_images)}")
+            _check_ppi(ppi, findings, f"Slide {page}, picture {len(page_images)}", min_dpi=spec.get("min_dpi", 300), rec_dpi=spec.get("rec_dpi"))
             if stretched:
                 findings.append(_finding("IMAGE_ASPECT_STRETCHED", f"Picture {len(page_images)} on slide {page} exceeds 3% distortion.",
                                          "Lock the aspect ratio or crop the picture to fit."))
@@ -325,7 +387,7 @@ def _review_pptx(path, spec, width, findings):
     if any(p["native_text_shapes"] for p in pages) and (not fonts or not sizes):
         findings.append(_finding("FONT_INHERITED", "Some text metrics require theme resolution.", "Verify inherited styles in PowerPoint."))
     return {"format": "pptx", "size_mm":[prs.slide_width/36000,prs.slide_height/36000],
-            "font_hierarchy_pt":_hierarchy(labels,findings), "slides": len(pages), "pages": pages, "images": images,
+            "font_hierarchy_pt":_hierarchy(labels,findings,spec), "slides": len(pages), "pages": pages, "images": images,
             "native_text_shapes": sum(p["native_text_shapes"] for p in pages),
             "native_vector_shapes": sum(p["native_vector_shapes"] for p in pages), **_typography(fonts, sizes, spec, findings)}
 
@@ -343,9 +405,14 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
     w, h = physical(root.get("width")), physical(root.get("height"))
     if not w or not h:
         findings.append(_finding("SVG_SIZE_MISSING", "No explicit physical size.", "Set width and height in mm."))
-    if w and w > spec["max_width_mm"]+.5 and not width:
-        findings.append(_finding("SVG_WIDTH_EXCEEDED", "SVG exceeds the selected column.", "Check the final print size."))
-    mm = (width or w or spec["max_width_mm"])/vb[2]
+    max_w = spec.get("max_width_mm")
+    min_w = spec.get("min_width_mm")
+    eff_w = width or w
+    if eff_w and max_w is not None and eff_w > float(max_w)+.5:
+        findings.append(_finding("SVG_WIDTH_EXCEEDED", f"SVG width ({eff_w:.1f} mm) exceeds selected column ({max_w} mm).", "Check the final print size."))
+    if eff_w and min_w is not None and eff_w < float(min_w)-.5:
+        findings.append(_finding("SVG_WIDTH_BELOW_MIN", f"SVG width ({eff_w:.1f} mm) is below journal minimum ({min_w} mm).", "Increase figure width to meet the journal minimum."))
+    mm = (width or w or _ref_width_mm(spec))/vb[2]
     if w and h:
         mm = min(w/vb[2], h/vb[3]) * (width/w if width else 1)
     fonts, sizes, colors = set(), [], Counter()
@@ -563,7 +630,7 @@ def _review_svg(path, spec, width, findings, *, check_svg_geometry=False):
                         "Inspect SVG markup and headless Chrome/Edge CDP health, then re-run SVG geometry audit.",
                         "error",
                     ))
-    return {"format": "svg", "font_hierarchy_pt":_hierarchy(labels,findings), "view_box": vb, "size_mm": [w, h], "text_count": tags["text"],
+    return {"format": "svg", "font_hierarchy_pt":_hierarchy(labels,findings,spec), "view_box": vb, "size_mm": [w, h], "text_count": tags["text"],
             "path_count": tags["path"], "image_count": tags["image"], "external_links": external,
             "svg11_illustrator_issues": dict(svg11_hits),
             **extra,
@@ -610,7 +677,7 @@ def _review_pdf(path, spec, width, findings):
                         mode = str(space[0] if isinstance(space,list) else space).lstrip("/").removeprefix("Device")
                     images.append(dict(effective_ppi=round(ppi,2),color_mode=mode))
                     colors.add(mode)
-                    _check_ppi(ppi,findings,"PDF image")
+                    _check_ppi(ppi,findings,"PDF image", min_dpi=spec.get("min_dpi", 300), rec_dpi=spec.get("rec_dpi"))
     try:
         reader = PdfReader(path)
         for page in reader.pages:
@@ -627,8 +694,13 @@ def _review_pdf(path, spec, width, findings):
             raise ValueError("Empty PDF")
     except (PyPdfError,IndexError,TypeError,ZeroDivisionError) as exc:
         raise ValueError("Invalid PDF") from exc
-    if len(pages)!=1 or (not width and pages[0][0]>spec["max_width_mm"]+1):
+    max_w = spec.get("max_width_mm")
+    min_w = spec.get("min_width_mm")
+    eff_pdf_w = width or pages[0][0]
+    if len(pages)!=1 or (max_w is not None and eff_pdf_w>float(max_w)+1):
         findings.append(_finding("PDF_PAGE_GEOMETRY","Unexpected page count or width.","Check page size and margins."))
+    if len(pages)==1 and min_w is not None and eff_pdf_w<float(min_w)-1:
+        findings.append(_finding("PDF_WIDTH_BELOW_MIN",f"PDF width ({eff_pdf_w:.1f} mm) is below journal minimum ({min_w} mm).","Increase page width to meet the journal minimum."))
     if any("CMYK" in c for c in colors):
         findings.append(_finding("PDF_COLOR_MODE","Detected CMYK content.","Check the publication color workflow."))
     return dict(format="pdf",page_count=len(pages),size_mm=pages[0],images=images,color_modes=sorted(colors))
@@ -692,6 +764,16 @@ def _review_directory(
             and proj_receipt.get("source_svg_sha256") == svg_sha
         )
 
+        def _resolve_entry_dpi(entry_obj, fname_str, fallback_dpi):
+            if isinstance(entry_obj, dict):
+                ed = entry_obj.get("dpi")
+                if isinstance(ed, int) and not isinstance(ed, bool) and ed > 0:
+                    return ed
+            m_dpi = re.search(r"_(\d+)dpi\.", str(fname_str), re.I)
+            if m_dpi:
+                return int(m_dpi.group(1))
+            return fallback_dpi
+
         def _safe_export_file(fmt_key, fallbacks, *, allow_proj_fallback=False):
             entry = outputs.get(fmt_key)
             if isinstance(entry, dict) and isinstance(entry.get("filename"), str):
@@ -699,7 +781,7 @@ def _review_directory(
                 if Path(fname).name == fname and ":" not in fname:
                     cand = exp_root / fname
                     if cand.resolve().is_relative_to(exp_root):
-                        return cand, exp_root, entry, eff_export_dpi
+                        return cand, exp_root, entry, _resolve_entry_dpi(entry, fname, eff_export_dpi)
             if allow_proj_fallback and proj_receipt_fresh:
                 p_entry = proj_outputs.get(fmt_key)
                 if isinstance(p_entry, dict) and isinstance(p_entry.get("filename"), str):
@@ -709,11 +791,11 @@ def _review_directory(
                         if cand.is_file() and cand.resolve().is_relative_to(proj_root):
                             p_dpi = proj_receipt.get("dpi")
                             eff_p_dpi = p_dpi if (isinstance(p_dpi, int) and not isinstance(p_dpi, bool) and p_dpi > 0) else 300
-                            return cand, proj_root, p_entry, eff_p_dpi
+                            return cand, proj_root, p_entry, _resolve_entry_dpi(p_entry, fname, eff_p_dpi)
             for fb in fallbacks:
                 cand = exp_root / fb
                 if cand.is_file() and cand.resolve().is_relative_to(exp_root):
-                    return cand, exp_root, entry if isinstance(entry, dict) else None, eff_export_dpi
+                    return cand, exp_root, entry if isinstance(entry, dict) else None, _resolve_entry_dpi(entry, fb, eff_export_dpi)
             return exp_root / fallbacks[0], exp_root, entry if isinstance(entry, dict) else None, eff_export_dpi
 
         pdf_file, pdf_bound, pdf_entry, _ = _safe_export_file("pdf", ("figure.pdf",), allow_proj_fallback=True)
@@ -806,14 +888,58 @@ def _review_directory(
             findings.extend(dict(item, file=f.name) for item in report["findings"])
         return dict(format="project", export_dir=str(exp_root), reviewed_files=reviewed_files, files=reports)
 
+    ir_dpi = 300
+    ir_file = path / "figure_ir.json"
+    if ir_file.is_file() and ir_file.resolve().is_relative_to(path.resolve()):
+        try:
+            loaded_ir = json.loads(ir_file.read_text(encoding="utf8"))
+            meta_obj = loaded_ir.get("meta") if isinstance(loaded_ir, dict) else None
+            raw_ir_dpi = meta_obj.get("dpi") if isinstance(meta_obj, dict) else None
+            if isinstance(raw_ir_dpi, int) and not isinstance(raw_ir_dpi, bool) and raw_ir_dpi > 0:
+                ir_dpi = raw_ir_dpi
+        except (OSError, ValueError, TypeError):
+            pass
+
+    png_name = f"figure_{ir_dpi}dpi.png"
+    png_expected_dpi = ir_dpi
+    if not (path / png_name).is_file():
+        if (path / "figure_300dpi.png").is_file():
+            png_name = "figure_300dpi.png"
+            png_expected_dpi = 300
+        elif (path / "figure.png").is_file():
+            png_name = "figure.png"
+            png_expected_dpi = ir_dpi
+
     files = {"svg":"figure_editable.svg","pptx":"figure_editable.pptx","pdf":"figure.pdf",
-             "png":"figure_300dpi.png","tiff":"figure_600dpi.tiff"}
+             "png":png_name,"tiff":"figure_600dpi.tiff"}
     # Prefer an explicitly assembled delivery. The CLI exports into exports/
     # by default, where a previous revision may still have a different TIFF.
-    for candidate in ("figure_600dpi.tiff", "figure_600dpi.tif", "exports/figure_600dpi.tif"):
+    exp_sub_tiffs = (
+        sorted(
+            f"exports/{p.name}"
+            for p in (path / "exports").glob("figure_*dpi.tif*")
+            if p.is_file()
+        )
+        if (path / "exports").is_dir()
+        else []
+    )
+    tiff_candidates = [
+        f"figure_{ir_dpi}dpi.tiff",
+        f"figure_{ir_dpi}dpi.tif",
+        "figure_600dpi.tiff",
+        "figure_600dpi.tif",
+        f"exports/figure_{ir_dpi}dpi.tif",
+        f"exports/figure_{ir_dpi}dpi.tiff",
+        "exports/figure_600dpi.tif",
+        "exports/figure_600dpi.tiff",
+        *exp_sub_tiffs,
+    ]
+    for candidate in dict.fromkeys(tiff_candidates):
         if (path / candidate).exists():
             files["tiff"] = candidate
             break
+    tiff_m = re.search(r"_(\d+)dpi\.tiff?$", files["tiff"], re.I)
+    tiff_expected_dpi = int(tiff_m.group(1)) if tiff_m else 600
     reports = {}
     physical = None
     for kind,filename in files.items():
@@ -821,7 +947,7 @@ def _review_directory(
         if not f.is_file() or not f.resolve().is_relative_to(path.resolve()):
             findings.append(_finding("MISSING_DELIVERABLE",filename,"Supply the missing file. For TIFF run scidrawing export <project> --formats tiff --dpi 600.","error"))
             continue
-        if filename == "exports/figure_600dpi.tif":
+        if filename.startswith("exports/"):
             manifest = f.with_name("export_manifest.json")
             svg = path / files["svg"]
             try:
@@ -838,11 +964,13 @@ def _review_directory(
                 findings.append(_finding("EXPORT_MISMATCH", "Cannot verify the exported TIFF against this SVG.",
                                          "Run scidrawing export <project> --formats tiff --dpi 600 again.", "error"))
                 continue
+        kind_dpi = tiff_expected_dpi if kind == "tiff" else (png_expected_dpi if kind == "png" else None)
         report = review_external_figure(
             f,
             journal=journal,
             target_width_mm=width or (physical[0] if physical else None),
             check_svg_geometry=check_svg_geometry if kind == "svg" else False,
+            expected_dpi=kind_dpi,
             _standalone=False,
         )
         metrics = report["metrics"]
@@ -851,7 +979,7 @@ def _review_directory(
             physical = metrics["size_mm"]
         if physical and (metrics.get("pixels") or metrics.get("size_mm") and all(metrics["size_mm"])):
             if "pixels" in metrics:
-                dpi = 600 if kind=="tiff" else 300
+                dpi = kind_dpi or (600 if kind=="tiff" else 300)
                 mismatch = any(abs(v-mm*dpi/25.4)>1.1 for v,mm in zip(metrics["pixels"],physical))
             else:
                 mismatch = any(abs(v-mm)>(1 if kind=="pdf" else .1) for v,mm in zip(metrics["size_mm"],physical))
@@ -887,8 +1015,9 @@ def review_external_figure(
         }.get(suffix)
     )
     findings, metrics = [], {}
-    if journal not in PRESETS or (target_width_mm is not None and
-                                  (not math.isfinite(target_width_mm) or target_width_mm <= 0)):
+    preset_spec = _resolve_review_preset(journal)
+    if preset_spec is None or (target_width_mm is not None and
+                               (not math.isfinite(target_width_mm) or target_width_mm <= 0)):
         findings.append(_finding("INVALID_TARGET", "Invalid review target.", "Choose a preset and a positive width.", "error"))
     elif path.is_dir():
         metrics = _review_directory(
@@ -908,7 +1037,7 @@ def review_external_figure(
         findings.append(_finding("UNSUPPORTED_FORMAT", f"Unsupported external figure extension: {suffix!r}.", "Use PNG, JPEG, TIFF, WebP, SVG, PDF, PPTX or a project directory.", "error"))
     else:
         try:
-            metrics = inspect(path, PRESETS[journal], target_width_mm, findings)
+            metrics = inspect(path, preset_spec, target_width_mm, findings)
         except (OSError, ValueError, ET.ParseError, RecursionError, KeyError, OverflowError, BadZipFile, PackageNotFoundError):
             findings.append(_finding("UNREADABLE_FIGURE", "The input could not be parsed.", "Check the format and re-export the file.", "error"))
     status = "FAIL" if any(f["severity"] == "error" for f in findings) else ("WARN" if findings else "PASS")

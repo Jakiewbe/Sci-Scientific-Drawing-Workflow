@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -32,7 +33,7 @@ from sci_fig.export.publication import (
 from sci_fig.flow_specs import CANVAS_PRESETS, build_flow, load_flow_spec
 from sci_fig.validation.critique import audit_figure_project
 from sci_fig.validation.external_review import review_external_figure
-from sci_fig.validation.publication_audit import JOURNAL_PRESETS, _iter_pptx_shapes
+from sci_fig.validation.publication_audit import JOURNAL_PRESETS, canonicalize_journal_preset, is_valid_journal_preset, _iter_pptx_shapes
 from sci_fig.validation.text_manifest import load_text_manifest, verify_text_manifest
 from sci_fig.yaml_roundtrip import _backup_path_for
 
@@ -599,10 +600,12 @@ def verify_delivery_bundle(
     (including custom `export_dir`), and unified 5-format cryptographic hash parity.
     """
     proj = Path(project_dir)
-    if journal not in _ALL_JOURNAL_PRESETS:
-        raise ValueError(f"Unsupported journal preset {journal!r}; choose from {sorted(_ALL_JOURNAL_PRESETS)}")
+    try:
+        journal = canonicalize_journal_preset(journal, allow_canvas=True)
+    except ValueError as exc:
+        raise ValueError(f"Unsupported journal preset {journal!r}; choose from {sorted(_ALL_JOURNAL_PRESETS)} or a SciFigureAtlas journal") from exc
     target_export_dir = Path(export_dir) if export_dir is not None else (proj / "exports")
-    audit_journal = journal if journal in JOURNAL_PRESETS else "custom"
+    audit_journal = journal if is_valid_journal_preset(journal, allow_canvas=False) else "custom"
 
     if audit_report is None:
         audit_report = audit_figure_project(
@@ -610,6 +613,7 @@ def verify_delivery_bundle(
             journal_preset=audit_journal,
             base_dir=base_dir or proj,
             check_svg_geometry=check_svg_geometry,
+            export_dir=target_export_dir,
         )
 
     if text_manifest_report is None and manifest_path is not None:
@@ -746,8 +750,10 @@ def deliver_project(
     proj = Path(project_dir)
     if not proj.is_dir():
         raise FileNotFoundError(f"Project directory not found: {proj}")
-    if journal not in _ALL_JOURNAL_PRESETS:
-        raise ValueError(f"Unsupported journal preset {journal!r}; choose from {sorted(_ALL_JOURNAL_PRESETS)}")
+    try:
+        journal = canonicalize_journal_preset(journal, allow_canvas=True)
+    except ValueError as exc:
+        raise ValueError(f"Unsupported journal preset {journal!r}; choose from {sorted(_ALL_JOURNAL_PRESETS)} or a SciFigureAtlas journal") from exc
     if not isinstance(dpi, int) or isinstance(dpi, bool) or not (MIN_EXPORT_DPI <= dpi <= MAX_EXPORT_DPI):
         raise ValueError(f"EXPORT_INVALID_DPI dpi must be int in [{MIN_EXPORT_DPI}, {MAX_EXPORT_DPI}], got {dpi!r}")
     norm_formats = _normalize_formats(formats)
@@ -852,13 +858,86 @@ def deliver_project(
         if verified["delivery_ready"]:
             staged_files = _collect_dir_files(stage_exp, target_export_dir)
 
-            # Stage missing standard root PDF / 300 DPI PNG inside a temporary dir so they commit
+            # When exporting directly into project_dir (`export_dir == proj`), preserve untouched fresh
+            # format receipts (e.g. pdf/png exported from identical SVG) from existing project
+            # export_manifest.json, preserving per-format DPI (entry DPI > filename DPI > top-level DPI).
+            if exp_res == proj.resolve() and prev_manifest.is_file():
+                staged_man_key = target_export_dir / "export_manifest.json"
+                if staged_man_key in staged_files:
+                    def _pick_fmt_dpi(ent_dict: Dict[str, Any], top_dpi: Any) -> Optional[int]:
+                        raw_ed = ent_dict.get("dpi")
+                        if isinstance(raw_ed, int) and not isinstance(raw_ed, bool) and raw_ed > 0:
+                            return raw_ed
+                        fn_val = ent_dict.get("filename")
+                        if isinstance(fn_val, str):
+                            m_fn = re.search(r"_(\d+)dpi\.", fn_val, re.I)
+                            if m_fn:
+                                return int(m_fn.group(1))
+                        if isinstance(top_dpi, int) and not isinstance(top_dpi, bool) and top_dpi > 0:
+                            return top_dpi
+                        return None
+
+                    prev_m = json.loads(prev_manifest.read_text(encoding="utf-8"))
+                    new_m = json.loads(staged_files[staged_man_key].decode("utf-8"))
+                    if (
+                        isinstance(prev_m, dict)
+                        and isinstance(new_m, dict)
+                        and cur_svg_sha
+                        and prev_m.get("source_svg_sha256") == cur_svg_sha
+                        and isinstance(prev_m.get("outputs"), dict)
+                        and isinstance(new_m.get("outputs"), dict)
+                    ):
+                        prev_dpi = prev_m.get("dpi")
+                        new_dpi = new_m.get("dpi")
+                        merged_outs: Dict[str, Any] = {}
+                        for fmt_k, fmt_v in prev_m["outputs"].items():
+                            if isinstance(fmt_v, dict):
+                                ent = dict(fmt_v)
+                                eff_d = _pick_fmt_dpi(ent, prev_dpi)
+                                if eff_d is not None:
+                                    ent["dpi"] = eff_d
+                                merged_outs[fmt_k] = ent
+                            else:
+                                merged_outs[fmt_k] = fmt_v
+                        for fmt_k, fmt_v in new_m["outputs"].items():
+                            if isinstance(fmt_v, dict):
+                                ent = dict(fmt_v)
+                                eff_d = _pick_fmt_dpi(ent, new_dpi)
+                                if eff_d is not None:
+                                    ent["dpi"] = eff_d
+                                merged_outs[fmt_k] = ent
+                            else:
+                                merged_outs[fmt_k] = fmt_v
+                        new_m["outputs"] = merged_outs
+                        prev_fmts = [f for f in (prev_m.get("formats") or []) if isinstance(f, str)] if isinstance(prev_m.get("formats"), list) else []
+                        new_fmts = [f for f in (new_m.get("formats") or []) if isinstance(f, str)] if isinstance(new_m.get("formats"), list) else []
+                        out_keys = [k for k in merged_outs.keys() if isinstance(k, str)]
+                        new_m["formats"] = list(dict.fromkeys([*prev_fmts, *new_fmts, *out_keys]))
+                        staged_files[staged_man_key] = (
+                            json.dumps(new_m, indent=2, ensure_ascii=False) + "\n"
+                        ).encode("utf-8")
+
+            # Stage missing standard root PDF / PNG inside a temporary dir so they commit
             # atomically with target_export_dir (zero partial mutations to proj on failure).
             if export_dir is None:
+                root_png_dpi = 300
+                try:
+                    if is_valid_journal_preset(journal, allow_canvas=False):
+                        from sci_fig.validation.publication_audit import resolve_journal_preset
+                        root_png_dpi = max(300, int(resolve_journal_preset(journal).get("min_dpi", 300)))
+                except Exception:
+                    root_png_dpi = 300
+                root_png_name = f"figure_{root_png_dpi}dpi.png"
+                # Only generate a missing root PNG when NO root figure_*dpi.png exists yet;
+                # never overwrite or delete an already-verified root PNG after verify_delivery_bundle.
+                has_root_png = proj.is_dir() and any(
+                    cand_png.is_file() and bool(re.fullmatch(r"figure_\d+dpi\.png", cand_png.name, re.I))
+                    for cand_png in proj.iterdir()
+                )
                 missing_root = [
                     fmt
-                    for fmt, fname in (("pdf", "figure.pdf"), ("png", "figure_300dpi.png"))
-                    if not (proj / fname).is_file()
+                    for fmt, exists in (("pdf", (proj / "figure.pdf").is_file()), ("png", has_root_png))
+                    if not exists
                 ]
                 if missing_root:
                     stage_root_exp = Path(
@@ -868,13 +947,13 @@ def deliver_project(
                         export_figure_project(
                             proj,
                             formats=missing_root,
-                            dpi=300,
+                            dpi=root_png_dpi,
                             out_dir=stage_root_exp,
                             lock_timeout_sec=lock_timeout_sec,
                             allow_draft=allow_draft,
                             fast_preview=False,
                         )
-                        for fmt, fname in (("pdf", "figure.pdf"), ("png", "figure_300dpi.png")):
+                        for fmt, fname in (("pdf", "figure.pdf"), ("png", root_png_name)):
                             if fmt in missing_root and (stage_root_exp / fname).is_file():
                                 staged_files[proj / fname] = (stage_root_exp / fname).read_bytes()
                         # Reconcile root export_manifest.json atomically if generated
@@ -893,10 +972,12 @@ def deliver_project(
                                         merged_outputs = dict(cur_rm["outputs"])
                                         merged_outputs.update(new_rm.get("outputs") or {})
                                         cur_rm["outputs"] = merged_outputs
-                                        cur_fmts = cur_rm.get("formats") if isinstance(cur_rm.get("formats"), list) else []
-                                        new_fmts = new_rm.get("formats") if isinstance(new_rm.get("formats"), list) else []
+                                        if "png" in missing_root and new_rm.get("dpi") is not None:
+                                            cur_rm["dpi"] = new_rm["dpi"]
+                                        cur_fmts = [f for f in cur_rm["formats"] if isinstance(f, str)] if isinstance(cur_rm.get("formats"), list) else []
+                                        new_fmts = [f for f in new_rm["formats"] if isinstance(f, str)] if isinstance(new_rm.get("formats"), list) else []
                                         cur_rm["formats"] = list(
-                                            dict.fromkeys([*cur_fmts, *new_fmts, *merged_outputs.keys()])
+                                            dict.fromkeys([*cur_fmts, *new_fmts, *(k for k in merged_outputs.keys() if isinstance(k, str))])
                                         )
                                         new_rm = cur_rm
                                 except Exception:
@@ -907,20 +988,43 @@ def deliver_project(
                     finally:
                         shutil.rmtree(stage_root_exp, ignore_errors=True)
             staged_resolved = {p.resolve(strict=False) for p in staged_files}
+            # Never remove any deliverable that participated in verified 5-format parity or review
+            protected_paths = set(staged_resolved)
+            for _p_val in (verified["hash_parity"].get("paths") or {}).values():
+                _mapped = _map_exp_path(_p_val)
+                if _mapped:
+                    protected_paths.add(Path(_mapped).resolve(strict=False))
+            for _p_val in (verified.get("reviewed_files") or {}).values():
+                _mapped = _map_exp_path(_p_val)
+                if _mapped:
+                    protected_paths.add(Path(_mapped).resolve(strict=False))
             stale_remove: List[Path] = []
             seen_remove: set[Path] = set()
             if target_export_dir.is_dir():
                 for cand in target_export_dir.iterdir():
-                    if cand.is_file() and cand.suffix.lower() in (".tif", ".tiff") and cand.name.startswith("figure"):
+                    is_stale_tif = cand.is_file() and cand.suffix.lower() in (".tif", ".tiff") and cand.name.startswith("figure")
+                    is_stale_dpi_png = cand.is_file() and bool(re.fullmatch(r"figure_\d+dpi\.png", cand.name, re.I))
+                    if is_stale_tif or is_stale_dpi_png:
                         cr = cand.resolve(strict=False)
-                        if cr not in staged_resolved and cr not in seen_remove:
+                        if cr not in protected_paths and cr not in seen_remove:
                             seen_remove.add(cr)
                             stale_remove.append(cand)
             if proj.is_dir() and exp_res != proj.resolve():
+                staged_root_dpi_pngs = any(
+                    p.parent.resolve(strict=False) == proj.resolve(strict=False)
+                    and re.fullmatch(r"figure_\d+dpi\.png", p.name, re.I)
+                    for p in staged_files
+                )
                 for cand in proj.iterdir():
-                    if cand.is_file() and cand.suffix.lower() in (".tif", ".tiff") and cand.name.startswith("figure"):
+                    is_stale_tif = cand.is_file() and cand.suffix.lower() in (".tif", ".tiff") and cand.name.startswith("figure")
+                    is_stale_png = (
+                        staged_root_dpi_pngs
+                        and cand.is_file()
+                        and bool(re.fullmatch(r"figure_\d+dpi\.png", cand.name, re.I))
+                    )
+                    if is_stale_tif or is_stale_png:
                         cr = cand.resolve(strict=False)
-                        if cr not in staged_resolved and cr not in seen_remove:
+                        if cr not in protected_paths and cr not in seen_remove:
                             seen_remove.add(cr)
                             stale_remove.append(cand)
             _atomic_commit_with_removals(
@@ -991,8 +1095,10 @@ def deliver_figure(
 
     if not flow_path.is_file():
         raise FileNotFoundError(f"FLOW_SPEC_NOT_FOUND flow.yaml not found: {flow_path}")
-    if journal not in _ALL_JOURNAL_PRESETS:
-        raise ValueError(f"Unsupported journal preset {journal!r}; choose from {sorted(_ALL_JOURNAL_PRESETS)}")
+    try:
+        journal = canonicalize_journal_preset(journal, allow_canvas=True)
+    except ValueError as exc:
+        raise ValueError(f"Unsupported journal preset {journal!r}; choose from {sorted(_ALL_JOURNAL_PRESETS)} or a SciFigureAtlas journal") from exc
     if not isinstance(dpi, int) or isinstance(dpi, bool) or not (MIN_EXPORT_DPI <= dpi <= MAX_EXPORT_DPI):
         raise ValueError(f"EXPORT_INVALID_DPI dpi must be int in [{MIN_EXPORT_DPI}, {MAX_EXPORT_DPI}], got {dpi!r}")
     norm_formats = _normalize_formats(formats)
@@ -1085,7 +1191,7 @@ def deliver_figure(
         anchor_hashes = _collect_anchor_file_hashes(effective_flow_spec, flow_path.parent)
         source_panel_assets = _collect_source_panel_assets(effective_flow_spec)
 
-        # Always rebuild quality="final" from the updated YAML
+        # Always rebuild quality="final" from the updated YAML with delivery target DPI
         build_res = build_flow(
             effective_yaml,
             stage_project_dir,
@@ -1093,28 +1199,11 @@ def deliver_figure(
             paper_style=paper_style,
             journal=journal,
             fast_preview=False,
+            dpi=dpi,
         )
 
-        # 4. Strict L1-L5 audit (+ optional Chrome CDP SVG geometry) & optional text truth manifest
-        audit_journal = journal if journal in JOURNAL_PRESETS else "custom"
-        audit_report = audit_figure_project(
-            stage_project_dir,
-            journal_preset=audit_journal,
-            base_dir=stage_project_dir,
-            check_svg_geometry=check_svg_geometry,
-        )
-        text_manifest_report = (
-            verify_text_manifest(
-                stage_project_dir,
-                manifest_path,
-                slide_index=slide_index,
-                source_flow=effective_flow_spec,
-            )
-            if manifest_path is not None
-            else None
-        )
-
-        # 5. Export requested formats at dpi into stage_export_dir + unified 5-format SHA-256 manifest
+        # 4. Export requested formats at dpi into stage_export_dir + unified 5-format SHA-256 manifest
+        # Export BEFORE L1-L5 audit so publication_audit strictly verifies the actual staged export_manifest.json.
         export_figure_project(
             stage_project_dir,
             formats=norm_formats,
@@ -1130,6 +1219,26 @@ def deliver_figure(
             source_flow_sha256=source_flow_sha,
             anchor_files_sha256=anchor_hashes,
             source_panel_assets=source_panel_assets,
+        )
+
+        # 5. Strict L1-L5 audit (+ optional Chrome CDP SVG geometry) & optional text truth manifest
+        audit_journal = journal if is_valid_journal_preset(journal, allow_canvas=False) else "custom"
+        audit_report = audit_figure_project(
+            stage_project_dir,
+            journal_preset=audit_journal,
+            base_dir=stage_project_dir,
+            check_svg_geometry=check_svg_geometry,
+            export_dir=stage_export_dir,
+        )
+        text_manifest_report = (
+            verify_text_manifest(
+                stage_project_dir,
+                manifest_path,
+                slide_index=slide_index,
+                source_flow=effective_flow_spec,
+            )
+            if manifest_path is not None
+            else None
         )
 
         # 6. Review ACTUAL delivery/export artifacts and enforce unified 5-format hash parity
@@ -1190,14 +1299,16 @@ def deliver_figure(
                 sync_info["yaml_written"] = True
                 sync_info["backup_path"] = str(bak_path)
 
-            # Remove any stale competing TIFFs from previous revisions in out_path / target_export_dir
+            # Remove any stale competing TIFFs and old-DPI PNGs from previous revisions in out_path / target_export_dir
             staged_resolved = {p.resolve(strict=False) for p in staged_files}
             stale_remove: List[Path] = []
             seen_remove: set[Path] = set()
             for scan_dir in (out_path, target_export_dir, out_path / "exports"):
                 if scan_dir.is_dir():
                     for cand in scan_dir.iterdir():
-                        if cand.is_file() and cand.suffix.lower() in (".tif", ".tiff") and cand.name.startswith("figure"):
+                        is_stale_tif = cand.is_file() and cand.suffix.lower() in (".tif", ".tiff") and cand.name.startswith("figure")
+                        is_stale_dpi_png = cand.is_file() and bool(re.fullmatch(r"figure_\d+dpi\.png", cand.name, re.I))
+                        if is_stale_tif or is_stale_dpi_png:
                             cr = cand.resolve(strict=False)
                             if cr not in staged_resolved and cr not in seen_remove:
                                 seen_remove.add(cr)

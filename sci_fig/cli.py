@@ -41,13 +41,27 @@ from sci_fig.mcp.server import run_mcp_server
 from sci_fig.setup_mcp import SUPPORTED_MCP_CLIENTS, SUPPORTED_MCP_PROFILES, setup_mcp_client
 from sci_fig.validation.critique import audit_figure_project
 from sci_fig.validation.external_review import review_external_figure
-from sci_fig.validation.publication_audit import JOURNAL_PRESETS
+from sci_fig.validation.publication_audit import JOURNAL_PRESETS, canonicalize_journal_preset
 from sci_fig.asset_specs import STYLE_PRESETS
 from sci_fig.paper_style import (BUILTIN_PAPER_STYLES, FINISH_PRESETS, JOURNAL_STYLES, LIGHTING_MOODS,
                                  reference_brief_to_paper_style, save_paper_style)
 
 
 _ALL_JOURNAL_CHOICES = sorted(set(JOURNAL_PRESETS.keys()) | set(CANVAS_PRESETS.keys()))
+
+
+def _journal_arg(*, allow_canvas: bool = True):
+    def _parse(val: str) -> str:
+        try:
+            return canonicalize_journal_preset(val, allow_canvas=allow_canvas)
+        except ValueError:
+            allowed = _ALL_JOURNAL_CHOICES if allow_canvas else sorted(JOURNAL_PRESETS.keys())
+            raise argparse.ArgumentTypeError(
+                f"Unsupported journal preset {val!r}; choose from {allowed} or any of 253 SciFigureAtlas journals "
+                "(e.g. 'cell_single', 'jacs_double', 'am_single', 'science_2col')"
+            )
+
+    return _parse
 
 
 def _parse_mesh_views(raw_views: List[str] | None) -> List[tuple[str, float, float]] | None:
@@ -217,7 +231,7 @@ def main(argv=None) -> int:
             build.add_argument("--debug-grid","--grid",action="store_true",help="Separate 10 mm preview with step boundaries")
             build.add_argument("--autofix", action="store_true", help="Deterministically resolve overlay overlaps, bounds, and minimum font floors")
             build.add_argument("--write-back", action="store_true", help="Patch solved coordinates/font sizes back into flow.yaml (with .bak)")
-            build.add_argument("--journal", default="nature_double", choices=_ALL_JOURNAL_CHOICES, help="Journal preset for autofix font/margin rules (default: nature_double)")
+            build.add_argument("--journal", default="nature_double", type=_journal_arg(allow_canvas=True), help="Journal preset or SciFigureAtlas journal name/abbr for autofix rules (default: nature_double)")
             build.add_argument("--fast-preview", action="store_true", help="Use persistent headless Chrome CDP for fast preview PNG rasterization (preview mode only)")
         explore = actions.add_parser("explore", help="Compare up to six previews")
         pick = actions.add_parser("pick", help="Build a selected preview")
@@ -275,7 +289,7 @@ def main(argv=None) -> int:
 
     p_aud = sub.add_parser("audit", help="Run L1-L5 scientific, CVD color, render, layout & publication audit")
     p_aud.add_argument("project_dir", type=Path)
-    p_aud.add_argument("--journal", default="custom", choices=sorted(JOURNAL_PRESETS.keys()))
+    p_aud.add_argument("--journal", default="custom", type=_journal_arg(allow_canvas=False))
     p_aud.add_argument("--base-dir", type=Path, default=None, help="Base directory for resolving relative scientific data files")
     p_aud.add_argument("--out", type=Path, default=None, help="Optional path to save JSON critique report")
     p_aud.add_argument("--strict", action="store_true", help="Exit non-zero on warnings as well as errors")
@@ -283,7 +297,7 @@ def main(argv=None) -> int:
 
     p_rev = sub.add_parser("review", help="Review a project or PNG, JPEG, WebP, TIFF, SVG, PDF or PPTX without YAML or compilation")
     p_rev.add_argument("figure_file", type=Path)
-    p_rev.add_argument("--journal", default="nature_double", choices=[*sorted(JOURNAL_PRESETS.keys()), "thesis_a4", "slide_16x9"])
+    p_rev.add_argument("--journal", default="nature_double", type=_journal_arg(allow_canvas=True))
     p_rev.add_argument("--target-width-mm", type=float, default=None)
     p_rev.add_argument("--out", type=Path, default=None)
     p_rev.add_argument("--board", type=Path, help="Optional white/gray raster comparison JPEG")
@@ -291,7 +305,7 @@ def main(argv=None) -> int:
     p_init = sub.add_parser("init", help="Scaffold a free_canvas flow.yaml from a folder of images, SVGs, meshes, or CIFs")
     p_init.add_argument("source_dir", type=Path)
     p_init.add_argument("--out", type=Path, default=None, help="Output flow.yaml path (default: <source_dir>/flow.yaml)")
-    p_init.add_argument("--journal", default="nature_double", choices=_ALL_JOURNAL_CHOICES)
+    p_init.add_argument("--journal", default="nature_double", type=_journal_arg(allow_canvas=True))
     p_init.add_argument("--paper-style", default=None, help="Built-in name or local YAML/JSON")
     p_init.add_argument("--cols", type=int, default=None, help="Override column count")
     p_init.add_argument("--font-pair", default=None, choices=["en_nature", "en_serif", "cn_nature", "cn_sans"], help="Preset Latin/CJK font pairing")
@@ -300,7 +314,7 @@ def main(argv=None) -> int:
     p_imp = sub.add_parser("import", help="Import a PowerPoint draft (.pptx) into an editable free_canvas project")
     p_imp.add_argument("pptx_file", type=Path)
     p_imp.add_argument("--out", type=Path, required=True, help="Output directory for flow.yaml and extracted assets/")
-    p_imp.add_argument("--journal", default="nature_double", choices=_ALL_JOURNAL_CHOICES)
+    p_imp.add_argument("--journal", default="nature_double", type=_journal_arg(allow_canvas=True))
     p_imp.add_argument("--paper-style", default=None, help="Built-in name or local YAML/JSON")
     p_imp.add_argument("--slide", type=int, default=0, help="0-based slide index (default: 0)")
 
@@ -346,7 +360,7 @@ def main(argv=None) -> int:
     p_ref.add_argument("--out", type=Path, default=None, help="Optional path to save reference_style_brief.json")
     p_ref.add_argument("--paper-style-out", type=Path)
     p_ref.add_argument("--skeleton-out", type=Path, default=None, help="Optional path to write a free_canvas layout skeleton YAML")
-    p_ref.add_argument("--canvas-preset", default="nature_double", choices=sorted(CANVAS_PRESETS.keys()))
+    p_ref.add_argument("--canvas-preset", default="nature_double", type=_journal_arg(allow_canvas=True))
     p_ref.add_argument("--style", choices=list(STYLE_PRESETS))
     p_ref.add_argument("--journal-style", choices=JOURNAL_STYLES)
 
@@ -362,7 +376,7 @@ def main(argv=None) -> int:
     p_del.add_argument("--out", type=Path, required=True, help="Target figure.project output directory")
     p_del.add_argument("--sync", dest="sync_pptx", type=Path, default=None, help="Optional edited PPTX to sync before final rebuild")
     p_del.add_argument("--slide", type=int, default=0, help="0-based slide index for --sync PPTX (default: 0)")
-    p_del.add_argument("--journal", default="nature_double", choices=_ALL_JOURNAL_CHOICES, help="Journal compliance preset (default: nature_double)")
+    p_del.add_argument("--journal", default="nature_double", type=_journal_arg(allow_canvas=True), help="Journal compliance preset or SciFigureAtlas journal (default: nature_double)")
     p_del.add_argument("--formats", default="pdf,png,tiff", help="Comma-separated export formats: pdf,png,tiff (default: pdf,png,tiff)")
     p_del.add_argument("--dpi", type=int, default=600, help="Publication raster export DPI in [150, 1200] (default: 600)")
     p_del.add_argument("--manifest", dest="manifest_path", type=Path, default=None, help="Optional scientific text truth manifest JSON")

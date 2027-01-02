@@ -54,6 +54,87 @@ JOURNAL_PRESETS: Dict[str, Dict[str, Any]] = {
     "custom": {"max_width_mm": 210.0, "max_height_mm": 297.0, "min_dpi": 300, "min_font_pt": 6.0, "rec_font_pt": 7.0},
 }
 
+_SCIFIGURE_CATALOG_PATH = Path(__file__).resolve().parent / "scifigure_catalog.json"
+
+
+def scifigure_catalog_summary() -> Dict[str, Any]:
+    """Return metadata for the bundled 253-journal SciFigureAtlas SSOT catalog."""
+    if not _SCIFIGURE_CATALOG_PATH.is_file():
+        return {"available": False, "total_journals": 0, "total_publishers": 0}
+    try:
+        from sci_fig.validation.scifigure_registry import load_catalog
+
+        cat = load_catalog(_SCIFIGURE_CATALOG_PATH)
+        return {
+            "available": True,
+            "total_journals": int(cat.get("total_journals", 0)),
+            "total_publishers": int(cat.get("total_publishers", 0)),
+            "verified_date": str(cat.get("verified_date", "")),
+        }
+    except Exception:
+        return {"available": False, "total_journals": 0, "total_publishers": 0}
+
+
+def resolve_journal_preset(journal_preset: str) -> Dict[str, Any]:
+    """Resolve a built-in `JOURNAL_PRESETS` key OR any of the 253 SciFigureAtlas journals.
+
+    Built-in keys in `JOURNAL_PRESETS` always take precedence for 100% backward compatibility.
+    Other journal names, abbreviations, aliases, or column-suffixed strings (e.g. `'cell_single'`,
+    `'jacs_double'`, `'am_single'`, `'science_2col'`, `'cvpr_double'`, `'nsr_single'`) resolve
+    deterministically from `sci_fig/validation/scifigure_catalog.json`.
+    """
+    if not isinstance(journal_preset, str) or re.search(r"[\x00-\x1f\x7f-\x9f]", journal_preset):
+        raise ValueError(f"Invalid journal_preset {journal_preset!r}: control characters are not allowed")
+    key = journal_preset.strip()
+    if key in JOURNAL_PRESETS:
+        return dict(JOURNAL_PRESETS[key])
+    low = key.lower()
+    if low in JOURNAL_PRESETS:
+        return dict(JOURNAL_PRESETS[low])
+    if key and _SCIFIGURE_CATALOG_PATH.is_file():
+        from sci_fig.validation.scifigure_registry import resolve_journal, to_scidrawing_preset
+
+        resolved = resolve_journal(journal_preset, catalog_path=_SCIFIGURE_CATALOG_PATH)
+        if resolved is not None:
+            return to_scidrawing_preset(resolved)
+    raise ValueError(
+        f"Unknown journal_preset '{journal_preset}'; choose from {sorted(JOURNAL_PRESETS)} "
+        "or any of 253 SciFigureAtlas journals (e.g. 'cell_single', 'jacs_double', 'am_single', 'science_2col')"
+    )
+
+
+def canonicalize_journal_preset(journal_preset: str, *, allow_canvas: bool = False) -> str:
+    """Return canonical preset string for built-in, canvas, or SciFigureAtlas journal presets; raises ValueError if invalid."""
+    if not isinstance(journal_preset, str) or re.search(r"[\x00-\x1f\x7f-\x9f]", journal_preset):
+        raise ValueError(f"Invalid journal preset {journal_preset!r}: control characters are not allowed")
+    key = journal_preset.strip()
+    if not key:
+        raise ValueError("Empty journal preset")
+    if key in JOURNAL_PRESETS:
+        return key
+    low = key.lower()
+    if low in JOURNAL_PRESETS:
+        return low
+    if allow_canvas:
+        from sci_fig.flow_specs import CANVAS_PRESETS
+
+        if key in CANVAS_PRESETS:
+            return key
+        if low in CANVAS_PRESETS:
+            return low
+    # Validate via SciFigureAtlas SSOT catalog (pass raw input so control-char guard stays consistent)
+    resolve_journal_preset(journal_preset)
+    return key
+
+
+def is_valid_journal_preset(journal_preset: str, *, allow_canvas: bool = False) -> bool:
+    """Return True when `journal_preset` is a valid built-in preset, SciFigureAtlas journal, or (optionally) canvas preset."""
+    try:
+        canonicalize_journal_preset(journal_preset, allow_canvas=allow_canvas)
+        return True
+    except ValueError:
+        return False
+
 _REQUIRED_SVG_LAYERS = ("layer_panels", "layer_3d_or_2d_assets", "layer_badges", "layer_labels")
 _VISIBLE_GRAPHIC_TAGS = {"rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "image"}
 _A_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -1166,13 +1247,11 @@ def audit_publication_compliance(
     render_metrics: Optional[Dict[str, Any]] = None,
     base_dir: Optional[Path] = None,
     check_svg_geometry: bool = False,
+    export_dir: Optional[Path] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Audit journal dimensions, ACTUAL deliverable effective raster PPI, W3C PNG stream integrity,
     rendered font floor, required SVG semantic layer structure, native PPTX text, and project hygiene."""
-    if journal_preset not in JOURNAL_PRESETS:
-        raise ValueError(f"Unknown journal_preset '{journal_preset}'; choose from {sorted(JOURNAL_PRESETS)}")
-
-    spec = JOURNAL_PRESETS[journal_preset]
+    spec = resolve_journal_preset(journal_preset)
     issues: List[Dict[str, Any]] = []
     from sci_fig.backends.external_svg import ExternalSvgError, load_external_svg, place_external_svg
     from sci_fig.ir.ssot import geometry_node_evidence_tier
@@ -1330,26 +1409,59 @@ def audit_publication_compliance(
         )
         return issues, {"journal_preset": journal_preset, "svg_valid": False}
 
-    if w_mm > spec["max_width_mm"] + 1e-6:
+    max_w = spec.get("max_width_mm")
+    min_w = spec.get("min_width_mm")
+    max_h = spec.get("max_height_mm")
+    if max_w is not None and w_mm > float(max_w) + 1e-6:
         issues.append(
             {
                 "layer": "L5_PUBLICATION",
                 "code": "JOURNAL_WIDTH_EXCEEDED",
                 "severity": "error",
                 "target_id": "meta.canvas_mm.width",
-                "message": f"Canvas width {w_mm} mm exceeds '{journal_preset}' limit ({spec['max_width_mm']} mm).",
-                "suggested_patch": {"meta.canvas_mm.width": spec["max_width_mm"]},
+                "message": f"Canvas width {w_mm} mm exceeds '{journal_preset}' limit ({max_w} mm).",
+                "suggested_patch": {"meta.canvas_mm.width": max_w},
             }
         )
-    if h_mm > spec["max_height_mm"] + 1e-6:
+    if min_w is not None and w_mm < float(min_w) - 1e-6:
+        issues.append(
+            {
+                "layer": "L5_PUBLICATION",
+                "code": "JOURNAL_WIDTH_BELOW_MIN",
+                "severity": "error",
+                "target_id": "meta.canvas_mm.width",
+                "message": f"Canvas width {w_mm} mm is below '{journal_preset}' minimum width ({min_w} mm).",
+                "suggested_patch": {"meta.canvas_mm.width": min_w},
+            }
+        )
+    if max_h is not None and h_mm > float(max_h) + 1e-6:
         issues.append(
             {
                 "layer": "L5_PUBLICATION",
                 "code": "JOURNAL_HEIGHT_EXCEEDED",
                 "severity": "error",
                 "target_id": "meta.canvas_mm.height",
-                "message": f"Canvas height {h_mm} mm exceeds '{journal_preset}' limit ({spec['max_height_mm']} mm).",
-                "suggested_patch": {"meta.canvas_mm.height": spec["max_height_mm"]},
+                "message": f"Canvas height {h_mm} mm exceeds '{journal_preset}' limit ({max_h} mm).",
+                "suggested_patch": {"meta.canvas_mm.height": max_h},
+            }
+        )
+    elif (
+        spec.get("max_height_mode") == "conditional"
+        and spec.get("max_height_advisory_mm") is not None
+        and h_mm > float(spec["max_height_advisory_mm"]) + 1e-6
+    ):
+        adv_h = spec["max_height_advisory_mm"]
+        issues.append(
+            {
+                "layer": "L5_PUBLICATION",
+                "code": "JOURNAL_HEIGHT_CONDITIONAL",
+                "severity": "warning",
+                "target_id": "meta.canvas_mm.height",
+                "message": (
+                    f"Canvas height {h_mm} mm exceeds '{journal_preset}' conservative caption-dependent height "
+                    f"({adv_h} mm for long captions); verify caption word count against official tiers."
+                ),
+                "suggested_patch": {"meta.canvas_mm.height": adv_h},
             }
         )
     if dpi < spec["min_dpi"]:
@@ -1361,6 +1473,17 @@ def audit_publication_compliance(
                 "target_id": "meta.dpi",
                 "message": f"Declared DPI {dpi} is below '{journal_preset}' minimum ({spec['min_dpi']} DPI).",
                 "suggested_patch": {"meta.dpi": spec["min_dpi"]},
+            }
+        )
+    elif spec.get("rec_dpi") and dpi < int(spec["rec_dpi"]):
+        issues.append(
+            {
+                "layer": "L5_PUBLICATION",
+                "code": "DPI_BELOW_JOURNAL_RECOMMENDED",
+                "severity": "warning",
+                "target_id": "meta.dpi",
+                "message": f"Declared DPI {dpi} is below '{journal_preset}' recommended resolution ({spec['rec_dpi']} DPI).",
+                "suggested_patch": {"meta.dpi": spec["rec_dpi"]},
             }
         )
 
@@ -2177,12 +2300,17 @@ def audit_publication_compliance(
                 }
             )
 
-    # Optional Phase 7 publication export manifest check (if `exports/export_manifest.json` exists)
-    export_manifest_path = project_dir / "exports" / "export_manifest.json"
-    if layered and (project_dir/"export_manifest.json").is_file():
-        export_manifest_path = project_dir/"export_manifest.json"
+    # Optional Phase 7 publication export manifest check (prefer explicit `export_dir`, else `exports/export_manifest.json`)
+    if export_dir is not None:
+        manifest_root = Path(export_dir).resolve()
+        export_manifest_path = Path(export_dir) / "export_manifest.json"
+    else:
+        manifest_root = project_dir.resolve()
+        export_manifest_path = project_dir / "exports" / "export_manifest.json"
+        if not export_manifest_path.is_file() and layered and (project_dir / "export_manifest.json").is_file():
+            export_manifest_path = project_dir / "export_manifest.json"
     export_checked = False
-    if export_manifest_path.is_file() and export_manifest_path.resolve().is_relative_to(project_dir.resolve()):
+    if export_manifest_path.is_file() and export_manifest_path.resolve().is_relative_to(manifest_root):
         export_checked = True
         try:
             import hashlib as _hashlib
@@ -2220,7 +2348,7 @@ def audit_publication_compliance(
                     continue
                 fname = fmt_v.get("filename")
                 if fname and (Path(fname).name != fname or ":" in fname or
-                              not (export_manifest_path.parent / fname).resolve().is_relative_to(project_dir.resolve())
+                              not (export_manifest_path.parent / fname).resolve().is_relative_to(manifest_root)
                               or not (export_manifest_path.parent / fname).is_file()):
                     issues.append(
                         {
@@ -2232,15 +2360,27 @@ def audit_publication_compliance(
                             "suggested_patch": {"action": "rerun sci-fig export"},
                         }
                     )
-                if float(fmt_v.get("width_mm", 0.0)) > spec["max_width_mm"] + 0.5:
+                exp_w = float(fmt_v.get("width_mm", 0.0))
+                if max_w is not None and exp_w > float(max_w) + 0.5:
                     issues.append(
                         {
                             "layer": "L5_PUBLICATION",
                             "code": "EXPORT_WIDTH_EXCEEDS_JOURNAL_COLUMN",
                             "severity": "error",
                             "target_id": f"exports/{fname or fmt_k}",
-                            "message": f"Exported {fmt_k} width {fmt_v.get('width_mm')} mm exceeds '{journal_preset}' limit ({spec['max_width_mm']} mm).",
-                            "suggested_patch": {"meta.canvas_mm.width": spec["max_width_mm"]},
+                            "message": f"Exported {fmt_k} width {exp_w} mm exceeds '{journal_preset}' limit ({max_w} mm).",
+                            "suggested_patch": {"meta.canvas_mm.width": max_w},
+                        }
+                    )
+                if min_w is not None and exp_w > 0.0 and exp_w < float(min_w) - 0.5:
+                    issues.append(
+                        {
+                            "layer": "L5_PUBLICATION",
+                            "code": "EXPORT_WIDTH_BELOW_JOURNAL_MIN",
+                            "severity": "error",
+                            "target_id": f"exports/{fname or fmt_k}",
+                            "message": f"Exported {fmt_k} width {exp_w} mm is below '{journal_preset}' minimum ({min_w} mm).",
+                            "suggested_patch": {"meta.canvas_mm.width": min_w},
                         }
                     )
         except Exception as exc:

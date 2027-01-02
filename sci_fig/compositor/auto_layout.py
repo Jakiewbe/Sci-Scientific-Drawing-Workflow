@@ -28,7 +28,7 @@ from sci_fig.compositor.layout_guard import (
 )
 from sci_fig.compositor.open_canvas import _arrow_shaft_bounds, _text_layout, box_outside_canvas_exact, mark_bounds, tbar_cap_bounds
 from sci_fig.modeling import set_fields
-from sci_fig.validation.publication_audit import JOURNAL_PRESETS
+from sci_fig.validation.publication_audit import JOURNAL_PRESETS, resolve_journal_preset
 
 _ALIGN_VALUES = ("top", "middle", "bottom", "left", "center", "right")
 _STEP_DECL_KEYS = (
@@ -344,9 +344,12 @@ def resolve_declarative_free_canvas(
     if not _uses_declarative_layout(flow):
         return flow, {"used_declarative": False, "resolved_steps": [], "auto_panel_overlays": []}
 
-    from sci_fig.flow_specs import CANVAS_PRESETS
+    from sci_fig.flow_specs import resolve_canvas_preset_mm
 
-    raw_canvas = flow.get("canvas") or CANVAS_PRESETS.get(flow.get("canvas_preset"), [180, 110])
+    cp_name = flow.get("canvas_preset")
+    raw_canvas = flow.get("canvas")
+    if raw_canvas is None:
+        raw_canvas = resolve_canvas_preset_mm(cp_name) if cp_name else [180, 110]
     if (
         not isinstance(raw_canvas, (list, tuple))
         or len(raw_canvas) != 2
@@ -2149,7 +2152,10 @@ def solve_canvas_overlays(
     H = float(ir["meta"]["canvas_mm"]["height"])
     font = ir["meta"].get("font_family", "Arial")
 
-    journal_min = float(JOURNAL_PRESETS.get(journal, {}).get("min_font_pt", 6.0))
+    try:
+        journal_min = float(resolve_journal_preset(journal).get("min_font_pt", 6.0))
+    except ValueError:
+        journal_min = float(JOURNAL_PRESETS.get(journal, {}).get("min_font_pt", 6.0))
     ir_hard_min = float(ir.get("constraints", {}).get("hard", {}).get("min_font_pt", 0.0) or 0.0)
     min_font_pt = max(journal_min, ir_hard_min) if ir_hard_min > 0 else journal_min
 
